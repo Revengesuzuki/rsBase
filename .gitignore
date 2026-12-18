@@ -1,0 +1,60 @@
+# Build output
+app/native/target/
+engine/**/*.o
+engine/**/*.d
+engine/rsengine
+engine/rsengine-*
+engine/rsengine.tmp
+engine/*.exe
+engine/*.exe.old-*
+engine/datagen
+engine/test_*
+engine/bench_cbimport
+!engine/tests/test_*.cpp
+engine/tests/*.exe
+engine/measure_terms*
+rsbase.exe
+rsbase
+
+# Large data: these ship in the release packages (engine/tools/fetch_data.sh gets them for a build from source).
+# The compressed games (databases/*.pgn.zst) are in git.
+databases/*.pgn
+databases/*.rspz
+databases/*.rsupdate
+databases/*.rsupdate-*
+databases/*.csv
+databases/*.csv.zst
+tablebases/syzygy/
+engine/zstd-v*/
+engine/zstd.exe
+
+# Nets other than the default one stay on the development machine (NETS.md lists them)
+engine/*.rsnnue
+!engine/rsengine.rsnnue
+
+# Training, test runs and logs
+engine/logs/
+engine/runs/
+engine/nets/candidates/
+engine/kaggle_upload/
+runs/
+*.state.json
+
+# Secrets and local settings: never commit these
+kaggle.json
+.kaggle/
+.env
+*.pem
+*.key
+.claude/settings.local.json
+
+# Backups rsBase keeps beside a database when it is saved
+rsBase backups/
+
+# The author's notes and working folders
+DEVLOG.md
+_arsiv/
+_to_delete/
+github_hazirla.bat
+Claude outputs/
+.claude/

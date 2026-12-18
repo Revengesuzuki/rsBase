@@ -1,0 +1,117 @@
+# Tests on every push and pull request (Windows, macOS, Linux).
+# app.yml builds the packages, engine.yml the engine releases; this one only checks that nothing broke.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: engine tests (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  name: linux,   arch: x86-64-avx2 }
+          - { os: windows-latest, name: windows, arch: x86-64-avx2 }
+          - { os: macos-15,       name: macos,   arch: armv8 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v7
+      - name: MSYS2 (Windows)
+        if: matrix.os == 'windows-latest'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make mingw-w64-ucrt-x86_64-gcc
+      - name: Build
+        run: make -j4 ARCH=${{ matrix.arch }}
+      - name: Perft
+        run: |
+          exe=$(ls rsengine*${{ matrix.arch }}* | head -1)
+          printf 'position startpos\nperft 4\nquit\n' | "./$exe" | grep "Total: 197281"
+      - name: Unit tests
+        run: |
+          obj=$(ls src/*/*.o | grep -v '/main\.')
+          fail=0
+          for t in test_rsdb test_cbimport test_titled test_names test_ctg test_san test_keys test_deep test_dgt test_kbnk \
+                   test_puzzles test_pv_expand test_explain test_explain_ref test_explain_claims test_explain_compare \
+                   test_complexity test_score test_facts test_motif test_positional test_threats test_buckets \
+                   test_data_pipeline test_fuzz_parsers; do
+            g++ -std=c++20 -O2 -pthread -Isrc -o "$t" "tests/$t.cpp" $obj $( [ "$RUNNER_OS" = Linux ] && echo -ldl ) $( [ "$RUNNER_OS" = Windows ] && echo -static -Wl,--stack,16777216 ) || { echo "::error::$t did not compile"; fail=1; continue; }
+            # the claim checker plays 300 games by default, which takes about an hour; 20 are enough here
+            args=""; [ "$t" = test_explain_claims ] && args=20
+            "./$t" $args > "$t.log" 2>&1 || { echo "::error::$t failed"; tail -20 "$t.log"; fail=1; }
+            tail -1 "$t.log"
+          done
+          exit $fail
+      - name: ChessBase import, there and back
+        # bench_cbimport writes a small ChessBase database in both formats, imports it, compares every move with what
+        # it wrote, and imports it once more: the second run must add nothing.
+        run: |
+          set -e
+          obj=$(ls src/*/*.o | grep -v '/main\.')
+          g++ -std=c++20 -O2 -pthread -Isrc -o bench_cbimport tests/bench_cbimport.cpp $obj $( [ "$RUNNER_OS" = Linux ] && echo -ldl ) $( [ "$RUNNER_OS" = Windows ] && echo -static -Wl,--stack,16777216 )
+          printf '%s\n' '[Event "CI"]' '[Date "2026.12.16"]' '[White "Kaya, Deniz"]' '[Black "Ivanov, Petr"]' '[Result "1-0"]' '' \
+            '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. O-O f6 6. d4 exd4 7. Nxd4 c5 1-0' '' \
+            '[Event "CI"]' '[Date "2026.12.16"]' '[White "Ivanov, Petr"]' '[Black "Kaya, Deniz"]' '[Result "0-1"]' '' \
+            '1. d4 d5 2. c4 e6 3. cxd5 exd5 4. e4 dxe4 5. d5 e3 6. d6 exf2+ 7. Ke2 fxg1=N+ 8. Ke1 cxd6 0-1' > bench.pgn
+          for f in cbh 2cbh; do
+            ./bench_cbimport make bench.pgn "bench_$f" 500 "$f"
+            ./bench_cbimport run "bench_$f/bench.$f" "bench_$f.pgn"
+            ./bench_cbimport check "bench_$f.pgn" "bench_$f"
+            ./bench_cbimport update "bench_$f/bench.$f" "bench_$f.pgn" | tee update.log
+            grep " 0 games, .* 500 already imported" update.log
+          done
+
+  engine-sanitizers:
+    name: fuzz the text and file readers under ASan + UBSan (Linux)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with sanitizers and fuzz
+        run: |
+          F="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc -pthread"
+          mkdir -p asan
+          for f in $(ls src/*/*.cpp | grep -v main.cpp); do echo "g++ $F -c $f -o asan/$(echo $f | tr / _).o"; done | xargs -P4 -I{} sh -c "{}"
+          g++ $F -o fuzz tests/test_fuzz_parsers.cpp asan/*.o -ldl
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz 3000 1
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz 3000 2
+          g++ $F -o fuzz_files tests/test_fuzz_files.cpp asan/*.o -ldl
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_files 2000 1
+          g++ $F -o fuzz_cb tests/test_cbimport.cpp asan/*.o -ldl
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_cb
+          g++ $F -o fuzz_ctg tests/test_ctg.cpp asan/*.o -ldl
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_ctg
+
+  app:
+    name: app tests (Rust, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: app/native
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux libraries for the window and sound
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libgl1-mesa-dev libwayland-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked

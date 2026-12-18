@@ -1,0 +1,318 @@
+//! Games for printing: one game or several, each on a new page, as a self-contained HTML file. All text is escaped.
+//! The only markup not built here is the SVG of the pieces, which comes from the app's own piece sets.
+
+use crate::chess::game::{nag_symbol, Game, NodeId};
+use crate::chess::pgn::clock_text;
+use crate::chess::position::{Color, Position, START_FEN};
+use crate::i18n::{t, tv};
+
+/// Square colours on paper: light greys print clearly on any printer, and the pieces stay readable
+const PAPER_LIGHT: &str = "#f2f2f2";
+const PAPER_DARK: &str = "#bdbdbd";
+const DIAGRAM_PX: f32 = 216.0;
+pub const DIAGRAM_NAG: u8 = 220;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Opts { pub variations: bool, pub comments: bool, pub diagrams: bool, pub clocks: bool, pub flip: bool }
+
+impl Default for Opts { fn default() -> Self { Opts { variations: true, comments: true, diagrams: true, clocks: false, flip: false } } }
+
+pub fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;") }
+
+fn known(v: Option<&str>) -> Option<String> { v.filter(|v| !v.is_empty() && *v != "?" && *v != "-").map(|s| s.to_string()) }
+
+/// "2024.05.??" -> "2024.05", "????.??.??" -> ""
+pub fn date_text(d: &str) -> String {
+    let mut out = vec![];
+    for p in d.split('.') { if p.is_empty() || !p.chars().all(|c| c.is_ascii_digit()) { break; } out.push(p); }
+    out.join(".")
+}
+
+pub fn result_text(r: &str) -> &'static str { match r { "1/2-1/2" => "½–½", "1-0" => "1–0", "0-1" => "0–1", _ => "" } }
+
+fn span(cls: &str, text: &str) -> String { if cls.is_empty() { format!("<span>{}</span>", esc(text)) } else { format!("<span class=\"{cls}\">{}</span>", esc(text)) } }
+
+/// The board for paper: grey squares, a thin frame, the last move marked, seen from Black's side if asked
+pub fn diagram_svg(pos: &Position, last: Option<(u8, u8)>, flip: bool, piece_style: &str) -> String {
+    let size = DIAGRAM_PX;
+    let q = size / 8.0;
+    let xy = |s: u8| { let (f, r) = ((s % 8) as f32, (s / 8) as f32); if flip { ((7.0 - f) * q, r * q) } else { (f * q, (7.0 - r) * q) } };
+    let mut out = vec![format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {size} {size}\" width=\"{size}\" height=\"{size}\">")];
+    for s in 0..64u8 {
+        let (x, y) = xy(s);
+        let light = ((s % 8) + s / 8) % 2 == 1;
+        out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"{}\"/>", if light { PAPER_LIGHT } else { PAPER_DARK }));
+    }
+    if let Some((a, b)) = last { for s in [a, b] { let (x, y) = xy(s); out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"#8a8a8a\" fill-opacity=\"0.35\"/>")); } }
+    for s in 0..64u8 {
+        let p = pos.board[s as usize];
+        if p == 0 { continue; }
+        let (x, y) = xy(s);
+        let m = crate::pieces::markup(p, piece_style);
+        let inner = m.replacen("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">", "", 1).replace("</svg>", "");
+        out.push(format!("<g transform=\"translate({x} {y}) scale({})\">{inner}</g>", q / 100.0));
+    }
+    out.push(format!("<rect x=\"0.5\" y=\"0.5\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"#555\" stroke-width=\"1\"/>", size - 1.0, size - 1.0));
+    out.push("</svg>".into());
+    out.join("")
+}
+
+struct Doc<'a> { g: &'a Game, o: Opts, start_ply: usize, style: &'a str }
+
+impl Doc<'_> {
+    fn ply(&self, n: NodeId) -> usize { self.start_ply + self.g.ply(n) - 1 }
+    /// "23.Rxf7" / "23...Rxf7"
+    fn label(&self, n: NodeId) -> String { let p = self.ply(n); if p % 2 == 0 { format!("{}.{}", p / 2 + 1, self.g.node(n).san) } else { format!("{}...{}", p / 2 + 1, self.g.node(n).san) } }
+
+    fn figure(&self, pos: &Position, last: Option<(u8, u8)>, caption: &str) -> String {
+        let to_move = if pos.turn == Color::W { t("White to move") } else { t("Black to move") };
+        let cap = if caption.is_empty() { to_move } else { format!("{caption} · {to_move}") };
+        format!("<figure class=\"pd-fig\"><div class=\"pd-board\">{}</div><figcaption>{}</figcaption></figure>", diagram_svg(pos, last, self.o.flip, self.style), esc(&cap))
+    }
+    fn fig_after(&self, n: NodeId) -> String {
+        let nd = self.g.node(n);
+        self.figure(&nd.pos, nd.mv.map(|m| (m.from, m.to)), &format!("After {}", self.label(n)))
+    }
+    fn quiz(&self, n: NodeId) -> Option<String> {
+        let q = self.g.node(n).quiz.as_ref()?;
+        let text = if q.text.is_empty() { t("Find the best move") } else { q.text.clone() };
+        Some(span("pd-quiz", &format!("Question: {text}")))
+    }
+    fn move_span(&self, n: NodeId, force: bool, cls: &str) -> String {
+        let nd = self.g.node(n);
+        let p = self.ply(n);
+        let pre = if p % 2 == 0 { format!("{}.", p / 2 + 1) } else if force { format!("{}...", p / 2 + 1) } else { String::new() };
+        let nags: String = nd.nags.iter().filter_map(|&v| nag_symbol(v)).collect();
+        let clk = if self.o.clocks && !nd.clock.is_empty() { clock_text(&nd.clock) } else { String::new() };
+        format!("<span class=\"{cls}\">{}{}</span>", span("", &format!("{pre}{}{nags}", nd.san)), if clk.is_empty() { String::new() } else { span("pd-clk", &format!(" {clk}")) })
+    }
+
+    /// a variation written inline, with deeper variations in parentheses
+    fn inline(&self, out: &mut String, first: NodeId, depth: usize) {
+        let mut n = Some(first);
+        let mut force = true;
+        while let Some(id) = n {
+            let nd = self.g.node(id);
+            if self.o.comments && !nd.pre_comment.is_empty() { out.push_str(&span("pd-c", &nd.pre_comment)); out.push_str(&span("", " ")); force = true; }
+            out.push_str(&self.move_span(id, force, "pd-mv"));
+            out.push_str(&span("", " "));
+            force = false;
+            if self.o.comments && !nd.comment.is_empty() { out.push_str(&span("pd-c", &nd.comment)); out.push_str(&span("", " ")); force = true; }
+            if self.o.comments { if let Some(q) = self.quiz(id) { out.push_str(&q); out.push_str(&span("", " ")); force = true; } }
+            if self.o.diagrams && nd.nags.contains(&DIAGRAM_NAG) { out.push_str(&self.fig_after(id)); force = true; }
+            let parent = nd.parent.map(|p| self.g.node(p));
+            let alts: Vec<NodeId> = match parent { Some(p) if self.o.variations && p.children.first() == Some(&id) => p.children[1..].to_vec(), _ => vec![] };
+            for alt in alts {
+                let mut sub = span("", "(");
+                self.inline(&mut sub, alt, depth + 1);
+                let sp = span("", " ");
+                if sub.ends_with(&sp) { sub.truncate(sub.len() - sp.len()); }
+                sub.push_str(&span("", ") "));
+                out.push_str(&format!("<span class=\"pd-sub d{}\">{sub}</span>", depth.min(3)));
+                force = true;
+            }
+            n = nd.children.first().copied();
+        }
+    }
+
+    fn game(&self) -> String {
+        let g = self.g;
+        let get = |k: &str| known(g.header(k)).unwrap_or_default();
+        let player = |name: String, elo: String| format!("{}{}", span("pd-name", if name.is_empty() { "?" } else { &name }), if elo.is_empty() { String::new() } else { span("pd-elo", &format!(" {elo}")) });
+        let res = result_text(g.header("Result").unwrap_or(""));
+        let title = format!("<h1 class=\"pd-players\">{}{}{}{}</h1>", player(get("White"), get("WhiteElo")), span("pd-dash", " – "), player(get("Black"), get("BlackElo")), if res.is_empty() { String::new() } else { span("pd-res", res) });
+        let round = get("Round");
+        let where_: Vec<String> = [get("Event"), get("Site"), if round.is_empty() { String::new() } else { format!("round {round}") }, date_text(g.header("Date").unwrap_or(""))].into_iter().filter(|x| !x.is_empty()).collect();
+        let main = g.mainline();
+        let mut name = [get("Opening"), get("Variation")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+        let mut eco = get("ECO");
+        if name.is_empty() && !main.is_empty() && g.start_fen == START_FEN {
+            if let Some(op) = crate::eco::classify_node(g, main[main.len().min(40) - 1]) { if eco.is_empty() || op.eco == eco { name = op.name; eco = op.eco; } }
+        }
+        let opening = [eco, name].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+        let mut head = format!("<header class=\"pd-head\">{title}");
+        if !where_.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &where_.join(" · ")))); }
+        if !opening.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &opening))); }
+        let ann = get("Annotator");
+        if !ann.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &tv("Annotated by {name}", &[("name", &ann)])))); }
+        head.push_str("</header>");
+
+        let mut body: Vec<String> = vec![];
+        let root = g.node(g.root);
+        if g.start_fen != START_FEN { body.push(self.figure(&root.pos, None, &t("Start position"))); }
+        if self.o.comments && !root.comment.is_empty() { body.push(format!("<p class=\"pd-c pd-block\">{}</p>", span("", &root.comment))); }
+        if self.o.comments { if let Some(q) = self.quiz(g.root) { body.push(format!("<p class=\"pd-block\">{q}</p>")); } }
+        // the main line as paragraphs; a variation off the main line gets its own indented block
+        let mut para = String::new();
+        let mut force = true;
+        for &id in &main {
+            let nd = g.node(id);
+            if self.o.comments && !nd.pre_comment.is_empty() { para.push_str(&span("pd-c", &nd.pre_comment)); para.push_str(&span("", " ")); force = true; }
+            para.push_str(&self.move_span(id, force, "pd-mv pd-m"));
+            para.push_str(&span("", " "));
+            force = false;
+            if self.o.comments && !nd.comment.is_empty() { para.push_str(&span("pd-c", &nd.comment)); para.push_str(&span("", " ")); force = true; }
+            if self.o.comments { if let Some(q) = self.quiz(id) { para.push_str(&q); para.push_str(&span("", " ")); force = true; } }
+            let fig = self.o.diagrams && nd.nags.contains(&DIAGRAM_NAG);
+            let alts: Vec<NodeId> = if self.o.variations { nd.parent.map(|p| g.node(p).children[1..].to_vec()).unwrap_or_default() } else { vec![] };
+            if fig || !alts.is_empty() {
+                body.push(format!("<p class=\"pd-main\">{}</p>", std::mem::take(&mut para)));
+                if fig { body.push(self.fig_after(id)); }
+                for alt in alts { let mut v = String::new(); self.inline(&mut v, alt, 1); body.push(format!("<p class=\"pd-var\">{v}</p>")); }
+                force = true;
+            }
+        }
+        if main.is_empty() { para.push_str(&span("pd-c", &t("No moves."))); }
+        if !res.is_empty() { para.push_str(&span("pd-end", res)); }
+        body.push(format!("<p class=\"pd-main\">{para}</p>"));
+        let body: Vec<String> = body.into_iter().filter(|b| b != "<p class=\"pd-main\"></p>").collect();
+        format!("<section class=\"pd-game\">{head}<div class=\"pd-moves\">{}</div></section>", body.join(""))
+    }
+}
+
+/// Several games, each on a new page
+pub fn games_doc(games: &[Game], o: Opts, piece_style: &str) -> String {
+    let parts: Vec<String> = games.iter().map(|g| {
+        let root = g.node(g.root);
+        let start_ply = (root.pos.fullmove.max(1) as usize - 1) * 2 + if root.pos.turn == Color::B { 1 } else { 0 };
+        Doc { g, o, start_ply, style: piece_style }.game()
+    }).collect();
+    format!("<div class=\"pd-doc\">{}</div>", parts.join(""))
+}
+
+/// The print styles that the HTML file needs
+pub const PRINT_CSS: &str = r#"@page { margin: 16mm 15mm; }
+:root { color-scheme: light !important; }
+html, body { height: auto !important; overflow: visible !important; zoom: 1 !important; }
+html, body, .pd-page { background: #fff !important; color: #111 !important; font: 10.5pt/1.5 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.pd-page { max-width: 760px; margin: 32px auto; padding: 0 20px; }
+.pd-game + .pd-game { break-before: page; }
+.pd-head { margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid #999; }
+.pd-players { font-size: 15pt; font-weight: 600; margin: 0 0 3px; line-height: 1.3; }
+.pd-elo { font-weight: 400; color: #555; font-size: 11pt; }
+.pd-dash { font-weight: 400; color: #555; }
+.pd-res { float: right; font-weight: 600; }
+.pd-meta { margin: 0; color: #444; font-size: 9.5pt; }
+.pd-moves p { margin: 0 0 7px; }
+.pd-main .pd-m { font-weight: 600; }
+.pd-var { margin-left: 18px !important; color: #222; font-size: 9.8pt; }
+.pd-sub { color: #333; }
+.pd-c { font-style: italic; color: #333; }
+.pd-quiz { font-weight: 400; text-decoration: underline; text-decoration-color: #999; text-underline-offset: 2px; }
+.pd-block { margin-bottom: 9px; }
+.pd-clk { font-size: 8pt; color: #666; font-weight: 400; }
+.pd-end { font-weight: 600; margin-left: 4px; }
+.pd-fig { display: block; margin: 8px 0 12px 18px; break-inside: avoid; }
+.pd-board svg { display: block; width: 216px; height: 216px; }
+.pd-fig figcaption { font-size: 8.5pt; color: #555; margin-top: 3px; }
+.pd-rep-group { break-inside: avoid; margin: 0 0 16px; padding-top: 4px; }
+.pd-rep-group h2 { font-size: 11.5pt; font-weight: 600; margin: 0 0 6px; }
+.pd-eco { color: #555; font-weight: 400; margin-right: 2px; }
+.pd-rep-lead { display: flex; gap: 18px; align-items: flex-start; }
+.pd-rep-lead .pd-fig { margin: 2px 0 0; flex: none; }
+.pd-rep-lines { flex: 1; min-width: 0; }
+.pd-rep-lines p { margin: 0 0 3px; }
+.pd-rep-trunk { font-weight: 600; margin-bottom: 6px !important; }
+.pd-rep-line { padding-left: 12px; }"#;
+
+/// The whole HTML file. With print = true the browser opens its print dialog when the page has loaded. This is the
+/// only script, and the page's own security policy allows no other; a saved file has no script at all.
+pub fn html_file(title: &str, doc: &str, lang: &str, print: bool) -> String {
+    let csp = if print { "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'" } else { "default-src 'none'; style-src 'unsafe-inline'; img-src data:" };
+    let script = if print { "<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 150); });</script>\n" } else { "" };
+    format!("<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"generator\" content=\"rsBase\">\n<title>{}</title>\n<style>\n{PRINT_CSS}\n</style>\n{script}</head>\n<body class=\"pd-page\">\n{doc}\n</body>\n</html>\n",
+        esc(lang), esc(title))
+}
+
+const MAX_REP_LINES: usize = 300;
+const MAX_GROUP_LINES: usize = 40;
+
+/// The repertoire of one side as a printable document. The lines are grouped by opening. Each group shows the moves
+/// that its lines share once, with a diagram of the position they lead to.
+pub fn repertoire_doc(tree: &Game, white: bool, date: &str, piece_style: &str) -> String {
+    let mut lines: Vec<Vec<NodeId>> = vec![];
+    fn walk(g: &Game, n: NodeId, path: &mut Vec<NodeId>, out: &mut Vec<Vec<NodeId>>) {
+        if out.len() >= MAX_REP_LINES { return; }
+        if g.node(n).children.is_empty() { if !path.is_empty() { out.push(path.clone()); } return; }
+        for &c in &g.node(n).children { path.push(c); walk(g, c, path, out); path.pop(); }
+    }
+    walk(tree, tree.root, &mut vec![], &mut lines);
+    // grouped by the name of the opening without its sub-variation
+    let mut groups: Vec<(String, Vec<String>, Vec<Vec<NodeId>>)> = vec![];
+    for path in &lines {
+        let op = crate::eco::classify_node(tree, *path.last().unwrap());
+        let key = op.as_ref().map(|o| o.name.split(", ").next().unwrap_or("").to_string()).unwrap_or_default();
+        let i = match groups.iter().position(|g| g.0 == key) { Some(i) => i, None => { groups.push((key.clone(), vec![], vec![])); groups.len() - 1 } };
+        if let Some(o) = op { if !groups[i].1.contains(&o.eco) { groups[i].1.push(o.eco); } }
+        groups[i].2.push(path.clone());
+    }
+    let eco_of = |e: &[String]| { let mut e = e.to_vec(); e.sort(); match e.len() { 0 => String::new(), 1 => e[0].clone(), n => format!("{}–{}", e[0], e[n - 1]) } };
+    groups.sort_by(|a, b| a.0.is_empty().cmp(&b.0.is_empty()).then(eco_of(&a.1).cmp(&eco_of(&b.1))).then(a.0.cmp(&b.0)));
+    let moves = |path: &[NodeId], from: usize, to: usize| -> String {
+        (from..to).map(|i| { let n = path[i]; let p = &tree.node(tree.node(n).parent.unwrap()).pos;
+            if p.turn == Color::W { format!("{}.{}", p.fullmove, tree.node(n).san) } else if i == from { format!("{}...{}", p.fullmove, tree.node(n).san) } else { tree.node(n).san.clone() } }).collect::<Vec<_>>().join(" ")
+    };
+    let mut sections = vec![];
+    for (name, ecos, paths) in &groups {
+        let mut common = 0;
+        while paths.iter().all(|p| p.len() > common && tree.node(p[common]).uci == tree.node(paths[0][common]).uci) { common += 1; }
+        let h2 = if name.is_empty() { esc(&t("Other lines")) } else { format!("{} {}", span("pd-eco", &eco_of(ecos)), esc(name)) };
+        let mut lead = String::new();
+        if common > 0 {
+            let at = paths[0][common - 1];
+            let nd = tree.node(at);
+            let p = &tree.node(nd.parent.unwrap()).pos;
+            let to_move = if nd.pos.turn == Color::W { t("White to move") } else { t("Black to move") };
+            let cap = format!("After {}{}{} · {to_move}", p.fullmove, if p.turn == Color::W { "." } else { "..." }, nd.san);
+            lead.push_str(&format!("<figure class=\"pd-fig\"><div class=\"pd-board\">{}</div><figcaption>{}</figcaption></figure>", diagram_svg(&nd.pos, nd.mv.map(|m| (m.from, m.to)), !white, piece_style), esc(&cap)));
+        }
+        let mut list = String::new();
+        if common > 0 { list.push_str(&format!("<p class=\"pd-rep-trunk\">{}</p>", esc(&moves(&paths[0], 0, common)))); }
+        for p in paths.iter().take(MAX_GROUP_LINES) { if p.len() > common { list.push_str(&format!("<p class=\"pd-rep-line\">{}</p>", esc(&moves(p, common, p.len())))); } }
+        if paths.len() > MAX_GROUP_LINES { list.push_str(&format!("<p class=\"pd-meta\">{}</p>", esc(&tv("{n} more lines are not printed.", &[("n", &(paths.len() - MAX_GROUP_LINES).to_string())])))); }
+        sections.push(format!("<section class=\"pd-rep-group\"><h2>{h2}</h2><div class=\"pd-rep-lead\">{lead}<div class=\"pd-rep-lines\">{list}</div></div></section>"));
+    }
+    let side = if white { "White" } else { "Black" };
+    let count = format!("{} {} · {} {}", lines.len(), if lines.len() == 1 { "line" } else { "lines" }, groups.len(), if groups.len() == 1 { "opening" } else { "openings" });
+    let meta = [count, date.to_string()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+    let body = if sections.is_empty() { format!("<p class=\"pd-c\">{}</p>", esc(&t("The repertoire is empty."))) } else { sections.join("") };
+    format!("<div class=\"pd-doc pd-rep\"><header class=\"pd-head\"><h1 class=\"pd-players\">{side} repertoire</h1><p class=\"pd-meta\">{}</p></header>{body}</div>", esc(&meta))
+}
+
+/// The file name for a game: "Carlsen - Nepomniachtchi, Dubai 2021"
+pub fn game_file_name(g: &Game) -> String {
+    let get = |k: &str| known(g.header(k)).unwrap_or_default();
+    let last = |n: String| n.split(',').next().unwrap_or("").trim().to_string();
+    let who = [last(get("White")), last(get("Black"))].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" - ");
+    let year: String = date_text(g.header("Date").unwrap_or("")).chars().take(4).collect();
+    let ev = [get("Event"), year].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+    let s = [who, ev].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+    let s: String = s.chars().filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')).collect();
+    if s.trim().is_empty() { "Game".into() } else { s.trim().to_string() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chess::pgn::parse_game;
+
+    #[test]
+    fn a_game_with_a_variation_and_a_diagram() {
+        let g = parse_game("[White \"Carlsen, M.\"]\n[Black \"<Nepo>\"]\n[Result \"1-0\"]\n[Date \"2021.12.??\"]\n\n1. e4 {best by test} e5 (1... c5 2. Nf3) 2. Nf3 $220 Nc6 1-0").unwrap();
+        let d = games_doc(&[g.clone()], Opts::default(), "classic");
+        assert!(d.contains("&lt;Nepo&gt;"));
+        assert!(d.contains("<p class=\"pd-var\">"));
+        assert!(d.contains("1...c5"));
+        assert!(d.contains("After 2.Nf3"));
+        assert!(d.contains("best by test"));
+        assert_eq!(d.matches("<figure").count(), 1);
+        let plain = games_doc(&[g.clone()], Opts { variations: false, comments: false, diagrams: false, ..Default::default() }, "classic");
+        assert!(!plain.contains("pd-var") && !plain.contains("best by test") && !plain.contains("<figure"));
+        assert_eq!(game_file_name(&g), "Carlsen - Nepo, 2021");
+        assert_eq!(date_text("2024.05.??"), "2024.05");
+        let f = html_file("x", &d, "en", false);
+        assert!(!f.contains("<script"));
+        assert!(html_file("x", &d, "en", true).contains("window.print"));
+    }
+}
+

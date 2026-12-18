@@ -1,0 +1,4928 @@
+// rsdb, the database core of rsBase. The app starts a second rsengine process and sends it "rsdb".
+//
+// Protocol, one line per message. Requests (app -> rsdb):
+//   <id> <command> <arg1> <arg2> ...    Every argument is percent-encoded (like encodeURIComponent) and has no spaces.
+// Replies (rsdb -> app), fields separated by tabs:
+//   <id>\t<type>\t<fields...>            lines belonging to a request
+//   <id>\tend\tok|err\t<info...>         last line of a request
+//   0\tprogress\t<what>\t<done>\t<total> unsolicited progress
+//   0\ttree\tready\t<positions>\t<ms>    the opening tree is ready (it is built in the background)
+// Commands:
+//   cachedir <folder>          where index caches go (see "index cache" below); without it none are written
+//   open <path>                index a PGN file and start building the tree in the background
+//   filter k=v ...             end ok <games in the list> <games with a medal in the database>. Keys:
+//                              q, res, white, black, any, exact, event, eventExact, elo, eloBoth, y1, y2, eco1, eco2,
+//                              tc (speeds: bullet,blitz,rapid,classical,correspondence,unknown), pos (FEN),
+//                              mat, pawns, pexact, pcs, rev, hold (material, pawn structure and piece placement, see Pattern),
+//                              medal, text, nag, man, sac, theme, tside (annotation and move searches, see MoveQuery),
+//                              beauty=<1-3> (games with at least this many beauty stars, see beauty_of)
+//   sort <column> <1|-1>       n, White, WhiteElo, Black, BlackElo, Result, ECO, Event, Time (base, then increment; games
+//                              without one last), Date (same day: the higher average Elo first), Interest (see interest_of)
+//   rows <start> <count>       rows of the filtered list; the last two fields are the time control ("90+30") and the speed
+//   game <game>                PGN text of a game (with a position filter, also the first ply that reaches it)
+//   tree <FEN>                 opening tree moves
+//   theory <label> <white> <black> <FEN> <uci...>   how long a game follows the opening tree, its first new move
+//                              (novelty), the database moves at that point and a sentence about it. If the game itself is
+//                              in the database (same players, same moves), it is not counted.
+//   players <order> <limit>    player index over the filtered list;  events <order> <limit>: tournament index
+//   event <name>               the games of one tournament (for the crosstable)
+//   report <player>            player dossier: results, openings (ECO) and first moves by colour; per year (games, score,
+//                              peak and last Elo, performance) and per tournament (score, average opponent, performance)
+//   style <player>             style report: how the player's games go against the whole database (decisive games,
+//                              short draws, sacrifices, attacks, endgames, length), a risk index and the player's wins
+//                              with beauty stars (see cmd_style)
+//   openrep <FEN>              opening report for a position (see "opening report" below)
+//   similar <FEN> ...          games with a similar position (see "similar positions" below)
+//   waittree <ms>              wait until the opening tree is ready
+//   dups count|remove          duplicate games (remove: drops them from the list; written to disk with "save")
+//   putchunk <text>  /  putend <game|-1>   add (-1) or replace a game; the text is sent in chunks
+//   opentext                   open the text sent with putchunk as an in-memory database (no file)
+//   dump                       every game as a row (%, tab, CR, LF percent-encoded), to save an in-memory database
+//   delete <game,...>          mark games as deleted (they leave the list, and "save" leaves them out of the file)
+//   undelete <game,...>        bring deleted games back (until the database is saved)
+//   append <path> <game,...>   copy games to the end of another PGN file
+//   filecount <path>           number of games in a PGN file, without opening it
+//   bookopen <path> | booknew  the opening book viewer: end ok <entries> <positions>. A ChessBase book (.ctg) is
+//                              converted in memory (book/ctg.hpp): progress 0\tprogress\tctg\t<positions>\t<entries in
+//                              the file>, rows "ctg\t<counter>\t<value>" (entries, reached, positions, moves, unreadable,
+//                              damaged, deepest, cut); booksave then writes it as a Polyglot book
+//   bookmoves <fen>            move <uci> <weight>, then end ok <entries> <positions>
+//   bookset <fen> <uci> <w>    sets a weight (0-65535; a new move is added), -1 takes the move out
+//   booksave <path>            writes the book as it is now
+//   medals <game> <name,...>   set the medals of a game (stored as a [Medals "..."] tag; empty = none)
+//   names [limit]              player names that are one player written in different ways (see names.hpp), over the whole
+//                              database. Rows "nm\t<group>\t<kind>\t<name>\t<games>\t<first year>\t<last year>", the
+//                              suggested spelling first in each group. kind is a bit mask: 1 same words, 2 shorter form,
+//                              4 typing error. end ok <groups>
+//   rename <to> <from>...      write the White and Black tags of every game played by one of the <from> names as <to>
+//                              (exact names; the changed games become overlays, written to disk with "save"); end ok <games>
+//   renameall                  the same for many players in one pass over the games. The groups were sent with putchunk as
+//                              lines "<to>\t<from>\t<from>..."; end ok <games>
+//   repscan <w|b> [limit]      repertoire scan. The repertoire of one colour was sent with putchunk as lines
+//                              "<FEN>\t<uci> <uci>..." (the moves prepared in that position; in the opponent's positions the
+//                              replies prepared for). Every game of the filtered list is followed from the start while it
+//                              stays in the repertoire. Rows, most games first:
+//                              "hole\t<kind>\t<FEN>\t<line uci...>\t<move uci>\t<games>\t<score2>\t<known>\t<move>:<games>,..."
+//                              kind 1: the opponent played <move>, which is not prepared; the last field lists the replies.
+//                              kind 2: the opponent's move was prepared but the repertoire has no answer; <move> is the
+//                              answer played most, and the last field lists the answers played.
+//                              score2 = 2 per win and 1 per draw of the repertoire side.
+//                              end ok <games> <entered> <average plies in the repertoire x10> <hole games> <line
+//                              ends> <own side left>
+//   save <path> [backup <n>]   write the whole database (may be the same file) and reopen it. The file is written
+//                              beside the database, flushed to the disk and then renamed over it (safefile.hpp), so
+//                              a crash leaves the old file or the new one. With "backup <n>" the file that is
+//                              replaced is first kept as a dated backup and only the newest n backups stay.
+//                              Unchanged stretches are copied in large blocks and the game list is kept.
+//                              end ok <games> <backup file name, empty without one> <1 when no game changed its
+//                              number, else 0>
+//   backups [path]             the backups of a database (default: the open one), newest first:
+//                              rows "bk\t<stamp>\t<bytes>\t<file name>"; end ok <count> <backup folder>
+//   restore <stamp>            put a backup of the open database back and reopen it. The present file becomes a
+//                              backup first, and changes that were not saved are dropped. end ok <games>
+//   recover apply|drop         see "change journal" below. end ok <commands carried out again> <games>
+// Changes that are not saved yet:
+//   0\tchanges\t<n>            unsolicited, after every command that changed games and after open, save, restore
+//                              and recover: the number of changes in memory that "save" would write
+//   export <path> [max]        write only the filtered games (at most max of them, in the order of the list)
+//   ping                       end ok rsdb 1
+// ChessBase import (cbimport.hpp). Independent of the open database:
+//   tdstate <database>         up to where the titled players' database goes (titled.hpp): rows "td\tmonth\t2026-11",
+//                              "td\tupdated\t<day>", "td\tgames\t<n>" and "tour\t<id>\t<last day>" for every
+//                              tournament an update took by itself; end ok <month>
+//   tdcount <database> <games>   note the number of games after some were deleted
+//   tdupdate <database> <list> <today>   add the games of downloaded PGN files to that database. <list> is a text
+//                              file, one source a line: "month\t2026-12\t<file>" or "tour\t<id>\t<last day>\t<file>".
+//                              Only games that pass the filter and are not in the database are appended.
+//                              Progress: 0\tprogress\ttdupdate\t<bytes done>\t<bytes>. Rows "td\t<counter>\t<value>"
+//                              (read, kept, untitled, noresult, variant, engine, online, unreadable, short, known,
+//                              total, newest); end ok <games added>
+//   cbimport <src> <dst> [code page] [update|new] [password]   write the ChessBase database <src> (.cbh, .2cbh, .cbv
+//                              or the password-protected .cbz, which needs the fifth argument) as the new
+//                              PGN file <dst>. The code page is auto, 1252, 1251 or 1250 and only matters for text
+//                              that is not UTF-8. With "update", <dst> is the PGN of an earlier import of the same
+//                              database and only the games that import did not write are added to it.
+//                              Progress: 0\tprogress\tcbimport\t<records done>\t<records>, and
+//                              0\tprogress\tcbunpack\t<bytes done>\t<bytes> while an archive is unpacked.
+//                              Rows "cb\t<counter>\t<value>" (format, encoding, update, records, games, known,
+//                              deleted, texts, damaged, unreadable, moves, variations, comments, symbols, shapes,
+//                              medals, evals, times, training, setups, chess960), "lost\t<what>\t<count>" for what
+//                              the PGN could not take and "example\t<what>\t<ChessBase game numbers>" with the
+//                              first games behind each "lost" row and behind damaged and unreadable; end ok <games>
+// Puzzle set (Training; see puzzles.hpp). Independent of the open database:
+//   pzimport <src> <dst> <max> turn the Lichess puzzle file (.csv, or .csv.zst with libzstd) into <dst> (.rspz);
+//                              progress: 0\tprogress\tpuzzles\t<bytes done>\t<bytes total>; end ok <kept> <good> <lines>
+//   pzmine <pgn> [nodes] [max] find puzzles in the first max games of a PGN file (pzmine.hpp); progress:
+//                              0\tprogress\tmine\t<games done>\t<max>; rows "puzzle\t<id>\t<FEN to solve>\t<moves, the
+//                              opponent's first>\t<rating>\t<themes>\t<white>\t<black>\t<event>\t<date>\t<move number>";
+//                              end ok <games> <puzzles>
+//   pzopen <path>              load a .rspz file; end ok <count> <lowest rating> <highest rating>
+//   pzinfo                     rows "theme\t<name>\t<count>" and "opening\t<name>\t<count>\t<family>" (the family is
+//                              empty for a family; its count includes its variations); end ok <count>
+//   pzpick <n> <lo> <hi> <themes,...|-> <seed> <cursor> [all] [pop:<min popularity>] [op:<opening>]
+//                              rows "item\t<id>\t<FEN>\t<moves>\t<rating>\t<themes>\t<popularity>\t<plays>\t<opening>
+//                              \t<Lichess game id>" (moves in UCI, the first one is the opponent's; the last two
+//                              fields may be empty); end ok <next cursor>.
+//                              "all": the puzzle must have every theme listed (default: any of them).
+//                              "op:": only puzzles from this opening; a family includes its variations.
+//                              Puzzles marked as seen (pzseen / pzmark) are left out.
+//   pzseen <path>              read the seen list (puzzle ids, one per line) and keep it as the file pzmark appends to;
+//                              end ok <ids matched> (a missing file is an empty list)
+//   pzmark <id>                mark a puzzle as seen (and append it to the pzseen file); end ok <seen count>
+//   pzglicko <rating> <rd> <vol> <puzzle rating> <puzzle rd> <score 1|0> [tau]
+//                              Glicko-2 update of the player's puzzle rating (glicko2.hpp); end ok <rating> <rd> <vol>
+//   pzclose                    free the puzzle set
+// Endgame practice (Syzygy tablebases):
+//   tbinit <folder>            load the tables; end ok <tables> <max pieces>
+//   tbprobe <FEN>              end ok <win|draw|loss> <best move> <dtz> <moves keeping the result, comma separated>
+//                              (from the side to move; DTZ ranking with the 50-move rule), or end ok none
+//   quit
+#include "db/rsdb.hpp"
+#include "db/safefile.hpp"
+#include "db/names.hpp"
+#include "db/cbimport.hpp"
+#include "db/titled.hpp"
+#include "db/timecontrol.hpp"
+#include "db/puzzles.hpp"
+#include "db/pzmine.hpp"
+#include "db/glicko2.hpp"
+#include "tb/syzygy.hpp"
+#include "book/polyglot.hpp"
+#include "book/ctg.hpp"
+
+#include "core/movegen.hpp"
+#include "core/pgn.hpp"
+#include "core/position.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cmath>
+#include <chrono>
+#include <deque>
+#include <cstdint>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <istream>
+#include <memory>
+#include <mutex>
+#include <ostream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <map>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace rs::db {
+
+namespace {
+
+namespace fs = std::filesystem;
+using Clock = std::chrono::steady_clock;
+
+// Paths from the app are UTF-8. On Windows they become wide characters, so folders with non-ASCII names work.
+fs::path upath(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+
+// The file that is written when a database is saved. A symbolic link stays one: the file behind it is replaced, and
+// its backups go beside that file.
+fs::path real_file(const std::string& s) {
+    const fs::path p = upath(s);
+    std::error_code ec;
+    if (!fs::is_symlink(p, ec)) return p;
+    const fs::path r = fs::canonical(p, ec);
+    return ec ? p : r;
+}
+
+// ------------------------------------------------------------------ text helpers
+
+bool valid_utf8(std::string_view s) {
+    size_t i = 0, n = s.size();
+    while (i < n) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        int len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
+        if (!len || i + len > n) return false;
+        for (int k = 1; k < len; ++k)
+            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) return false;
+        i += len;
+    }
+    return true;
+}
+
+// Text that is not valid UTF-8 is taken as Latin-1, which most old PGN files use, and converted.
+std::string to_utf8(std::string_view s) {
+    if (valid_utf8(s)) return std::string(s);
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (unsigned char c : s) {
+        if (c < 0x80) out += char(c);
+        else { out += char(0xC0 | (c >> 6)); out += char(0x80 | (c & 0x3F)); }
+    }
+    return out;
+}
+
+// Case folding for searches: ASCII and Latin capitals to lower case, Turkish I/İ/ı to i
+std::string fold(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80) { out += char(c >= 'A' && c <= 'Z' ? c + 32 : c); continue; }
+        if (i + 1 < s.size() && (c == 0xC3 || c == 0xC4 || c == 0xC5)) {
+            unsigned char d = static_cast<unsigned char>(s[i + 1]);
+            unsigned cp = ((c & 0x1Fu) << 6) | (d & 0x3Fu);
+            if (cp == 0x130 || cp == 0x131) { out += 'i'; ++i; continue; }                   // dotted/dotless i -> i
+            if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) cp += 0x20;                             // Latin-1 capitals
+            else if (cp == 0x178) cp = 0xFF;                                                    // Ÿ
+            // Latin Extended-A, where the capital is the even code
+            else if (((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14A && cp <= 0x177)) && !(cp & 1)) cp += 1;
+            // Ĺ Ł Ń Ź Ž, where the capital is the odd code
+            else if (((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E)) && (cp & 1)) cp += 1;
+            out += char(0xC0 | (cp >> 6)); out += char(0x80 | (cp & 0x3F));
+            ++i;
+            continue;
+        }
+        out += char(c);
+    }
+    return out;
+}
+
+std::string clean_field(std::string_view s) {
+    std::string out = to_utf8(s);
+    for (char& c : out) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    return out;
+}
+
+int hexval(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+// The reverse of pct_decode, for the change journal: everything but letters, digits and - _ . is written as %XX
+std::string pct_encode(std::string_view s) {
+    static const char hex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(s.size() + s.size() / 4);
+    for (unsigned char c : s) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == ',') out += char(c);
+        else { out += '%'; out += hex[c >> 4]; out += hex[c & 15]; }
+    }
+    return out;
+}
+
+std::string pct_decode(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size()) {
+            int a = hexval(s[i + 1]), b = hexval(s[i + 2]);
+            if (a >= 0 && b >= 0) { out += char(a * 16 + b); i += 2; continue; }
+        }
+        out += s[i];
+    }
+    return out;
+}
+
+int to_int(std::string_view s, int def = 0) {
+    if (s.empty()) return def;
+    bool neg = false;
+    size_t i = 0;
+    if (s[0] == '-') { neg = true; i = 1; }
+    long v = 0;
+    bool any = false;
+    for (; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) { v = v * 10 + (s[i] - '0'); any = true; if (v > 100000000) break; }
+    if (!any) return def;
+    return int(neg ? -v : v);
+}
+
+// ------------------------------------------------------------------ string pool
+
+struct Pool {
+    std::vector<std::string> str{""};
+    std::vector<std::string> folded{""};
+    std::unordered_map<std::string, uint32_t> ids{{"", 0}};
+    uint32_t id(const std::string& s) {
+        auto it = ids.find(s);
+        if (it != ids.end()) return it->second;
+        uint32_t k = uint32_t(str.size());
+        str.push_back(s);
+        folded.push_back(fold(s));
+        ids.emplace(s, k);
+        return k;
+    }
+};
+
+// ------------------------------------------------------------------ game record
+
+enum Res : uint8_t { R_NONE = 0, R_WHITE = 1, R_BLACK = 2, R_DRAW = 3 };
+
+struct Game {
+    uint64_t off = 0;        // start offset in the file
+    uint32_t len = 0;        // length in bytes
+    int32_t  overlay = -1;   // index into the overlays (the text of an added or replaced game), -1 if it is in the file
+    uint32_t n = 0;          // number in the list (from 1)
+    uint32_t white = 0, black = 0, event = 0, site = 0, eco = 0, date = 0, round = 0, fen = 0;
+    uint16_t welo = 0, belo = 0;
+    int16_t  year = 0;
+    uint8_t  result = R_NONE;
+    bool     deleted = false;
+    uint16_t medals = 0;     // bit i = MEDALS[i]
+    uint8_t  speed = 0;      // SPEED_* from the TimeControl tag (or the Event name), 0 = unknown
+    uint8_t  tc_inc = 0;     // increment in seconds per move
+    uint16_t tc_base = 0;    // seconds of the first period from the TimeControl tag, 0 = unknown
+};
+
+// What the protocol calls the speed classes of timecontrol.hpp
+constexpr const char* SPEEDS[] = {"unknown", "bullet", "blitz", "rapid", "classical", "correspondence"};
+
+// "blitz,rapid" -> bit mask over SPEED_*. Unknown names are ignored.
+uint8_t parse_speeds(std::string_view v) {
+    uint8_t bits = 0;
+    size_t i = 0;
+    while (i <= v.size()) {
+        size_t j = v.find(',', i);
+        if (j == std::string_view::npos) j = v.size();
+        std::string_view w = v.substr(i, j - i);
+        for (uint8_t k = 0; k <= SPEED_CORR; ++k) if (w == SPEEDS[k]) bits |= uint8_t(1u << k);
+        i = j + 1;
+    }
+    return bits;
+}
+
+// Medals classify a game. They are kept in the PGN as [Medals "tactics endgame"].
+constexpr const char* MEDALS[] = {"best", "novelty", "opening", "strategy", "tactics", "attack", "sacrifice",
+                                  "defence", "endgame", "blunder", "user"};
+constexpr int MEDAL_COUNT = int(sizeof(MEDALS) / sizeof(MEDALS[0]));
+
+int medal_index(std::string_view name) {
+    for (int i = 0; i < MEDAL_COUNT; ++i) if (name == MEDALS[i]) return i;
+    return -1;
+}
+// "tactics endgame" or "tactics,endgame" -> bit mask. Unknown names are ignored.
+uint16_t parse_medals(std::string_view v) {
+    uint16_t bits = 0;
+    size_t i = 0;
+    while (i < v.size()) {
+        while (i < v.size() && (v[i] == ' ' || v[i] == ',')) ++i;
+        size_t j = i;
+        while (j < v.size() && v[j] != ' ' && v[j] != ',') ++j;
+        if (j > i) { int k = medal_index(v.substr(i, j - i)); if (k >= 0) bits |= uint16_t(1u << k); }
+        i = j;
+    }
+    return bits;
+}
+// ChessBase writes a medal into the PGN as a comment command, [%mdl <value>], on the move it was set on. The value
+// is a set of bits. They count for a game that has no [Medals] tag; once the tag is there it alone decides, so a
+// medal taken off in rsBase stays off.
+uint16_t medals_in_comments(std::string_view text) {
+    uint16_t bits = 0;
+    for (size_t at = text.find("[%mdl"); at != std::string_view::npos; at = text.find("[%mdl", at + 5)) {
+        size_t i = at + 5;
+        while (i < text.size() && text[i] == ' ') ++i;
+        uint32_t v = 0;
+        size_t digits = 0;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9' && digits < 6) { v = v * 10 + uint32_t(text[i] - '0'); ++i; ++digits; }
+        if (!digits || i >= text.size() || text[i] != ']') continue;
+        for (int b = 0; b < 16; ++b) {
+            if (!(v & (1u << b))) continue;
+            const char* name = cb_medal_name(b);
+            const int k = name ? medal_index(name) : -1;
+            if (k >= 0) bits |= uint16_t(1u << k);
+        }
+    }
+    return bits;
+}
+std::string medal_names(uint16_t bits, char sep) {
+    std::string out;
+    for (int i = 0; i < MEDAL_COUNT; ++i)
+        if (bits & (1u << i)) { if (!out.empty()) out += sep; out += MEDALS[i]; }
+    return out;
+}
+
+const char* res_str(uint8_t r) {
+    switch (r) { case R_WHITE: return "1-0"; case R_BLACK: return "0-1"; case R_DRAW: return "1/2-1/2"; default: return "*"; }
+}
+uint8_t parse_res(std::string_view v) {
+    if (v == "1-0") return R_WHITE;
+    if (v == "0-1") return R_BLACK;
+    if (v == "1/2-1/2" || v == "½-½") return R_DRAW;
+    return R_NONE;
+}
+
+// Reads a tag line: [Key "Value"]
+bool parse_tag(std::string_view line, std::string& key, std::string& val) {
+    size_t i = line.find('[');
+    if (i == std::string_view::npos) return false;
+    ++i;
+    size_t k0 = i;
+    while (i < line.size() && (std::isalnum(static_cast<unsigned char>(line[i])) || line[i] == '_')) ++i;
+    if (i == k0) return false;
+    key.assign(line.substr(k0, i - k0));
+    size_t q = line.find('"', i);
+    if (q == std::string_view::npos) return false;
+    val.clear();
+    for (size_t j = q + 1; j < line.size(); ++j) {
+        char c = line[j];
+        if (c == '\\' && j + 1 < line.size()) { val += line[++j]; continue; }
+        if (c == '"') return true;
+        val += c;
+    }
+    return true;
+}
+
+bool is_tag_line(std::string_view line) {
+    size_t i = 0;
+    while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
+    return i + 1 < line.size() && line[i] == '[' && std::isalpha(static_cast<unsigned char>(line[i + 1]));
+}
+
+// ------------------------------------------------------------------ move text
+
+// SAN moves of the main line, skipping comments, variations, move numbers and NAGs. Stops at a null move.
+void mainline_sans(std::string_view text, std::vector<std::string>& out) {
+    out.clear();
+    size_t i = 0, n = text.size();
+    while (i < n) {
+        size_t e = text.find('\n', i);
+        if (e == std::string_view::npos) e = n;
+        std::string_view line = text.substr(i, e - i);
+        if (is_tag_line(line) || line.find_first_not_of(" \t\r") == std::string_view::npos) { i = e + 1; continue; }
+        break;
+    }
+    int depth = 0;
+    std::string tok;
+    auto flush = [&]() -> bool {
+        if (tok.empty()) return true;
+        std::string t;
+        t.swap(tok);
+        if (depth) return true;
+        size_t p = 0;
+        while (p < t.size() && std::isdigit(static_cast<unsigned char>(t[p]))) ++p;
+        if (p && p < t.size() && t[p] == '.') { while (p < t.size() && t[p] == '.') ++p; t = t.substr(p); }
+        else if (p == t.size()) return true;    // just a number
+        if (t.empty() || t[0] == '$') return true;
+        if (t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*") return false;
+        if (t == "--" || t == "Z0" || t == "0000") return false;
+        while (!t.empty() && (t.back() == '!' || t.back() == '?')) t.pop_back();
+        if (!t.empty()) out.push_back(t);
+        return true;
+    };
+    for (; i < n; ++i) {
+        char c = text[i];
+        if (c == '{') { if (!flush()) return; size_t e = text.find('}', i); if (e == std::string_view::npos) return; i = e; continue; }
+        if (c == ';') { if (!flush()) return; size_t e = text.find('\n', i); if (e == std::string_view::npos) return; i = e; continue; }
+        if (c == '(') { if (!flush()) return; ++depth; continue; }
+        if (c == ')') { if (!flush()) return; if (depth) --depth; continue; }
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { if (!flush()) return; continue; }
+        tok += c;
+    }
+    flush();
+}
+
+// Keeps the en passant square of a FEN only if a capture is possible, so that the key matches the app's FEN and
+// do_move
+bool set_normalized(Position& pos, const std::string& fen) {
+    if (!pos.set_fen(fen)) return false;
+    if (pos.ep_square() == SQ_NONE) return true;
+    MoveList ml;
+    MoveGen::generate_legal(pos, ml);
+    for (Move m : ml) if (m.type_of() == EN_PASSANT) return true;
+    std::istringstream ss(fen);
+    std::string parts[6];
+    for (auto& p : parts) ss >> p;
+    std::string f = parts[0] + ' ' + parts[1] + ' ' + parts[2] + " - " + (parts[4].empty() ? "0" : parts[4]) + ' ' + (parts[5].empty() ? "1" : parts[5]);
+    return pos.set_fen(f);
+}
+
+// ------------------------------------------------------------------ opening tree
+
+// One move of a tree position: how often it was played and how those games ended. 20 bytes.
+struct TreeMove {
+    uint16_t move;
+    uint16_t elo;            // average rating of the players who chose the move (0: none known)
+    uint32_t n, w, d, b;     // games, white wins, draws, black wins; n also counts games without a result
+};
+
+// The opening tree as flat sorted tables. Positions are split into shards by key. In each shard the keys are sorted,
+// and the moves of position i are moves[first[i] .. first[i + 1]). This takes about 12 bytes per position plus 20 per
+// move, where an unordered_map with linked records took about 90 per position.
+struct Tree {
+    struct Shard {
+        std::vector<uint64_t> keys;
+        std::vector<uint32_t> first;   // keys.size() + 1 entries
+        std::vector<TreeMove> moves;
+    };
+    std::vector<Shard> shards;
+
+    static unsigned shard_of(uint64_t key, size_t count) { return unsigned((key >> 40) % count); }
+    // the moves of a position; an empty range when the tree does not know it
+    std::pair<const TreeMove*, const TreeMove*> find(uint64_t key) const {
+        if (shards.empty()) return {nullptr, nullptr};
+        const Shard& s = shards[shard_of(key, shards.size())];
+        auto it = std::lower_bound(s.keys.begin(), s.keys.end(), key);
+        if (it == s.keys.end() || *it != key) return {nullptr, nullptr};
+        const size_t i = size_t(it - s.keys.begin());
+        return {s.moves.data() + s.first[i], s.moves.data() + s.first[i + 1]};
+    }
+    size_t positions() const { size_t n = 0; for (const auto& s : shards) n += s.keys.size(); return n; }
+};
+
+// Moves in fixed chunks of 4 M. The cache grows chunk by chunk while the games are read, because growing one big
+// array would double its memory during the copy.
+class ChunkedMoves {
+public:
+    static constexpr size_t SHIFT = 22, CHUNK = size_t(1) << SHIFT, MASK = CHUNK - 1;
+    uint16_t operator[](size_t i) const { return chunks_[i >> SHIFT][i & MASK]; }
+    size_t size() const { return size_; }
+    void append(const uint16_t* p, size_t n) {
+        while (n) {
+            if ((size_ & MASK) == 0 && (size_ >> SHIFT) == chunks_.size()) { chunks_.emplace_back(); chunks_.back().reserve(CHUNK); }
+            auto& c = chunks_[size_ >> SHIFT];
+            const size_t k = std::min(n, CHUNK - (size_ & MASK));
+            c.insert(c.end(), p, p + k);
+            p += k; n -= k; size_ += k;
+        }
+    }
+private:
+    std::vector<std::vector<uint16_t>> chunks_;
+    size_t size_ = 0;
+};
+
+// The main line of every game as 16-bit moves, built once in the background together with the opening tree. Searches
+// for positions, material and pawn structures can then replay games with do_move, without reading the file or parsing
+// SAN. It is dropped with the tree whenever the games change.
+struct MoveCache {
+    std::vector<uint32_t> off;      // games + 1 offsets into mv
+    ChunkedMoves mv;
+    std::vector<uint8_t> partial;   // 1: the main line contains an unreadable move, and only the part before it is cached
+};
+constexpr size_t MOVE_CACHE_MAX = size_t(256) << 20;
+void save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
+                      // MOVE_CACHE_MAX: 256 M moves (512 MB). Searches in bigger databases read the file instead.
+                      const std::vector<std::string>& pool, const MoveCache& mc);
+
+unsigned worker_count() {
+    unsigned hc = std::thread::hardware_concurrency();
+    if (!hc) hc = 2;
+    return std::max(1u, std::min(16u, hc > 2 ? hc - 1 : hc));
+}
+
+// ------------------------------------------------------------------ material / pawn structure search
+//
+// Search over every position of the main line, including the start position, with these filter keys:
+//   mat=<wQ>,<wR>,<wB>,<wN>,<wP>,<bQ>,<bR>,<bB>,<bN>,<bP>   each field "lo-hi", "n" or empty (any number)
+//   pawns=<8 ranks from the 8th, '/' between>   P = white pawn here, p = black pawn here, X = no white pawn here,
+//                                               x = no black pawn here, o = no pawn at all here,
+//                                               digits = that many squares where anything goes (like a FEN)
+//   pexact=1   no pawns other than the ones given (the exact pawn structure)
+//   pcs=<8 ranks from the 8th, '/' between>     piece placement: K Q R B N P = that white piece on this square,
+//                                               k q r b n p = that black piece, o = an empty square,
+//                                               digits = that many squares where anything goes. Pawns given here
+//                                               count as required pawns of the pawn structure (pexact applies).
+//   rev=1      also find the pattern with colours reversed (white <-> black, board mirrored top to bottom)
+//   hold=<n>   the pattern must hold for n plies in a row (1..60; default 1)
+// With pos=<FEN> the exact position is searched instead, and hold does not apply.
+// The ply stored for a game is the first ply of the first run that matches, so the game opens at that position.
+
+struct Pattern {
+    bool use_key = false;
+    uint64_t key = 0;
+    bool use_mat = false;
+    uint8_t lo[2][5] = {}, hi[2][5] = {};   // [color][Q R B N P]
+    bool use_pawns = false;
+    Bitboard req[2] = {0, 0}, none[2] = {0, 0};   // required pawns / squares without a pawn of that colour
+    bool use_pcs = false;
+    Bitboard preq[2][7] = {};   // required pieces [color][piece type] (pawns go to req)
+    Bitboard empty = 0;         // squares that must be empty
+    bool exact = false, rev = false;
+    int hold = 1;
+    std::string id;   // canonical text of the pattern (cache key)
+    std::string fen;  // the searched position (pos=), which lets the cached search stop early
+
+    bool active() const { return use_key || use_mat || use_pawns || use_pcs; }
+
+    bool side_match(const Position& p, bool swapped) const {
+        static constexpr PieceType order[5] = {QUEEN, ROOK, BISHOP, KNIGHT, PAWN};
+        if (use_mat) {
+            for (int c = 0; c < 2; ++c)
+                for (int k = 0; k < 5; ++k) {
+                    // swapped: the white ranges are checked against Black's pieces and vice versa
+                    int n = Bitboards::popcount(p.pieces(Color(swapped ? 1 - c : c), order[k]));
+                    if (n < lo[c][k] || n > hi[c][k]) return false;
+                }
+        }
+        if (use_pawns) {
+            Bitboard wp = p.pieces(WHITE, PAWN), bp = p.pieces(BLACK, PAWN);
+            Bitboard rw = req[WHITE], rb = req[BLACK], nw = none[WHITE], nb = none[BLACK];
+            if (swapped) { rw = flip_bb(req[BLACK]); rb = flip_bb(req[WHITE]); nw = flip_bb(none[BLACK]); nb = flip_bb(none[WHITE]); }
+            if ((wp & rw) != rw || (bp & rb) != rb) return false;
+            if ((wp & nw) || (bp & nb)) return false;
+            if (exact && (wp != rw || bp != rb)) return false;
+        }
+        if (use_pcs) {
+            if (p.pieces() & (swapped ? flip_bb(empty) : empty)) return false;
+            for (int c = 0; c < 2; ++c)
+                for (int t = KNIGHT; t <= KING; ++t) {
+                    // swapped: Black's pieces are checked against White's required ones, mirrored, and vice versa
+                    const Bitboard r = swapped ? flip_bb(preq[1 - c][t]) : preq[c][t];
+                    if (r && (p.pieces(Color(c), PieceType(t)) & r) != r) return false;
+                }
+        }
+        return true;
+    }
+    bool match(const Position& p) const {
+        if (use_key && p.key() != key) return false;
+        if (!use_mat && !use_pawns && !use_pcs) return true;
+        return side_match(p, false) || (rev && side_match(p, true));
+    }
+    static Bitboard flip_bb(Bitboard b) {   // mirror top to bottom (a1 <-> a8)
+        Bitboard r = 0;
+        for (int rank = 0; rank < 8; ++rank) r |= ((b >> (8 * rank)) & 0xFFULL) << (8 * (7 - rank));
+        return r;
+    }
+};
+
+bool parse_range(std::string_view f, uint8_t& lo, uint8_t& hi) {
+    lo = 0; hi = 15;
+    if (f.empty()) return true;
+    auto num = [](std::string_view x, uint8_t& v) {
+        if (x.empty() || x.size() > 2) return false;
+        int n = 0;
+        for (char c : x) { if (c < '0' || c > '9') return false; n = n * 10 + (c - '0'); }
+        if (n > 15) return false;
+        v = uint8_t(n);
+        return true;
+    };
+    size_t dash = f.find('-');
+    if (dash == std::string_view::npos) { if (!num(f, lo)) return false; hi = lo; return true; }
+    if (!num(f.substr(0, dash), lo) || !num(f.substr(dash + 1), hi)) return false;
+    return lo <= hi;
+}
+
+// Builds the pattern from the filter values. Returns false with a message for malformed input.
+bool parse_pattern(const std::unordered_map<std::string, std::string>& flt, Pattern& pat, std::string& err) {
+    auto get = [&](const char* k) -> std::string { auto it = flt.find(k); return it == flt.end() ? std::string() : it->second; };
+    pat = Pattern{};
+    const std::string fen = get("pos"), mat = get("mat"), pawns = get("pawns"), pcs = get("pcs");
+    if (!fen.empty()) {
+        Position target;
+        if (!set_normalized(target, fen)) { err = "Invalid FEN"; return false; }
+        pat.use_key = true;
+        pat.key = target.key();
+        pat.fen = target.to_fen();
+    }
+    if (!mat.empty()) {
+        std::vector<std::string_view> fields;
+        std::string_view rest = mat;
+        while (true) {
+            size_t c = rest.find(',');
+            fields.push_back(rest.substr(0, c));
+            if (c == std::string_view::npos) break;
+            rest.remove_prefix(c + 1);
+        }
+        if (fields.size() != 10) { err = "Invalid material pattern"; return false; }
+        for (int i = 0; i < 10; ++i)
+            if (!parse_range(fields[i], pat.lo[i / 5][i % 5], pat.hi[i / 5][i % 5])) { err = "Invalid material pattern"; return false; }
+        for (int i = 0; i < 10; ++i) if (pat.lo[i / 5][i % 5] != 0 || pat.hi[i / 5][i % 5] != 15) pat.use_mat = true;
+    }
+    if (!pawns.empty()) {
+        int rank = 7, file = 0;
+        for (char c : pawns) {
+            if (c == '/') {
+                if (file != 8 || rank == 0) { err = "Invalid pawn structure"; return false; }
+                --rank; file = 0;
+                continue;
+            }
+            if (c >= '1' && c <= '8') { file += c - '0'; if (file > 8) { err = "Invalid pawn structure"; return false; } continue; }
+            if (file >= 8) { err = "Invalid pawn structure"; return false; }
+            Bitboard sq = 1ULL << (rank * 8 + file);
+            if ((c == 'P' || c == 'p') && (rank == 0 || rank == 7)) { err = "A pawn cannot stand on the first or last rank"; return false; }
+            if (c == 'P') pat.req[WHITE] |= sq;
+            else if (c == 'p') pat.req[BLACK] |= sq;
+            else if (c == 'X') pat.none[WHITE] |= sq;
+            else if (c == 'x') pat.none[BLACK] |= sq;
+            else if (c == 'o') { pat.none[WHITE] |= sq; pat.none[BLACK] |= sq; }
+            else { err = "Invalid pawn structure"; return false; }
+            ++file;
+        }
+        if (rank != 0 || file != 8) { err = "Invalid pawn structure"; return false; }
+        pat.exact = get("pexact") == "1";
+        pat.use_pawns = pat.req[WHITE] || pat.req[BLACK] || pat.none[WHITE] || pat.none[BLACK] || pat.exact;
+    }
+    if (!pcs.empty()) {
+        int rank = 7, file = 0;
+        Bitboard seen = pat.req[WHITE] | pat.req[BLACK];   // squares that already have a pawn from the pawn structure
+        for (char c : pcs) {
+            if (c == '/') {
+                if (file != 8 || rank == 0) { err = "Invalid piece placement"; return false; }
+                --rank; file = 0;
+                continue;
+            }
+            if (c >= '1' && c <= '8') { file += c - '0'; if (file > 8) { err = "Invalid piece placement"; return false; } continue; }
+            if (file >= 8) { err = "Invalid piece placement"; return false; }
+            const Bitboard sq = 1ULL << (rank * 8 + file);
+            ++file;
+            if (c == 'o') { pat.empty |= sq; continue; }
+            static constexpr const char* kinds = "PNBRQK";
+            const char u = (c >= 'a' && c <= 'z') ? char(c - 32) : c;
+            const char* k = u ? std::strchr(kinds, u) : nullptr;
+            if (!k) { err = "Invalid piece placement: use K Q R B N P (lower case for Black), o or digits"; return false; }
+            const Color col = (c >= 'a' && c <= 'z') ? BLACK : WHITE;
+            const PieceType t = PieceType(PAWN + int(k - kinds));
+            if ((seen & sq) && !(t == PAWN && (pat.req[col] & sq))) { err = "The piece placement contradicts the pawn structure"; return false; }
+            if (t == PAWN) {
+                if (rank == 0 || rank == 7) { err = "A pawn cannot stand on the first or last rank"; return false; }
+                if (pat.none[col] & sq) { err = "The piece placement contradicts the pawn structure"; return false; }
+                pat.req[col] |= sq;
+                pat.use_pawns = true;
+            } else {
+                pat.preq[col][t] |= sq;
+            }
+            seen |= sq;
+        }
+        if (rank != 0 || file != 8) { err = "Invalid piece placement"; return false; }
+        if (pat.empty & (pat.req[WHITE] | pat.req[BLACK])) { err = "The piece placement contradicts the pawn structure"; return false; }
+        for (int c = 0; c < 2; ++c) {
+            if (Bitboards::popcount(pat.preq[c][KING]) > 1) { err = "A side has only one king"; return false; }
+            for (int t = KNIGHT; t <= KING; ++t) if (pat.preq[c][t]) pat.use_pcs = true;
+        }
+        if (pat.empty) pat.use_pcs = true;
+    }
+    pat.rev = get("rev") == "1";
+    pat.hold = pat.use_key ? 1 : std::clamp(to_int(get("hold"), 1), 1, 60);
+    if (pat.active())
+        pat.id = fen + '|' + mat + '|' + pawns + '|' + get("pexact") + '|' + get("rev") + '|' + std::to_string(pat.hold) + '|' + pcs;
+    return true;
+}
+
+// ------------------------------------------------------------------ annotation and move searches
+//
+//   text=<words>     every word occurs in the comments of the game, main line and variations. Commands such as
+//                    [%clk ...] are not text. Letters are folded as in the quick search.
+//   nag=<n,n,...>    the game has one of these annotations: move symbols $1 ! $2 ? $3 !! $4 ?? $5 !? $6 ?!, and the
+//                    evaluation symbols $10 = $13 ∞ $14 ⩲ $15 ⩱ $16 ± $17 ∓ $18 +- $19 -+ (written as $n, as a suffix
+//                    on the move, or as a separate sign)
+//   man=<piece><sq>-<sq>[-<sq>...]   a manoeuvre: one piece visits these squares in the main line, move by move, with
+//                    other moves allowed in between. Upper-case piece = White, lower-case = Black: Nd2-f1-g3,
+//                    nb8-d7-f8. P / p for pawns.
+//   sac=<n>          a sacrifice in the main line. A side gives up at least n pawns' worth of material (2 the exchange,
+//                    3 a piece, 5 a rook; P 1, N/B 3, R 5, Q 9), the opponent takes it at once, the side is still down by
+//                    that much 2 to 4 moves later, and it does not lose the game. This is a rule of thumb without an
+//                    engine, so an exchange lost by oversight in a drawn game counts too.
+// All given parts must hold. The stored ply, at which the game opens, is where the manoeuvre starts or the sacrifice
+// is played, otherwise where the first comment or annotation was found.
+
+// Strategic themes (filter keys "theme=<name>" and "tside=w|b"), found in the main line without an engine:
+//   kingside   an attack on a king on the f-h files: the attacker has its queen and at least 3 pieces hitting the
+//              king's zone, or 2 pieces and 2 pawns advanced on the f-h files, for 4 positions in a row
+//   minority   the minority attack: 2 pawns against 3 on the a-c files, where the side with 2 has its b-pawn on its
+//              5th rank and the other side still has a c-pawn
+//   space      a space advantage: pawns on the side's 5th or 6th rank on at least 2 of the c-f files while the
+//              other side has none there, for 10 positions in a row
+//   oppcastle  kings on opposite wings (one on the a-c files, the other on g-h, both on their first two ranks)
+//              for 4 positions in a row
+// All of them count only in the middlegame: from ply 12 on, while both sides have at least 14 points of pieces
+// (Q 9, R 5, B/N 3).
+constexpr const char* THEME_NAMES[] = {"kingside", "minority", "space", "oppcastle"};
+constexpr int THEME_COUNT = int(sizeof(THEME_NAMES) / sizeof(THEME_NAMES[0]));
+
+// ---- sacrifices and beauty stars ----
+//
+// Finds sacrifices without an engine, from the material balance (White minus Black, one value per position of the
+// main line; Q 9, R 5, B/N 3, P 1). The side to move gives up at least `min_size` points, the opponent takes at once,
+// and the side is still down by at least that much 2 to 4 moves later. If the game ends sooner, it counts only when
+// the side won (a mating attack). A side that lost the game never sacrificed. The size is the smallest deficit in
+// that window, so a piece that is partly given back does not count as a full piece.
+struct Sac { int ply; int size; };
+
+void find_sacrifices(const std::vector<int>& bal, bool start_white, int side, uint8_t result, int min_size,
+                     std::vector<Sac>& out, bool first_only = false) {
+    out.clear();
+    const int last = int(bal.size()) - 1;
+    for (int i = 0; i + 2 <= last; ++i) {
+        const int sgn = (i % 2 == 0) == start_white ? 1 : -1;   // sign for the side to move at position i
+        const bool white = sgn > 0;
+        if (side >= 0 && side != (white ? int(WHITE) : int(BLACK))) continue;
+        if (result == (white ? R_BLACK : R_WHITE)) continue;     // this side lost the game
+        const int b0 = sgn * bal[size_t(i)];
+        if (sgn * bal[size_t(i + 2)] > b0 - min_size) continue; // the opponent did not take it at once
+        int lo = i + 4, hi = std::min(i + 8, last);
+        if (lo > last) {                                         // the game ended soon after, as in a mating attack
+            if (result != (white ? R_WHITE : R_BLACK)) continue;
+            lo = i + 2; hi = last;
+        }
+        int worst = -1000;   // the smallest deficit in the window, relative to b0
+        bool held = true;
+        for (int j = lo; j <= hi && held; ++j) {
+            const int d = sgn * bal[size_t(j)] - b0;
+            held = d <= -min_size;
+            worst = std::max(worst, d);
+        }
+        if (!held) continue;
+        out.push_back({i, -worst});
+        if (first_only) return;
+        ++i;   // the opponent's next move belongs to this sacrifice and is not one of its own
+    }
+}
+
+// Beauty points of a decisive game: for each sacrifice by the winner 2 (exchange), 3 (piece), 4 (rook) or 6 (queen or
+// more), plus 3 for checkmate on the board, 2 for a win within 25 moves (1 within 30), and 2 when the winner was
+// rated at least 100 below the loser. A game without a sacrifice by the winner gets nothing. 6 points give ★, 9 ★★,
+// 12 ★★★.
+constexpr int BEAUTY_STARS[3] = {6, 9, 12};
+struct Beauty { int points = 0, stars = 0, first_sac = -1, sacs = 0; };
+
+Beauty beauty_of(const std::vector<int>& bal, bool start_white, uint8_t result, bool mate, int plies,
+                 uint16_t welo, uint16_t belo) {
+    Beauty b;
+    if (result != R_WHITE && result != R_BLACK) return b;
+    const int winner = result == R_WHITE ? int(WHITE) : int(BLACK);
+    std::vector<Sac> sacs;
+    find_sacrifices(bal, start_white, winner, result, 2, sacs);
+    if (sacs.empty()) return b;
+    b.sacs = int(sacs.size());
+    b.first_sac = sacs[0].ply;
+    for (const Sac& s : sacs) b.points += s.size >= 9 ? 6 : s.size >= 5 ? 4 : s.size >= 3 ? 3 : 2;
+    if (mate) b.points += 3;
+    if (plies <= 50) b.points += 2;
+    else if (plies <= 60) b.points += 1;
+    const uint16_t we = winner == int(WHITE) ? welo : belo, them = winner == int(WHITE) ? belo : welo;
+    if (we && them && we + 100 <= them) b.points += 2;
+    for (int k = 0; k < 3; ++k) if (b.points >= BEAUTY_STARS[k]) b.stars = k + 1;
+    return b;
+}
+
+// How much there is to see in a game, 0-100, for sorting a list: the beauty points, the lead changing hands, strong
+// players, a win by the lower rated side, and a reasonable length. It is a rule of thumb without an engine; it finds
+// lively games and does not say who played well. Short draws get 0.
+int interest_of(const std::vector<int>& bal, const Beauty& b, uint8_t result, int plies, uint16_t welo, uint16_t belo) {
+    const bool won = result == R_WHITE || result == R_BLACK;
+    if (plies < 16 || (!won && plies < 50)) return 0;
+    int v = std::min(40, 5 * b.points);
+    // a side leads when it is at least two pawns up in four positions in a row; a later lead of the other side is a
+    // change
+    int lead = 0, changes = 0;
+    for (size_t i = 3; i < bal.size(); ++i) {
+        int low = bal[i], high = bal[i];
+        for (size_t j = i - 3; j < i; ++j) { low = std::min(low, bal[j]); high = std::max(high, bal[j]); }
+        const int now = low >= 2 ? 1 : high <= -2 ? -1 : 0;
+        if (now && lead && now != lead) ++changes;
+        if (now) lead = now;
+    }
+    v += std::min(16, 8 * changes);
+    if (won) v += 8;
+    if (welo && belo) {
+        v += std::clamp(((welo + belo) / 2 - 2300) / 25, 0, 20);
+        const int diff = result == R_WHITE ? belo - welo : result == R_BLACK ? welo - belo : 0;
+        if (diff >= 100) v += diff >= 200 ? 10 : 6;
+    }
+    if (plies >= 50 && plies <= 140) v += 6;
+    return std::min(v, 100);
+}
+
+bool is_mate(const Position& p) {
+    if (!p.in_check()) return false;
+    MoveList ml;
+    MoveGen::generate_legal(p, ml);
+    return ml.empty();
+}
+
+struct MoveQuery {
+    std::vector<std::string> words;          // folded search words
+    std::vector<int> nags;
+    bool use_man = false;
+    Color man_color = WHITE;
+    PieceType man_piece = NO_PIECE_TYPE;
+    std::vector<Square> man_sq;
+    int sac = 0;
+    int theme = 0;                  // strategic theme (THEME_NAMES index + 1), 0: none
+    int theme_side = -1;            // the side that carries the theme out (WHITE / BLACK), -1: either
+    int beauty = 0;                 // at least this many beauty stars (1-3), 0: any game
+    std::string id;
+
+    bool use_text() const { return !words.empty() || !nags.empty(); }
+    bool interest = false;          // score every game instead of searching (see interest_of)
+    bool use_moves() const { return interest || use_man || sac > 0 || theme > 0 || beauty > 0; }
+    bool active() const { return use_text() || use_moves(); }
+};
+
+// Annotation signs written as text, and their NAG numbers
+int glyph_nag(std::string_view t) {
+    static const std::pair<const char*, int> G[] = {
+        {"!", 1}, {"?", 2}, {"!!", 3}, {"??", 4}, {"!?", 5}, {"?!", 6}, {"=", 10}, {"\xE2\x88\x9E", 13},
+        {"+=", 14}, {"+/=", 14}, {"\xE2\xA9\xB2", 14}, {"=+", 15}, {"=/+", 15}, {"\xE2\xA9\xB1", 15},
+        {"+/-", 16}, {"\xC2\xB1", 16}, {"-/+", 17}, {"\xE2\x88\x93", 17}, {"+-", 18}, {"-+", 19}};
+    for (const auto& [g, n] : G) if (t == g) return n;
+    return 0;
+}
+
+bool parse_square(std::string_view s, Square& sq) {
+    if (s.size() != 2 || s[0] < 'a' || s[0] > 'h' || s[1] < '1' || s[1] > '8') return false;
+    sq = make_square(File(s[0] - 'a'), Rank(s[1] - '1'));
+    return true;
+}
+
+bool parse_move_query(const std::unordered_map<std::string, std::string>& flt, MoveQuery& q, std::string& err) {
+    auto get = [&](const char* k) -> std::string { auto it = flt.find(k); return it == flt.end() ? std::string() : it->second; };
+    q = MoveQuery{};
+    const std::string text = get("text"), nag = get("nag"), man = get("man"), sac = get("sac");
+    {
+        std::istringstream ss(fold(text));
+        std::string w;
+        while (ss >> w) if (std::find(q.words.begin(), q.words.end(), w) == q.words.end()) q.words.push_back(w);
+    }
+    if (!nag.empty()) {
+        std::string_view rest = nag;
+        while (!rest.empty()) {
+            size_t c = rest.find(',');
+            std::string_view f = rest.substr(0, c);
+            if (!f.empty() && f[0] == '$') f.remove_prefix(1);
+            int n = to_int(f, -1);
+            if (n <= 0 || n > 255) n = glyph_nag(f);
+            if (n <= 0) { err = "Invalid annotation symbol"; return false; }
+            q.nags.push_back(n);
+            if (c == std::string_view::npos) break;
+            rest.remove_prefix(c + 1);
+        }
+    }
+    if (!man.empty()) {
+        static const std::string letters = "PNBRQK";
+        const char pc = man[0];
+        const size_t k = letters.find(char(std::toupper(static_cast<unsigned char>(pc))));
+        if (k == std::string::npos) { err = "A manoeuvre starts with a piece letter (K Q R B N P; lower case for Black)"; return false; }
+        q.man_piece = PieceType(PAWN + int(k));
+        q.man_color = std::isupper(static_cast<unsigned char>(pc)) ? WHITE : BLACK;
+        std::string_view rest = std::string_view(man).substr(1);
+        while (!rest.empty()) {
+            size_t c = rest.find('-');
+            Square sq;
+            if (!parse_square(rest.substr(0, c), sq)) { err = "Invalid manoeuvre: squares like d2-f1-g3"; return false; }
+            q.man_sq.push_back(sq);
+            if (c == std::string_view::npos) break;
+            rest.remove_prefix(c + 1);
+        }
+        if (q.man_sq.size() < 2 || q.man_sq.size() > 12) { err = "A manoeuvre needs 2 to 12 squares"; return false; }
+        for (size_t i = 1; i < q.man_sq.size(); ++i)
+            if (q.man_sq[i] == q.man_sq[i - 1]) { err = "Invalid manoeuvre: a square repeats"; return false; }
+        q.use_man = true;
+    }
+    if (!sac.empty()) {
+        q.sac = to_int(sac, 0);
+        if (q.sac < 1 || q.sac > 20) { err = "Invalid sacrifice size"; return false; }
+    }
+    if (const std::string th = get("theme"); !th.empty()) {
+        for (int i = 0; i < THEME_COUNT; ++i) if (th == THEME_NAMES[i]) q.theme = i + 1;
+        if (!q.theme) { err = "Unknown theme"; return false; }
+        const std::string sd = get("tside");
+        q.theme_side = sd == "w" ? int(WHITE) : sd == "b" ? int(BLACK) : -1;
+    }
+    if (const std::string bt = get("beauty"); !bt.empty()) {
+        q.beauty = to_int(bt, 0);
+        if (q.beauty < 1 || q.beauty > 3) { err = "Invalid beauty mark (1 to 3 stars)"; return false; }
+    }
+    std::string nags_txt;
+    for (int n : q.nags) nags_txt += std::to_string(n) + ',';
+    if (q.active()) {
+        std::string w;
+        for (const auto& x : q.words) w += x + ' ';
+        q.id = w + '|' + nags_txt + '|' + man + '|' + std::to_string(q.sac) + '|' + std::to_string(q.theme) + '|' + std::to_string(q.theme_side) + '|' + std::to_string(q.beauty);
+    }
+    return true;
+}
+
+// Searches the comments and annotations of a game's text. Returns the ply of the first hit (for a variation, the
+// position it branches from), or -1 when the game does not have everything asked for.
+int scan_annotations(std::string_view text, const MoveQuery& q) {
+    size_t i = 0, n = text.size();
+    while (i < n) {
+        size_t e = text.find('\n', i);
+        if (e == std::string_view::npos) e = n;
+        std::string_view line = text.substr(i, e - i);
+        if (is_tag_line(line) || line.find_first_not_of(" \t\r") == std::string_view::npos) { i = e + 1; continue; }
+        break;
+    }
+    std::vector<int> word_ply(q.words.size(), -1);
+    int nag_ply = q.nags.empty() ? 0 : -1;
+    int depth = 0, ply = 0;
+    auto here = [&]() { return depth ? std::max(0, ply - 1) : ply; };
+    auto note_nag = [&](int v) {
+        if (nag_ply < 0 && v > 0 && std::find(q.nags.begin(), q.nags.end(), v) != q.nags.end()) nag_ply = here();
+    };
+    auto comment = [&](std::string_view c) {
+        if (q.words.empty()) return;
+        std::string t;   // the comment without [%...] commands
+        for (size_t k = 0; k < c.size(); ++k) {
+            if (c[k] == '[' && k + 1 < c.size() && c[k + 1] == '%') { size_t e = c.find(']', k); if (e == std::string_view::npos) break; k = e; t += ' '; continue; }
+            t += c[k];
+        }
+        const std::string f = fold(t);
+        for (size_t w = 0; w < q.words.size(); ++w)
+            if (word_ply[w] < 0 && f.find(q.words[w]) != std::string::npos) word_ply[w] = here();
+    };
+    std::string tok;
+    auto flush = [&]() -> bool {
+        if (tok.empty()) return true;
+        std::string t;
+        t.swap(tok);
+        if (t[0] == '$') { note_nag(to_int(std::string_view(t).substr(1), 0)); return true; }
+        if (int g = glyph_nag(t)) { note_nag(g); return true; }
+        size_t p = 0;
+        while (p < t.size() && std::isdigit(static_cast<unsigned char>(t[p]))) ++p;
+        if (p && p < t.size() && t[p] == '.') { while (p < t.size() && t[p] == '.') ++p; t = t.substr(p); }
+        else if (p == t.size()) return true;
+        if (t.empty()) return true;
+        if (t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*") return depth > 0;
+        size_t g = t.size();
+        while (g > 0 && (t[g - 1] == '!' || t[g - 1] == '?')) --g;
+        std::string suffix = t.substr(g);
+        if (g == 0) return true;
+        if (!depth) ++ply;
+        if (!suffix.empty()) note_nag(glyph_nag(suffix));
+        return true;
+    };
+    for (; i < n; ++i) {
+        char c = text[i];
+        if (c == '{') {
+            if (!flush()) break;
+            size_t e = text.find('}', i);
+            if (e == std::string_view::npos) e = n;
+            comment(text.substr(i + 1, e - i - 1));
+            i = e;
+            continue;
+        }
+        if (c == ';') {
+            if (!flush()) break;
+            size_t e = text.find('\n', i);
+            if (e == std::string_view::npos) e = n;
+            comment(text.substr(i + 1, e - i - 1));
+            i = e;
+            continue;
+        }
+        if (c == '(') { if (!flush()) break; ++depth; continue; }
+        if (c == ')') { if (!flush()) break; if (depth) --depth; continue; }
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { if (!flush()) break; continue; }
+        tok += c;
+    }
+    flush();
+    if (nag_ply < 0) return -1;
+    int first = q.nags.empty() ? -1 : nag_ply;
+    for (int w : word_ply) { if (w < 0) return -1; if (first < 0 || w < first) first = w; }
+    return std::max(first, 0);
+}
+
+// Looks for a manoeuvre, a sacrifice or a theme in the main line. Fed one move at a time with the position before it.
+struct MoveScan {
+    const MoveQuery& q;
+    uint8_t result;
+    int man_at = -1, man_start = -1, man_found = -1;
+    std::vector<int> bal;          // material balance (White minus Black) of every position of the main line
+    explicit MoveScan(const MoveQuery& query, uint8_t res) : q(query), result(res) {}
+
+    static int material(const Position& p, Color c) {
+        return Bitboards::popcount(p.pieces(c, PAWN)) + 3 * Bitboards::popcount(p.pieces(c, KNIGHT, BISHOP))
+             + 5 * Bitboards::popcount(p.pieces(c, ROOK)) + 9 * Bitboards::popcount(p.pieces(c, QUEEN));
+    }
+    void position(const Position& p) {
+        if (q.sac || q.beauty || q.interest) bal.push_back(material(p, WHITE) - material(p, BLACK));
+        if (q.theme && theme_found < 0) theme_step(p);
+        ++pos_i;
+    }
+    // ---- strategic themes ----
+    int pos_i = 0, theme_found = -1;
+    int run[2] = {0, 0}, run_start[2] = {-1, -1};
+    static int piece_pts(const Position& p, Color c) {
+        return 9 * Bitboards::popcount(p.pieces(c, QUEEN)) + 5 * Bitboards::popcount(p.pieces(c, ROOK))
+             + 3 * Bitboards::popcount(p.pieces(c, KNIGHT, BISHOP));
+    }
+    // On how many of the files c-f the side has a pawn on its 5th or 6th rank. A pawn further up is a passed pawn,
+    // not space.
+    static int space_of(const Position& p, Color c) {
+        int s = 0;
+        for (File f = FILE_C; f <= FILE_F; f = File(f + 1))
+            for (Bitboard b = p.pieces(c, PAWN) & Bitboards::file_bb(f); b; ) {
+                const Rank r = relative_rank(c, Bitboards::pop_lsb(b));
+                if (r == RANK_5 || r == RANK_6) { ++s; break; }
+            }
+        return s;
+    }
+    static bool kingside_attack(const Position& p, Color us) {
+        const Color them = ~us;
+        const Square ksq = p.king_square(them);
+        if (file_of(ksq) < FILE_F || !p.pieces(us, QUEEN)) return false;
+        Bitboard zone = Bitboards::KingAttacks[ksq] | (Bitboard(1) << ksq);
+        zone |= them == WHITE ? (zone << 8) : (zone >> 8);   // one more rank, towards the attacker
+        Bitboard hitters = 0;
+        const Bitboard pieces = p.pieces(us) & ~p.pieces(us, PAWN, KING);
+        for (Bitboard z = zone; z; ) { const Square sq = Bitboards::pop_lsb(z); hitters |= p.attackers_to(sq) & pieces; }
+        const int n = Bitboards::popcount(hitters);
+        if (n >= 3) return true;
+        if (n < 2) return false;
+        int storm = 0;
+        for (Bitboard b = p.pieces(us, PAWN) & (Bitboards::FileFBB | Bitboards::FileGBB | Bitboards::FileHBB); b; ) {
+            const Square sq = Bitboards::pop_lsb(b);
+            if (relative_rank(us, sq) >= RANK_5) ++storm;
+        }
+        return storm >= 2;
+    }
+    static bool minority_attack(const Position& p, Color us) {
+        const Color them = ~us;
+        const Bitboard qs = Bitboards::FileABB | Bitboards::FileBBB | Bitboards::FileCBB;
+        if (Bitboards::popcount(p.pieces(us, PAWN) & qs) != 2 || Bitboards::popcount(p.pieces(them, PAWN) & qs) != 3) return false;
+        if (!(p.pieces(them, PAWN) & Bitboards::FileCBB)) return false;
+        for (Bitboard b = p.pieces(us, PAWN) & Bitboards::FileBBB; b; ) {
+            const Square sq = Bitboards::pop_lsb(b);
+            if (relative_rank(us, sq) >= RANK_5) return true;
+        }
+        return false;
+    }
+    void theme_step(const Position& p) {
+        const bool middlegame = pos_i >= 12 && piece_pts(p, WHITE) >= 14 && piece_pts(p, BLACK) >= 14;
+        const int need = q.theme == 1 ? 4 : q.theme == 2 ? 1 : q.theme == 3 ? 10 : 4;
+        for (Color c : {WHITE, BLACK}) {
+            bool on = false;
+            if (middlegame && (q.theme_side < 0 || q.theme_side == int(c) || q.theme == 4)) {
+                switch (q.theme) {
+                    case 1: on = kingside_attack(p, c); break;
+                    case 2: on = minority_attack(p, c); break;
+                    case 3: on = space_of(p, c) >= 2 && space_of(p, ~c) == 0; break;
+                    case 4: {
+                        if (c == BLACK) break;   // opposite castling is the same for both sides, so test it once
+                        const Square wk = p.king_square(WHITE), bk = p.king_square(BLACK);
+                        const bool back = relative_rank(WHITE, wk) <= RANK_2 && relative_rank(BLACK, bk) <= RANK_2;
+                        on = back && ((file_of(wk) <= FILE_C && file_of(bk) >= FILE_G) || (file_of(bk) <= FILE_C && file_of(wk) >= FILE_G));
+                        break;
+                    }
+                    default: break;
+                }
+            }
+            if (on) { if (!run[c]++) run_start[c] = pos_i; } else run[c] = 0;
+            if (run[c] >= need) { theme_found = run_start[c]; return; }
+        }
+    }
+    bool done() const { return !q.interest && !q.sac && !q.beauty && (!q.use_man || man_found >= 0) && (!q.theme || theme_found >= 0); }
+    // Move m is played from p at ply `ply` (the number of plies before it).
+    void move(const Position& p, Move m, int ply) {
+        if (!q.use_man || man_found >= 0) return;
+        const Color us = p.side_to_move();
+        const Square from = m.from_sq(), to = m.to_sq();
+        const auto& sq = q.man_sq;
+        if (man_at >= 0) {
+            if (us == q.man_color && from == sq[size_t(man_at)]) {
+                if (m.type_of() == CASTLING || to != sq[size_t(man_at) + 1]) man_at = -1;
+                else if (++man_at == int(sq.size()) - 1) { man_found = man_start; return; }
+                else return;
+            } else if (us != q.man_color && to == sq[size_t(man_at)]) man_at = -1;   // the piece was captured
+            else if (us == q.man_color && m.type_of() == CASTLING && (to == sq[size_t(man_at)])) man_at = -1;
+        }
+        if (man_at < 0 && us == q.man_color && from == sq[0] && to == sq[1] && m.type_of() != CASTLING) {
+            const Piece pc = p.piece_on(from);
+            if (pc != NO_PIECE && type_of(pc) == q.man_piece && color_of(pc) == us) {
+                man_start = ply;
+                man_at = 1;
+                if (sq.size() == 2) man_found = ply;
+            }
+        }
+    }
+    // After the main line: the ply of the first sacrifice, or -1
+    int sacrifice() const {
+        std::vector<Sac> v;
+        find_sacrifices(bal, start_white, -1, result, q.sac, v, true);
+        return v.empty() ? -1 : v[0].ply;
+    }
+    bool start_white = true;
+};
+
+// ------------------------------------------------------------------ database
+
+// Style counts for a group of games: one player, or the whole database as the baseline (see cmd_style)
+struct StyleCount {
+    uint32_t n = 0, w = 0, d = 0, l = 0, dec_n = 0, draw_n = 0, short_dec = 0, short_draw = 0;
+    uint64_t dec_plies = 0, draw_plies = 0;
+    uint32_t sac_own = 0, sac_opp = 0, opp_castle = 0, ks_own = 0, ks_opp = 0, queens_early = 0, eg_n = 0, eg_score2 = 0, eg_known = 0;
+    void add(const StyleCount& o) {
+        n += o.n; w += o.w; d += o.d; l += o.l; dec_n += o.dec_n; draw_n += o.draw_n; short_dec += o.short_dec;
+        short_draw += o.short_draw; dec_plies += o.dec_plies; draw_plies += o.draw_plies; sac_own += o.sac_own;
+        sac_opp += o.sac_opp; opp_castle += o.opp_castle; ks_own += o.ks_own; ks_opp += o.ks_opp;
+        queens_early += o.queens_early; eg_n += o.eg_n; eg_score2 += o.eg_score2; eg_known += o.eg_known;
+    }
+    double pct(uint32_t x) const { return n ? 100.0 * x / n : 0; }
+};
+
+// Size and modification time of a file: enough to tell whether it is still the file that was read
+struct FileStamp { uint64_t size = 0; int64_t mtime = 0; };
+
+class Database {
+public:
+    explicit Database(std::ostream& out) : out_(out) {}
+    ~Database() { stop_tree(); }
+
+    void handle(const std::string& line);
+    bool quit = false;
+
+private:
+    // output
+    std::ostream& out_;
+    std::mutex out_mx_;
+    bool mute_ = false;   // set while the change journal is replayed: those commands answer nobody
+    void emit(const std::string& s) { if (mute_) return; std::lock_guard<std::mutex> lk(out_mx_); out_ << s << '\n'; out_.flush(); }
+    void reply(long id, const std::string& type, std::initializer_list<std::string> fields) {
+        std::string s = std::to_string(id) + '\t' + type;
+        for (const auto& f : fields) { s += '\t'; s += f; }
+        emit(s);
+    }
+    void end_ok(long id, const std::string& info = "") { reply(id, "end", {"ok", info}); }
+    void end_err(long id, const std::string& msg) { reply(id, "end", {"err", clean_field(msg)}); }
+
+    // data
+    std::string path_;
+    Pool pool_;
+    std::vector<Game> games_;
+    std::vector<std::string> overlays_;
+    std::vector<uint32_t> view_;
+    std::unordered_map<uint32_t, int> pos_plies_;   // position filter: game -> first ply that matches
+    std::string pos_id_;          // the pattern for which pos_plies_ was computed
+    bool pos_active_ = false;
+    std::unordered_map<uint32_t, int> move_plies_;  // annotation / move search: game -> ply of the hit
+    std::string move_id_;
+    bool move_active_ = false;
+    std::string sort_col_ = "n";
+    int sort_dir_ = 1;
+    std::string chunk_;
+    std::unordered_map<std::string, std::string> filter_;
+    std::vector<uint8_t> interest_;   // interest_of for each game; empty until the list is sorted by it
+    PuzzleSet puzzles_;
+    Book::PolyglotBook book_;   // the opening book being viewed or edited
+    void cmd_book(long id, const std::string& cmd, const std::vector<std::string>& a);
+    void cmd_puzzles(long id, const std::string& cmd, const std::vector<std::string>& a);
+
+    // tree (background)
+    std::shared_ptr<Tree> tree_;
+    std::mutex tree_mx_;
+    std::thread tree_thread_;
+    std::atomic<bool> tree_cancel_{false};
+    std::atomic<bool> tree_ready_{false};
+    int tree_plies_ = 30;
+    std::shared_ptr<const MoveCache> cache_;   // guarded by tree_mx_ and set together with the tree
+
+    // Index cache (see "index cache" below): the folder set by "cachedir", the cache file that belongs to the open
+    // PGN, and the main lines read back from it for the next tree build
+    std::string cache_dir_;
+    std::string cache_file_;
+    std::shared_ptr<MoveCache> loaded_moves_;
+    bool load_index_cache(const std::string& path);
+
+    // commands
+    void cmd_open(long id, const std::vector<std::string>& a);
+    void cmd_filter(long id, const std::vector<std::string>& a);
+    void cmd_sort(long id, const std::vector<std::string>& a);
+    void cmd_rows(long id, const std::vector<std::string>& a);
+    void cmd_game(long id, const std::vector<std::string>& a);
+    void cmd_tree(long id, const std::vector<std::string>& a);
+    void cmd_theory(long id, const std::vector<std::string>& a);
+    void cmd_players(long id, const std::vector<std::string>& a);
+    void cmd_report(long id, const std::vector<std::string>& a);
+    void cmd_openrep(long id, const std::vector<std::string>& a);
+    void cmd_similar(long id, const std::vector<std::string>& a);
+    void cmd_style(long id, const std::vector<std::string>& a);
+    void cmd_events(long id, const std::vector<std::string>& a);
+    void cmd_event(long id, const std::vector<std::string>& a);
+    void cmd_dups(long id, const std::vector<std::string>& a);
+    void cmd_putend(long id, const std::vector<std::string>& a);
+    void cmd_delete(long id, const std::vector<std::string>& a, bool del);
+    void cmd_append(long id, const std::vector<std::string>& a);
+    void cmd_filecount(long id, const std::vector<std::string>& a);
+    void cmd_cbimport(long id, const std::vector<std::string>& a);
+    void cmd_tdstate(long id, const std::vector<std::string>& a);
+    void cmd_tdupdate(long id, const std::vector<std::string>& a);
+    void cmd_tdcount(long id, const std::vector<std::string>& a);
+    void cmd_medals(long id, const std::vector<std::string>& a);
+    void cmd_names(long id, const std::vector<std::string>& a);
+    using NameGroup = std::vector<std::string>;   // the spelling to write, then the spellings it replaces
+    void cmd_rename(long id, const std::vector<std::string>& a);
+    void cmd_renameall(long id);
+    void rename_groups(long id, const std::vector<NameGroup>& groups, const std::string& op);
+    void cmd_repscan(long id, const std::vector<std::string>& a);
+    void cmd_save(long id, const std::vector<std::string>& a, bool view_only);
+    void cmd_backups(long id, const std::vector<std::string>& a);
+    void cmd_restore(long id, const std::vector<std::string>& a);
+    void cmd_recover(long id, const std::vector<std::string>& a);
+
+    // Changes in memory that "save" would write (see "change journal" below)
+    uint64_t changes_ = 0;
+    FileStamp opened_;              // size and time of the file when it was indexed
+    std::string journal_file_;      // the journal of the open database; empty without a cache folder or a file
+    std::ofstream journal_;
+    bool journal_open_ = false;     // this session has written to the journal
+    uint64_t journal_pending_ = 0;  // changes an earlier session left behind and nobody has decided about yet
+    Clock::time_point journal_synced_{};
+    void note_change(uint64_t n, const std::string& op);
+    void journal_look();
+    void journal_drop();
+    void no_changes();
+    bool list_fits_save() const;
+    void index_after_save(const std::vector<uint64_t>& starts, uint64_t bytes);
+    bool reopen_after_write(const std::string& target, std::string& err, bool indexed = false);
+
+    // helpers
+    bool index_file(const std::string& path, std::string& err);
+    void index_stream(std::istream& f, uint64_t total);
+    void index_text(std::string text);
+    void cmd_opentext(long id);
+    void cmd_dump(long id);
+    bool index_headers(Game& g, std::string_view text);   // true when the game has a [Medals] tag
+    std::string game_text(const Game& g, std::ifstream* f = nullptr) const;
+    void rebuild_view();
+    void apply_sort();
+    void find_pattern(const Pattern& pat);
+    void find_pattern_cached(const Pattern& pat, const MoveCache& cache);
+    void find_moves(const MoveQuery& q);
+    int ply_of(uint32_t gi) const;
+    std::vector<char> match_names(const std::string& folded_query) const;
+    void start_tree();
+    void stop_tree();
+    void build_tree(std::vector<Game> games, std::vector<std::string> overlays, std::string path, int plies,
+                    std::unordered_map<uint32_t, std::string> fens, std::shared_ptr<MoveCache> preloaded,
+                    std::string save_to, std::vector<std::string> pool_snapshot);
+
+    // Counts the changes of the games; every change goes through start_tree(). The style baseline, counted over the
+    // whole database, stays valid for one generation, so the report of a second player reads only that player's
+    // games.
+    uint64_t games_gen_ = 0;
+    uint64_t style_base_gen_ = UINT64_MAX;
+    StyleCount style_base_;
+};
+
+// ---- indexing ----
+
+bool Database::index_headers(Game& g, std::string_view text) {
+    std::string key, val;
+    bool medals_tag = false;
+    size_t movetext = std::string_view::npos;
+    g.white = g.black = g.event = g.site = g.eco = g.date = g.round = g.fen = 0;
+    g.welo = g.belo = 0; g.year = 0; g.result = R_NONE; g.medals = 0; g.speed = SPEED_NONE; g.tc_base = 0; g.tc_inc = 0;
+    std::string tc_tag;
+    size_t i = 0;
+    while (i < text.size()) {
+        size_t e = text.find('\n', i);
+        if (e == std::string_view::npos) e = text.size();
+        std::string_view line = text.substr(i, e - i);
+        i = e + 1;
+        if (!is_tag_line(line)) {
+            if (line.find_first_not_of(" \t\r") == std::string_view::npos) continue;
+            movetext = size_t(line.data() - text.data());
+            break;
+        }
+        if (!parse_tag(line, key, val)) continue;
+        if (key == "White") g.white = pool_.id(to_utf8(val));
+        else if (key == "Black") g.black = pool_.id(to_utf8(val));
+        else if (key == "Event") g.event = pool_.id(to_utf8(val));
+        else if (key == "Site") g.site = pool_.id(to_utf8(val));
+        else if (key == "ECO") g.eco = pool_.id(to_utf8(val));
+        else if (key == "Round") g.round = pool_.id(to_utf8(val));
+        else if (key == "FEN") g.fen = pool_.id(val);
+        else if (key == "Date") { g.date = pool_.id(to_utf8(val)); int y = to_int(val, 0); g.year = int16_t(y > 0 && y < 3000 ? y : 0); }
+        else if (key == "WhiteElo") g.welo = uint16_t(std::clamp(to_int(val, 0), 0, 4000));
+        else if (key == "BlackElo") g.belo = uint16_t(std::clamp(to_int(val, 0), 0, 4000));
+        else if (key == "Result") g.result = parse_res(val);
+        else if (key == "Medals") { g.medals = parse_medals(val); medals_tag = true; }
+        else if (key == "TimeControl") tc_tag = val;
+    }
+    if (!tc_tag.empty()) {
+        const TimeControl tc = parse_time_control(tc_tag, is_online_game(pool_.str[g.site], pool_.str[g.event]));
+        g.speed = tc.speed; g.tc_base = tc.base; g.tc_inc = tc.inc;
+    }
+    if (g.speed == SPEED_NONE && g.event) g.speed = speed_in_text(pool_.str[g.event]);
+    for (uint32_t* p : {&g.white, &g.black, &g.event, &g.site, &g.round})
+        if (pool_.str[*p] == "?") *p = 0;
+    if (pool_.str[g.date].rfind("????", 0) == 0) g.date = 0;
+    if (!medals_tag && movetext != std::string_view::npos) g.medals = medals_in_comments(text.substr(movetext));
+    return medals_tag;
+}
+
+// A tag block (lines that start with "[" and a letter) after move text starts a new game. Lines inside a multi-line
+// comment ({ ... }) do not count as tags.
+bool Database::index_file(const std::string& path, std::string& err) {
+    std::ifstream f(upath(path), std::ios::binary);
+    if (!f) { err = "Could not open the file"; return false; }
+    f.seekg(0, std::ios::end);
+    const uint64_t total = uint64_t(f.tellg());
+    f.seekg(0);
+    index_stream(f, total);
+    path_ = path;
+    return true;
+}
+
+// Opens a database that lives only in memory (downloaded games, a dropped or pasted PGN, an engine match). The text
+// was sent with putchunk. Every game becomes an overlay, so all commands work as they do for a file, and "save
+// <path>" writes it to disk.
+void Database::index_text(std::string text) {
+    std::istringstream in(text);
+    index_stream(in, text.size());
+    for (Game& g : games_) {
+        overlays_.push_back(text.substr(size_t(std::min<uint64_t>(g.off, text.size())), g.len));
+        g.overlay = int32_t(overlays_.size() - 1);
+    }
+    path_.clear();
+}
+
+void Database::index_stream(std::istream& f, uint64_t total) {
+    games_.clear(); overlays_.clear(); pool_ = Pool{};
+    const size_t CH = 8 << 20;
+    std::vector<char> buf(CH);
+    std::string carry;
+    uint64_t base = 0;              // file offset of the start of `carry`
+    bool in_game = false, in_moves = false, prev_blank = true;
+    int brace = 0;
+    uint64_t game_start = 0;
+    std::string head;               // tag text of the current game
+    uint16_t comment_medals = 0;    // from [%mdl] commands in its movetext
+    auto close_game = [&](uint64_t end) {
+        if (!in_game) return;
+        Game g;
+        g.off = game_start;
+        g.len = uint32_t(std::min<uint64_t>(end - game_start, 0xFFFFFFFFull));
+        if (!index_headers(g, head)) g.medals = comment_medals;
+        comment_medals = 0;
+        g.n = uint32_t(games_.size() + 1);
+        games_.push_back(g);
+        in_game = in_moves = false;
+        brace = 0;
+        head.clear();
+    };
+    auto t0 = Clock::now();
+    uint64_t pos = 0;
+    while (true) {
+        f.read(buf.data(), std::streamsize(CH));
+        std::streamsize got = f.gcount();
+        if (got <= 0 && carry.empty()) break;
+        carry.append(buf.data(), size_t(std::max<std::streamsize>(got, 0)));
+        bool eof = got <= 0 || f.eof();
+        size_t i = 0;
+        while (true) {
+            size_t e = carry.find('\n', i);
+            if (e == std::string::npos) { if (!eof) break; e = carry.size(); if (i >= e) break; }
+            std::string_view line(carry.data() + i, e - i);
+            uint64_t line_off = base + i;
+            if (line_off == 0 && line.size() >= 3 && (unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB && (unsigned char)line[2] == 0xBF) {
+                line.remove_prefix(3); line_off += 3;
+            }
+            bool blank = line.find_first_not_of(" \t\r") == std::string_view::npos;
+            // A tag counts outside a comment, or right after a blank line. The second case keeps an unclosed "{" from
+            // swallowing the games that follow.
+            if (is_tag_line(line) && (brace == 0 || prev_blank)) {
+                brace = 0;
+                if (in_moves) close_game(line_off);
+                if (!in_game) { in_game = true; game_start = line_off; }
+                head.append(line); head += '\n';
+            } else if (!blank) {
+                if (!in_game) { in_game = true; game_start = line_off; }
+                in_moves = true;
+                if (line.find("[%mdl") != std::string_view::npos) comment_medals |= medals_in_comments(line);
+                for (size_t k = 0; k < line.size(); ++k) {
+                    const char c = line[k];
+                    if (c == ';' && brace == 0) break;           // end-of-line comment: a "{" inside it does not count
+                    if (c == '{') ++brace; else if (c == '}' && brace) --brace;
+                }
+            }
+            prev_blank = blank;
+            i = e + 1;
+            if (i > carry.size()) i = carry.size();
+            if (e == carry.size()) break;
+        }
+        base += i;
+        carry.erase(0, i);
+        pos = base;
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\tindex\t" + std::to_string(pos) + '\t' + std::to_string(total));
+        }
+        if (eof) break;
+    }
+    close_game(total);
+}
+
+std::string Database::game_text(const Game& g, std::ifstream* fp) const {
+    if (g.overlay >= 0) return overlays_[size_t(g.overlay)];
+    std::ifstream local;
+    std::ifstream& f = fp ? *fp : local;
+    if (!fp) local.open(upath(path_), std::ios::binary);
+    if (!f) return {};
+    std::string s(g.len, '\0');
+    f.clear();
+    f.seekg(std::streamoff(g.off));
+    f.read(s.data(), std::streamsize(g.len));
+    s.resize(size_t(std::max<std::streamsize>(f.gcount(), 0)));
+    return s;
+}
+
+// ---- filtering / sorting ----
+
+void Database::rebuild_view() {
+    auto get = [&](const char* k) -> std::string { auto it = filter_.find(k); return it == filter_.end() ? std::string() : it->second; };
+    const std::string q = fold(get("q")), white = fold(get("white")), black = fold(get("black")), event = get("event");
+    const std::string event_f = fold(event);
+    const bool any = get("any") != "0", exact = get("exact") == "1", event_exact = get("eventExact") == "1";
+    const uint8_t res = get("res").empty() ? 255 : parse_res(get("res"));
+    const int elo = to_int(get("elo")), y1 = to_int(get("y1")), y2 = to_int(get("y2"));
+    const bool elo_both = get("eloBoth") == "1";
+    std::string eco1 = get("eco1"), eco2 = get("eco2");
+    const int medal = get("medal").empty() ? -1 : medal_index(get("medal"));
+    const bool any_medal = get("medal") == "any";
+    const uint8_t speeds = parse_speeds(get("tc"));
+
+    // match the strings once per pool entry instead of once per game
+    const size_t P = pool_.str.size();
+    auto mark = [&](const std::string& needle, bool whole) {
+        std::vector<char> m(P, 0);
+        for (size_t i = 0; i < P; ++i)
+            m[i] = whole ? pool_.folded[i] == needle : pool_.folded[i].find(needle) != std::string::npos;
+        return m;
+    };
+    std::vector<char> mq, mw, mb, me;
+    if (!q.empty()) mq = mark(q, false);
+    if (!white.empty()) mw = mark(white, exact);
+    if (!black.empty()) mb = mark(black, exact);
+    if (!event.empty() && !event_exact) me = mark(event_f, false);
+
+    view_.clear();
+    for (uint32_t gi = 0; gi < games_.size(); ++gi) {
+        const Game& g = games_[gi];
+        if (g.deleted) continue;
+        if (res != 255 && g.result != res) continue;
+        if (any_medal ? !g.medals : (medal >= 0 && !(g.medals & (1u << medal)))) continue;
+        if (speeds && !(speeds & (1u << g.speed))) continue;
+        if (pos_active_ && !pos_plies_.count(gi)) continue;
+        if (move_active_ && !move_plies_.count(gi)) continue;
+        if (!white.empty() || !black.empty()) {
+            bool direct = (white.empty() || mw[g.white]) && (black.empty() || mb[g.black]);
+            bool swapped = any && (white.empty() || mw[g.black]) && (black.empty() || mb[g.white]);
+            if (!direct && !swapped) continue;
+        }
+        if (!event.empty()) {
+            if (event_exact ? pool_.str[g.event] != event : !(me[g.event] || me[g.site])) continue;
+        }
+        if (elo) {
+            int lo = std::min(g.welo, g.belo), hi = std::max(g.welo, g.belo);
+            if ((elo_both ? lo : hi) < elo) continue;
+        }
+        if (y1 || y2) {
+            if (!g.year || (y1 && g.year < y1) || (y2 && g.year > y2)) continue;
+        }
+        if (!eco1.empty() || !eco2.empty()) {
+            const std::string& e = pool_.str[g.eco];
+            if (e.size() != 3 || (!eco1.empty() && e < eco1) || (!eco2.empty() && e > eco2)) continue;
+        }
+        if (!q.empty() && !(mq[g.white] || mq[g.black] || mq[g.event] || mq[g.site] || mq[g.eco])) continue;
+        view_.push_back(gi);
+    }
+    apply_sort();
+}
+
+void Database::apply_sort() {
+    if (sort_col_ == "Interest" && interest_.size() != games_.size()) {
+        interest_.assign(games_.size(), 0);
+        MoveQuery q;
+        q.interest = true;
+        find_moves(q);
+    }
+    const std::string& c = sort_col_;
+    const int d = sort_dir_;
+    auto str_key = [&](const Game& g) -> const std::string& {
+        uint32_t id = c == "White" ? g.white : c == "Black" ? g.black : c == "ECO" ? g.eco : c == "Event" ? g.event : c == "Date" ? g.date : 0;
+        return pool_.str[id];
+    };
+    std::stable_sort(view_.begin(), view_.end(), [&](uint32_t a, uint32_t b) {
+        const Game& x = games_[a];
+        const Game& y = games_[b];
+        if (c == "n") return d > 0 ? x.n < y.n : x.n > y.n;
+        if (c == "WhiteElo" || c == "BlackElo") {
+            int vx = c == "WhiteElo" ? x.welo : x.belo, vy = c == "WhiteElo" ? y.welo : y.belo;
+            return d > 0 ? vx < vy : vx > vy;
+        }
+        if (c == "Result") return d > 0 ? x.result < y.result : x.result > y.result;
+        if (c == "Interest") return d > 0 ? interest_[a] < interest_[b] : interest_[a] > interest_[b];
+        if (c == "Time") {
+            // Longest or shortest first. Games that have only a speed class come after those with a time control.
+            if ((x.tc_base == 0) != (y.tc_base == 0)) return y.tc_base == 0;
+            if (!x.tc_base) return (x.speed == 0) != (y.speed == 0) ? y.speed == 0 : d > 0 ? x.speed < y.speed : x.speed > y.speed;
+            if (x.tc_base != y.tc_base) return d > 0 ? x.tc_base < y.tc_base : x.tc_base > y.tc_base;
+            return d > 0 ? x.tc_inc < y.tc_inc : x.tc_inc > y.tc_inc;
+        }
+        const std::string& sx = str_key(x);
+        const std::string& sy = str_key(y);
+        if (c == "Date" && sx == sy) return x.welo + x.belo > y.welo + y.belo;
+        return d > 0 ? sx < sy : sx > sy;
+    });
+}
+
+// ---- position search ----
+
+// Tells when a game can no longer reach the searched position. The number of pieces on each side only goes down, and
+// a pawn never returns to its home rank. So the search can stop once a side has fewer pieces than the position, or
+// once a pawn that the position has on its 2nd rank has left that square. This works for exact positions only.
+struct Reach {
+    bool on = false;
+    int count[2] = {0, 0};
+    Bitboard home[2] = {0, 0};
+    void set(const Pattern& pat) {
+        on = false;
+        if (!pat.use_key || pat.fen.empty()) return;
+        Position p;
+        if (!p.set_fen(pat.fen)) return;
+        on = true;
+        for (Color c : {WHITE, BLACK}) count[c] = Bitboards::popcount(p.pieces(c));
+        home[WHITE] = p.pieces(WHITE, PAWN) & Bitboards::rank_bb(RANK_2);
+        home[BLACK] = p.pieces(BLACK, PAWN) & Bitboards::rank_bb(RANK_7);
+    }
+    // The same for material and pawn patterns (not reversed ones): pawns never multiply, pieces are added only by
+    // promotion, and a required pawn on its home rank never comes back once it has left.
+    const Pattern* pat_ = nullptr;
+    void set_pattern(const Pattern& pat) {
+        pat_ = (!pat.use_key && !pat.rev && (pat.use_mat || pat.use_pawns || pat.use_pcs)) ? &pat : nullptr;
+    }
+    bool pattern_possible(const Position& p) const {
+        if (!pat_) return true;
+        static constexpr PieceType order[5] = {QUEEN, ROOK, BISHOP, KNIGHT, PAWN};
+        for (Color c : {WHITE, BLACK}) {
+            const int pawns = Bitboards::popcount(p.pieces(c, PAWN));
+            if (pat_->use_mat) {
+                if (pawns < pat_->lo[c][4]) return false;
+                for (int k = 0; k < 4; ++k)
+                    if (Bitboards::popcount(p.pieces(c, order[k])) + pawns < pat_->lo[c][k]) return false;
+            }
+            if (pat_->use_pawns) {
+                const Bitboard home_req = pat_->req[c] & Bitboards::rank_bb(c == WHITE ? RANK_2 : RANK_7);
+                if ((p.pieces(c, PAWN) & home_req) != home_req) return false;
+                if (pawns < Bitboards::popcount(pat_->req[c])) return false;
+            }
+            if (pat_->use_pcs)   // a piece type can grow only by promotion
+                for (int t = KNIGHT; t <= QUEEN; ++t)
+                    if (Bitboards::popcount(p.pieces(c, PieceType(t))) + pawns < Bitboards::popcount(pat_->preq[c][t])) return false;
+        }
+        return true;
+    }
+    bool possible(const Position& p) const {
+        if (!pattern_possible(p)) return false;
+        if (!on) return true;
+        for (Color c : {WHITE, BLACK}) {
+            if (Bitboards::popcount(p.pieces(c)) < count[c]) return false;
+            if ((p.pieces(c, PAWN) & home[c]) != home[c]) return false;
+        }
+        return true;
+    }
+};
+
+void Database::find_pattern(const Pattern& pat) {
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() == games_.size() + 1) { find_pattern_cached(pat, *cache); return; }
+    const unsigned T = worker_count();
+    std::vector<std::vector<std::pair<uint32_t, int>>> hits(T);
+    std::atomic<uint32_t> next{0};
+    std::atomic<uint32_t> done{0};
+    const uint32_t N = uint32_t(games_.size());
+    auto work = [&](unsigned t) {
+        std::ifstream f(upath(path_), std::ios::binary);
+        std::vector<std::string> sans;
+        Position pos;
+        std::deque<StateInfo> states;
+        while (true) {
+            uint32_t gi = next.fetch_add(64);
+            if (gi >= N) break;
+            for (uint32_t k = gi; k < std::min(N, gi + 64); ++k) {
+                const Game& g = games_[k];
+                if (g.deleted) continue;
+                std::string start = g.fen ? pool_.str[g.fen] : std::string(Position::START_FEN);
+                if (!set_normalized(pos, start)) continue;
+                int run_start = -1, run = 0;
+                auto step = [&](int ply) {   // returns true when the pattern has held long enough
+                    if (pat.match(pos)) { if (!run++) run_start = ply; } else run = 0;
+                    return run >= pat.hold;
+                };
+                if (step(0)) { hits[t].push_back({k, run_start}); continue; }
+                mainline_sans(game_text(g, &f), sans);
+                states.clear();
+                int ply = 0;
+                for (const auto& s : sans) {
+                    Move m = PGN::san_to_move(pos, s);
+                    if (m == MOVE_NONE) break;
+                    states.emplace_back();
+                    pos.do_move(m, states.back());
+                    if (step(++ply)) { hits[t].push_back({k, run_start}); break; }
+                }
+            }
+            done.fetch_add(64);
+        }
+    };
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
+    auto t0 = Clock::now();
+    while (done.load() < N) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\tfind\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
+        }
+    }
+    for (auto& x : th) x.join();
+    pos_plies_.clear();
+    for (auto& v : hits) for (auto& [g, p] : v) pos_plies_[g] = p;
+    pos_id_ = pat.id;
+}
+
+// The same search over the move cache, without file reads or SAN parsing. It stops early in games that can no longer
+// reach the position (see Reach).
+void Database::find_pattern_cached(const Pattern& pat, const MoveCache& cache) {
+    const unsigned T = worker_count();
+    std::vector<std::vector<std::pair<uint32_t, int>>> hits(T);
+    std::atomic<uint32_t> next{0};
+    std::atomic<uint32_t> done{0};
+    const uint32_t N = uint32_t(games_.size());
+    Reach reach;
+    reach.set(pat);
+    reach.set_pattern(pat);
+    auto work = [&](unsigned t) {
+        Position pos;
+        std::vector<StateInfo> states;
+        std::string start;
+        while (true) {
+            uint32_t gi = next.fetch_add(256);
+            if (gi >= N) break;
+            for (uint32_t k = gi; k < std::min(N, gi + 256); ++k) {
+                const Game& g = games_[k];
+                if (g.deleted) continue;
+                if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
+                else pos.set_fen(Position::START_FEN);
+                int run_start = -1, run = 0;
+                auto step = [&](int ply) {
+                    if (pat.match(pos)) { if (!run++) run_start = ply; } else run = 0;
+                    return run >= pat.hold;
+                };
+                if (step(0)) { hits[t].push_back({k, run_start}); continue; }
+                const uint32_t a = cache.off[k], b = cache.off[k + 1];
+                states.resize(b - a);
+                for (uint32_t i = a; i < b; ++i) {
+                    if (!reach.possible(pos)) break;
+                    pos.do_move(Move(cache.mv[i]), states[i - a]);
+                    if (step(int(i - a + 1))) { hits[t].push_back({k, run_start}); break; }
+                }
+            }
+            done.fetch_add(256);
+        }
+    };
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
+    auto t0 = Clock::now();
+    while (done.load() < N) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\tfind\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
+        }
+    }
+    for (auto& x : th) x.join();
+    pos_plies_.clear();
+    for (auto& v : hits) for (auto& [g, p] : v) pos_plies_[g] = p;
+    pos_id_ = pat.id;
+}
+
+// Annotation and move search. Comments and symbols come from the game text; manoeuvres, sacrifices and themes from
+// replaying the main line, out of the move cache when it is ready and otherwise from the file.
+void Database::find_moves(const MoveQuery& q) {
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const unsigned T = worker_count();
+    std::vector<std::vector<std::pair<uint32_t, int>>> hits(T);
+    std::atomic<uint32_t> next{0}, done{0};
+    const uint32_t N = uint32_t(games_.size());
+    auto work = [&](unsigned t) {
+        std::ifstream f;
+        if (!path_.empty()) f.open(upath(path_), std::ios::binary);
+        std::vector<std::string> sans;
+        std::vector<StateInfo> states;
+        Position pos;
+        while (true) {
+            const uint32_t gi = next.fetch_add(64);
+            if (gi >= N) break;
+            for (uint32_t k = gi; k < std::min(N, gi + 64); ++k) {
+                const Game& g = games_[k];
+                if (g.deleted) continue;
+                std::string text;
+                int text_ply = -1;
+                const bool need_text = q.use_text() || (q.use_moves() && !cache);
+                if (need_text) text = game_text(g, path_.empty() ? nullptr : &f);
+                if (q.use_text()) { text_ply = scan_annotations(text, q); if (text_ply < 0) continue; }
+                if (!q.use_moves()) { hits[t].push_back({k, text_ply}); continue; }
+                if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
+                else pos.set_fen(Position::START_FEN);
+                MoveScan scan(q, g.result);
+                scan.start_white = pos.side_to_move() == WHITE;
+                scan.position(pos);
+                int ply = 0;
+                auto play = [&](Move m) {
+                    scan.move(pos, m, ply);
+                    states.emplace_back();
+                    pos.do_move(m, states.back());
+                    ++ply;
+                    scan.position(pos);
+                };
+                states.clear();
+                if (cache) {
+                    const uint32_t a = cache->off[k], b = cache->off[k + 1];
+                    states.reserve(b - a + 1);
+                    for (uint32_t i = a; i < b; ++i) { play(Move(cache->mv[i])); if (scan.done()) break; }
+                } else {
+                    mainline_sans(text, sans);
+                    states.reserve(sans.size() + 1);
+                    for (const auto& s : sans) {
+                        Move m = PGN::san_to_move(pos, s);
+                        if (m == MOVE_NONE) break;
+                        play(m);
+                        if (scan.done()) break;
+                    }
+                }
+                int at = -1;
+                if (q.use_man) { if (scan.man_found < 0) continue; at = scan.man_found; }
+                if (q.sac) { int s = scan.sacrifice(); if (s < 0) continue; if (at < 0) at = s; }
+                if (q.theme) { if (scan.theme_found < 0) continue; if (at < 0) at = scan.theme_found; }
+                if (q.interest) {
+                    const Beauty b = beauty_of(scan.bal, scan.start_white, g.result, is_mate(pos), ply, g.welo, g.belo);
+                    interest_[k] = uint8_t(interest_of(scan.bal, b, g.result, ply, g.welo, g.belo));
+                    continue;
+                }
+                if (q.beauty) {
+                    const Beauty b = beauty_of(scan.bal, scan.start_white, g.result, is_mate(pos), ply, g.welo, g.belo);
+                    if (b.stars < q.beauty) continue;
+                    if (at < 0) at = b.first_sac;
+                }
+                hits[t].push_back({k, at});
+            }
+            done.fetch_add(64);
+        }
+    };
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
+    auto t0 = Clock::now();
+    while (done.load() < N) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\tfind\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
+        }
+    }
+    for (auto& x : th) x.join();
+    if (q.interest) return;   // scoring does not filter, so the list stays as it is
+    move_plies_.clear();
+    for (auto& v : hits) for (auto& [g, p] : v) move_plies_[g] = p;
+    move_id_ = q.id;
+}
+
+// The ply at which a game opens: the hit of the position or pattern search, otherwise of the annotation or move
+// search
+int Database::ply_of(uint32_t gi) const {
+    if (pos_active_) { auto it = pos_plies_.find(gi); if (it != pos_plies_.end()) return it->second; }
+    if (move_active_) { auto it = move_plies_.find(gi); if (it != move_plies_.end()) return it->second; }
+    return -1;
+}
+
+// ---- opening tree ----
+
+void Database::stop_tree() {
+    tree_cancel_ = true;
+    if (tree_thread_.joinable()) tree_thread_.join();
+    tree_cancel_ = false;
+}
+
+void Database::start_tree() {
+    interest_.clear();   // the games changed, so they are scored again the next time
+    stop_tree();
+    tree_ready_ = false;
+    ++games_gen_;
+    { std::lock_guard<std::mutex> lk(tree_mx_); tree_.reset(); cache_.reset(); }
+    // Depth of the tree in plies. Up to 50,000 games the first 40 moves of every game are kept, so the tree still has
+    // answers late in the opening and in the early middlegame. Measured: 26,447 games at 80 plies take 0.7 s and peak
+    // at 254 MB; 300,000 games at 40 plies peak at 718 MB; 1,000,000 games at 20 plies at 706 MB. One million games
+    // at 30 plies would need 1.4 GB, so the largest databases stay at 20.
+    tree_plies_ = games_.size() > 300000 ? 20 : games_.size() > 50000 ? 40 : 80;
+    // start positions of games that do not begin from the normal one, copied because the pool may change in the
+    // meantime
+    std::unordered_map<uint32_t, std::string> fens;
+    for (uint32_t i = 0; i < games_.size(); ++i) if (games_[i].fen) fens.emplace(i, pool_.str[games_[i].fen]);
+    // For an unmodified file on disk the main lines may come from the index cache, or be written to it once read
+    const bool plain = !cache_file_.empty() && overlays_.empty() && !path_.empty() &&
+                       std::none_of(games_.begin(), games_.end(), [](const Game& g) { return g.deleted || g.overlay >= 0; });
+    std::shared_ptr<MoveCache> pre = plain ? std::move(loaded_moves_) : nullptr;
+    loaded_moves_.reset();
+    std::string save_to = plain && !pre ? cache_file_ : std::string();
+    std::vector<std::string> snapshot = save_to.empty() ? std::vector<std::string>() : pool_.str;
+    if (!plain) cache_file_.clear();   // the games were changed, so the cache no longer describes them
+    tree_thread_ = std::thread(&Database::build_tree, this, games_, overlays_, path_, tree_plies_, std::move(fens), std::move(pre),
+                               std::move(save_to), std::move(snapshot));
+}
+
+void Database::build_tree(std::vector<Game> games, std::vector<std::string> overlays, std::string path, int plies,
+                          std::unordered_map<uint32_t, std::string> fens, std::shared_ptr<MoveCache> preloaded,
+                          std::string save_to, std::vector<std::string> pool_snapshot) {
+    auto t0 = Clock::now();
+    const unsigned T = worker_count();
+    const uint32_t N = uint32_t(games.size());
+    std::shared_ptr<MoveCache> cache;
+    // use the main lines from the index cache if it had them; otherwise pass 1 reads them and fills the cache
+    if (preloaded && preloaded->off.size() == size_t(N) + 1) cache = std::move(preloaded);
+    else {
+
+    // ---- pass 1: read every main line once, with several threads and in blocks of 64 games. A finished block is
+    // appended to the move cache as soon as all blocks before it are done, which keeps the game order, and is then
+    // freed.
+    struct Block { std::vector<uint32_t> len; std::vector<uint16_t> mv; std::vector<uint8_t> partial; std::atomic<bool> ready{false}; };
+    const size_t nblocks = (size_t(N) + 63) / 64;
+    std::unique_ptr<Block[]> blocks(new Block[nblocks]);
+    std::atomic<uint32_t> next{0};
+    std::atomic<uint32_t> done{0};
+    auto read_work = [&]() {
+        std::ifstream f(upath(path), std::ios::binary);
+        std::vector<std::string> sans;
+        std::deque<StateInfo> states;
+        Position pos;
+        std::string text;
+        while (!tree_cancel_) {
+            uint32_t gi = next.fetch_add(64);
+            if (gi >= N) break;
+            Block& blk = blocks[gi / 64];
+            for (uint32_t k = gi; k < std::min(N, gi + 64) && !tree_cancel_; ++k) {
+                const Game& g = games[k];
+                const size_t mv0 = blk.mv.size();
+                if (g.deleted) { blk.len.push_back(0); blk.partial.push_back(1); continue; }
+                if (g.overlay >= 0) text = overlays[size_t(g.overlay)];
+                else {
+                    text.assign(g.len, '\0');
+                    f.clear();
+                    f.seekg(std::streamoff(g.off));
+                    f.read(text.data(), std::streamsize(g.len));
+                    text.resize(size_t(std::max<std::streamsize>(f.gcount(), 0)));
+                }
+                mainline_sans(text, sans);
+                const auto it = g.fen ? fens.find(k) : fens.end();   // find() only reads, so several threads may call it
+                const bool started = g.fen ? (it != fens.end() && set_normalized(pos, it->second)) : pos.set_fen(Position::START_FEN);
+                if (!started) sans.clear();
+                states.clear();
+                uint8_t part = started ? 0 : 1;
+                for (size_t i = 0; i < sans.size(); ++i) {
+                    Move m = PGN::san_to_move(pos, sans[i]);
+                    if (m == MOVE_NONE) { part = 1; break; }
+                    blk.mv.push_back(m.raw());
+                    states.emplace_back();
+                    pos.do_move(m, states.back());
+                }
+                blk.len.push_back(uint32_t(blk.mv.size() - mv0));
+                blk.partial.push_back(part);
+            }
+            blk.ready.store(true, std::memory_order_release);
+            done.fetch_add(64);
+        }
+    };
+    cache = std::make_shared<MoveCache>();
+    cache->off.reserve(size_t(N) + 1);
+    cache->partial.reserve(size_t(N));
+    cache->off.push_back(0);
+    size_t flushed = 0;
+    auto flush = [&]() {
+        while (flushed < nblocks && blocks[flushed].ready.load(std::memory_order_acquire)) {
+            Block& b = blocks[flushed];
+            cache->partial.insert(cache->partial.end(), b.partial.begin(), b.partial.end());
+            size_t at = 0;
+            for (uint32_t L : b.len) {
+                cache->mv.append(b.mv.data() + at, L);
+                at += L;
+                cache->off.push_back(uint32_t(std::min<size_t>(cache->mv.size(), UINT32_MAX)));
+            }
+            std::vector<uint32_t>().swap(b.len); std::vector<uint16_t>().swap(b.mv); std::vector<uint8_t>().swap(b.partial);
+            ++flushed;
+        }
+    };
+    {
+        std::vector<std::thread> th;
+        for (unsigned t = 0; t < T; ++t) th.emplace_back(read_work);
+        auto tp = Clock::now();
+        while (done.load() < N && !tree_cancel_) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            flush();
+            if (Clock::now() - tp > std::chrono::milliseconds(400)) {
+                tp = Clock::now();
+                emit("0\tprogress\ttree\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
+            }
+        }
+        for (auto& x : th) x.join();
+    }
+    if (tree_cancel_) return;
+    flush();
+    blocks.reset();
+    if (cache->off.size() != size_t(N) + 1) return;   // only possible after a cancel
+    if (!save_to.empty()) save_index_cache(save_to, path, games, pool_snapshot, *cache);
+    }
+
+    // ---- pass 2: build the opening tree from the cached moves (games from the normal start, first `plies` moves).
+    // Games are taken in rounds of at most ROUND positions. In each round the positions are written to one array,
+    // then every shard sorts its own keys, adds up equal (position, move) pairs and merges them into its table.
+    struct BMove { uint64_t elo_sum; uint32_t n, w, d, b, elo_n; uint16_t move; };
+    struct BShard { std::vector<uint64_t> keys; std::vector<uint32_t> first{0}; std::vector<BMove> moves; };
+    struct Raw { uint64_t key; uint16_t move, elo; uint8_t res; };
+    struct Agg { uint64_t key; BMove m; };
+    constexpr size_t ROUND = size_t(1) << 22;   // 4 M positions (64 MB) per round
+    // Many more shards than threads, because only the shards being merged at a given moment need their memory twice.
+    const size_t S = size_t(T) * 8;
+    std::vector<BShard> bs(S);
+    auto count_of = [&](uint32_t k) -> uint32_t {
+        const Game& g = games[k];
+        if (g.deleted || g.fen) return 0;
+        return std::min<uint32_t>(uint32_t(plies), cache->off[k + 1] - cache->off[k]);
+    };
+    std::vector<Raw> raw, part;
+    std::vector<uint32_t> roff;
+    std::vector<size_t> pb(S + 1);
+    for (uint32_t g0 = 0; g0 < N && !tree_cancel_; ) {
+        uint32_t g1 = g0;
+        size_t total = 0;
+        roff.clear();
+        while (g1 < N && (total < ROUND || g1 == g0)) { roff.push_back(uint32_t(total)); total += count_of(g1); ++g1; }
+        roff.push_back(uint32_t(total));
+        raw.resize(total);
+        std::atomic<uint32_t> gnext{g0};
+        auto replay = [&]() {
+            Position pos;
+            std::vector<StateInfo> states(size_t(std::max(plies, 1)));
+            while (!tree_cancel_) {
+                const uint32_t a = gnext.fetch_add(256);
+                if (a >= g1) break;
+                for (uint32_t k = a; k < std::min(g1, a + 256); ++k) {
+                    const uint32_t cnt = count_of(k);
+                    if (!cnt) continue;
+                    const Game& g = games[k];
+                    pos.set_fen(Position::START_FEN);
+                    Raw* out = raw.data() + roff[k - g0];
+                    const uint32_t m0 = cache->off[k];
+                    for (uint32_t i = 0; i < cnt; ++i) {
+                        const uint16_t mv = cache->mv[m0 + i];
+                        const int elo = pos.side_to_move() == WHITE ? g.welo : g.belo;
+                        out[i] = Raw{pos.key(), mv, uint16_t(elo), g.result};
+                        pos.do_move(Move(mv), states[i]);
+                    }
+                }
+            }
+        };
+        auto merge_shard = [&](unsigned s) {
+            Raw* const mb = part.data() + pb[s];
+            Raw* const me = part.data() + pb[s + 1];
+            std::sort(mb, me, [](const Raw& x, const Raw& y) { return x.key != y.key ? x.key < y.key : x.move < y.move; });
+            std::vector<Agg> run;
+            for (const Raw* rp = mb; rp != me; ++rp) {
+                const Raw& r = *rp;
+                if (run.empty() || run.back().key != r.key || run.back().m.move != r.move) run.push_back(Agg{r.key, BMove{0, 0, 0, 0, 0, 0, r.move}});
+                BMove& m = run.back().m;
+                m.n++;
+                if (r.res == R_WHITE) m.w++; else if (r.res == R_BLACK) m.b++; else if (r.res == R_DRAW) m.d++;
+                if (r.elo > 0) { m.elo_sum += r.elo; m.elo_n++; }
+            }
+            BShard& old = bs[s];
+            BShard out;
+            out.first.clear();
+            out.keys.reserve(old.keys.size() + run.size());
+            out.moves.reserve(old.moves.size() + run.size());
+            auto start_key = [&](uint64_t key) { if (out.keys.empty() || out.keys.back() != key) { out.keys.push_back(key); out.first.push_back(uint32_t(out.moves.size())); } };
+            size_t i = 0, j = 0;   // i: position in old, j: entry in run
+            while (i < old.keys.size() || j < run.size()) {
+                if (j >= run.size() || (i < old.keys.size() && old.keys[i] < run[j].key)) {
+                    start_key(old.keys[i]);
+                    for (uint32_t x = old.first[i]; x < old.first[i + 1]; ++x) out.moves.push_back(old.moves[x]);
+                    ++i;
+                } else if (i >= old.keys.size() || run[j].key < old.keys[i]) {
+                    start_key(run[j].key);
+                    out.moves.push_back(run[j].m);
+                    ++j;
+                } else {   // the same position in both: merge the two move lists, which are sorted by move
+                    const uint64_t key = old.keys[i];
+                    start_key(key);
+                    uint32_t x = old.first[i];
+                    const uint32_t xe = old.first[i + 1];
+                    while (x < xe || (j < run.size() && run[j].key == key)) {
+                        const bool take_run = j < run.size() && run[j].key == key && (x >= xe || run[j].m.move <= old.moves[x].move);
+                        if (take_run && x < xe && run[j].m.move == old.moves[x].move) {
+                            BMove m = old.moves[x++];
+                            const BMove& r = run[j++].m;
+                            m.n += r.n; m.w += r.w; m.d += r.d; m.b += r.b; m.elo_sum += r.elo_sum; m.elo_n += r.elo_n;
+                            out.moves.push_back(m);
+                        } else if (take_run) out.moves.push_back(run[j++].m);
+                        else out.moves.push_back(old.moves[x++]);
+                    }
+                    ++i;
+                }
+            }
+            out.first.push_back(uint32_t(out.moves.size()));   // start_key wrote where each position starts; this
+                                                               // closes the last one
+            old = std::move(out);
+        };
+        {
+            std::vector<std::thread> th;
+            for (unsigned t = 0; t < T; ++t) th.emplace_back(replay);
+            for (auto& x : th) x.join();
+        }
+        if (tree_cancel_) return;
+        // group the positions of this round by shard with a counting sort, so that each shard can sort its own slice
+        // in place
+        std::fill(pb.begin(), pb.end(), 0);
+        for (const Raw& r : raw) pb[Tree::shard_of(r.key, S) + 1]++;
+        for (size_t s = 0; s < S; ++s) pb[s + 1] += pb[s];
+        part.resize(raw.size());
+        {
+            std::vector<size_t> at(pb.begin(), pb.end() - 1);
+            for (const Raw& r : raw) part[at[Tree::shard_of(r.key, S)]++] = r;
+        }
+        std::vector<Raw>().swap(raw);
+        {
+            std::atomic<unsigned> snext{0};
+            std::vector<std::thread> th;
+            for (unsigned t = 0; t < T; ++t) th.emplace_back([&] { for (unsigned s; (s = snext.fetch_add(1)) < S && !tree_cancel_; ) merge_shard(s); });
+            for (auto& x : th) x.join();
+        }
+        std::vector<Raw>().swap(part);
+        g0 = g1;
+    }
+    if (tree_cancel_) return;
+    // final form: 20-byte moves with the average rating
+    auto tree = std::make_shared<Tree>();
+    tree->shards.resize(S);
+    for (size_t s = 0; s < S; ++s) {
+        BShard& b = bs[s];
+        Tree::Shard& o = tree->shards[s];
+        o.keys = std::move(b.keys);
+        o.first = std::move(b.first);
+        o.moves.reserve(b.moves.size());
+        for (const BMove& m : b.moves)
+            o.moves.push_back(TreeMove{m.move, uint16_t(m.elo_n ? m.elo_sum / m.elo_n : 0), m.n, m.w, m.d, m.b});
+        b = BShard{};
+    }
+    const size_t positions = tree->positions();
+    // too big to keep; searches then read the file
+    std::shared_ptr<MoveCache> keep = cache->mv.size() <= MOVE_CACHE_MAX ? cache : nullptr;
+    cache.reset();
+    { std::lock_guard<std::mutex> lk(tree_mx_); tree_ = tree; cache_ = keep; }
+    tree_ready_ = true;
+    long ms = long(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count());
+    emit("0\ttree\tready\t" + std::to_string(positions) + '\t' + std::to_string(ms));
+}
+
+// ---- index cache ----
+//
+// Opening a big PGN means reading the whole file for the game list and parsing every main line for the opening tree.
+// For 295k games (268 MB) that took 1.5 s and 5.5 s. Both results are kept in one file in the folder given with
+// "cachedir": the game records, the string pool and the main lines as 16-bit moves. The cache is used only while the
+// PGN has the same size and modification time. Any change of the games (delete, append, rename) drops it. A save writes
+// it again for the new file, as does the next plain open of a file that was changed in another way. Databases under 20,000 games open fast
+// enough without one.
+
+namespace {
+
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '3'};   // 003: medals from [%mdl] comments
+
+bool stamp_of(const std::string& path, FileStamp& st) {
+    std::error_code ec;
+    const auto p = upath(path);
+    st.size = uint64_t(fs::file_size(p, ec));
+    if (ec) return false;
+    st.mtime = int64_t(fs::last_write_time(p, ec).time_since_epoch().count());
+    return !ec;
+}
+
+uint64_t fnv64(std::string_view s) {
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+    return h;
+}
+
+template <class T> void put(std::ostream& o, const T& v) { o.write(reinterpret_cast<const char*>(&v), sizeof(T)); }
+template <class T> bool get(std::istream& i, T& v) { return bool(i.read(reinterpret_cast<char*>(&v), sizeof(T))); }
+
+// One cache file per PGN path. The size and time stored in it tell whether it still matches the PGN.
+std::string cache_name(const std::string& dir, const std::string& path) {
+    char hex[17];
+    std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)fnv64(path));
+    const auto u = (fs::path(upath(dir)) / ("rsidx-" + std::string(hex) + ".bin")).u8string();
+    return std::string(u.begin(), u.end());
+}
+
+}  // namespace
+
+// Written by the tree thread after pass 1, to a temporary file that is renamed when complete, so a crash leaves no
+// half-written cache. A failed write is not an error; the next open reads the PGN again.
+void save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
+                      const std::vector<std::string>& pool, const MoveCache& mc) {
+    FileStamp st;
+    if (file.empty() || games.size() < 20000 || !stamp_of(path, st)) return;
+    std::error_code ec;
+    const fs::path target = upath(file), tmp = upath(file + ".tmp");
+    fs::create_directories(target.parent_path(), ec);
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        if (!o) return;
+        o.write(IDX_MAGIC, 8);
+        put(o, uint32_t(sizeof(Game)));
+        put(o, st.size); put(o, st.mtime);
+        put(o, uint32_t(pool.size()));
+        for (const auto& x : pool) { put(o, uint32_t(x.size())); o.write(x.data(), std::streamsize(x.size())); }
+        put(o, uint32_t(games.size()));
+        o.write(reinterpret_cast<const char*>(games.data()), std::streamsize(games.size() * sizeof(Game)));
+        o.write(reinterpret_cast<const char*>(mc.off.data()), std::streamsize(mc.off.size() * sizeof(uint32_t)));
+        o.write(reinterpret_cast<const char*>(mc.partial.data()), std::streamsize(mc.partial.size()));
+        const uint64_t nmv = mc.mv.size();
+        put(o, nmv);
+        std::vector<uint16_t> buf;
+        buf.reserve(1 << 16);
+        for (uint64_t i = 0; i < nmv; ++i) {
+            buf.push_back(mc.mv[size_t(i)]);
+            if (buf.size() == buf.capacity() || i + 1 == nmv) { o.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(buf.size() * 2)); buf.clear(); }
+        }
+        o.write(IDX_MAGIC, 8);   // the end mark: without it the file was cut off and is not used
+        if (!o) { o.close(); fs::remove(tmp, ec); return; }
+    }
+    fs::rename(tmp, target, ec);
+    if (ec) fs::remove(tmp, ec);
+}
+
+bool Database::load_index_cache(const std::string& path) {
+    FileStamp st;
+    if (cache_dir_.empty() || !stamp_of(path, st)) return false;
+    cache_file_ = cache_name(cache_dir_, path);
+    std::ifstream in(upath(cache_file_), std::ios::binary);
+    if (!in) return false;
+    char magic[8];
+    uint32_t gsize = 0, npool = 0, ngames = 0;
+    FileStamp fst;
+    if (!in.read(magic, 8) || std::memcmp(magic, IDX_MAGIC, 8) || !get(in, gsize) || gsize != sizeof(Game) ||
+        !get(in, fst.size) || !get(in, fst.mtime) || fst.size != st.size || fst.mtime != st.mtime || !get(in, npool) || npool == 0)
+        return false;
+    Pool pool;
+    pool.str.clear(); pool.folded.clear(); pool.ids.clear();
+    pool.str.reserve(npool); pool.folded.reserve(npool);
+    std::string x;
+    for (uint32_t i = 0; i < npool; ++i) {
+        uint32_t n = 0;
+        if (!get(in, n) || n > (1u << 20)) return false;
+        x.resize(n);
+        if (n && !in.read(x.data(), n)) return false;
+        pool.ids.emplace(x, i);
+        pool.folded.push_back(fold(x));
+        pool.str.push_back(std::move(x));
+        x = std::string();
+    }
+    if (!get(in, ngames) || ngames > (64u << 20)) return false;
+    std::vector<Game> games(ngames);
+    if (!in.read(reinterpret_cast<char*>(games.data()), std::streamsize(size_t(ngames) * sizeof(Game)))) return false;
+    for (const Game& g : games)
+        for (uint32_t s : {g.white, g.black, g.event, g.site, g.eco, g.date, g.round, g.fen})
+            if (s >= npool) return false;
+    auto mc = std::make_shared<MoveCache>();
+    mc->off.resize(size_t(ngames) + 1);
+    mc->partial.resize(ngames);
+    uint64_t nmv = 0;
+    if (!in.read(reinterpret_cast<char*>(mc->off.data()), std::streamsize(mc->off.size() * sizeof(uint32_t))) ||
+        !in.read(reinterpret_cast<char*>(mc->partial.data()), std::streamsize(ngames)) || !get(in, nmv) ||
+        nmv != mc->off.back() || nmv > (uint64_t(1) << 32))
+        return false;
+    std::vector<uint16_t> buf(1 << 16);
+    for (uint64_t done = 0; done < nmv; ) {
+        const size_t k = size_t(std::min<uint64_t>(buf.size(), nmv - done));
+        if (!in.read(reinterpret_cast<char*>(buf.data()), std::streamsize(k * 2))) return false;
+        mc->mv.append(buf.data(), k);
+        done += k;
+    }
+    if (!in.read(magic, 8) || std::memcmp(magic, IDX_MAGIC, 8)) return false;
+    games_ = std::move(games);
+    overlays_.clear();
+    pool_ = std::move(pool);
+    path_ = path;
+    loaded_moves_ = std::move(mc);
+    return true;
+}
+
+// ---- commands ----
+
+void Database::cmd_open(long id, const std::vector<std::string>& a) {
+    if (a.empty()) { end_err(id, "no path"); return; }
+    stop_tree();
+    std::string err;
+    pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear(); filter_.clear(); sort_col_ = "n"; sort_dir_ = 1;
+    cache_file_.clear();
+    loaded_moves_.reset();
+    // Opening another database means the changes to the last one were given up: its journal goes. What an
+    // interrupted save or append left beside the file is cleared before the file is read.
+    journal_drop();
+    {
+        std::error_code ec;
+        fs::path tmp = upath(a[0]);
+        tmp += ".rsdb-tmp";
+        fs::remove(tmp, ec);
+        append_recover(upath(a[0]));
+    }
+    if (!load_index_cache(a[0]) && !index_file(a[0], err)) { end_err(id, err); return; }
+    rebuild_view();
+    start_tree();
+    journal_look();
+    no_changes();
+    stamp_of(path_, opened_);
+    end_ok(id, std::to_string(games_.size()) + '\t' + std::to_string(journal_pending_));
+}
+
+void Database::cmd_opentext(long id) {
+    stop_tree();
+    journal_drop();
+    pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear(); filter_.clear(); sort_col_ = "n"; sort_dir_ = 1;
+    std::string text;
+    text.swap(chunk_);
+    index_text(std::move(text));
+    rebuild_view();
+    start_tree();
+    no_changes();
+    end_ok(id, std::to_string(games_.size()));
+}
+
+// Sends every game (in list order, without deleted ones) as one percent-encoded row, so that the app can save an
+// in-memory database
+void Database::cmd_dump(long id) {
+    std::ifstream f;
+    if (!path_.empty()) f.open(upath(path_), std::ios::binary);
+    static const char* hex = "0123456789ABCDEF";
+    for (const Game& g : games_) {
+        if (g.deleted) continue;
+        std::string t = game_text(g, path_.empty() ? nullptr : &f), e;
+        e.reserve(t.size() + t.size() / 4);
+        for (unsigned char c : t) {
+            if (c == '%' || c == '\t' || c == '\n' || c == '\r') { e += '%'; e += hex[c >> 4]; e += hex[c & 15]; }
+            else e += char(c);
+        }
+        reply(id, "pgn", {e});
+    }
+    end_ok(id);
+}
+
+void Database::cmd_filter(long id, const std::vector<std::string>& a) {
+    filter_.clear();
+    for (const auto& kv : a) {
+        size_t e = kv.find('=');
+        if (e == std::string::npos) continue;
+        std::string v = kv.substr(e + 1);
+        if (!v.empty()) filter_[kv.substr(0, e)] = v;
+    }
+    Pattern pat;
+    std::string err;
+    if (!parse_pattern(filter_, pat, err)) { end_err(id, err); return; }
+    if (pat.active()) {
+        if (!pos_active_ || pos_id_ != pat.id) find_pattern(pat);
+        pos_active_ = true;
+    } else { pos_active_ = false; }
+    MoveQuery mq;
+    if (!parse_move_query(filter_, mq, err)) { end_err(id, err); return; }
+    if (mq.active()) {
+        if (!move_active_ || move_id_ != mq.id) find_moves(mq);
+        move_active_ = true;
+    } else { move_active_ = false; }
+    rebuild_view();
+    size_t with_medals = 0;
+    for (const Game& g : games_) with_medals += g.medals != 0 && !g.deleted;
+    reply(id, "end", {"ok", std::to_string(view_.size()), std::to_string(with_medals)});
+}
+
+void Database::cmd_sort(long id, const std::vector<std::string>& a) {
+    static const std::unordered_set<std::string> cols{"n", "White", "WhiteElo", "Black", "BlackElo", "Result", "ECO", "Event", "Date", "Time", "Interest"};
+    if (a.size() < 2 || !cols.count(a[0])) { end_err(id, "column"); return; }
+    sort_col_ = a[0];
+    sort_dir_ = to_int(a[1], 1) < 0 ? -1 : 1;
+    apply_sort();
+    end_ok(id, std::to_string(view_.size()));
+}
+
+void Database::cmd_rows(long id, const std::vector<std::string>& a) {
+    if (sort_col_ == "Interest" && interest_.size() != games_.size()) apply_sort();
+    const long start = a.size() > 0 ? std::max(0, to_int(a[0])) : 0;
+    const long count = a.size() > 1 ? std::clamp(to_int(a[1]), 0, 2000) : 100;
+    for (long i = start; i < std::min<long>(start + count, long(view_.size())); ++i) {
+        const uint32_t gi = view_[size_t(i)];
+        const Game& g = games_[gi];
+        reply(id, "row", {std::to_string(i), std::to_string(gi), std::to_string(g.n),
+            clean_field(pool_.str[g.white]), g.welo ? std::to_string(g.welo) : "",
+            clean_field(pool_.str[g.black]), g.belo ? std::to_string(g.belo) : "",
+            res_str(g.result), clean_field(pool_.str[g.eco]), clean_field(pool_.str[g.event]), clean_field(pool_.str[g.date]),
+            std::to_string(ply_of(gi)), medal_names(g.medals, ','),
+            time_control_str(g.tc_base, g.tc_inc), g.speed ? SPEEDS[g.speed] : "",
+            interest_.size() == games_.size() ? std::to_string(interest_[gi]) : ""});
+    }
+    end_ok(id, std::to_string(view_.size()));
+}
+
+void Database::cmd_game(long id, const std::vector<std::string>& a) {
+    const int gi = a.empty() ? -1 : to_int(a[0], -1);
+    if (gi < 0 || size_t(gi) >= games_.size()) { end_err(id, "no such game"); return; }
+    std::string text = to_utf8(game_text(games_[size_t(gi)]));
+    size_t i = 0;
+    while (i < text.size()) {
+        size_t e = text.find('\n', i);
+        if (e == std::string::npos) e = text.size();
+        std::string line = text.substr(i, e - i);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        // split very long lines, because the app reads at most 64 KB per line
+        // (at a space, because the app joins the parts with line breaks). A tab would end the field.
+        std::replace(line.begin(), line.end(), '\t', ' ');
+        for (size_t p = 0; p < line.size() || p == 0;) {
+            size_t n = std::min<size_t>(30000, line.size() - p);
+            if (p + n < line.size()) {
+                const size_t sp = line.rfind(' ', p + n);
+                if (sp != std::string::npos && sp > p) n = sp - p;
+            }
+            reply(id, "pgn", {line.substr(p, n)});
+            p += n;
+            if (p >= line.size()) break;
+        }
+        i = e + 1;
+    }
+    end_ok(id, std::to_string(ply_of(uint32_t(gi))));
+}
+
+void Database::cmd_tree(long id, const std::vector<std::string>& a) {
+    if (!tree_ready_) { end_err(id, "notready"); return; }
+    std::shared_ptr<Tree> tree;
+    { std::lock_guard<std::mutex> lk(tree_mx_); tree = tree_; }
+    Position pos;
+    if (a.empty() || !tree || !set_normalized(pos, a[0])) { end_err(id, "fen"); return; }
+    const auto [lo, hi] = tree->find(pos.key());
+    std::vector<const TreeMove*> list;
+    for (const TreeMove* x = lo; x != hi; ++x) list.push_back(x);
+    std::stable_sort(list.begin(), list.end(), [](const TreeMove* x, const TreeMove* y) { return x->n > y->n; });
+    for (const TreeMove* s : list) {
+        Move m{s->move};
+        std::string san = PGN::move_to_san(pos, m);
+        while (!san.empty() && (san.back() == '+' || san.back() == '#')) san.pop_back();
+        reply(id, "tm", {move_to_uci(m, false), san, std::to_string(s->n), std::to_string(s->w), std::to_string(s->d),
+            std::to_string(s->b), std::to_string(s->elo)});
+    }
+    end_ok(id, std::to_string(tree_plies_));
+}
+
+// Finds the first new move of a game by walking it through the opening tree.
+// Rows:  th <ply> <games>                   database games that played the same move at each ply
+//        alt <uci> <san> <games> <w> <d> <b> the database moves at the novelty position (most played first)
+// End:   ok <novelty ply | -1> <state> <sentence>   state: novelty | deep (still known at the tree depth) |
+//        end (the game ended inside the known moves) | none (the start position is not in the database)
+void Database::cmd_theory(long id, const std::vector<std::string>& a) {
+    if (!tree_ready_) { end_err(id, "notready"); return; }
+    std::shared_ptr<Tree> tree;
+    { std::lock_guard<std::mutex> lk(tree_mx_); tree = tree_; }
+    Position pos;
+    if (a.size() < 4 || !tree || !set_normalized(pos, a[3])) { end_err(id, "fen"); return; }
+    const std::string label = a[0].empty() ? std::string("database") : a[0].substr(0, 60);
+    const size_t first_move = 4;
+
+    // the moves of the game, validated once
+    std::vector<uint16_t> game_moves;
+    {
+        Position p2 = pos;
+        std::deque<StateInfo> st;
+        for (size_t k = first_move; k < a.size() && k < first_move + 400; ++k) {
+            Move m = p2.parse_uci_move(a[k]);
+            if (m == MOVE_NONE) { end_err(id, "illegal move " + clean_field(a[k])); return; }
+            game_moves.push_back(m.raw());
+            st.emplace_back();
+            p2.do_move(m, st.back());
+        }
+    }
+
+    // Copies of this very game in the database (same players, same first moves) must not make its moves count as
+    // known.
+    std::vector<size_t> self_len;   // for each copy, the number of leading moves it shares with the game
+    if (!a[1].empty() && !a[2].empty() && game_moves.size() >= 2) {
+        auto wi = pool_.ids.find(clean_field(a[1])), bi = pool_.ids.find(clean_field(a[2]));
+        if (wi != pool_.ids.end() && bi != pool_.ids.end()) {
+            std::ifstream f;
+            if (!path_.empty()) f.open(upath(path_), std::ios::binary);
+            std::vector<std::string> sans;
+            for (const Game& g : games_) {
+                if (g.deleted || g.white != wi->second || g.black != bi->second || self_len.size() >= 32) continue;
+                Position gp;
+                if (!set_normalized(gp, g.fen ? pool_.str[g.fen] : std::string(Position::START_FEN)) || gp.key() != pos.key()) continue;
+                mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans);
+                std::deque<StateInfo> st;
+                size_t same = 0;
+                for (const auto& sn : sans) {
+                    if (same >= game_moves.size()) break;
+                    Move m = PGN::san_to_move(gp, sn);
+                    if (m == MOVE_NONE || m.raw() != game_moves[same]) break;
+                    ++same;
+                    st.emplace_back();
+                    gp.do_move(m, st.back());
+                }
+                // the same game and not one between namesakes
+                if (same >= std::min({size_t(12), game_moves.size(), sans.size()})) self_len.push_back(same);
+            }
+        }
+    }
+    auto self_at = [&](size_t ply, uint16_t move) {   // copies of the game that played `move` at `ply`
+        if (ply >= game_moves.size() || game_moves[ply] != move) return 0u;
+        unsigned n = 0;
+        for (size_t L : self_len) if (L > ply) ++n;
+        return n;
+    };
+
+    auto move_text = [](int ply, const std::string& san) {   // ply: plies before the move, counted from the start of
+                                                             // the game
+        return std::to_string(ply / 2 + 1) + (ply % 2 ? "..." : ".") + san;
+    };
+    auto plain_san = [](const Position& p, Move m) {
+        std::string san = PGN::move_to_san(p, m);
+        while (!san.empty() && (san.back() == '+' || san.back() == '#')) san.pop_back();
+        return san;
+    };
+    struct Alt { const TreeMove* s; uint32_t n; };
+    std::deque<StateInfo> states;
+    const int base_ply = pos.game_ply();
+    std::string last_known;
+    uint32_t last_n = 0;
+    for (size_t ply = 0; ply < game_moves.size(); ++ply) {
+        const int abs_ply = base_ply + int(ply);
+        Move m{game_moves[ply]};
+        std::vector<Alt> list;
+        const auto [lo, hi] = tree->find(pos.key());
+        for (const TreeMove* x = lo; x != hi; ++x) {
+            uint32_t sub = self_at(ply, x->move);
+            if (x->n > sub) list.push_back({x, x->n - sub});
+        }
+        std::stable_sort(list.begin(), list.end(), [](const Alt& x, const Alt& y) { return x.n > y.n; });
+        if (list.empty()) {
+            // not in the tree: either beyond its depth, or never played in the database
+            const bool past_depth = int(ply) >= tree_plies_ && !last_known.empty();
+            const std::string st = ply == 0 ? "none" : past_depth ? "deep" : "novelty";
+            if (st == "novelty") {
+                // all database games that reached this position ended here, or only the game's own copy went on
+                std::string text = move_text(abs_ply, plain_san(pos, m)) + " is a new move (novelty): no other game of the " +
+                    label + " went on from this position.";
+                end_ok(id, std::to_string(ply + 1) + "\tnovelty\t" + text);
+                return;
+            }
+            std::string text = ply == 0 ? std::string()
+                : "The game follows the " + label + " up to " + last_known + " (the end of the opening tree, " +
+                  std::to_string(tree_plies_) + " plies).";
+            end_ok(id, "-1\t" + st + '\t' + text);
+            return;
+        }
+        const Alt* hit = nullptr;
+        for (const Alt& x : list) if (x.s->move == m.raw()) { hit = &x; break; }
+        const std::string san = plain_san(pos, m);
+        if (!hit) {
+            uint32_t total = 0;
+            for (const Alt& x : list) total += x.n;
+            std::string alts;
+            size_t shown = 0;
+            const size_t show_n = std::min<size_t>(list.size(), 3);
+            for (const Alt& x : list) {
+                Move am{x.s->move};
+                const std::string asan = plain_san(pos, am);
+                reply(id, "alt", {move_to_uci(am, false), asan, std::to_string(x.n), std::to_string(x.s->w),
+                    std::to_string(x.s->d), std::to_string(x.s->b)});
+                if (shown < show_n) {
+                    if (shown) alts += shown + 1 == show_n ? " and " : ", ";
+                    alts += move_text(abs_ply, asan) + " (" + std::to_string(x.n) + (x.n == 1 ? " game)" : " games)");
+                    ++shown;
+                }
+            }
+            if (list.size() > 3) alts += " among others";
+            std::string text = move_text(abs_ply, san) + " is a new move (novelty): the " + label + " reached this position " +
+                (total == 1 ? std::string("once") : std::to_string(total) + " times") + " and continued " + alts + '.';
+            end_ok(id, std::to_string(ply + 1) + "\tnovelty\t" + text);
+            return;
+        }
+        reply(id, "th", {std::to_string(ply + 1), std::to_string(hit->n)});
+        last_known = move_text(abs_ply, san);
+        last_n = hit->n;
+        states.emplace_back();
+        pos.do_move(m, states.back());
+    }
+    std::string text = last_known.empty() ? std::string()
+        : "Every move of the game is in the " + label + " (up to " + last_known + ", " + std::to_string(last_n) +
+          (last_n == 1 ? " game)." : " games).");
+    end_ok(id, "-1\tend\t" + text);
+}
+
+void Database::cmd_players(long id, const std::vector<std::string>& a) {
+    const std::string sort = a.size() > 0 ? a[0] : "n";
+    const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1]), 1, 20000) : 3000);
+    struct P { uint32_t name; uint32_t n = 0, w = 0, b = 0, score2 = 0, known = 0, elo = 0; int first = 0, last = 0; };
+    std::unordered_map<uint32_t, P> map;
+    for (uint32_t gi : view_) {
+        const Game& g = games_[gi];
+        for (int side = 0; side < 2; ++side) {
+            uint32_t nm = side ? g.black : g.white;
+            if (!nm) continue;
+            P& p = map.try_emplace(nm, P{nm}).first->second;
+            p.n++; (side ? p.b : p.w)++;
+            if (g.result != R_NONE) {
+                p.known++;
+                p.score2 += g.result == R_DRAW ? 1 : ((g.result == R_WHITE) == (side == 0)) ? 2 : 0;
+            }
+            p.elo = std::max<uint32_t>(p.elo, side ? g.belo : g.welo);
+            if (g.year) { p.first = p.first ? std::min<int>(p.first, g.year) : g.year; p.last = std::max<int>(p.last, g.year); }
+        }
+    }
+    std::vector<P> list;
+    list.reserve(map.size());
+    for (auto& [k, v] : map) list.push_back(v);
+    std::sort(list.begin(), list.end(), [&](const P& x, const P& y) {
+        if (sort == "name") return pool_.str[x.name] < pool_.str[y.name];
+        if (sort == "elo") return x.elo != y.elo ? x.elo > y.elo : x.n > y.n;
+        if (sort == "score") {
+            double sx = x.known ? double(x.score2) / x.known : 0, sy = y.known ? double(y.score2) / y.known : 0;
+            return sx != sy ? sx > sy : x.n > y.n;
+        }
+        return x.n != y.n ? x.n > y.n : pool_.str[x.name] < pool_.str[y.name];
+    });
+    for (size_t i = 0; i < std::min(limit, list.size()); ++i) {
+        const P& p = list[i];
+        reply(id, "pl", {clean_field(pool_.str[p.name]), std::to_string(p.n), std::to_string(p.w), std::to_string(p.b),
+            std::to_string(p.score2), std::to_string(p.known), std::to_string(p.elo), std::to_string(p.first), std::to_string(p.last)});
+    }
+    end_ok(id, std::to_string(list.size()));
+}
+
+// Finds the player names that match a folded query. A name matches if it is the query or contains it as a whole word
+// ("carlsen" matches "Carlsen, Magnus"). Returns one flag per string of the pool.
+std::vector<char> Database::match_names(const std::string& q) const {
+    std::vector<char> m(pool_.folded.size(), 0);
+    for (size_t i = 0; i < m.size(); ++i) {
+        const std::string& f = pool_.folded[i];
+        if (f == q) { m[i] = 1; continue; }
+        size_t p = f.find(q);
+        while (p != std::string::npos) {
+            const bool l = p == 0 || !std::isalnum(static_cast<unsigned char>(f[p - 1]));
+            const bool r = p + q.size() >= f.size() || !std::isalnum(static_cast<unsigned char>(f[p + q.size()]));
+            if (l && r) { m[i] = 1; break; }
+            p = f.find(q, p + 1);
+        }
+    }
+    return m;
+}
+
+// Opponent preparation: every game of one player in the whole database (the filter is ignored), from that player's
+// side
+void Database::cmd_report(long id, const std::vector<std::string>& a) {
+    if (a.empty()) { end_err(id, "no player"); return; }
+    const std::string q = fold(a[0]);
+    if (q.empty()) { end_err(id, "no player"); return; }
+    const std::vector<char> mark = match_names(q);
+    auto matches = [&](uint32_t nm) { return mark[nm] != 0; };
+    struct S { uint32_t n = 0, w = 0, d = 0, l = 0; };
+    S tot[2];
+    std::map<std::string, S> eco[2], line[2];
+    std::unordered_map<uint32_t, uint32_t> names;
+    std::ifstream f(upath(path_), std::ios::binary);
+    std::vector<std::string> sans;
+    int first = 0, last = 0;
+    uint16_t elo = 0;
+    // Performance. Only games against a rated opponent count; score in half points, opponents' Elo summed.
+    struct Perf { uint32_t n = 0, score2 = 0, rated = 0, rated_score2 = 0; uint64_t opp = 0; };
+    struct Year { Perf p; uint16_t peak = 0, last_elo = 0; std::string last_date; };
+    struct Event { uint32_t name = 0; int year = 0; Perf p; std::string last_date; };
+    std::map<int, Year> years;
+    std::map<std::pair<uint32_t, int>, Event> events;
+    for (const Game& g : games_) {
+        if (g.deleted) continue;
+        int side = matches(g.white) ? 0 : matches(g.black) ? 1 : -1;
+        if (side < 0) continue;
+        {
+            const uint16_t own = side ? g.belo : g.welo, opp = side ? g.welo : g.belo;
+            const int sc = g.result == R_DRAW ? 1 : g.result == R_NONE ? -1 : (g.result == R_WHITE) == (side == 0) ? 2 : 0;
+            const std::string& date = pool_.str[g.date];
+            auto count = [&](Perf& p) {
+                if (sc < 0) return;
+                p.n++; p.score2 += uint32_t(sc);
+                if (opp) { p.rated++; p.rated_score2 += uint32_t(sc); p.opp += opp; }
+            };
+            if (g.year) {
+                Year& y = years[g.year];
+                count(y.p);
+                y.peak = std::max(y.peak, own);
+                if (own && (y.last_date.empty() || date >= y.last_date)) { y.last_date = date; y.last_elo = own; }
+            }
+            if (g.event) {
+                Event& e = events[{g.event, g.year}];
+                e.name = g.event; e.year = g.year;
+                count(e.p);
+                if (date > e.last_date) e.last_date = date;
+            }
+        }
+        names[side ? g.black : g.white]++;
+        auto add = [&](S& x) {
+            x.n++;
+            if (g.result == R_DRAW) x.d++;
+            else if (g.result == R_WHITE) (side == 0 ? x.w : x.l)++;
+            else if (g.result == R_BLACK) (side == 1 ? x.w : x.l)++;
+        };
+        add(tot[side]);
+        std::string e = pool_.str[g.eco];
+        add(eco[side][e.empty() ? "?" : e.substr(0, 3)]);
+        mainline_sans(game_text(g, &f), sans);
+        if (sans.size() >= 2) add(line[side][sans[0] + " " + sans[1] + (sans.size() >= 4 ? " " + sans[2] + " " + sans[3] : "")]);
+        else if (sans.size() == 1) add(line[side][sans[0]]);
+        if (g.year) { first = first ? std::min<int>(first, g.year) : g.year; last = std::max<int>(last, g.year); }
+        elo = std::max<uint16_t>(elo, side ? g.belo : g.welo);
+    }
+    const char* col[2] = {"w", "b"};
+    for (int c = 0; c < 2; ++c) {
+        reply(id, "tot", {col[c], std::to_string(tot[c].n), std::to_string(tot[c].w), std::to_string(tot[c].d), std::to_string(tot[c].l)});
+        for (auto* m : {&eco[c], &line[c]}) {
+            std::vector<std::pair<std::string, S>> v(m->begin(), m->end());
+            std::sort(v.begin(), v.end(), [](const auto& x, const auto& y) { return x.second.n != y.second.n ? x.second.n > y.second.n : x.first < y.first; });
+            if (v.size() > 15) v.resize(15);
+            for (auto& [k, x] : v)
+                reply(id, m == &eco[c] ? "eco" : "line", {col[c], clean_field(k), std::to_string(x.n), std::to_string(x.w), std::to_string(x.d), std::to_string(x.l)});
+        }
+    }
+    // Performance rating: average opponent + 400 · log10(p / (1 − p)), with p capped so that 100% and 0% give ±800
+    auto tpr = [](const Perf& p) -> std::string {
+        if (p.rated < 3) return "";
+        double sc = std::clamp(p.rated_score2 / (2.0 * p.rated), 1.0 / 101, 100.0 / 101);
+        double dp = std::clamp(400.0 * std::log10(sc / (1 - sc)), -800.0, 800.0);
+        return std::to_string(int(std::lround(double(p.opp) / p.rated + dp)));
+    };
+    auto avg = [](const Perf& p) { return p.rated ? std::to_string(int(std::lround(double(p.opp) / p.rated))) : std::string(); };
+    for (auto& [yr, y] : years)
+        reply(id, "year", {std::to_string(yr), std::to_string(y.p.n), std::to_string(y.p.score2),
+            y.peak ? std::to_string(y.peak) : "", y.last_elo ? std::to_string(y.last_elo) : "", tpr(y.p)});
+    std::vector<const Event*> ev;
+    for (auto& [k, e] : events) if (e.p.n) ev.push_back(&e);
+    std::sort(ev.begin(), ev.end(), [](const Event* x, const Event* y) { return x->last_date != y->last_date ? x->last_date > y->last_date : x->year > y->year; });
+    if (ev.size() > 40) ev.resize(40);
+    for (const Event* e : ev)
+        reply(id, "event", {clean_field(pool_.str[e->name]), e->year ? std::to_string(e->year) : "", std::to_string(e->p.n),
+            std::to_string(e->p.score2), avg(e->p), tpr(e->p)});
+    uint32_t best = 0, bn = 0;
+    for (auto& [nm, k] : names) if (k > bn) { bn = k; best = nm; }
+    end_ok(id, clean_field(pool_.str[best]) + "\t" + std::to_string(first) + "\t" + std::to_string(last) + "\t" + std::to_string(elo));
+}
+
+void Database::cmd_events(long id, const std::vector<std::string>& a) {
+    const std::string sort = a.size() > 0 ? a[0] : "last";
+    const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1]), 1, 20000) : 3000);
+    struct E { uint32_t name = 0; uint32_t site = 0, n = 0; int first = 0, last = 0; std::unordered_set<uint32_t> players; };
+    std::unordered_map<uint32_t, E> map;
+    for (uint32_t gi : view_) {
+        const Game& g = games_[gi];
+        if (!g.event) continue;
+        E& e = map.try_emplace(g.event).first->second;
+        e.name = g.event;
+        e.n++;
+        if (!e.site && g.site) e.site = g.site;
+        if (g.white) e.players.insert(g.white);
+        if (g.black) e.players.insert(g.black);
+        if (g.year) { e.first = e.first ? std::min<int>(e.first, g.year) : g.year; e.last = std::max<int>(e.last, g.year); }
+    }
+    std::vector<const E*> list;
+    for (auto& [k, v] : map) list.push_back(&v);
+    std::sort(list.begin(), list.end(), [&](const E* x, const E* y) {
+        if (sort == "name") return pool_.str[x->name] < pool_.str[y->name];
+        if (sort == "n") return x->n != y->n ? x->n > y->n : pool_.str[x->name] < pool_.str[y->name];
+        return x->last != y->last ? x->last > y->last : pool_.str[x->name] < pool_.str[y->name];
+    });
+    for (size_t i = 0; i < std::min(limit, list.size()); ++i) {
+        const E& e = *list[i];
+        reply(id, "ev", {clean_field(pool_.str[e.name]), clean_field(pool_.str[e.site]), std::to_string(e.first), std::to_string(e.last),
+            std::to_string(e.n), std::to_string(e.players.size())});
+    }
+    end_ok(id, std::to_string(list.size()));
+}
+
+void Database::cmd_event(long id, const std::vector<std::string>& a) {
+    const std::string name = a.empty() ? "" : a[0];
+    for (const Game& g : games_) {
+        if (g.deleted || pool_.str[g.event] != name) continue;
+        reply(id, "xg", {clean_field(pool_.str[g.white]), clean_field(pool_.str[g.black]), res_str(g.result),
+            std::to_string(g.welo), std::to_string(g.belo)});
+    }
+    end_ok(id);
+}
+
+void Database::cmd_dups(long id, const std::vector<std::string>& a) {
+    const bool remove = !a.empty() && a[0] == "remove";
+    std::unordered_map<std::string, uint32_t> seen;
+    std::vector<uint32_t> dups;
+    std::ifstream f(upath(path_), std::ios::binary);
+    std::vector<std::string> sans;
+    // With the move cache, games from the normal start whose whole main line was read are compared by their moves (by
+    // hash, then move by move when two hashes meet). All others are compared by their text.
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    std::unordered_map<uint64_t, uint32_t> by_hash;
+    auto same = [&](uint32_t x, uint32_t y) {
+        const Game& gx = games_[x]; const Game& gy = games_[y];
+        if (gx.white != gy.white || gx.black != gy.black || gx.result != gy.result || gx.date != gy.date) return false;
+        const uint32_t ax = cache->off[x], bx = cache->off[x + 1], ay = cache->off[y], by = cache->off[y + 1];
+        if (bx - ax != by - ay) return false;
+        for (uint32_t i = 0; i < bx - ax; ++i) if (cache->mv[ax + i] != cache->mv[ay + i]) return false;
+        return true;
+    };
+    for (uint32_t gi = 0; gi < games_.size(); ++gi) {
+        const Game& g = games_[gi];
+        if (g.deleted) continue;
+        if (cache && !g.fen && !cache->partial[gi]) {
+            uint64_t h = 1469598103934665603ULL;
+            auto mix = [&](uint64_t v) { h ^= v + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2); };
+            mix(g.white); mix(g.black); mix(g.result); mix(g.date);
+            for (uint32_t i = cache->off[gi]; i < cache->off[gi + 1]; ++i) mix(cache->mv[i]);
+            auto [it, fresh] = by_hash.try_emplace(h, gi);
+            if (!fresh && same(it->second, gi)) { dups.push_back(gi); continue; }
+            if (fresh) continue;
+            // a different game with the same hash, which practically never happens: compare it by its text below
+        }
+        mainline_sans(game_text(g, &f), sans);
+        std::string key = std::to_string(g.white) + '|' + std::to_string(g.black) + '|' + std::to_string(g.result) + '|' + std::to_string(g.date) + '|';
+        for (const auto& s : sans) { key += s; key += ' '; }
+        if (!seen.emplace(std::move(key), gi).second) dups.push_back(gi);
+    }
+    if (remove && !dups.empty()) {
+        // the journal gets the games themselves: found again after a crash, the list could come out in another order
+        std::string list;
+        for (uint32_t gi : dups) { games_[gi].deleted = true; if (!list.empty()) list += ','; list += std::to_string(gi); }
+        rebuild_view();
+        start_tree();
+        note_change(dups.size(), "delete " + list);
+    }
+    end_ok(id, std::to_string(dups.size()));
+}
+
+void Database::cmd_putend(long id, const std::vector<std::string>& a) {
+    const int gi = a.empty() ? -1 : to_int(a[0], -1);
+    std::string text;
+    text.swap(chunk_);
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) text.pop_back();
+    text += '\n';
+    if (gi >= 0 && size_t(gi) < games_.size()) {
+        Game& g = games_[size_t(gi)];
+        if (g.overlay >= 0) overlays_[size_t(g.overlay)] = text;
+        else { overlays_.push_back(text); g.overlay = int32_t(overlays_.size() - 1); }
+        index_headers(g, text);
+        rebuild_view();
+        start_tree();
+        note_change(1, "put " + std::to_string(gi) + ' ' + pct_encode(text));
+        end_ok(id, std::to_string(gi));
+        return;
+    }
+    Game g;
+    overlays_.push_back(text);
+    g.overlay = int32_t(overlays_.size() - 1);
+    g.n = uint32_t(games_.size() + 1);
+    index_headers(g, text);
+    games_.push_back(g);
+    rebuild_view();
+    start_tree();
+    note_change(1, "put -1 " + pct_encode(text));
+    end_ok(id, std::to_string(games_.size() - 1));
+}
+
+// delete / undelete: a comma-separated list of game indices
+void Database::cmd_delete(long id, const std::vector<std::string>& a, bool del) {
+    if (a.empty()) { end_err(id, "no games"); return; }
+    int changed = 0;
+    std::string_view list = a[0];
+    size_t i = 0;
+    while (i < list.size()) {
+        size_t j = list.find(',', i);
+        if (j == std::string_view::npos) j = list.size();
+        const int gi = to_int(list.substr(i, j - i), -1);
+        if (gi >= 0 && size_t(gi) < games_.size() && games_[size_t(gi)].deleted != del) { games_[size_t(gi)].deleted = del; ++changed; }
+        i = j + 1;
+    }
+    if (changed) { rebuild_view(); start_tree(); }
+    note_change(uint64_t(changed), std::string(del ? "delete " : "undelete ") + pct_encode(a[0]));
+    end_ok(id, std::to_string(changed));
+}
+
+// Copies games to the end of another PGN file, which is created when missing: "append <path> <gid,gid,...>". The open
+// database is not changed. Deleted games and unknown numbers are skipped. The text is written as UTF-8.
+void Database::cmd_append(long id, const std::vector<std::string>& a) {
+    if (a.size() < 2) { end_err(id, "usage: append <path> <games>"); return; }
+    const std::string& target = a[0];
+    std::error_code ec;
+    const fs::path tp = upath(target);
+    if (!path_.empty() && fs::exists(tp, ec) && fs::equivalent(tp, upath(path_), ec)) {
+        end_err(id, "These games are already in this database"); return;
+    }
+    std::vector<uint32_t> pick;
+    std::string_view list = a[1];
+    for (size_t i = 0; i < list.size();) {
+        size_t j = list.find(',', i);
+        if (j == std::string_view::npos) j = list.size();
+        const int gi = to_int(list.substr(i, j - i), -1);
+        if (gi >= 0 && size_t(gi) < games_.size() && !games_[size_t(gi)].deleted) pick.push_back(uint32_t(gi));
+        i = j + 1;
+    }
+    if (pick.empty()) { end_ok(id, "0"); return; }
+    // From here on a note beside the file says how long it was. If the program dies during the append, the next
+    // open cuts the file back to that length, so no half game stays at its end.
+    if (!append_begin(tp)) { end_err(id, "Could not write the file"); return; }
+    // does the file end with a newline? This decides how many line breaks go before the first new game
+    bool need_gap = false;
+    {
+        std::ifstream in(tp, std::ios::binary | std::ios::ate);
+        if (in && in.tellg() > 0) {
+            in.seekg(-1, std::ios::end);
+            char c = 0;
+            in.get(c);
+            need_gap = true;
+            if (c != '\n') {   // the last line is not terminated yet
+                std::ofstream fix(tp, std::ios::binary | std::ios::app);
+                fix << '\n';
+            }
+        }
+    }
+    std::ofstream o(tp, std::ios::binary | std::ios::app);
+    if (!o) { append_end(tp); end_err(id, "Could not write the file"); return; }
+    std::ifstream f;
+    if (!path_.empty()) f.open(upath(path_), std::ios::binary);
+    size_t written = 0;
+    for (uint32_t gi : pick) {
+        std::string t = to_utf8(game_text(games_[gi], path_.empty() ? nullptr : &f));
+        while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
+        if (t.empty()) continue;
+        if (need_gap || written) o << '\n';
+        o << t << '\n';
+        ++written;
+    }
+    o.flush();
+    const bool ok = bool(o);
+    o.close();
+    // a write that failed half way (a full disk) is taken out again, like one cut short by a crash
+    if (ok) append_end(tp); else append_recover(tp);
+    if (!ok) { end_err(id, "Could not write the file"); return; }
+    end_ok(id, std::to_string(written));
+}
+
+// Counts the games in a PGN file without opening it as the database: "filecount <path>" (0 when it does not exist)
+void Database::cmd_filecount(long id, const std::vector<std::string>& a) {
+    if (a.empty()) { end_err(id, "no path"); return; }
+    std::ifstream f(upath(a[0]), std::ios::binary);
+    if (!f) { end_ok(id, "0"); return; }
+    // Same rule as in index_stream: a tag line outside a comment (or right after a blank line) that follows move text
+    // closes the game, and any other text starts one.
+    long games = 0;
+    bool in_game = false, in_moves = false, prev_blank = true, first = true;
+    int brace = 0;
+    std::string line;
+    while (std::getline(f, line)) {
+        std::string_view v(line);
+        if (first && v.size() >= 3 && (unsigned char)v[0] == 0xEF && (unsigned char)v[1] == 0xBB && (unsigned char)v[2] == 0xBF) v.remove_prefix(3);
+        first = false;
+        const bool blank = v.find_first_not_of(" \t\r") == std::string_view::npos;
+        if (is_tag_line(v) && (brace == 0 || prev_blank)) {
+            brace = 0;
+            if (in_moves) { in_game = in_moves = false; }
+            if (!in_game) { in_game = true; ++games; }
+        } else if (!blank) {
+            if (!in_game) { in_game = true; ++games; }
+            in_moves = true;
+            for (char c : v) {
+                if (c == ';' && brace == 0) break;
+                if (c == '{') ++brace; else if (c == '}' && brace) --brace;
+            }
+        }
+        prev_blank = blank;
+    }
+    end_ok(id, std::to_string(games));
+}
+
+// Sets a game's medals. The [Medals] tag in its text is replaced, added after the last tag, or removed when the list
+// is empty. The new text becomes the game's overlay, so "save" writes it.
+void Database::cmd_medals(long id, const std::vector<std::string>& a) {
+    const int gi = a.empty() ? -1 : to_int(a[0], -1);
+    if (gi < 0 || size_t(gi) >= games_.size()) { end_err(id, "no such game"); return; }
+    const uint16_t bits = parse_medals(a.size() > 1 ? a[1] : "");
+    Game& g = games_[size_t(gi)];
+    const std::string text = game_text(g);
+    std::string head, rest;
+    bool in_tags = true;
+    size_t i = 0;
+    while (i < text.size()) {
+        size_t e = text.find('\n', i);
+        if (e == std::string::npos) e = text.size();
+        std::string_view line(text.data() + i, e - i);
+        if (in_tags && is_tag_line(line)) {
+            std::string key, val;
+            if (!(parse_tag(line, key, val) && key == "Medals")) { head.append(line); head += '\n'; }
+        } else {
+            in_tags = false;
+            rest.append(line); rest += '\n';
+        }
+        i = e + 1;
+    }
+    // A game with ChessBase medals in its comments keeps an empty tag when the list is emptied; without the tag
+    // those medals would count again.
+    if (bits || rest.find("[%mdl") != std::string::npos) head += "[Medals \"" + medal_names(bits, ' ') + "\"]\n";
+    std::string out = head + rest;
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
+    out += '\n';
+    if (g.overlay >= 0) overlays_[size_t(g.overlay)] = out;
+    else { overlays_.push_back(out); g.overlay = int32_t(overlays_.size() - 1); }
+    index_headers(g, out);
+    rebuild_view();
+    note_change(1, "medals " + std::to_string(gi) + (a.size() > 1 && !a[1].empty() ? ' ' + pct_encode(a[1]) : std::string()));
+    end_ok(id, medal_names(g.medals, ','));
+}
+
+// Spellings of player names over the whole database, without deleted games
+void Database::cmd_names(long id, const std::vector<std::string>& a) {
+    const size_t limit = size_t(a.empty() ? 2000 : std::clamp(to_int(a[0], 2000), 1, 20000));
+    std::vector<uint32_t> slot(pool_.str.size(), UINT32_MAX);
+    std::vector<NameStat> stats;
+    std::vector<uint32_t> pool_of;
+    for (const Game& g : games_) {
+        if (g.deleted) continue;
+        for (uint32_t nm : {g.white, g.black}) {
+            if (!nm) continue;
+            if (slot[nm] == UINT32_MAX) {
+                slot[nm] = uint32_t(stats.size());
+                stats.push_back(NameStat{pool_.str[nm], 0, 0, 0});
+                pool_of.push_back(nm);
+            }
+            NameStat& s = stats[slot[nm]];
+            ++s.games;
+            if (g.year) { s.first = s.first ? std::min<int>(s.first, g.year) : g.year; s.last = std::max<int>(s.last, g.year); }
+        }
+    }
+    const auto groups = group_name_variants(stats);
+    size_t k = 0;
+    for (; k < groups.size() && k < limit; ++k)
+        for (uint32_t m : groups[k].members)
+            reply(id, "nm", {std::to_string(k), std::to_string(groups[k].kind), clean_field(stats[m].name), std::to_string(stats[m].games),
+                             std::to_string(stats[m].first), std::to_string(stats[m].last)});
+    end_ok(id, std::to_string(groups.size()));
+}
+
+// Rewrites the White and Black tags of the games of some names (exact spellings) to one spelling
+void Database::cmd_rename(long id, const std::vector<std::string>& a) {
+    if (a.size() < 2) { end_err(id, "usage: rename <to> <from>..."); return; }
+    std::string op = "rename";
+    for (const auto& name : a) { op += ' '; op += pct_encode(name); }
+    rename_groups(id, {a}, op);
+}
+
+// The groups of the names dialog in one pass. One command per group read every game again for each of them: minutes
+// for the 2,000 groups the titled players' games have.
+void Database::cmd_renameall(long id) {
+    std::string text;
+    text.swap(chunk_);
+    std::vector<NameGroup> groups;
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) {
+        NameGroup g;
+        std::istringstream fields(line);
+        for (std::string name; std::getline(fields, name, '\t');) g.push_back(name);
+        if (g.size() >= 2) groups.push_back(std::move(g));
+    }
+    if (groups.empty()) { end_err(id, "no names"); return; }
+    rename_groups(id, groups, "renameall " + pct_encode(text));
+}
+
+// `op` is the line for the change journal
+void Database::rename_groups(long id, const std::vector<NameGroup>& groups, const std::string& op) {
+    std::vector<std::string> tag_value;             // the new spelling of each group, escaped for a PGN tag
+    std::vector<int32_t> group_of(pool_.str.size(), -1);   // name -> its group; -1 = this name stays
+    bool any = false;
+    for (const NameGroup& a : groups) {
+        const std::string to = to_utf8(a[0]);
+        if (to.empty() || to.size() > 200 || to.find_first_of("\t\r\n") != std::string::npos || to == "?") { end_err(id, "bad name"); return; }
+        for (size_t i = 1; i < a.size(); ++i) {
+            auto it = pool_.ids.find(to_utf8(a[i]));
+            if (it != pool_.ids.end() && it->second && pool_.str[it->second] != to) { group_of[it->second] = int32_t(tag_value.size()); any = true; }
+        }
+        std::string esc;
+        for (char c : to) { if (c == '"' || c == '\\') esc += '\\'; esc += c; }
+        tag_value.push_back(std::move(esc));
+    }
+    if (!any) { end_ok(id, "0"); return; }
+    std::ifstream f;
+    if (!path_.empty()) f.open(upath(path_), std::ios::binary);
+    size_t changed = 0;
+    for (Game& g : games_) {
+        auto marked = [&](uint32_t k) { return k < group_of.size() && group_of[k] >= 0; };
+        if (g.deleted || !(marked(g.white) || marked(g.black))) continue;
+        const std::string text = game_text(g, path_.empty() ? nullptr : &f);
+        std::string out;
+        out.reserve(text.size() + 32);
+        bool in_tags = true;
+        size_t i = 0;
+        while (i < text.size()) {
+            size_t e = text.find('\n', i);
+            const size_t stop = e == std::string::npos ? text.size() : e;
+            std::string_view line(text.data() + i, stop - i);
+            std::string key, val;
+            if (in_tags && is_tag_line(line)) {
+                if (parse_tag(line, key, val) && (key == "White" || key == "Black")) {
+                    auto it = pool_.ids.find(to_utf8(val));
+                    if (it != pool_.ids.end() && marked(it->second)) {
+                        const bool cr = !line.empty() && line.back() == '\r';
+                        out += "[" + key + " \"" + tag_value[size_t(group_of[it->second])] + "\"]";
+                        if (cr) out += '\r';
+                        if (e != std::string::npos) out += '\n';
+                        i = stop + 1;
+                        continue;
+                    }
+                }
+            } else if (line.find_first_not_of(" \t\r") != std::string_view::npos) in_tags = false;
+            out.append(line);
+            if (e != std::string::npos) out += '\n';
+            i = stop + 1;
+        }
+        if (g.overlay >= 0) overlays_[size_t(g.overlay)] = out;
+        else { overlays_.push_back(out); g.overlay = int32_t(overlays_.size() - 1); }
+        index_headers(g, out);
+        ++changed;
+    }
+    if (changed) { rebuild_view(); start_tree(); }
+    if (changed) note_change(uint64_t(changed), op);
+    end_ok(id, std::to_string(changed));
+}
+
+// Repertoire scan: where the games of the list leave the repertoire (see the protocol at the top)
+void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
+    std::string text;
+    text.swap(chunk_);
+    if (a.empty() || (a[0] != "w" && a[0] != "b")) { end_err(id, "usage: repscan <w|b> [limit]"); return; }
+    const Color me = a[0] == "w" ? WHITE : BLACK;
+    const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1], 100), 1, 2000) : 100);
+    // the repertoire: position key -> the prepared moves (UCI), and the FEN to show
+    struct Node { std::vector<std::string> moves; std::string fen; };
+    std::unordered_map<Key, Node> rep;
+    {
+        size_t i = 0;
+        Position p;
+        while (i < text.size()) {
+            size_t e = text.find('\n', i);
+            if (e == std::string::npos) e = text.size();
+            std::string_view line(text.data() + i, e - i);
+            i = e + 1;
+            const size_t tab = line.find('\t');
+            const std::string fen(line.substr(0, tab));
+            if (fen.empty() || !set_normalized(p, fen)) continue;
+            Node& n = rep[p.key()];
+            n.fen = fen;
+            if (tab == std::string_view::npos) continue;
+            std::string_view mv = line.substr(tab + 1);
+            size_t j = 0;
+            while (j < mv.size()) {
+                while (j < mv.size() && (mv[j] == ' ' || mv[j] == '\r')) ++j;
+                size_t k = j;
+                while (k < mv.size() && mv[k] != ' ' && mv[k] != '\r') ++k;
+                if (k > j) n.moves.emplace_back(mv.substr(j, k - j));
+                j = k;
+            }
+        }
+    }
+    if (rep.empty()) { end_err(id, "empty repertoire"); return; }
+
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+
+    struct Hole {
+        uint8_t kind = 0;
+        Key pos = 0;
+        uint16_t move = 0;          // kind 1: the opponent's unprepared move
+        uint32_t games = 0, score2 = 0, known = 0;
+        uint32_t game = 0;          // one game that reached it, used to show the line
+        int ply = 0;
+        std::map<uint16_t, uint32_t> answers;   // kind 2: the answers that were played
+    };
+    struct Part {
+        std::unordered_map<uint64_t, Hole> holes;
+        uint64_t games = 0, entered = 0, plies = 0, hole_games = 0, line_ends = 0, own = 0;
+    };
+    const std::vector<uint32_t> list = view_;
+    const uint32_t N = uint32_t(list.size());
+    const unsigned T = worker_count();
+    std::vector<Part> parts(T);
+    std::atomic<uint32_t> next{0};
+    auto work = [&](unsigned t) {
+        Part& out = parts[t];
+        std::ifstream f;
+        if (!cache && !path_.empty()) f.open(upath(path_), std::ios::binary);
+        std::vector<std::string> sans;
+        std::vector<uint16_t> moves;
+        std::deque<StateInfo> states;
+        Position pos;
+        while (true) {
+            const uint32_t i0 = next.fetch_add(64);
+            if (i0 >= N) break;
+            for (uint32_t i = i0; i < std::min(N, i0 + 64); ++i) {
+                const uint32_t gi = list[i];
+                const Game& g = games_[gi];
+                if (g.deleted || g.fen) continue;   // skip games from another start position
+                ++out.games;
+                pos.set_fen(Position::START_FEN);
+                if (!rep.count(pos.key())) continue;
+                size_t nm = 0, base = 0;
+                if (cache) { base = cache->off[gi]; nm = cache->off[gi + 1] - base; }
+                else {
+                    moves.clear();
+                    mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans);
+                    Position p2 = pos;
+                    std::deque<StateInfo> st;
+                    for (const auto& s : sans) {
+                        if (moves.size() >= 80) break;   // no repertoire is that long
+                        Move m = PGN::san_to_move(p2, s);
+                        if (m == MOVE_NONE) break;
+                        moves.push_back(m.raw());
+                        st.emplace_back();
+                        p2.do_move(m, st.back());
+                    }
+                    nm = moves.size();
+                }
+                auto mv_at = [&](size_t j) -> uint16_t { return cache ? cache->mv[base + j] : moves[j]; };
+                const int sc = g.result == R_DRAW ? 1 : g.result == R_NONE ? -1 : ((g.result == R_WHITE) == (me == WHITE)) ? 2 : 0;
+                auto add = [&](uint8_t kind, Key k, uint16_t mv, size_t ply, uint16_t answer) {
+                    const uint64_t hk = k ^ (uint64_t(kind == 1 ? mv : 0) * 0x9E3779B97F4A7C15ULL) ^ (uint64_t(kind) << 61);
+                    Hole& h = out.holes[hk];
+                    if (!h.games) { h.kind = kind; h.pos = k; h.move = kind == 1 ? mv : 0; h.game = gi; h.ply = int(ply); }
+                    ++h.games;
+                    if (sc >= 0) { ++h.known; h.score2 += uint32_t(sc); }
+                    if (answer) ++h.answers[answer];
+                    ++out.hole_games;
+                };
+                states.clear();
+                size_t k = 0;
+                bool last_was_prepared_reply = false;
+                while (true) {
+                    auto it = rep.find(pos.key());
+                    const bool my_turn = pos.side_to_move() == me;
+                    const bool has = it != rep.end() && !it->second.moves.empty();
+                    if (k >= nm) break;   // the game ends inside the repertoire
+                    const Move m(mv_at(k));
+                    if (!has) {
+                        // the opponent's move was prepared, but there is no answer to it
+                        if (my_turn && last_was_prepared_reply) add(2, pos.key(), 0, k, m.raw());
+                        else ++out.line_ends;
+                        break;
+                    }
+                    const std::string u = move_to_uci(m, false);
+                    const auto& pm = it->second.moves;
+                    if (std::find(pm.begin(), pm.end(), u) == pm.end()) {
+                        if (my_turn) ++out.own;
+                        else add(1, pos.key(), m.raw(), k, k + 1 < nm ? mv_at(k + 1) : 0);   // and how the games went on
+                        break;
+                    }
+                    last_was_prepared_reply = !my_turn;
+                    states.emplace_back();
+                    pos.do_move(m, states.back());
+                    ++k;
+                }
+                if (k > 0) { ++out.entered; out.plies += k; }
+            }
+        }
+    };
+    {
+        std::vector<std::thread> th;
+        for (unsigned t = 1; t < T; ++t) th.emplace_back(work, t);
+        work(0);
+        for (auto& x : th) x.join();
+    }
+    Part all;
+    for (Part& pt : parts) {
+        all.games += pt.games; all.entered += pt.entered; all.plies += pt.plies;
+        all.hole_games += pt.hole_games; all.line_ends += pt.line_ends; all.own += pt.own;
+        for (auto& [k, h] : pt.holes) {
+            auto [it, fresh] = all.holes.try_emplace(k, h);
+            if (fresh) continue;
+            Hole& d = it->second;
+            d.games += h.games; d.score2 += h.score2; d.known += h.known;
+            if (h.game < d.game) { d.game = h.game; d.ply = h.ply; }   // makes the line independent of the thread order
+            for (auto [mv, n] : h.answers) d.answers[mv] += n;
+        }
+    }
+    std::vector<const Hole*> order;
+    for (auto& [k, h] : all.holes) order.push_back(&h);
+    std::sort(order.begin(), order.end(), [](const Hole* x, const Hole* y) {
+        if (x->games != y->games) return x->games > y->games;
+        if (x->ply != y->ply) return x->ply < y->ply;
+        return x->game < y->game;
+    });
+    std::ifstream f;
+    if (!cache && !path_.empty()) f.open(upath(path_), std::ios::binary);
+    std::vector<std::string> sans;
+    for (size_t r = 0; r < order.size() && r < limit; ++r) {
+        const Hole& h = *order[r];
+        // the line shown is the first plies of the game that reached the hole
+        Position p;
+        p.set_fen(Position::START_FEN);
+        std::deque<StateInfo> st;
+        std::string line;
+        std::vector<uint16_t> mv;
+        if (cache) { for (uint32_t j = cache->off[h.game]; j < cache->off[h.game + 1] && int(mv.size()) < h.ply; ++j) mv.push_back(cache->mv[j]); }
+        else {
+            mainline_sans(game_text(games_[h.game], path_.empty() ? nullptr : &f), sans);
+            Position p2 = p;
+            std::deque<StateInfo> s2;
+            for (const auto& s : sans) {
+                if (int(mv.size()) >= h.ply) break;
+                Move m = PGN::san_to_move(p2, s);
+                if (m == MOVE_NONE) break;
+                mv.push_back(m.raw());
+                s2.emplace_back();
+                p2.do_move(m, s2.back());
+            }
+        }
+        for (uint16_t x : mv) {
+            const Move m(x);
+            if (!line.empty()) line += ' ';
+            line += move_to_uci(m, false);
+            st.emplace_back();
+            p.do_move(m, st.back());
+        }
+        if (p.key() != h.pos) continue;   // should not happen
+        uint16_t shown = h.move;
+        std::string answers;
+        {
+            std::vector<std::pair<uint32_t, uint16_t>> by;
+            for (auto [m, n] : h.answers) by.emplace_back(n, m);
+            std::sort(by.begin(), by.end(), [](auto x, auto y) { return x.first != y.first ? x.first > y.first : x.second < y.second; });
+            if (h.kind == 2 && !by.empty()) shown = by[0].second;
+            for (size_t j = 0; j < by.size() && j < 5; ++j) {
+                if (j) answers += ',';
+                answers += move_to_uci(Move(by[j].second), false) + ':' + std::to_string(by[j].first);
+            }
+        }
+        reply(id, "hole", {std::to_string(h.kind), p.to_fen(), line, shown ? move_to_uci(Move(shown), false) : std::string("-"),
+                           std::to_string(h.games), std::to_string(h.score2), std::to_string(h.known), answers});
+    }
+    const uint64_t avg10 = all.entered ? (all.plies * 10 + all.entered / 2) / all.entered : 0;
+    end_ok(id, std::to_string(all.games) + '\t' + std::to_string(all.entered) + '\t' + std::to_string(avg10) + '\t' +
+               std::to_string(all.hole_games) + '\t' + std::to_string(all.line_ends) + '\t' + std::to_string(all.own));
+}
+
+// True when index_stream, reading this text between two empty lines, would find exactly one game that starts at its
+// first byte and has tags and moves. Only then does the text leave the games around it alone.
+bool is_one_game(std::string_view text) {
+    if (!is_tag_line(text.substr(0, text.find('\n')))) return false;
+    bool in_moves = false, prev_blank = true;
+    int brace = 0;
+    for (size_t i = 0; i < text.size();) {
+        const size_t e = std::min(text.find('\n', i), text.size());
+        const std::string_view line = text.substr(i, e - i);
+        const bool blank = line.find_first_not_of(" \t\r") == std::string_view::npos;
+        if (is_tag_line(line) && (brace == 0 || prev_blank)) {
+            if (in_moves) return false;
+            brace = 0;
+        } else if (!blank) {
+            in_moves = true;
+            for (char c : line) {
+                if (c == ';' && brace == 0) break;
+                if (c == '{') ++brace; else if (c == '}' && brace) --brace;
+            }
+        }
+        prev_blank = blank;
+        i = e + 1;
+    }
+    return in_moves;
+}
+
+// Whether the game list will fit the file that "save" writes. It does not when a game's text is not plainly one game
+// (a pasted text can hold two, or none); the new file then has to be read to see what is in it. To be asked before
+// the file is replaced, because the text of a game may come from it.
+bool Database::list_fits_save() const {
+    const Game* last = nullptr;   // the last game that comes from the file: the only one there that may lack moves
+    for (const Game& g : games_) {
+        if (g.deleted) continue;
+        if (g.overlay < 0) last = &g;
+        else if (!is_one_game(overlays_[size_t(g.overlay)])) return false;
+    }
+    return !last || last->off + last->len != opened_.size || is_one_game(game_text(*last));
+}
+
+// Turns the game list into the one of the file just saved, without reading that file: the games that stayed keep what
+// is known about them and get their new places.
+void Database::index_after_save(const std::vector<uint64_t>& starts, uint64_t bytes) {
+    size_t k = 0;
+    for (const Game& g : games_) {
+        if (g.deleted) continue;
+        Game& to = games_[k];
+        if (&to != &g) to = g;
+        to.off = starts[k];
+        to.len = uint32_t(std::min<uint64_t>((k + 1 < starts.size() ? starts[k + 1] : bytes) - starts[k], 0xFFFFFFFFull));
+        to.overlay = -1;
+        to.n = uint32_t(++k);
+    }
+    games_.resize(k);
+    overlays_.clear();
+}
+
+// After the file behind the open database was replaced: every offset has changed, so it is read again unless the game
+// list already describes the new file
+bool Database::reopen_after_write(const std::string& target, std::string& err, bool indexed) {
+    journal_drop();
+    auto keep_filter = filter_;
+    if (indexed) path_ = target;
+    else if (!index_file(target, err)) return false;
+    // the file as it is now may go into the index cache again, so the next open is quick
+    cache_file_ = cache_dir_.empty() ? std::string() : cache_name(cache_dir_, target);
+    filter_ = keep_filter;
+    pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear();
+    for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "man", "sac"}) filter_.erase(k);
+    rebuild_view();
+    start_tree();
+    journal_look();
+    no_changes();
+    stamp_of(path_, opened_);
+    return true;
+}
+
+// Copies games into a new PGN file. The result is the one that copying them one by one gives: every game without the
+// blanks at its end, and an empty line between two games. The source is read in large blocks, and games that follow
+// each other there with one empty line between them go out in a single write. In a database that rsBase or the
+// importer wrote, that is everything except the changed games.
+class GameCopier {
+public:
+    GameCopier(const fs::path& from, std::ostream& out) : out_(out) {
+        if (from.empty()) return;
+        in_.rdbuf()->pubsetbuf(nullptr, 0);
+        in_.open(from, std::ios::binary);
+    }
+
+    // Both return where the game starts in the new file.
+    uint64_t from_file(uint64_t off, uint32_t len) {
+        if (off < at_ || off + len > at_ + block_.size()) load(off, len);
+        const size_t a = size_t(off - at_);
+        if (a + len > block_.size()) { failed_ = true; return done_; }
+        const size_t b = a + trimmed(std::string_view(block_.data() + a, len));
+        const bool follows = b > a && run_end_ > run_ && a == run_end_ + 2 && block_[a - 1] == '\n' && block_[a - 2] == '\n';
+        if (!follows) { flush(); gap(); run_ = a; }
+        else done_ += 2;
+        const uint64_t start = done_;
+        done_ += b - a;
+        run_end_ = b;
+        ++games_;
+        return start;
+    }
+    uint64_t from_text(const std::string& text) {
+        flush();
+        gap();
+        const uint64_t start = done_;
+        const size_t n = trimmed(text);
+        out_.write(text.data(), std::streamsize(n));
+        done_ += n;
+        ++games_;
+        return start;
+    }
+    // Ends the file; the number of bytes written.
+    uint64_t finish() { flush(); out_ << '\n'; return ++done_; }
+    size_t games() const { return games_; }
+    bool failed() const { return failed_; }   // the source did not hold what its index says
+
+private:
+    static constexpr size_t BLOCK = size_t(8) << 20, SMALL = size_t(64) << 10, NEAR = size_t(1) << 20;
+    static size_t trimmed(std::string_view t) {
+        size_t n = t.size();
+        while (n && (t[n - 1] == '\n' || t[n - 1] == '\r' || t[n - 1] == ' ')) --n;
+        return n;
+    }
+    void gap() { if (games_) { out_ << "\n\n"; done_ += 2; } }
+    void flush() {
+        if (run_end_ > run_) out_.write(block_.data() + run_, std::streamsize(run_end_ - run_));
+        run_ = run_end_ = 0;
+    }
+    // A large block while the games come in file order, a small one for a list in any other order
+    void load(uint64_t off, size_t len) {
+        flush();
+        const bool onward = off >= at_ && off <= at_ + block_.size() + NEAR;
+        block_.resize(std::max(len, onward ? BLOCK : SMALL));
+        at_ = off;
+        in_.clear();
+        in_.seekg(std::streamoff(off));
+        in_.read(block_.data(), std::streamsize(block_.size()));
+        block_.resize(size_t(std::max<std::streamsize>(in_.gcount(), 0)));
+    }
+
+    std::ifstream in_;
+    std::ostream& out_;
+    std::vector<char> block_;
+    uint64_t at_ = 0;                // where block_ starts in the source
+    size_t run_ = 0, run_end_ = 0;   // the part of block_ that waits to be written
+    uint64_t done_ = 0;              // bytes of the new file so far, the waiting part included
+    size_t games_ = 0;
+    bool failed_ = false;
+};
+
+constexpr const char* CHANGED_OUTSIDE =
+    "Another program changed this file after rsBase opened it. Open the database again; the changes made here cannot be saved.";
+
+void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_only) {
+    if (a.empty()) { end_err(id, "no path"); return; }
+    const std::string target = a[0];
+    std::error_code ec;
+    if (view_only && fs::equivalent(upath(target), upath(path_), ec)) { end_err(id, "Cannot export over the open database; choose another file"); return; }
+    ec.clear();
+    // The games are read from the file by the offsets found when it was opened. If another program has written to
+    // the file since, those offsets point anywhere, and what would be written is not the database.
+    FileStamp now;
+    if (!path_.empty() && stamp_of(path_, now) && (now.size != opened_.size || now.mtime != opened_.mtime)) {
+        end_err(id, CHANGED_OUTSIDE);
+        return;
+    }
+    // save <path> backup <n>
+    const int keep = !view_only && a.size() > 2 && a[1] == "backup" ? std::clamp(to_int(a[2], 0), 0, 99) : 0;
+    fs::path tp = real_file(target);
+    fs::path tmp = tp;
+    tmp += ".rsdb-tmp";
+    size_t written = 0;
+    uint64_t bytes = 0;
+    std::vector<uint64_t> starts;   // save: where each game that stays begins in the new file
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        if (!o) { end_err(id, "Could not write the file"); return; }
+        GameCopier copy(upath(path_), o);
+        auto write_game = [&](const Game& g) { return g.overlay >= 0 ? copy.from_text(overlays_[size_t(g.overlay)]) : copy.from_file(g.off, g.len); };
+        // export <path> [max games]
+        const size_t most = view_only && a.size() > 1 ? size_t(std::max(1, to_int(a[1], 1))) : SIZE_MAX;
+        if (view_only) { for (uint32_t gi : view_) { if (copy.games() >= most) break; write_game(games_[gi]); } }
+        else {
+            starts.reserve(games_.size());
+            for (const Game& g : games_) if (!g.deleted) starts.push_back(write_game(g));
+        }
+        bytes = copy.finish();
+        written = copy.games();
+        o.flush();
+        if (!o) { o.close(); fs::remove(tmp, ec); end_err(id, "Could not write the file (is the disk full?)"); return; }
+        if (copy.failed()) { o.close(); fs::remove(tmp, ec); end_err(id, CHANGED_OUTSIDE); return; }
+    }
+    // The new file must be on the disk, with every byte, before it takes the place of the old one.
+    const auto on_disk = fs::file_size(tmp, ec);
+    if (ec || uint64_t(on_disk) != bytes || !sync_file(tmp)) {
+        fs::remove(tmp, ec);
+        end_err(id, "Could not write the file (is the disk full?)");
+        return;
+    }
+    const bool fits = !view_only && list_fits_save();
+    std::string why;
+    fs::path backup;
+    if (keep > 0 && fs::is_regular_file(tp, ec) && !make_backup(tp, backup_stamp(std::time(nullptr)), false, backup, why)) {
+        fs::remove(tmp, ec);
+        end_err(id, "Could not make the backup, so the file was not changed: " + why);
+        return;
+    }
+    stop_tree();
+    if (!replace_file(tmp, tp, why)) {
+        // the old file is untouched; the backup would only be a second copy of it
+        fs::remove(tmp, ec);
+        if (!backup.empty()) fs::remove(backup, ec);
+        start_tree();
+        end_err(id, "Could not replace the file: " + why);
+        return;
+    }
+    if (keep > 0) prune_backups(tp, keep);
+    // without deleted games every game keeps its number
+    const bool same_numbers = written == games_.size();
+    if (!view_only) {
+        std::string err;
+        if (fits) index_after_save(starts, bytes);
+        if (!reopen_after_write(target, err, fits)) { end_err(id, err); return; }
+    } else if (!tree_ready_) start_tree();
+    const auto name = backup.filename().u8string();
+    end_ok(id, std::to_string(written) + '\t' + std::string(name.begin(), name.end()) + '\t' + (same_numbers ? "1" : "0"));
+}
+
+void Database::cmd_backups(long id, const std::vector<std::string>& a) {
+    const std::string& of = a.empty() ? path_ : a[0];
+    if (of.empty()) { end_ok(id, "0"); return; }
+    const auto list = list_backups(real_file(of));
+    for (const auto& b : list) {
+        const auto name = b.file.filename().u8string();
+        reply(id, "bk", {b.stamp, std::to_string(b.size), clean_field(std::string(name.begin(), name.end()))});
+    }
+    const auto dir = backup_folder(real_file(of)).u8string();
+    end_ok(id, std::to_string(list.size()) + '\t' + clean_field(std::string(dir.begin(), dir.end())));
+}
+
+// Puts a backup back. The present file is kept as a backup first, so a restore can itself be undone.
+void Database::cmd_restore(long id, const std::vector<std::string>& a) {
+    if (a.empty()) { end_err(id, "usage: restore <stamp>"); return; }
+    if (path_.empty()) { end_err(id, "No database file is open"); return; }
+    const fs::path tp = real_file(path_);
+    fs::path from;
+    for (const auto& b : list_backups(tp)) if (b.stamp == a[0]) from = b.file;
+    if (from.empty()) { end_err(id, "This backup is no longer there"); return; }
+    std::error_code ec;
+    fs::path tmp = tp;
+    tmp += ".rsdb-tmp";
+    fs::copy_file(from, tmp, fs::copy_options::overwrite_existing, ec);
+    if (ec || !sync_file(tmp)) {
+        const std::string why = ec ? ec.message() : "is the disk full?";
+        fs::remove(tmp, ec);
+        end_err(id, "Could not copy the backup: " + why);
+        return;
+    }
+    std::string why;
+    fs::path made;
+    if (fs::is_regular_file(tp, ec) && !make_backup(tp, backup_stamp(std::time(nullptr)), false, made, why)) {
+        fs::remove(tmp, ec);
+        end_err(id, "Could not make the backup, so the file was not changed: " + why);
+        return;
+    }
+    stop_tree();
+    if (!replace_file(tmp, tp, why)) {
+        fs::remove(tmp, ec);
+        if (!made.empty()) fs::remove(made, ec);
+        start_tree();
+        end_err(id, "Could not replace the file: " + why);
+        return;
+    }
+    const std::string target = path_;
+    std::string err;
+    if (!reopen_after_write(target, err)) { end_err(id, err); return; }
+    end_ok(id, std::to_string(games_.size()));
+}
+
+// ---- change journal ----
+//
+// Deleting games, removing duplicates, correcting names, setting medals and replacing a game all change the database
+// in memory; the file changes with "save". So that a crash between the two does not lose that work, every such
+// change is also written as one line to a journal in the cache folder (rsjournal-<hash of the path>.log):
+//
+//   rsbase-journal 1 <size of the PGN> <its modification time>
+//   delete 3,5 .
+//   put 12 %5BEvent%20%22... .
+//
+// The lines are the commands themselves, percent-encoded like the protocol, and end with " ." so that a line cut
+// short by the crash is recognised and left out. "save", opening another database and "quit" remove the journal.
+// If it is still there when the same, unchanged file is opened, "open" reports the number of lines as its second
+// field. "recover apply" then carries the commands out again; "recover drop", or any new change, discards them.
+
+void Database::no_changes() {
+    changes_ = 0;
+    emit("0\tchanges\t0");
+}
+
+void Database::journal_drop() {
+    if (journal_open_) journal_.close();
+    journal_open_ = false;
+    journal_pending_ = 0;
+    if (!journal_file_.empty()) { std::error_code ec; fs::remove(upath(journal_file_), ec); }
+    journal_file_.clear();
+}
+
+namespace {
+
+std::string journal_header(const FileStamp& st) {
+    return "rsbase-journal 1 " + std::to_string(st.size) + ' ' + std::to_string(st.mtime);
+}
+
+// The complete lines of a journal that belongs to the file as it is now
+std::vector<std::string> journal_lines(const std::string& file, const FileStamp& st) {
+    std::vector<std::string> out;
+    std::ifstream in(upath(file), std::ios::binary);
+    std::string line;
+    if (!in || !std::getline(in, line) || line != journal_header(st)) return out;
+    while (std::getline(in, line)) {
+        if (line.size() < 3 || line.compare(line.size() - 2, 2, " .") != 0) break;
+        line.resize(line.size() - 2);
+        out.push_back(std::move(line));
+    }
+    return out;
+}
+
+}  // namespace
+
+// Called after a file was opened: is there a journal for it?
+void Database::journal_look() {
+    journal_open_ = false;
+    journal_pending_ = 0;
+    journal_file_.clear();
+    FileStamp st;
+    if (cache_dir_.empty() || path_.empty() || !stamp_of(path_, st)) return;
+    char hex[17];
+    std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)fnv64(path_));
+    const auto u = (fs::path(upath(cache_dir_)) / ("rsjournal-" + std::string(hex) + ".log")).u8string();
+    journal_file_.assign(u.begin(), u.end());
+    journal_pending_ = journal_lines(journal_file_, st).size();
+    // a journal for an older state of the file, or an empty one, is of no use
+    if (!journal_pending_) { std::error_code ec; fs::remove(upath(journal_file_), ec); }
+}
+
+void Database::note_change(uint64_t n, const std::string& op) {
+    if (!n) return;
+    changes_ += n;
+    if (mute_) return;   // a replay: the line is in the journal already
+    if (!journal_file_.empty()) {
+        if (!journal_open_) {
+            // the first change of this session; changes of an earlier one that nobody took back end here
+            FileStamp st;
+            std::error_code ec;
+            fs::create_directories(upath(cache_dir_), ec);
+            if (stamp_of(path_, st)) journal_.open(upath(journal_file_), std::ios::binary | std::ios::trunc);
+            if (journal_.is_open() && journal_) { journal_ << journal_header(st) << '\n'; journal_open_ = true; }
+            else { journal_.close(); journal_.clear(); journal_file_.clear(); }
+            journal_pending_ = 0;
+        }
+        if (journal_open_) {
+            journal_ << op << " .\n";
+            journal_.flush();
+            // Flushing hands the line to the system, which is enough when rsBase crashes. Against a power cut the
+            // file is also forced to the disk, at most every two seconds so that a job over thousands of games
+            // does not wait for the disk after each one.
+            if (Clock::now() - journal_synced_ > std::chrono::seconds(2)) { sync_file(upath(journal_file_)); journal_synced_ = Clock::now(); }
+        }
+    }
+    emit("0\tchanges\t" + std::to_string(changes_));
+}
+
+void Database::cmd_recover(long id, const std::vector<std::string>& a) {
+    const bool apply = !a.empty() && a[0] == "apply";
+    if (!apply && (a.empty() || a[0] != "drop")) { end_err(id, "usage: recover apply|drop"); return; }
+    FileStamp st;
+    if (!journal_pending_ || journal_open_ || journal_file_.empty() || !stamp_of(path_, st)) { end_ok(id, "0"); return; }
+    if (!apply) {
+        std::error_code ec;
+        fs::remove(upath(journal_file_), ec);
+        journal_pending_ = 0;
+        end_ok(id, "0");
+        return;
+    }
+    const auto lines = journal_lines(journal_file_, st);
+    mute_ = true;
+    for (const std::string& line : lines) {
+        std::istringstream ss(line);
+        std::string cmd, tok;
+        std::vector<std::string> args;
+        ss >> cmd;
+        while (ss >> tok) args.push_back(pct_decode(tok));
+        try {
+            if (cmd == "put" && args.size() == 2) { chunk_ = args[1]; cmd_putend(0, {args[0]}); }
+            else if (cmd == "delete") cmd_delete(0, args, true);
+            else if (cmd == "undelete") cmd_delete(0, args, false);
+            else if (cmd == "medals") cmd_medals(0, args);
+            else if (cmd == "rename") cmd_rename(0, args);
+            else if (cmd == "renameall" && args.size() == 1) { chunk_ = args[0]; cmd_renameall(0); }
+        } catch (const std::exception&) {}
+    }
+    mute_ = false;
+    // the journal stays and takes the changes that follow
+    journal_.open(upath(journal_file_), std::ios::binary | std::ios::app);
+    journal_open_ = journal_.is_open() && bool(journal_);
+    if (!journal_open_) { journal_.close(); journal_.clear(); journal_file_.clear(); }
+    journal_pending_ = 0;
+    emit("0\tchanges\t" + std::to_string(changes_));
+    const auto left = std::count_if(games_.begin(), games_.end(), [](const Game& g) { return !g.deleted; });
+    end_ok(id, std::to_string(lines.size()) + '\t' + std::to_string(left));
+}
+
+// The opening book viewer and editor (Polyglot .bin). The whole book is read into memory. Nothing is written before
+// booksave, which writes a new file first and then puts it in place.
+void Database::cmd_book(long id, const std::string& cmd, const std::vector<std::string>& a) {
+    auto info = [&] { return std::to_string(book_.size()) + '\t' + std::to_string(book_.positions()); };
+    if (cmd == "bookopen") {
+        if (a.empty()) { end_err(id, "usage: bookopen <path>"); return; }
+        // A ChessBase book is walked from the start position and held as a Polyglot book from then on; booksave
+        // writes it as one. The .ctg file is only read.
+        if (Book::is_ctg(a[0])) {
+            Book::CtgBook ctg;
+            std::string err;
+            if (!ctg.open(upath(a[0]), err)) { end_err(id, err); return; }
+            std::vector<Book::PolyglotEntry> entries;
+            Book::CtgReport r;
+            auto last = Clock::now();
+            ctg.to_polyglot(entries, r, [&](uint64_t done) {
+                if (Clock::now() - last < std::chrono::milliseconds(250)) return;
+                last = Clock::now();
+                emit("0\tprogress\tctg\t" + std::to_string(done) + '\t' + std::to_string(ctg.entries()));
+            });
+            if (entries.empty()) { end_err(id, "This book has no moves from the starting position"); return; }
+            Book::PolyglotBook b;
+            b.adopt(std::move(entries));
+            book_ = std::move(b);
+            const std::pair<const char*, uint64_t> counters[] = {
+                {"entries", r.entries}, {"reached", r.reached}, {"positions", r.positions}, {"moves", r.moves}, {"unreadable", r.unreadable},
+                {"damaged", r.damaged}, {"deepest", uint64_t(r.deepest)}, {"cut", r.cut ? 1 : 0}};
+            for (const auto& [name, value] : counters) reply(id, "ctg", {name, std::to_string(value)});
+            end_ok(id, info());
+            return;
+        }
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(upath(a[0]), ec);
+        if (ec) { end_err(id, "Could not open the book"); return; }
+        if (size % 16 != 0 || size > (512ull << 20)) { end_err(id, "This is not a Polyglot opening book"); return; }
+        Book::PolyglotBook b;
+        if (size > 0 && !b.load(upath(a[0]))) { end_err(id, "Could not open the book"); return; }
+        // A Polyglot file is sorted by the first eight bytes of each 16-byte entry. Other files practically never
+        // are.
+        if (!b.sorted_file()) { end_err(id, "This is not a Polyglot opening book"); return; }
+        book_ = std::move(b);
+        end_ok(id, info());
+        return;
+    }
+    if (cmd == "booknew") { book_.clear(); end_ok(id, info()); return; }
+    if (cmd == "booksave") {
+        if (a.empty()) { end_err(id, "usage: booksave <path>"); return; }
+        const std::string tmp = a[0] + ".tmp";
+        std::error_code ec;
+        std::string why;
+        if (!Book::PolyglotBook::save(upath(tmp), book_.entries()) || !sync_file(upath(tmp))) { std::filesystem::remove(upath(tmp), ec); end_err(id, "Could not write the book"); return; }
+        if (!replace_file(upath(tmp), upath(a[0]), why)) { std::filesystem::remove(upath(tmp), ec); end_err(id, "Could not write the book: " + why); return; }
+        end_ok(id, info());
+        return;
+    }
+    Position pos;
+    if (a.empty() || !pos.set_fen(a[0])) { end_err(id, "Invalid position (FEN)"); return; }
+    if (cmd == "bookmoves") {
+        for (const auto& [m, w] : book_.probe_all(pos)) reply(id, "move", {move_to_uci(m, false), std::to_string(w)});
+        end_ok(id, info());
+        return;
+    }
+    if (cmd == "bookset") {   // bookset <fen> <uci> <weight 0-65535 | -1 = take the move out>
+        if (a.size() < 3) { end_err(id, "usage: bookset <fen> <uci> <weight>"); return; }
+        MoveList ml;
+        MoveGen::generate_legal(pos, ml);
+        Move mv = MOVE_NONE;
+        for (Move m : ml) if (move_to_uci(m, false) == a[1]) mv = m;
+        const int w = to_int(a[2], 0);
+        if (mv == MOVE_NONE || !(w < 0 ? book_.remove_move(pos, mv) : book_.set_move(pos, mv, uint16_t(std::min(w, 65535))))) { end_err(id, "No such move in this position"); return; }
+        end_ok(id, info());
+        return;
+    }
+    end_err(id, "Unknown command: " + cmd);
+}
+
+void Database::cmd_cbimport(long id, const std::vector<std::string>& a) {
+    if (a.size() < 2) { end_err(id, "usage: cbimport <database> <new.pgn> [code page] [update|new] [password]"); return; }
+    CbOptions opt;
+    if (a.size() > 2) opt.encoding = a[2];
+    opt.update = a.size() > 3 && a[3] == "update";
+    if (a.size() > 4) opt.password = a[4];
+    CbReport r;
+    std::string err;
+    auto last = Clock::now();
+    auto progress = [&](uint64_t done, uint64_t total, bool unpacking) {
+        if (Clock::now() - last < std::chrono::milliseconds(250) && done < total) return;
+        last = Clock::now();
+        emit(std::string("0\tprogress\t") + (unpacking ? "cbunpack" : "cbimport") + '\t' + std::to_string(done) + '\t' + std::to_string(total));
+    };
+    if (!cb_import(a[0], a[1], opt, r, err, progress)) { end_err(id, err); return; }
+    reply(id, "cb", {"format", r.format});
+    reply(id, "cb", {"encoding", r.encoding});
+    const std::pair<const char*, uint64_t> counters[] = {
+        {"update", r.update ? 1 : 0}, {"records", r.records}, {"games", r.games}, {"known", r.known},
+        {"deleted", r.deleted}, {"texts", r.texts}, {"damaged", r.damaged},
+        {"unreadable", r.unreadable}, {"moves", r.moves}, {"variations", r.variations}, {"comments", r.comments},
+        {"symbols", r.symbols}, {"shapes", r.shapes}, {"medals", r.medals}, {"evals", r.evals}, {"times", r.times},
+        {"training", r.training}, {"setups", r.setups}, {"chess960", r.chess960}};
+    for (const auto& [name, value] : counters) reply(id, "cb", {name, std::to_string(value)});
+    for (const auto& [what, count] : r.lost) reply(id, "lost", {clean_field(what), std::to_string(count)});
+    for (const auto& [what, games] : r.examples) {
+        std::string list;
+        for (uint64_t g : games) list += (list.empty() ? "" : " ") + std::to_string(g);
+        reply(id, "example", {clean_field(what), list});
+    }
+    end_ok(id, std::to_string(r.games));
+}
+
+// "tdstate <database>": up to where the titled players' database goes and which tournaments an update has already
+// taken, so that the app knows what to download.
+void Database::cmd_tdstate(long id, const std::vector<std::string>& a) {
+    if (a.empty()) { end_err(id, "usage: tdstate <database>"); return; }
+    TitledState st;
+    if (!titled_state(upath(a[0]), st)) { end_err(id, "This database cannot be updated"); return; }
+    reply(id, "td", {"month", st.month});
+    reply(id, "td", {"updated", st.updated});
+    reply(id, "td", {"games", std::to_string(st.games)});
+    for (const auto& [tour, day] : st.tours) reply(id, "tour", {clean_field(tour), clean_field(day)});
+    end_ok(id, st.month);
+}
+
+// "tdupdate <database> <list> <today>": adds the games of downloaded files to the titled players' database. The
+// list is a text file with one source a line, tab-separated: "month <2026-12> <file>" for a monthly file of Lichess
+// and "tour <id> <last day> <file>" for one tournament. The files are plain PGN.
+void Database::cmd_tdupdate(long id, const std::vector<std::string>& a) {
+    if (a.size() < 3) { end_err(id, "usage: tdupdate <database> <list> <today>"); return; }
+    const fs::path db = upath(a[0]);
+    std::error_code ec;
+    if (!path_.empty() && changes_ > 0 && fs::exists(db, ec) && fs::equivalent(db, upath(path_), ec)) {
+        end_err(id, "Save the changes to this database first"); return;
+    }
+    std::vector<TitledSource> sources;
+    {
+        std::ifstream list(upath(a[1]), std::ios::binary);
+        if (!list) { end_err(id, "The list of downloaded files could not be read"); return; }
+        for (std::string line; std::getline(list, line); ) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            std::vector<std::string> f;
+            for (size_t i = 0; i <= line.size(); ) {
+                size_t j = line.find('\t', i);
+                if (j == std::string::npos) j = line.size();
+                f.push_back(line.substr(i, j - i));
+                i = j + 1;
+            }
+            if (f.size() == 3 && f[0] == "month") sources.push_back({true, f[1], "", f[2]});
+            else if (f.size() == 4 && f[0] == "tour") sources.push_back({false, f[1], f[2], f[3]});
+        }
+    }
+    TitledUpdate r;
+    std::string err;
+    auto last = Clock::now();
+    auto progress = [&](uint64_t done, uint64_t total) {
+        if (Clock::now() - last < std::chrono::milliseconds(250) && done < total) return;
+        last = Clock::now();
+        emit("0\tprogress\ttdupdate\t" + std::to_string(done) + '\t' + std::to_string(total));
+    };
+    if (!titled_update(db, sources, a[2], r, err, progress)) { end_err(id, err); return; }
+    const std::pair<const char*, uint64_t> counters[] = {
+        {"read", r.stats.read}, {"kept", r.stats.kept}, {"untitled", r.stats.untitled}, {"noresult", r.stats.no_result},
+        {"variant", r.stats.variant}, {"engine", r.stats.engine}, {"online", r.stats.online},
+        {"unreadable", r.stats.unreadable}, {"short", r.stats.short_game}, {"known", r.stats.dup}, {"total", r.total}};
+    for (const auto& [name, value] : counters) reply(id, "td", {name, std::to_string(value)});
+    reply(id, "td", {"newest", r.newest});
+    end_ok(id, std::to_string(r.stats.kept));
+}
+
+// "tdcount <database> <games>": the app deleted games from the titled players' database and saved it
+void Database::cmd_tdcount(long id, const std::vector<std::string>& a) {
+    if (a.size() < 2) { end_err(id, "usage: tdcount <database> <games>"); return; }
+    std::string err;
+    if (!titled_count(upath(a[0]), uint64_t(std::max(0, to_int(a[1], 0))), err)) { end_err(id, err); return; }
+    end_ok(id, a[1]);
+}
+
+void Database::cmd_puzzles(long id, const std::string& cmd, const std::vector<std::string>& a) {
+    std::string err;
+    if (cmd == "pzimport") {
+        if (a.size() < 2) { end_err(id, "usage: pzimport <src> <dst> [max]"); return; }
+        const long max = a.size() > 2 ? std::clamp<long>(to_int(a[2], 500000), 1000, 6000000) : 500000;
+        PuzzleImportStats st;
+        auto last = Clock::now();
+        auto progress = [&](uint64_t done, uint64_t total) {
+            if (Clock::now() - last < std::chrono::milliseconds(250) && done < total) return;
+            last = Clock::now();
+            emit("0\tprogress\tpuzzles\t" + std::to_string(done) + '\t' + std::to_string(total));
+        };
+        puzzles_.close();
+        if (!PuzzleSet::import(a[0], a[1], uint32_t(max), st, err, progress)) { end_err(id, err); return; }
+        end_ok(id, std::to_string(st.kept) + '\t' + std::to_string(st.good) + '\t' + std::to_string(st.lines));
+    } else if (cmd == "pzmine") {
+        if (a.empty()) { end_err(id, "usage: pzmine <games.pgn> [nodes] [max games]"); return; }
+        MineOptions opt;
+        opt.nodes = uint64_t(std::clamp<long>(a.size() > 1 ? to_int(a[1], 60000) : 60000, 1000, 5000000));
+        opt.max_games = uint64_t(std::clamp<long>(a.size() > 2 ? to_int(a[2], 0) : 0, 0, 100000));
+        MineStats st;
+        const bool ok = mine_puzzles(a[0], opt, [&](const MinedPuzzle& z) {
+            std::string mv;
+            for (const std::string& m : z.moves) mv += (mv.empty() ? "" : " ") + m;
+            reply(id, "puzzle", {z.id, z.fen, mv, std::to_string(z.rating), z.themes, clean_field(z.white), clean_field(z.black), clean_field(z.event), clean_field(z.date), std::to_string(z.move_no)});
+        }, [&](uint64_t games) { emit("0\tprogress\tmine\t" + std::to_string(games) + '\t' + std::to_string(opt.max_games)); }, st, err);
+        if (!ok) { end_err(id, err); return; }
+        end_ok(id, std::to_string(st.games) + '\t' + std::to_string(st.puzzles));
+    } else if (cmd == "pzopen") {
+        if (a.empty()) { end_err(id, "usage: pzopen <path>"); return; }
+        if (!puzzles_.open(a[0], err)) { end_err(id, err); return; }
+        int lo, hi;
+        puzzles_.rating_range(lo, hi);
+        end_ok(id, std::to_string(puzzles_.size()) + '\t' + std::to_string(lo) + '\t' + std::to_string(hi));
+    } else if (cmd == "pzinfo") {
+        if (!puzzles_.is_open()) { end_err(id, "No puzzle set is open"); return; }
+        auto counts = puzzles_.theme_counts();
+        for (size_t i = 0; i < counts.size(); ++i) reply(id, "theme", {puzzles_.themes()[i], std::to_string(counts[i])});
+        const auto& ops = puzzles_.openings();
+        const auto opc = puzzles_.opening_counts();
+        for (size_t i = 0; i < ops.size(); ++i)
+            if (opc[i]) reply(id, "opening", {ops[i].name, std::to_string(opc[i]), ops[i].parent == NO_OPENING ? std::string() : ops[ops[i].parent].name});
+        end_ok(id, std::to_string(puzzles_.size()));
+    } else if (cmd == "pzpick") {
+        if (!puzzles_.is_open()) { end_err(id, "No puzzle set is open"); return; }
+        if (a.size() < 6) { end_err(id, "usage: pzpick <n> <lo> <hi> <themes> <seed> <cursor>"); return; }
+        PuzzleQuery q;
+        q.count = int(std::clamp<long>(to_int(a[0], 10), 1, 200));
+        q.rating_lo = int(to_int(a[1], 0));
+        q.rating_hi = int(to_int(a[2], 4000));
+        if (a[3] != "-") {
+            std::stringstream ts(a[3]);
+            std::string t;
+            while (std::getline(ts, t, ',') && q.themes.size() < 64) if (!t.empty()) q.themes.push_back(t);
+        }
+        q.seed = uint32_t(std::max<long>(0, to_int(a[4], 1)));
+        q.cursor = uint64_t(std::max<long>(0, to_int(a[5], 0)));
+        for (size_t i = 6; i < a.size(); ++i) {
+            if (a[i] == "all") q.all_themes = true;
+            else if (a[i].rfind("pop:", 0) == 0) q.min_popularity = int(std::clamp<long>(to_int(a[i].substr(4), -100), -100, 100));
+            else if (a[i].rfind("op:", 0) == 0) q.opening = a[i].substr(3);
+        }
+        std::vector<PuzzleItem> items;
+        const uint64_t next = puzzles_.pick(q, items);
+        for (const auto& it : items)
+            reply(id, "item", {it.id, it.fen, it.moves, std::to_string(it.rating), it.themes, std::to_string(it.popularity), std::to_string(it.plays), it.opening, it.game});
+        end_ok(id, std::to_string(next));
+    } else if (cmd == "pzseen") {
+        if (!puzzles_.is_open()) { end_err(id, "No puzzle set is open"); return; }
+        if (a.empty()) { end_err(id, "usage: pzseen <path>"); return; }
+        const size_t n = puzzles_.load_seen(a[0], err);
+        end_ok(id, std::to_string(n));
+    } else if (cmd == "pzmark") {
+        if (!puzzles_.is_open()) { end_err(id, "No puzzle set is open"); return; }
+        if (a.empty()) { end_err(id, "usage: pzmark <id>"); return; }
+        if (!puzzles_.mark_seen(a[0], err)) { end_err(id, err); return; }
+        end_ok(id, std::to_string(puzzles_.seen_count()));
+    } else if (cmd == "pzglicko") {
+        if (a.size() < 6) { end_err(id, "usage: pzglicko <rating> <rd> <vol> <puzzle rating> <puzzle rd> <score> [tau]"); return; }
+        auto num = [](const std::string& x, double d) { char* e = nullptr; const double v = std::strtod(x.c_str(), &e); return e && *e == 0 && std::isfinite(v) ? v : d; };
+        Glicko p{std::clamp(num(a[0], 1500), 100.0, 4000.0), std::clamp(num(a[1], 350), GLICKO_RD_MIN, GLICKO_RD_MAX),
+                 std::clamp(num(a[2], 0.06), 0.01, 0.2)};
+        const GlickoResult r{std::clamp(num(a[3], 1500), 100.0, 4000.0), std::clamp(num(a[4], 80), 30.0, 500.0), num(a[5], 0) > 0.5 ? 1.0 : 0.0};
+        const double tau = a.size() > 6 ? std::clamp(num(a[6], 0.75), 0.2, 1.5) : 0.75;
+        const Glicko n = glicko2_update(p, {r}, tau);
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "%.2f\t%.2f\t%.6f", n.rating, n.rd, n.vol);
+        end_ok(id, buf);
+    } else if (cmd == "tbinit") {
+        const int n = Syzygy::global_tb().init(a.empty() ? std::string() : a[0]);
+        end_ok(id, std::to_string(n) + '\t' + std::to_string(Syzygy::global_tb().max_cardinality()));
+    } else if (cmd == "tbprobe") {
+        Position p;
+        std::vector<Syzygy::RootMoveRank> ranks;
+        if (a.empty() || a[0].size() > 120 || !p.set_fen(a[0]) || p.piece_count() > Syzygy::global_tb().max_cardinality() ||
+            !Syzygy::global_tb().rank_root_moves(p, ranks)) { end_ok(id, "none"); return; }
+        auto best = ranks.front();
+        for (const auto& r : ranks) {
+            if (r.rank > best.rank) best = r;
+            else if (r.rank == best.rank && r.dtz != 0 && r.dtz < best.dtz) best = r;   // quickest win or longest defence
+        }
+        // Apply the 50-move rule as the practice game does. A win whose next capture or pawn move comes after the
+        // counter reaches 100 is a draw, and so is a loss that the defender can stretch past it. Otherwise a drawn
+        // move would be reported as a win, and the player who followed the suggestion would be told that the win had
+        // slipped.
+        const int cnt50 = p.rule50_count();
+        const auto sign = [cnt50](const Syzygy::RootMoveRank& r) {
+            if (r.dtz > 0) return r.dtz + cnt50 <= 100 ? 1 : 0;
+            if (r.dtz < 0) return -r.dtz + cnt50 <= 100 ? -1 : 0;
+            return 0;
+        };
+        std::string keep;
+        for (const auto& r : ranks) {
+            if (sign(r) != sign(best)) continue;
+            if (!keep.empty()) keep += ',';
+            keep += move_to_uci(r.move, false);
+        }
+        end_ok(id, std::string(sign(best) > 0 ? "win" : sign(best) < 0 ? "loss" : "draw") + '\t' +
+                   move_to_uci(best.move, false) + '\t' + std::to_string(best.dtz) + '\t' + keep);
+    } else if (cmd == "pzclose") {
+        puzzles_.close();
+        end_ok(id);
+    } else end_err(id, "unknown command");
+}
+
+// ---- opening report ----
+//
+// openrep <FEN>: what the games of the current list did from a position. Transpositions are included; a game counts
+// from the first ply at which it reaches the position. Rows:
+//   mv <uci> <san> <games> <w> <d> <b> <avg Elo of the mover> <first year> <last year>   the next moves, most played first
+//   ln <uci> <games> <san ...>              the most common continuation after each of the first 5 moves (up to 8 plies)
+//   yr <year> <games> <w> <d> <b>           games per year
+//   ym <year> <uci> <games>                 games per year for each of the first 6 moves
+//   eg <type> <games> <w> <d> <b>           the endgame the games reached first (type "none": no endgame)
+//   pl <w|b> <name> <games> <score in half points> <avg own Elo>   the players who reached it most often, per colour
+//   gm <top|recent|short|upset> <game> <White> <Black> <WElo> <BElo> <result> <date> <event> <ply> <length>
+//                                           upset: the lower rated player won against one rated 150+ higher
+//   eb <band> <uci> <games> <w> <d> <b>     the first 6 moves split by the mover's own Elo:
+//                                           band 0 below 1600, 1 1600-1999, 2 2000-2399, 3 2400 and up
+//   fp <uci> <game> <White> <Black> <date> <event>   the earliest game (by date) that played each of the first 6 moves
+// End: ok <games> <w> <d> <b> <avg Elo> <first year> <last year> <avg ply> <side to move w|b>
+//
+// The endgame starts at the first position, held for two plies, in which both sides have at most 13 points of pieces
+// (queen 9, rook 5, bishop and knight 3). Its type is read from the pieces left on the board.
+
+namespace {
+
+constexpr int OR_NEXT = 8;   // plies kept after the position, for the main lines
+
+struct OrHit {
+    uint32_t gi = 0;
+    uint16_t ply = 0, len = 0;
+    int8_t eg = -1;
+    uint8_t nnext = 0;
+    uint16_t next[OR_NEXT] = {};
+};
+
+enum EgType : int8_t { EG_PAWN, EG_ROOK, EG_QUEEN, EG_BISHOPS_OPP, EG_BISHOPS, EG_KNIGHTS, EG_BISHOP_KNIGHT, EG_MINOR,
+                       EG_ROOK_MINOR, EG_ROOK_VS_MINOR, EG_QUEEN_OTHER, EG_PIECE_VS_PAWNS, EG_OTHER, EG_COUNT };
+constexpr const char* EG_NAMES[EG_COUNT] = {"pawn", "rook", "queen", "bishops-opposite", "bishops", "knights",
+    "bishop-knight", "minor", "rook-minor", "rook-vs-minor", "queen-other", "piece-vs-pawns", "other"};
+
+int piece_points(const Position& p, Color c) {
+    return 9 * Bitboards::popcount(p.pieces(c, QUEEN)) + 5 * Bitboards::popcount(p.pieces(c, ROOK)) +
+           3 * Bitboards::popcount(p.pieces(c, BISHOP, KNIGHT));
+}
+bool endgame_material(const Position& p) { return piece_points(p, WHITE) <= 13 && piece_points(p, BLACK) <= 13; }
+
+int8_t endgame_type(const Position& p) {
+    int q[2], r[2], b[2], n[2];
+    for (Color c : {WHITE, BLACK}) {
+        q[c] = Bitboards::popcount(p.pieces(c, QUEEN));
+        r[c] = Bitboards::popcount(p.pieces(c, ROOK));
+        b[c] = Bitboards::popcount(p.pieces(c, BISHOP));
+        n[c] = Bitboards::popcount(p.pieces(c, KNIGHT));
+    }
+    const int pcs[2] = {q[0] + r[0] + b[0] + n[0], q[1] + r[1] + b[1] + n[1]};
+    if (!pcs[0] && !pcs[1]) return EG_PAWN;
+    if (!pcs[0] || !pcs[1]) return EG_PIECE_VS_PAWNS;
+    if (q[0] || q[1]) return (q[0] == pcs[0] && q[1] == pcs[1]) ? EG_QUEEN : EG_QUEEN_OTHER;
+    const bool minors_only = !r[0] && !r[1];
+    if (minors_only) {
+        if (!n[0] && !n[1]) {
+            if (b[0] == 1 && b[1] == 1) {
+                constexpr Bitboard LIGHT = 0x55AA55AA55AA55AAULL;
+                const bool wl = (p.pieces(WHITE, BISHOP) & LIGHT) != 0, bl = (p.pieces(BLACK, BISHOP) & LIGHT) != 0;
+                if (wl != bl) return EG_BISHOPS_OPP;
+            }
+            return EG_BISHOPS;
+        }
+        if (!b[0] && !b[1]) return EG_KNIGHTS;
+        if ((!n[0] && !b[1]) || (!b[0] && !n[1])) return EG_BISHOP_KNIGHT;
+        return EG_MINOR;
+    }
+    if (r[0] == pcs[0] && r[1] == pcs[1]) return EG_ROOK;
+    if (r[0] && r[1]) return EG_ROOK_MINOR;
+    if (r[0] || r[1]) return EG_ROOK_VS_MINOR;
+    return EG_OTHER;
+}
+
+}  // namespace
+
+void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
+    Position target;
+    if (a.empty() || !set_normalized(target, a[0])) { end_err(id, "fen"); return; }
+    const Key key = target.key();
+    const Color mover = target.side_to_move();
+    // skip games that can no longer reach the position: fewer pieces than it has, or a pawn gone from its home rank
+    int tcount[2];
+    Bitboard thome[2];
+    for (Color c : {WHITE, BLACK}) tcount[c] = Bitboards::popcount(target.pieces(c));
+    thome[WHITE] = target.pieces(WHITE, PAWN) & Bitboards::rank_bb(RANK_2);
+    thome[BLACK] = target.pieces(BLACK, PAWN) & Bitboards::rank_bb(RANK_7);
+    auto possible = [&](const Position& p) {
+        for (Color c : {WHITE, BLACK}) {
+            if (Bitboards::popcount(p.pieces(c)) < tcount[c]) return false;
+            if ((p.pieces(c, PAWN) & thome[c]) != thome[c]) return false;
+        }
+        return true;
+    };
+
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+
+    const std::vector<uint32_t> list = view_;
+    const uint32_t N = uint32_t(list.size());
+    const unsigned T = worker_count();
+    std::vector<std::vector<OrHit>> hits(T);
+    std::atomic<uint32_t> next{0}, done{0};
+    auto work = [&](unsigned t) {
+        std::ifstream f;
+        if (!cache && !path_.empty()) f.open(upath(path_), std::ios::binary);
+        std::vector<std::string> sans;
+        std::vector<uint16_t> moves;
+        std::vector<StateInfo> states;
+        Position pos;
+        while (true) {
+            const uint32_t i0 = next.fetch_add(64);
+            if (i0 >= N) break;
+            for (uint32_t i = i0; i < std::min(N, i0 + 64); ++i) {
+                const uint32_t gi = list[i];
+                const Game& g = games_[gi];
+                if (g.deleted) continue;
+                if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
+                else pos.set_fen(Position::START_FEN);
+                // the main line as moves (from the move cache, or read from the game text)
+                size_t nm = 0, base = 0;
+                if (cache) {
+                    base = cache->off[gi];
+                    nm = cache->off[gi + 1] - base;
+                } else {
+                    if (pos.key() != key && !possible(pos)) continue;
+                    moves.clear();
+                    mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans);
+                    Position p2 = pos;
+                    std::deque<StateInfo> st;
+                    for (const auto& s : sans) {
+                        Move m = PGN::san_to_move(p2, s);
+                        if (m == MOVE_NONE) break;
+                        moves.push_back(m.raw());
+                        st.emplace_back();
+                        p2.do_move(m, st.back());
+                    }
+                    nm = moves.size();
+                }
+                auto mv_at = [&](size_t j) -> uint16_t { return cache ? cache->mv[base + j] : moves[j]; };
+                states.resize(nm);
+                int hit_ply = -1;
+                size_t k = 0;
+                if (pos.key() == key) hit_ply = 0;
+                while (hit_ply < 0 && k < nm) {
+                    if (!possible(pos)) break;
+                    pos.do_move(Move(mv_at(k)), states[k]);
+                    ++k;
+                    if (pos.key() == key) hit_ply = int(k);
+                }
+                if (hit_ply < 0) continue;
+                OrHit h;
+                h.gi = gi;
+                h.ply = uint16_t(std::min(hit_ply, 65535));
+                h.len = uint16_t(std::min<size_t>(nm, 65535));
+                for (size_t j = k; j < nm && h.nnext < OR_NEXT; ++j) h.next[h.nnext++] = mv_at(j);
+                // play on to the endgame, the first of two positions in a row that qualify
+                bool prev = endgame_material(pos);
+                int8_t prev_type = prev ? endgame_type(pos) : -1;
+                for (; k < nm && h.eg < 0; ++k) {
+                    pos.do_move(Move(mv_at(k)), states[k]);
+                    const bool now = endgame_material(pos);
+                    if (now && prev) h.eg = prev_type;
+                    prev = now;
+                    prev_type = now ? endgame_type(pos) : -1;
+                }
+                hits[t].push_back(h);
+            }
+            done.fetch_add(64);
+        }
+    };
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
+    auto t0 = Clock::now();
+    while (done.load() < N) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\topenrep\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
+        }
+    }
+    for (auto& x : th) x.join();
+    std::vector<OrHit> all;
+    for (auto& v : hits) { all.insert(all.end(), v.begin(), v.end()); v.clear(); v.shrink_to_fit(); }
+    std::sort(all.begin(), all.end(), [](const OrHit& x, const OrHit& y) { return x.gi < y.gi; });
+
+    struct S { uint32_t n = 0, w = 0, d = 0, b = 0; };
+    auto add = [](S& s, uint8_t r) { s.n++; if (r == R_WHITE) s.w++; else if (r == R_BLACK) s.b++; else if (r == R_DRAW) s.d++; };
+    S tot;
+    uint64_t elo_sum = 0, ply_sum = 0;
+    uint32_t elo_n = 0;
+    int y1 = 0, y2 = 0;
+    struct Mv { uint16_t move = 0; S s; uint64_t elo = 0; uint32_t elo_n = 0; int y1 = 0, y2 = 0; };
+    std::vector<Mv> mvs;
+    std::map<int, S> years;
+    S eg[EG_COUNT], eg_none;
+    struct Pl { uint32_t n = 0, score2 = 0, elo_n = 0; uint64_t elo = 0; };
+    std::unordered_map<uint32_t, Pl> players[2];
+    for (const OrHit& h : all) {
+        const Game& g = games_[h.gi];
+        add(tot, g.result);
+        if (g.welo) { elo_sum += g.welo; elo_n++; }
+        if (g.belo) { elo_sum += g.belo; elo_n++; }
+        ply_sum += h.ply;
+        if (g.year > 0) { y1 = y1 ? std::min<int>(y1, g.year) : g.year; y2 = std::max<int>(y2, g.year); add(years[g.year], g.result); }
+        if (h.nnext) {
+            auto it = std::find_if(mvs.begin(), mvs.end(), [&](const Mv& m) { return m.move == h.next[0]; });
+            if (it == mvs.end()) { mvs.push_back({}); it = mvs.end() - 1; it->move = h.next[0]; }
+            add(it->s, g.result);
+            const uint16_t me = mover == WHITE ? g.welo : g.belo;
+            if (me) { it->elo += me; it->elo_n++; }
+            if (g.year > 0) { it->y1 = it->y1 ? std::min<int>(it->y1, g.year) : g.year; it->y2 = std::max<int>(it->y2, g.year); }
+        }
+        add(h.eg >= 0 ? eg[h.eg] : eg_none, g.result);
+        for (int c = 0; c < 2; ++c) {
+            Pl& p = players[c][c == 0 ? g.white : g.black];
+            p.n++;
+            if (g.result == R_DRAW) p.score2 += 1;
+            else if (g.result == (c == 0 ? R_WHITE : R_BLACK)) p.score2 += 2;
+            const uint16_t own = c == 0 ? g.welo : g.belo;
+            if (own) { p.elo += own; p.elo_n++; }
+        }
+    }
+    std::stable_sort(mvs.begin(), mvs.end(), [](const Mv& x, const Mv& y) { return x.s.n > y.s.n; });
+
+    auto san_of = [](const Position& p, Move m) {
+        std::string s = PGN::move_to_san(p, m);
+        while (!s.empty() && (s.back() == '+' || s.back() == '#')) s.pop_back();
+        return s;
+    };
+    for (const Mv& m : mvs) {
+        const Move mv{m.move};
+        if (!target.is_pseudo_legal(mv) || !target.is_legal(mv)) continue;
+        reply(id, "mv", {move_to_uci(mv, false), san_of(target, mv), std::to_string(m.s.n), std::to_string(m.s.w),
+            std::to_string(m.s.d), std::to_string(m.s.b), std::to_string(m.elo_n ? m.elo / m.elo_n : 0),
+            std::to_string(m.y1), std::to_string(m.y2)});
+    }
+    // main lines: from each of the first 5 moves, follow the most played next move while at least 2 games go on
+    for (size_t mi = 0; mi < std::min<size_t>(5, mvs.size()); ++mi) {
+        std::vector<const OrHit*> group;
+        for (const OrHit& h : all) if (h.nnext && h.next[0] == mvs[mi].move) group.push_back(&h);
+        std::vector<uint16_t> line{mvs[mi].move};
+        for (int k = 1; k < OR_NEXT; ++k) {
+            std::vector<std::pair<uint16_t, uint32_t>> cnt;
+            for (const OrHit* h : group) {
+                if (h->nnext <= k) continue;
+                auto it = std::find_if(cnt.begin(), cnt.end(), [&](const auto& x) { return x.first == h->next[k]; });
+                if (it == cnt.end()) cnt.push_back({h->next[k], 1}); else it->second++;
+            }
+            if (cnt.empty()) break;
+            auto best = std::max_element(cnt.begin(), cnt.end(), [](const auto& x, const auto& y) { return x.second < y.second; });
+            if (best->second < 2) break;
+            const uint16_t mv = best->first;
+            std::vector<const OrHit*> keep;
+            for (const OrHit* h : group) if (h->nnext > k && h->next[k] == mv) keep.push_back(h);
+            group.swap(keep);
+            line.push_back(mv);
+        }
+        Position p = target;
+        std::deque<StateInfo> st;
+        std::vector<std::string> fields{move_to_uci(Move{line[0]}, false), std::to_string(group.size())};
+        for (uint16_t raw : line) {
+            const Move m{raw};
+            if (!p.is_pseudo_legal(m) || !p.is_legal(m)) break;
+            fields.push_back(PGN::move_to_san(p, m));
+            st.emplace_back();
+            p.do_move(m, st.back());
+        }
+        std::string s = std::to_string(id) + "\tln";
+        for (const auto& x : fields) { s += '\t'; s += x; }
+        emit(s);
+    }
+    for (const auto& [y, s] : years)
+        reply(id, "yr", {std::to_string(y), std::to_string(s.n), std::to_string(s.w), std::to_string(s.d), std::to_string(s.b)});
+    {
+        const size_t top = std::min<size_t>(6, mvs.size());
+        std::map<std::pair<int, uint16_t>, uint32_t> ym;
+        for (const OrHit& h : all) {
+            const Game& g = games_[h.gi];
+            if (g.year <= 0 || !h.nnext) continue;
+            for (size_t i = 0; i < top; ++i) if (mvs[i].move == h.next[0]) { ym[{g.year, h.next[0]}]++; break; }
+        }
+        for (const auto& [k, n] : ym) reply(id, "ym", {std::to_string(k.first), move_to_uci(Move{k.second}, false), std::to_string(n)});
+    }
+    {
+        // the first 6 moves by Elo band of the mover, and who played each of them first
+        const size_t top = std::min<size_t>(6, mvs.size());
+        S band[6][4];
+        int first_idx[6];
+        std::fill(std::begin(first_idx), std::end(first_idx), -1);
+        auto earlier = [&](uint32_t a, uint32_t b) {   // game a before game b (year, then the date text)
+            const Game& x = games_[a]; const Game& y = games_[b];
+            if (x.year != y.year) return x.year < y.year;
+            return pool_.str[x.date] < pool_.str[y.date];
+        };
+        for (size_t hi = 0; hi < all.size(); ++hi) {
+            const OrHit& h = all[hi];
+            if (!h.nnext) continue;
+            size_t i = 0;
+            while (i < top && mvs[i].move != h.next[0]) ++i;
+            if (i == top) continue;
+            const Game& g = games_[h.gi];
+            const uint16_t me = mover == WHITE ? g.welo : g.belo;
+            if (me) add(band[i][me < 1600 ? 0 : me < 2000 ? 1 : me < 2400 ? 2 : 3], g.result);
+            if (g.year > 0 && (first_idx[i] < 0 || earlier(h.gi, all[size_t(first_idx[i])].gi))) first_idx[i] = int(hi);
+        }
+        for (size_t i = 0; i < top; ++i) {
+            const std::string u = move_to_uci(Move{mvs[i].move}, false);
+            for (int b = 0; b < 4; ++b)
+                if (band[i][b].n) reply(id, "eb", {std::to_string(b), u, std::to_string(band[i][b].n), std::to_string(band[i][b].w),
+                                                   std::to_string(band[i][b].d), std::to_string(band[i][b].b)});
+            if (first_idx[i] >= 0) {
+                const Game& g = games_[all[size_t(first_idx[i])].gi];
+                reply(id, "fp", {u, std::to_string(all[size_t(first_idx[i])].gi), clean_field(pool_.str[g.white]), clean_field(pool_.str[g.black]),
+                                 clean_field(pool_.str[g.date]), clean_field(pool_.str[g.event])});
+            }
+        }
+    }
+    for (int t = 0; t < EG_COUNT; ++t)
+        if (eg[t].n) reply(id, "eg", {EG_NAMES[t], std::to_string(eg[t].n), std::to_string(eg[t].w), std::to_string(eg[t].d), std::to_string(eg[t].b)});
+    if (eg_none.n) reply(id, "eg", {"none", std::to_string(eg_none.n), std::to_string(eg_none.w), std::to_string(eg_none.d), std::to_string(eg_none.b)});
+    for (int c = 0; c < 2; ++c) {
+        std::vector<std::pair<uint32_t, const Pl*>> v;
+        for (const auto& [nm, p] : players[c]) if (nm && !pool_.str[nm].empty() && pool_.str[nm] != "?") v.push_back({nm, &p});
+        std::sort(v.begin(), v.end(), [&](const auto& x, const auto& y) {
+            return x.second->n != y.second->n ? x.second->n > y.second->n : pool_.str[x.first] < pool_.str[y.first]; });
+        for (size_t i = 0; i < std::min<size_t>(8, v.size()); ++i) {
+            const Pl& p = *v[i].second;
+            reply(id, "pl", {c == 0 ? "w" : "b", clean_field(pool_.str[v[i].first]), std::to_string(p.n), std::to_string(p.score2),
+                std::to_string(p.elo_n ? p.elo / p.elo_n : 0)});
+        }
+    }
+    // sample games
+    auto game_row = [&](const char* kind, const OrHit& h) {
+        const Game& g = games_[h.gi];
+        reply(id, "gm", {kind, std::to_string(h.gi), clean_field(pool_.str[g.white]), clean_field(pool_.str[g.black]),
+            g.welo ? std::to_string(g.welo) : "", g.belo ? std::to_string(g.belo) : "", res_str(g.result),
+            clean_field(pool_.str[g.date]), clean_field(pool_.str[g.event]), std::to_string(h.ply), std::to_string(h.len)});
+    };
+    {
+        std::vector<const OrHit*> v;
+        for (const OrHit& h : all) v.push_back(&h);
+        auto avg = [&](const OrHit* h) {
+            const Game& g = games_[h->gi];
+            return g.welo && g.belo ? (g.welo + g.belo) / 2 : 0;
+        };
+        std::vector<uint32_t> shown;
+        auto pick = [&](const char* kind, std::vector<const OrHit*> c, size_t max) {
+            size_t k = 0;
+            for (const OrHit* h : c) {
+                if (k >= max) break;
+                if (std::find(shown.begin(), shown.end(), h->gi) != shown.end()) continue;
+                shown.push_back(h->gi);
+                game_row(kind, *h);
+                ++k;
+            }
+        };
+        auto top = v;
+        std::stable_sort(top.begin(), top.end(), [&](const OrHit* x, const OrHit* y) { return avg(x) > avg(y); });
+        top.erase(std::remove_if(top.begin(), top.end(), [&](const OrHit* h) { return !avg(h); }), top.end());
+        pick("top", top, 8);
+        auto recent = v;
+        std::stable_sort(recent.begin(), recent.end(), [&](const OrHit* x, const OrHit* y) {
+            const Game& a1 = games_[x->gi]; const Game& b1 = games_[y->gi];
+            if (a1.year != b1.year) return a1.year > b1.year;
+            return pool_.str[a1.date] > pool_.str[b1.date]; });
+        recent.erase(std::remove_if(recent.begin(), recent.end(), [&](const OrHit* h) { return games_[h->gi].year <= 0; }), recent.end());
+        pick("recent", recent, 5);
+        std::vector<const OrHit*> shortv;
+        for (const OrHit* h : v) {
+            const Game& g = games_[h->gi];
+            if ((g.result == R_WHITE || g.result == R_BLACK) && h->len > h->ply && h->len <= 60) shortv.push_back(h);
+        }
+        std::stable_sort(shortv.begin(), shortv.end(), [&](const OrHit* x, const OrHit* y) {
+            return x->len != y->len ? x->len < y->len : avg(x) > avg(y); });
+        pick("short", shortv, 5);
+        // upsets: the lower rated player beat one rated at least 150 higher, biggest gap first
+        std::vector<const OrHit*> upset;
+        auto gap = [&](const OrHit* h) {
+            const Game& g = games_[h->gi];
+            if (!g.welo || !g.belo) return 0;
+            if (g.result == R_WHITE) return int(g.belo) - int(g.welo);
+            if (g.result == R_BLACK) return int(g.welo) - int(g.belo);
+            return 0;
+        };
+        for (const OrHit* h : v) if (gap(h) >= 150) upset.push_back(h);
+        std::stable_sort(upset.begin(), upset.end(), [&](const OrHit* x, const OrHit* y) { return gap(x) > gap(y); });
+        // repeated here even if listed above
+        for (size_t k = 0; k < std::min<size_t>(5, upset.size()); ++k) game_row("upset", *upset[k]);
+    }
+    end_ok(id, std::to_string(tot.n) + '\t' + std::to_string(tot.w) + '\t' + std::to_string(tot.d) + '\t' + std::to_string(tot.b) + '\t' +
+        std::to_string(elo_n ? elo_sum / elo_n : 0) + '\t' + std::to_string(y1) + '\t' + std::to_string(y2) + '\t' +
+        std::to_string(tot.n ? ply_sum / tot.n : 0) + '\t' + (mover == WHITE ? "w" : "b"));
+}
+
+// ---- similar positions ----
+//
+// similar <FEN> [min percent, default 70] [material 0|1, default 1] [max rows, default 100] For every game of the
+// list, finds the position of its main line that is most like the given one. The pawns of both sides are compared
+// square by square (squares with the same pawn divided by squares with a pawn on either board). With material=1,
+// every piece more or less than in the given position (queen, rook, bishop, knight; both sides) costs 15 points. The
+// given position itself is a 100% match.
+// Rows: sm <game> <ply> <percent> <White> <Black> <WElo> <BElo> <result> <date> <event>   best first
+// End:  ok <games found> <games read>
+void Database::cmd_similar(long id, const std::vector<std::string>& a) {
+    Position target;
+    if (a.empty() || !set_normalized(target, a[0])) { end_err(id, "fen"); return; }
+    const int minpct = a.size() > 1 ? std::clamp(to_int(a[1], 70), 30, 100) : 70;
+    const bool use_mat = a.size() > 2 ? to_int(a[2], 1) != 0 : true;
+    const int maxrows = a.size() > 3 ? std::clamp(to_int(a[3], 100), 1, 1000) : 100;
+    const Bitboard tp[2] = {target.pieces(WHITE, PAWN), target.pieces(BLACK, PAWN)};
+    const int tn = Bitboards::popcount(tp[0]) + Bitboards::popcount(tp[1]);
+    static constexpr PieceType KINDS[4] = {QUEEN, ROOK, BISHOP, KNIGHT};
+    int tcnt[2][4];
+    for (Color c : {WHITE, BLACK}) for (int k = 0; k < 4; ++k) tcnt[c][k] = Bitboards::popcount(target.pieces(c, KINDS[k]));
+    // score in tenths of a percent
+    auto score = [&](const Position& p) {
+        int pawns = 1000;
+        if (tn) {
+            int inter = 0, uni = 0;
+            for (Color c : {WHITE, BLACK}) {
+                inter += Bitboards::popcount(p.pieces(c, PAWN) & tp[c]);
+                uni += Bitboards::popcount(p.pieces(c, PAWN) | tp[c]);
+            }
+            pawns = uni ? inter * 1000 / uni : 1000;
+        } else if (p.pieces(PAWN)) pawns = 0;
+        if (!use_mat) return pawns;
+        int diff = 0;
+        for (Color c : {WHITE, BLACK}) for (int k = 0; k < 4; ++k) diff += std::abs(Bitboards::popcount(p.pieces(c, KINDS[k])) - tcnt[c][k]);
+        return std::max(0, pawns * std::max(0, 100 - 15 * diff) / 100);
+    };
+    // an upper bound on what the game can still score, since pawns never come back
+    auto bound = [&](const Position& p) {
+        if (!tn) return 1000;
+        int inter = 0;
+        for (Color c : {WHITE, BLACK}) inter += std::min(Bitboards::popcount(p.pieces(c, PAWN)), Bitboards::popcount(tp[c]));
+        return inter * 1000 / tn;
+    };
+    const int min10 = minpct * 10;
+
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const std::vector<uint32_t> list = view_;
+    const uint32_t N = uint32_t(list.size());
+    const unsigned T = worker_count();
+    struct Hit { uint32_t gi; int ply; int sc; };
+    std::vector<std::vector<Hit>> hits(T);
+    std::atomic<uint32_t> next{0}, done{0};
+    auto work = [&](unsigned t) {
+        std::ifstream f;
+        if (!cache && !path_.empty()) f.open(upath(path_), std::ios::binary);
+        std::vector<std::string> sans;
+        std::vector<StateInfo> states;
+        Position pos;
+        while (true) {
+            const uint32_t i0 = next.fetch_add(64);
+            if (i0 >= N) break;
+            for (uint32_t i = i0; i < std::min(N, i0 + 64); ++i) {
+                const uint32_t gi = list[i];
+                const Game& g = games_[gi];
+                if (g.deleted) continue;
+                if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
+                else pos.set_fen(Position::START_FEN);
+                int best = -1, best_ply = 0;
+                auto look = [&](int ply) {
+                    const int sc = pos.key() == target.key() ? 1000 : score(pos);
+                    if (sc > best) { best = sc; best_ply = ply; }
+                };
+                look(0);
+                int ply = 0;
+                if (cache) {
+                    const uint32_t s0 = cache->off[gi], s1 = cache->off[gi + 1];
+                    states.resize(s1 - s0);
+                    for (uint32_t k = s0; k < s1 && best < 1000; ++k) {
+                        { const int bd = bound(pos); if (bd < min10 || bd <= best) break; }
+                        pos.do_move(Move(cache->mv[k]), states[k - s0]);
+                        look(++ply);
+                    }
+                } else {
+                    if (bound(pos) < min10) continue;
+                    mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans);
+                    states.resize(sans.size());
+                    for (const auto& s : sans) {
+                        if (best >= 1000) break;
+                        { const int bd = bound(pos); if (bd < min10 || bd <= best) break; }
+                        Move m = PGN::san_to_move(pos, s);
+                        if (m == MOVE_NONE) break;
+                        pos.do_move(m, states[size_t(ply)]);
+                        look(++ply);
+                    }
+                }
+                if (best >= min10) hits[t].push_back({gi, best_ply, best});
+            }
+            done.fetch_add(64);
+        }
+    };
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
+    auto t0 = Clock::now();
+    while (done.load() < N) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\tsimilar\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
+        }
+    }
+    for (auto& x : th) x.join();
+    std::vector<Hit> all;
+    for (auto& v : hits) all.insert(all.end(), v.begin(), v.end());
+    auto avg = [&](const Hit& h) { const Game& g = games_[h.gi]; return (int(g.welo) + int(g.belo)) / 2; };
+    std::sort(all.begin(), all.end(), [&](const Hit& x, const Hit& y) {
+        if (x.sc != y.sc) return x.sc > y.sc;
+        if (avg(x) != avg(y)) return avg(x) > avg(y);
+        return x.gi < y.gi;
+    });
+    for (size_t i = 0; i < std::min<size_t>(all.size(), size_t(maxrows)); ++i) {
+        const Hit& h = all[i];
+        const Game& g = games_[h.gi];
+        reply(id, "sm", {std::to_string(h.gi), std::to_string(h.ply), std::to_string((h.sc + 5) / 10),
+            clean_field(pool_.str[g.white]), clean_field(pool_.str[g.black]), g.welo ? std::to_string(g.welo) : "",
+            g.belo ? std::to_string(g.belo) : "", res_str(g.result), clean_field(pool_.str[g.date]), clean_field(pool_.str[g.event])});
+    }
+    end_ok(id, std::to_string(all.size()) + '\t' + std::to_string(N));
+}
+
+// ---- style report ----
+//
+// style <player>
+// How a player's games tend to go, compared with the whole open database, where every game counts once from each
+// side. It is read from the main lines without an engine, and every number is a count and not a verdict:
+//   decisive / short draws (25 moves or less) / short decisive games (30 moves or less), average length
+//   sacrifices (see find_sacrifices, the exchange or more) by the player and by the opponents
+//   kings on opposite wings, a kingside attack by the player or by the opponent (the strategic themes above)
+//   queens off by move 20, the first endgame reached (as in the opening report) and the score in it
+// The risk index (0-100, 50 = like the database) adds up how far the player differs from the database in the things
+// that make games sharper (decisive games, sacrifices, opposite castling, kingside attacks) and calmer (short draws,
+// an early queen trade). It needs at least 20 games of the player.
+// Rows:
+//   sg  <group all|w|b|base> n w d l decPlies decN drawPlies drawN shortDec shortDraw sacOwn sacOpp oppCastle
+//       ksOwn ksOpp queensEarly egN egScore2 egKnown           (w d l from the player's / the side's view)
+//   rk  <risk index or "">
+//   seg <endgame type|none> n w d l                             (the player's games)
+//   sl  <up to this many moves: 30 40 50 60 80 999> n w d l
+//   sb  <game> <stars> <points> <ply of the first sacrifice> <White> <Black> <WElo> <BElo> <result> <date> <event>
+//       the player's wins with beauty stars, best first (at most 12)
+// End: ok <name as most often written> <games>
+
+namespace {
+
+// what one game shows, seen from both sides
+struct GameStyle {
+    int plies = 0;
+    bool sac[2] = {false, false}, ks[2] = {false, false};
+    bool opp_castle = false, queens_early = false, mate = false;
+    int8_t eg = -1;
+    Beauty beauty;
+};
+
+// adds one side's view of a game to a count
+void count_side(StyleCount& c, const GameStyle& gs, uint8_t result, int side) {
+    c.n++;
+    const bool known = result != R_NONE;
+    const bool draw = result == R_DRAW, win = result == (side == int(WHITE) ? R_WHITE : R_BLACK);
+    if (draw) c.d++; else if (win) c.w++; else if (known) c.l++;
+    if (known && !draw) { c.dec_n++; c.dec_plies += uint64_t(gs.plies); if (gs.plies <= 60) c.short_dec++; }
+    if (draw) { c.draw_n++; c.draw_plies += uint64_t(gs.plies); if (gs.plies <= 50) c.short_draw++; }
+    c.sac_own += gs.sac[side]; c.sac_opp += gs.sac[1 - side];
+    c.ks_own += gs.ks[side]; c.ks_opp += gs.ks[1 - side];
+    c.opp_castle += gs.opp_castle; c.queens_early += gs.queens_early;
+    if (gs.eg >= 0) {
+        c.eg_n++;
+        if (known) { c.eg_known++; c.eg_score2 += draw ? 1 : win ? 2 : 0; }
+    }
+}
+
+// The risk index: weighted differences from the database in percentage points (see the comment above)
+int risk_index(const StyleCount& p, const StyleCount& b) {
+    auto d = [&](uint32_t StyleCount::*f) { return p.pct(p.*f) - b.pct(b.*f); };
+    const double decisive = (p.n ? 100.0 * p.dec_n / p.n : 0) - (b.n ? 100.0 * b.dec_n / b.n : 0);
+    const double x = 0.5 * decisive - 0.8 * d(&StyleCount::short_draw) + 1.2 * d(&StyleCount::sac_own)
+                   + 0.5 * d(&StyleCount::opp_castle) + 0.6 * d(&StyleCount::ks_own) - 0.4 * d(&StyleCount::queens_early);
+    return int(std::lround(std::clamp(50.0 + 1.4 * x, 0.0, 100.0)));
+}
+
+}  // namespace
+
+void Database::cmd_style(long id, const std::vector<std::string>& a) {
+    if (a.empty()) { end_err(id, "no player"); return; }
+    const std::string q = fold(a[0]);
+    if (q.empty()) { end_err(id, "no player"); return; }
+    const std::vector<char> mark = match_names(q);
+    // the baseline is counted once per generation of the games (see games_gen_)
+    const bool have_base = style_base_gen_ == games_gen_;
+
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const uint32_t N = uint32_t(games_.size());
+    const unsigned T = worker_count();
+    struct Mine { uint32_t gi; int side; GameStyle gs; };
+    struct Part { StyleCount base; std::vector<Mine> mine; };
+    std::vector<Part> parts(T);
+    std::atomic<uint32_t> next{0}, done{0};
+    auto work = [&](unsigned t) {
+        std::ifstream f;
+        if (!cache && !path_.empty()) f.open(upath(path_), std::ios::binary);
+        std::vector<std::string> sans;
+        std::vector<StateInfo> states;
+        std::vector<int> bal;
+        std::vector<Sac> sacs;
+        Position pos;
+        while (true) {
+            const uint32_t i0 = next.fetch_add(64);
+            if (i0 >= N) break;
+            for (uint32_t gi = i0; gi < std::min(N, i0 + 64); ++gi) {
+                const Game& g = games_[gi];
+                if (g.deleted) continue;
+                if (have_base && !mark[g.white] && !mark[g.black]) continue;
+                if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
+                else pos.set_fen(Position::START_FEN);
+                GameStyle gs;
+                bal.clear();
+                int ks_run[2] = {0, 0}, oc_run = 0, ply = 0;
+                bool eg_prev = false;
+                int8_t eg_prev_type = -1;
+                const bool start_white = pos.side_to_move() == WHITE;
+                auto look = [&]() {
+                    bal.push_back(MoveScan::material(pos, WHITE) - MoveScan::material(pos, BLACK));
+                    const bool middlegame = ply >= 12 && MoveScan::piece_pts(pos, WHITE) >= 14 && MoveScan::piece_pts(pos, BLACK) >= 14;
+                    for (Color c : {WHITE, BLACK}) {
+                        if (gs.ks[c]) continue;
+                        if (middlegame && MoveScan::kingside_attack(pos, c)) { if (++ks_run[c] >= 4) gs.ks[c] = true; }
+                        else ks_run[c] = 0;
+                    }
+                    if (!gs.opp_castle) {
+                        const Square wk = pos.king_square(WHITE), bk = pos.king_square(BLACK);
+                        const bool back = relative_rank(WHITE, wk) <= RANK_2 && relative_rank(BLACK, bk) <= RANK_2;
+                        const bool on = middlegame && back && ((file_of(wk) <= FILE_C && file_of(bk) >= FILE_G) || (file_of(bk) <= FILE_C && file_of(wk) >= FILE_G));
+                        if (on) { if (++oc_run >= 4) gs.opp_castle = true; } else oc_run = 0;
+                    }
+                    if (ply <= 40 && !gs.queens_early && !pos.pieces(QUEEN)) gs.queens_early = true;
+                    if (gs.eg < 0) {
+                        const bool now = endgame_material(pos);
+                        if (now && eg_prev) gs.eg = eg_prev_type;
+                        eg_prev = now;
+                        eg_prev_type = now ? endgame_type(pos) : -1;
+                    }
+                };
+                look();
+                if (cache) {
+                    const uint32_t s0 = cache->off[gi], s1 = cache->off[gi + 1];
+                    states.resize(s1 - s0);
+                    for (uint32_t k = s0; k < s1; ++k) { pos.do_move(Move(cache->mv[k]), states[k - s0]); ++ply; look(); }
+                } else {
+                    mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans);
+                    states.resize(sans.size());
+                    for (const auto& s : sans) {
+                        const Move m = PGN::san_to_move(pos, s);
+                        if (m == MOVE_NONE) break;
+                        pos.do_move(m, states[size_t(ply)]);
+                        ++ply;
+                        look();
+                    }
+                }
+                gs.plies = ply;
+                gs.mate = is_mate(pos);
+                for (Color c : {WHITE, BLACK}) {
+                    find_sacrifices(bal, start_white, int(c), g.result, 2, sacs, true);
+                    gs.sac[c] = !sacs.empty();
+                }
+                Part& P = parts[t];
+                if (!have_base) {
+                    count_side(P.base, gs, g.result, int(WHITE));
+                    count_side(P.base, gs, g.result, int(BLACK));
+                }
+                const int side = mark[g.white] ? int(WHITE) : mark[g.black] ? int(BLACK) : -1;
+                if (side >= 0) {
+                    if (g.result == (side == int(WHITE) ? R_WHITE : R_BLACK))
+                        gs.beauty = beauty_of(bal, start_white, g.result, gs.mate, ply, g.welo, g.belo);
+                    P.mine.push_back({gi, side, gs});
+                }
+            }
+            done.fetch_add(64);
+        }
+    };
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
+    auto t0 = Clock::now();
+    while (done.load() < N) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\tstyle\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
+        }
+    }
+    for (auto& x : th) x.join();
+
+    StyleCount base, all, side_c[2];
+    std::vector<Mine> mine;
+    for (Part& P : parts) { base.add(P.base); mine.insert(mine.end(), P.mine.begin(), P.mine.end()); }
+    if (have_base) base = style_base_;
+    else { style_base_ = base; style_base_gen_ = games_gen_; }
+    std::sort(mine.begin(), mine.end(), [](const Mine& x, const Mine& y) { return x.gi < y.gi; });
+    struct WDL { uint32_t n = 0, w = 0, d = 0, l = 0; };
+    WDL eg[EG_COUNT], eg_none;
+    static constexpr int BUCKETS[6] = {30, 40, 50, 60, 80, 999};
+    WDL len[6];
+    std::unordered_map<uint32_t, uint32_t> names;
+    for (const Mine& m : mine) {
+        const Game& g = games_[m.gi];
+        count_side(all, m.gs, g.result, m.side);
+        count_side(side_c[m.side], m.gs, g.result, m.side);
+        names[m.side == int(WHITE) ? g.white : g.black]++;
+        auto add = [&](WDL& x) {
+            x.n++;
+            if (g.result == R_DRAW) x.d++;
+            else if (g.result == (m.side == int(WHITE) ? R_WHITE : R_BLACK)) x.w++;
+            else if (g.result != R_NONE) x.l++;
+        };
+        add(m.gs.eg >= 0 ? eg[m.gs.eg] : eg_none);
+        const int moves = (m.gs.plies + 1) / 2;
+        for (int b = 0; b < 6; ++b) if (moves <= BUCKETS[b]) { add(len[b]); break; }
+    }
+    auto sg = [&](const char* grp, const StyleCount& c) {
+        reply(id, "sg", {grp, std::to_string(c.n), std::to_string(c.w), std::to_string(c.d), std::to_string(c.l),
+            std::to_string(c.dec_plies), std::to_string(c.dec_n), std::to_string(c.draw_plies), std::to_string(c.draw_n),
+            std::to_string(c.short_dec), std::to_string(c.short_draw), std::to_string(c.sac_own), std::to_string(c.sac_opp),
+            std::to_string(c.opp_castle), std::to_string(c.ks_own), std::to_string(c.ks_opp), std::to_string(c.queens_early),
+            std::to_string(c.eg_n), std::to_string(c.eg_score2), std::to_string(c.eg_known)});
+    };
+    sg("all", all);
+    sg("w", side_c[WHITE]);
+    sg("b", side_c[BLACK]);
+    sg("base", base);
+    reply(id, "rk", {all.n >= 20 ? std::to_string(risk_index(all, base)) : ""});
+    for (int t = 0; t < EG_COUNT; ++t)
+        if (eg[t].n) reply(id, "seg", {EG_NAMES[t], std::to_string(eg[t].n), std::to_string(eg[t].w), std::to_string(eg[t].d), std::to_string(eg[t].l)});
+    if (eg_none.n) reply(id, "seg", {"none", std::to_string(eg_none.n), std::to_string(eg_none.w), std::to_string(eg_none.d), std::to_string(eg_none.l)});
+    for (int b = 0; b < 6; ++b)
+        if (len[b].n) reply(id, "sl", {std::to_string(BUCKETS[b]), std::to_string(len[b].n), std::to_string(len[b].w), std::to_string(len[b].d), std::to_string(len[b].l)});
+    std::vector<const Mine*> pretty;
+    for (const Mine& m : mine) if (m.gs.beauty.stars > 0) pretty.push_back(&m);
+    std::stable_sort(pretty.begin(), pretty.end(), [&](const Mine* x, const Mine* y) {
+        if (x->gs.beauty.points != y->gs.beauty.points) return x->gs.beauty.points > y->gs.beauty.points;
+        return games_[x->gi].year > games_[y->gi].year;
+    });
+    for (size_t i = 0; i < std::min<size_t>(12, pretty.size()); ++i) {
+        const Mine& m = *pretty[i];
+        const Game& g = games_[m.gi];
+        reply(id, "sb", {std::to_string(m.gi), std::to_string(m.gs.beauty.stars), std::to_string(m.gs.beauty.points),
+            std::to_string(m.gs.beauty.first_sac), clean_field(pool_.str[g.white]), clean_field(pool_.str[g.black]),
+            g.welo ? std::to_string(g.welo) : "", g.belo ? std::to_string(g.belo) : "", res_str(g.result),
+            clean_field(pool_.str[g.date]), clean_field(pool_.str[g.event])});
+    }
+    uint32_t best = 0, bn = 0;
+    for (auto& [nm, k] : names) if (k > bn) { bn = k; best = nm; }
+    end_ok(id, clean_field(pool_.str[best]) + '\t' + std::to_string(all.n));
+}
+
+void Database::handle(const std::string& raw) {
+    std::string line = raw;
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+    std::istringstream ss(line);
+    std::string idtok, cmd, tok;
+    ss >> idtok;
+    // "quit" is the app closing in the normal way: whatever was not saved was given up, so the journal goes. When
+    // the app crashes instead, the input just ends and the journal stays for the next start.
+    if (idtok == "quit") { journal_drop(); quit = true; return; }
+    ss >> cmd;
+    const long id = to_int(idtok, -1);
+    if (id <= 0) return;
+    std::vector<std::string> args;
+    while (ss >> tok) args.push_back(pct_decode(tok));
+    try {
+        if (cmd == "open") cmd_open(id, args);
+        else if (cmd == "filter") cmd_filter(id, args);
+        else if (cmd == "sort") cmd_sort(id, args);
+        else if (cmd == "rows") cmd_rows(id, args);
+        else if (cmd == "game") cmd_game(id, args);
+        else if (cmd == "tree") cmd_tree(id, args);
+        else if (cmd == "theory") cmd_theory(id, args);
+        else if (cmd == "players") cmd_players(id, args);
+        else if (cmd == "report") cmd_report(id, args);
+        else if (cmd == "openrep") cmd_openrep(id, args);
+        else if (cmd == "similar") cmd_similar(id, args);
+        else if (cmd == "style") cmd_style(id, args);
+        else if (cmd == "events") cmd_events(id, args);
+        else if (cmd == "event") cmd_event(id, args);
+        else if (cmd == "dups") cmd_dups(id, args);
+        else if (cmd == "putchunk") { if (!args.empty() && chunk_.size() < (64u << 20)) chunk_ += args[0]; end_ok(id); }
+        else if (cmd == "putend") cmd_putend(id, args);
+        else if (cmd == "delete") cmd_delete(id, args, true);
+        else if (cmd == "undelete") cmd_delete(id, args, false);
+        else if (cmd == "append") cmd_append(id, args);
+        else if (cmd == "filecount") cmd_filecount(id, args);
+        else if (cmd == "medals") cmd_medals(id, args);
+        else if (cmd == "names") cmd_names(id, args);
+        else if (cmd == "rename") cmd_rename(id, args);
+        else if (cmd == "renameall") cmd_renameall(id);
+        else if (cmd == "repscan") cmd_repscan(id, args);
+        else if (cmd == "opentext") cmd_opentext(id);
+        else if (cmd == "dump") cmd_dump(id);
+        else if (cmd == "save") cmd_save(id, args, false);
+        else if (cmd == "export") cmd_save(id, args, true);
+        else if (cmd == "backups") cmd_backups(id, args);
+        else if (cmd == "restore") cmd_restore(id, args);
+        else if (cmd == "recover") cmd_recover(id, args);
+        else if (cmd == "ping") end_ok(id, "rsdb 1");
+        else if (cmd == "cachedir") { cache_dir_ = args.empty() ? std::string() : args[0]; end_ok(id); }
+        else if (cmd == "cbimport") cmd_cbimport(id, args);
+        else if (cmd == "tdstate") cmd_tdstate(id, args);
+        else if (cmd == "tdupdate") cmd_tdupdate(id, args);
+        else if (cmd == "tdcount") cmd_tdcount(id, args);
+        else if (cmd.rfind("book", 0) == 0) cmd_book(id, cmd, args);
+        else if (cmd.rfind("pz", 0) == 0 || cmd.rfind("tb", 0) == 0) cmd_puzzles(id, cmd, args);
+        else if (cmd == "waittree") {
+            // waits until the tree is ready, at most the given ms; for tests and batch jobs
+            const int ms = args.empty() ? 30000 : std::clamp(to_int(args[0], 30000), 0, 600000);
+            auto t0 = Clock::now();
+            while (!tree_ready_ && Clock::now() - t0 < std::chrono::milliseconds(ms)) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (tree_ready_) end_ok(id); else end_err(id, "notready");
+        }
+        else if (cmd == "quit") { journal_drop(); quit = true; }
+        else end_err(id, "unknown command");
+    } catch (const std::exception& e) {
+        end_err(id, std::string("internal error: ") + e.what());
+    }
+}
+
+} // namespace
+
+void run(std::istream& in, std::ostream& out) {
+    Database db(out);
+    out << "rsdb ready 1" << std::endl;
+    std::string line;
+    while (!db.quit && std::getline(in, line)) db.handle(line);
+}
+
+} // namespace rs::db

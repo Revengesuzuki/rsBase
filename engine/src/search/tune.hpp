@@ -1,0 +1,109 @@
+#pragma once
+// Search parameters that can be changed at run time with "setoption name <Name> value <int>". They are not listed in
+// the "uci" reply, so normal users never see them. They exist so that engine-vs-engine tests (tools/sprt_queue.py)
+// can try values without recompiling. The defaults are the values the engine ships with.
+#include <string>
+#include <vector>
+
+namespace rs::Tune {
+
+struct Param {
+    const char* name;
+    int*        value;
+    int         def, min, max;
+};
+
+// Pruning and reductions
+extern int RfpMargin, RfpDepth;
+extern int RazorBase, RazorMult, RazorDepth;
+extern int NmpBase, NmpDepthDiv, NmpEvalDiv, NmpMinDepth;
+extern int FutBase, FutMult, FutDepth;
+extern int LmpBase, LmpDepth;
+extern int SeeCapMargin, SeeCapDepth;
+extern int LmrBase, LmrDiv, LmrHistDiv;     // LMR table: Base/100 + ln(d)*ln(m) / (Div/100)
+extern int IirDepth;
+extern int SingDepth, SingMargin;
+extern int HistBonusMult;
+extern int AspDelta;
+extern int QsDeltaMargin;
+// Time management
+extern int TmEffortBase, TmEffortMult;      // scale of the soft stop = (Base + Mult * (1 - best_move_node_share)) / 100
+// Features that can be switched off for long tests. On by default, because they gained Elo in SPRT matches at 10+0.1
+// (tools/sprt_results.md): ProbCut, SingExt2, CorrHist (max 64), UpcomingRep, CheckExt=2, CapLmr, QuietSee. Off,
+// because they gained nothing: HistPrune, DrawJitter, CorrMinor, CorrNonPawn, CorrCont.
+extern int ProbCut, ProbCutMargin;
+extern int HistPrune, HistPruneMult;
+extern int CapLmr;
+extern int QuietSee, QuietSeeMult;
+extern int SingExt2;                        // double / negative extensions + multi-cut
+extern int SmpVote;                         // Lazy SMP: choose the move by a thread vote (1) or main thread only (0)
+extern int CorrHist, CorrHistMax;          // correction of the static eval by pawn structure (0 = off), and its maximum
+                                           // in cp
+// Draws and checks, and more correction histories:
+extern int DrawJitter;                      // 1: a repetition scores 0 +- 1 depending on the node count, so that the
+                                            // search does not fix on one line of perpetual check ("3-fold blindness")
+extern int CorrMinor, CorrNonPawn, CorrCont;  // further correction histories: by the key of kings, knights and bishops,
+                                              // by each side's non-pawn key, and by the last two moves. The correction
+                                              // is the average of the tables in use (as in Sirius, Starzix and
+                                              // Stockfish).
+extern int CorrShared;                      // 1: all threads share one set of correction histories (pawn, minor,
+                                            // non-pawn)
+extern int UpcomingRep;                     // 1: a node where a move repeats a position of the line raises alpha to a
+                                            // draw (cuckoo tables, as in Stockfish)
+extern int CheckExtMax;                     // cap on the check extensions along one line (0 = none)
+extern int CheckExt;                        // check extension: 1 = always, 2 = only while ply < 2 x root depth
+                                            // (default), 0 = never (quiescence still searches the evasions)
+
+// Use of the transposition table. LmrTtCap is on, the other two are off.
+extern int TtEval;                          // 1: a TT score whose bound fits replaces the static eval for pruning (RFP,
+                                            // razoring, null move, futility). The stored eval stays unchanged.
+extern int TtMoveFirst;                     // 1: search a legal TT move before generating and scoring the others. This
+                                            // saves the work when it cuts off, and otherwise the rest is scored with
+                                            // fresh history.
+extern int LmrTtCap;                        // 1: when the TT move is a capture, quiet moves are reduced one ply more
+
+// EvalHist, RfpBlend and Improving4 are on; LmrDeeper and Cont4 are off.
+extern int Cont4;                           // 1: continuation history also relative to our move two moves back (4 plies)
+extern int LmrDeeper;                       // 1: after a reduced search beats alpha, the full-depth search goes one ply
+                                            // deeper when the score is far above the best so far, and one shallower
+                                            // when it is barely above
+extern int Improving4;                      // 1: "improving" compares with 4 plies back when the side was in check 2
+                                            // plies back
+extern int RfpBlend;                        // 1: reverse futility returns (eval + beta) / 2 instead of eval
+extern int EvalHist;                        // 1: the opponent's last quiet move gets a history bonus or malus,
+                                            // depending on how much the static eval changed with it
+
+// Off by default; ideas from Stockfish. TtPv lost Elo in both variants, the others have no test result yet.
+extern int TtPv;                            // 1: the TT keeps a "was on a PV" bit, and moves of such nodes are reduced
+                                            // one ply less. 2: only in non-PV nodes (with 1, PV nodes get two plies
+                                            // less in total).
+extern int LowPlyHist;                      // 1: a separate quiet history for the first 4 plies of the search, cleared
+                                            // at every move, is added to the move order there
+extern int Cont6;                           // 1: continuation history also relative to our move three moves back (6
+                                            // plies, with half-weight updates). Together with Cont4 this gives
+                                            // Stockfish's set of 1, 2, 4 and 6 plies.
+extern int AspDyn;                          // 1: the aspiration window starts wider for large scores, and after a fail
+                                            // high the next try searches up to 3 plies shallower (Stockfish's
+                                            // failedHighCnt)
+extern int TmSf;                            // 1: Stockfish's time allocation (log of the remaining time, game ply,
+                                            // increment) instead of time / moves-to-go + 3/4 increment
+// Off by default; the matches showed no clear gain (tools/sprt_results.md).
+extern int FhBlend;                         // 1: a fail high in a non-PV node returns (score * depth + beta) / (depth +
+                                            // 1), which is closer to beta in shallower nodes (as in Stockfish)
+extern int PriorBonus;                      // 1: when a node fails low, the opponent's quiet move that led to it gets a
+                                            // history bonus for refuting everything we tried (Stockfish's prior
+                                            // countermove bonus)
+extern int TtCutHist;                       // 1: a TT cutoff with a quiet TT move gives that move a history bonus, so
+                                            // the move order also learns from cutoffs that never search a move
+
+// Off by default; no clear gain either.
+extern int ThreatHist;                      // 1: the quiet history also depends on whether the move leaves a square the
+                                            // opponent attacks and whether it goes to one (4 tables instead of 1)
+extern int PawnHist;                        // 1: a quiet history by pawn structure is added to move ordering and LMR
+                                            // (as in Stockfish)
+extern int FutHist, FutHistDiv;             // 1: futility margin + (history + continuation history) / FutHistDiv
+const std::vector<Param>& params();
+// Sets a parameter by name, ignoring case. Returns false if the name is unknown.
+bool set(const std::string& name, const std::string& value);
+
+} // namespace rs::Tune

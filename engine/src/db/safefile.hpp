@@ -1,0 +1,65 @@
+#pragma once
+// Writing a database so that a crash or a power cut cannot damage it, and keeping dated copies of what was there
+// before.
+//
+// A file is replaced in three steps: the new text goes to a temporary file beside it, that file is flushed to the
+// disk, and a rename puts it in place. At every moment the name holds either the whole old file or the whole new
+// one. Before the rename the old file can be kept as a backup in the folder "rsBase backups" beside the database:
+//
+//   games\My games.pgn
+//   games\rsBase backups\My games 2026-12-17 03.45.12.pgn
+//
+// Appending to a file cannot be done that way without copying it, so an append leaves a small note with the old
+// length while it runs (<file>.rsdb-append). If the note is still there later, the append did not finish and the
+// file is cut back to that length.
+#include <cstdint>
+#include <ctime>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace rs::db {
+
+// Asks the system to write a closed file (or a folder entry) to the disk. False when that failed.
+bool sync_file(const std::filesystem::path& file);
+void sync_dir(const std::filesystem::path& dir);
+
+// Puts `from` in the place of `to` in one step; `to` may exist. On failure both files are as they were and err has
+// the reason. A file held open for a moment by another program (a virus scanner, the search index) is retried for
+// about a second.
+bool replace_file(const std::filesystem::path& from, const std::filesystem::path& to, std::string& err);
+
+// ---- backups ----
+
+struct BackupInfo {
+    std::filesystem::path file;
+    std::string stamp;        // "2026-12-17 03.45.12", local time; sorts by age
+    uint64_t size = 0;
+};
+
+std::string backup_stamp(std::time_t when);
+std::filesystem::path backup_folder(const std::filesystem::path& database);
+
+// Keeps the present `database` file under a dated name. This is a hard link where the disk allows one (no time, and
+// no space until the database is replaced) and a full copy elsewhere. A hard link is only right when the database
+// is replaced by a rename afterwards; pass copy = true when the file will be changed in place.
+bool make_backup(const std::filesystem::path& database, const std::string& stamp, bool copy,
+                 std::filesystem::path& made, std::string& err);
+
+// The backups of one database, newest first
+std::vector<BackupInfo> list_backups(const std::filesystem::path& database);
+
+// Deletes all but the newest `keep` backups of one database; returns how many were deleted
+int prune_backups(const std::filesystem::path& database, int keep);
+
+// ---- appends ----
+
+// Call before the first byte is appended and after the last one was flushed. append_begin first undoes an earlier
+// append that did not finish.
+bool append_begin(const std::filesystem::path& file);
+void append_end(const std::filesystem::path& file);
+
+// Cuts off what an unfinished append left behind. True when the file was cut.
+bool append_recover(const std::filesystem::path& file);
+
+} // namespace rs::db

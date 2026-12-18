@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work, or works differently from what the app says
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what you got instead. A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: rsBase version
+      description: Settings → Your data shows it.
+      placeholder: 1.0.0-rc.1
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [Windows 11, Windows 10, macOS (Apple Silicon), macOS (Intel), Linux]
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Error log
+      description: After a crash, Settings → Your data → Error log → "Copy issue text". File paths are shortened to the file name.
+      render: text
+  - type: textarea
+    id: game
+    attributes:
+      label: Game or position
+      description: The PGN or FEN that shows the problem, if there is one.
+      render: text

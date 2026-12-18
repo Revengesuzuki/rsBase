@@ -1,0 +1,148 @@
+<p align="center">
+  <a href="https://rsbase.studio">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.webp">
+      <img src="docs/images/banner-dark.webp" width="100%" alt="rsBase: chess analysis on your own computer, with its own engine, games and puzzles">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://rsbase.studio"><b>Website</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Revengesuzuki/rsBase/releases"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="app/README.md"><b>Features</b></a> &nbsp;·&nbsp;
+  <a href="engine/README.md"><b>The engine</b></a> &nbsp;·&nbsp;
+  <a href="COMING_FROM_CHESSBASE.md"><b>Coming from ChessBase</b></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Revengesuzuki/rsBase/actions/workflows/ci.yml"><img src="https://github.com/Revengesuzuki/rsBase/actions/workflows/ci.yml/badge.svg" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-5f8a66" alt="Licence: GPL 3.0 or later"></a>
+  <img src="https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-10150f" alt="Windows, macOS, Linux">
+</p>
+
+<br>
+
+rsBase is a free desktop program for studying chess: an analysis board, a database, an opening repertoire and a
+training room in one window. It is in the tradition of ChessBase, and it reads ChessBase files. The engine behind it,
+**rsengine**, was written for this project and explains its moves in words.
+
+There is no account and no cloud. It works offline, and your games stay on your computer.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/analysis-light.webp">
+  <img src="docs/images/analysis-dark.webp" width="100%" alt="The analysis screen: Kasparov – Topalov, 1999, after the losing move, with the explanation beside the board">
+</picture>
+
+## It tells you why
+
+<img src="docs/images/move-24.webp" width="46%" align="right" alt="The explanation of 24…cxd4">
+
+An evaluation says that a move was bad. rsBase also says what was wrong with it. From Kasparov – Topalov, 1999:
+
+> **24...cxd4** allows 25.Re7+, which checks the king. Stronger was 24...Kb6, which puts pressure on the knight on a5.
+
+The sentences are built from facts on the board: forks, pins, loose pieces, pawn breaks, outposts, known endgames. A
+second program with code of its own checks them, over tens of thousands of statements, against the position. They come in
+ten languages.
+
+<br clear="right">
+
+## What is in it
+
+| | |
+|---|---|
+| **Analysis** | Up to five lines from one or two engines, Deep Analysis that grows a tree, a blunder check while you enter moves, any UCI engine |
+| **Game report** | Accuracy, the moments that decided the game, a strip that shows where it was hard, the first new move |
+| **Databases** | PGN and ChessBase files, tested with ten million games. Search by position, material, pawn structure, manoeuvre or theme |
+| **Openings** | Tree and report for any position, a repertoire with spaced repetition, a scan for the moves you have no answer to |
+| **Training** | About four million puzzles by level, theme and opening, endgames against perfect defence, puzzles from your own mistakes |
+| **Playing** | Games against rsengine from 800 to full strength, engine matches and tournaments, Chess960 |
+| **Live** | Official tournament broadcasts with the engine on. Online games in progress are refused |
+
+Included: 286,060 tournament games between titled players, the Lichess puzzle set and the Syzygy tables for three to
+five pieces. The [feature list](app/README.md) has the details.
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/report-light.webp"><img src="docs/images/report-dark.webp" alt="Game report"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/database-light.webp"><img src="docs/images/database-dark.webp" alt="Databases"></picture></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Game report</sub></td>
+    <td align="center"><sub>Databases</sub></td>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/tree-light.webp"><img src="docs/images/tree-dark.webp" alt="Opening tree"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/training-light.webp"><img src="docs/images/training-dark.webp" alt="Puzzles"></picture></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Opening tree</sub></td>
+    <td align="center"><sub>Puzzles</sub></td>
+  </tr>
+</table>
+
+## Install
+
+Take the file for your system from the [Releases page](https://github.com/Revengesuzuki/rsBase/releases), unpack it
+and start `rsbase`. There is no installer and nothing else to set up.
+
+| System | File | First start |
+|---|---|---|
+| Windows 10, 11 | `rsBase-windows-x64.zip` | "Windows protected your PC" → *More info* → *Run anyway* |
+| macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | *System Settings → Privacy & Security → Open Anyway* |
+| Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase` |
+
+The warnings appear once, because the builds are not signed yet ([why](CODE_SIGNING_POLICY.md)).
+
+| | Minimum | Recommended |
+|---|---|---|
+| Processor | 4 threads with **AVX2** (Intel from 2013, AMD Ryzen) or Apple Silicon | 8 threads |
+| Memory | 4 GB | 8 GB; needed for a database of ten million games |
+| Disk | 2 GB, plus your own databases | SSD |
+
+## Build it yourself
+
+You need a C++20 compiler, `make` and Rust 1.95 or newer, and `curl` and `zstd` for the data script. On Linux install
+the libraries listed in [app/README.md](app/README.md#linux) first.
+
+```bash
+git clone https://github.com/Revengesuzuki/rsBase
+cd rsBase
+make -C engine                        # rsengine
+engine/tools/fetch_data.sh            # games, puzzles and endgame tables, 1.3 GB of download
+cd app/native && cargo build --release
+```
+
+On Windows run `make` in `engine`, then double-click `app\build.bat`, which puts `rsbase.exe` in this folder. The
+script for the data runs in Git Bash and needs `zstd.exe` in `engine` or on the PATH. rsBase also works without the puzzles and the tables.
+More in [engine/README.md](engine/README.md#building) and [app/README.md](app/README.md#building).
+
+## How it is put together
+
+```
+engine/       rsengine: search, evaluation, commentary and the database core, in C++20
+app/          the window, in Rust with egui
+databases/    the titled players' games
+tablebases/   checksums of the Syzygy tables
+docs/         pictures for these pages
+```
+
+The app and the engine are two programs. They talk in plain text over UCI, so rsengine runs in other chess programs
+too, and another UCI engine can take its place for most jobs in rsBase.
+
+## Taking part
+
+Bug reports, corrections from native speakers and code are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how. The
+Hindi, Indonesian and Filipino texts have not been read by a native speaker yet, DGT boards have not been tried on a
+real board, and nobody has run the macOS build on a Mac so far. If you can help with one of these, please do.
+
+Security problems go [here](SECURITY.md), not into a public issue. What changed is in [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+The code, the networks and the board sounds are under the [GPL, version 3 or later](LICENSE). The games come from the
+[Lichess broadcast archive](https://database.lichess.org/#broadcasts) and are shared under CC BY-SA 4.0; the puzzles are
+CC0. Everything else is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+<sub>rsBase is not affiliated with ChessBase, Lichess, Chess.com or Stockfish.</sub>

@@ -1,0 +1,434 @@
+//! Play against an engine: the dialog, the clocks, the engine's moves, take back, resign, and the coach (rsengine
+//! checks each move of the user and offers to take a blunder back). The opponent has a process of its own, so the
+//! analysis engine keeps its settings.
+
+use std::time::Instant;
+
+use egui::{Context, Key, Pos2, Rect, Vec2};
+
+use super::form::{self, BtnKind};
+use super::modes::{pbtn, Eng, EngOut, Mode, Msg, PItem, Tone};
+use super::{RsApp, View};
+use crate::chess::game::{Game, NodeId};
+use crate::chess::position::{Color as Side, START_FEN};
+use crate::commentary::{self as cmt, Ev};
+use crate::engine::{self, Go, Info};
+use crate::engines as el;
+use crate::i18n::{local_san, reason_text, t, tv};
+use crate::widgets::Kit;
+
+/// (label, base in seconds, increment in seconds); the last one is "Other"
+const TIME_CONTROLS: [(&str, u32, u32); 7] = [("1+0", 60, 0), ("3+2", 180, 2), ("5+3", 300, 3), ("10+0", 600, 0), ("15+10", 900, 10), ("30+0", 1800, 0), ("Other", 0, 0)];
+const CUSTOM_TC: usize = 6;
+/// (label, UCI_Elo, depth for an engine without UCI_Elo)
+const STRENGTHS: [(&str, u32, u32); 6] = [("Full", 0, 0), ("2400", 2400, 12), ("2000", 2000, 8), ("1600", 1600, 5), ("1200", 1200, 3), ("800", 800, 1)];
+const COACH_MS: u64 = 300;
+const BLUNDER_LOSS: f64 = 0.2;
+
+/// Reads "minutes+seconds" ("25+10", "0.5+1") as (base in seconds, increment in seconds). None when it cannot be
+/// used.
+pub fn parse_time_control(text: &str) -> Option<(f64, f64)> {
+    let s = text.trim();
+    let (a, b) = match s.split_once('+') { Some((a, b)) => (a.trim(), b.trim()), None => (s, "0") };
+    let num = |x: &str| -> Option<f64> { if x.is_empty() || !x.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') || x.matches(['.', ',']).count() > 1 { return None; } x.replace(',', ".").parse().ok() };
+    let (min, inc) = (num(a)?, num(b)?);
+    if !(0.25..=300.0).contains(&min) || !(0.0..=180.0).contains(&inc) { return None; }
+    Some(((min * 60.0).round(), (inc * 10.0).round() / 10.0))
+}
+
+#[derive(Clone)]
+pub struct PlayAsk { color: usize, tc: usize, custom: String, st: usize, from_pos: bool, coach: bool, engine: String, choices: Vec<(String, String)>, focus: bool }
+
+pub struct Check { node: NodeId, tags: [u64; 2] }
+
+pub struct PlayState {
+    pub eng: Eng,
+    pub eng_name: String,
+    pub human: Side,
+    inc: f64,
+    depth: u32,
+    elo: u32,
+    clock: [f64; 2],
+    pub over: bool,
+    last: Instant,
+    /// the tag of the engine's search while it is thinking (0 = it is not)
+    pub thinking: u64,
+    coach: bool,
+    pub check: Option<Check>,
+    /// the coach has asked something, and the clock is stopped meanwhile
+    asking: Option<NodeId>,
+    takebacks: u32,
+    message: String,
+}
+
+fn ix(s: Side) -> usize { if s == Side::W { 0 } else { 1 } }
+
+impl PlayState {
+    pub fn clock_now(&self, s: Side) -> f64 { self.clock[ix(s)] }
+}
+
+impl RsApp {
+    pub(super) fn start_play_dialog(&mut self) {
+        if matches!(self.md.mode, Mode::Match(_)) { self.view = View::Analysis; self.show_toast(&t("An engine match is running; stop it with the button in the panel"), false); return; }
+        if matches!(&self.md.mode, Mode::Play(p) if !p.over) { self.view = View::Analysis; self.confirm_leave_game("play-dialog"); return; }
+        self.view = View::Analysis;
+        let st = |k: &str| self.store.get(k).map(String::from);
+        let color = match st("rs.play.color").as_deref() { Some("r") => 1, Some("b") => 2, _ => 0 };
+        let tc = st("rs.play.tc").and_then(|v| v.parse::<usize>().ok()).unwrap_or(2).min(CUSTOM_TC);
+        let list = self.engine_list();
+        let choices = if list.is_empty() { vec![] } else { el::choices(&list, false) };
+        let engine = self.engine_jobs().get("play").cloned().unwrap_or_else(|| el::BUILTIN.to_string());
+        self.md.play_ask = Some(PlayAsk {
+            color, tc, custom: st("rs.play.custom").unwrap_or_else(|| "25+10".into()), st: st("rs.play.st").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(STRENGTHS.len() - 1),
+            from_pos: false, coach: st("rs.play.coach").as_deref() == Some("1"), engine, choices, focus: false,
+        });
+    }
+
+    /// The dialog for a new game
+    pub(super) fn play_ask_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
+        let Some(mut a) = self.md.play_ask.clone() else { return };
+        let pal = self.pal;
+        let p0 = ui.painter().clone();
+        let w = 460.0f32.min(full.width() - 40.0);
+        let bw = w - 42.0;
+        let many = !a.choices.is_empty();
+        let colors = vec![format!("\u{1}w{}", t("White")), format!("\u{1}r{}", t("Random")), format!("\u{1}b{}", t("Black"))];
+        let tcs: Vec<String> = TIME_CONTROLS.iter().map(|x| if x.0 == "Other" { t("Other") } else { x.0.to_string() }).collect();
+        let sts: Vec<String> = STRENGTHS.iter().map(|x| if x.0 == "Full" { t("Full") } else { x.0.to_string() }).collect();
+        let engs: Vec<String> = a.choices.iter().map(|c| c.1.clone()).collect();
+        let hint = t("Below full strength rsengine thinks less deeply and sometimes picks a weaker move. The Elo levels are a rough scale and have not been measured against rated players yet. An engine without an Elo setting plays to a fixed depth instead.");
+        let c1 = t("Start from the position on the board");
+        let c2 = t("Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)");
+        let mut h = 0.0;
+        if many { h += form::seg_field_h(&form::seg_rows(&p0, &engs, bw, true)) + 16.0; }
+        h += form::seg_field_h(&form::seg_rows(&p0, &colors, bw, false)) + 16.0;
+        h += form::seg_field_h(&form::seg_rows(&p0, &tcs, bw, true)) + 16.0;
+        if a.tc == CUSTOM_TC { h += form::FIELD_H + 16.0; }
+        h += form::seg_field_h(&form::seg_rows(&p0, &sts, bw, true)) + 16.0;
+        h += form::small_para_height(&p0, &pal, bw, &hint) + 16.0;
+        h += form::check_height(&p0, &pal, &c1, bw) + 16.0 + form::check_height(&p0, &pal, &c2, bw);
+        let title = if many { t("Play against an engine") } else { t("Play against rsengine") };
+        let (body, layer, clicked, close) = self.modal_frame(ui, full, "play-ask", &title, w, h, &[t("Engine match…"), t("Cancel"), t("Start game")]);
+        let p = ui.painter().clone().with_layer_id(layer);
+        let mut svg = std::mem::take(&mut self.svg);
+        let mut enter = false;
+        {
+            let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
+            let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
+            let (x, mut y) = (body.left(), body.top());
+            if many {
+                let sel = a.choices.iter().position(|c| c.0 == a.engine).unwrap_or(0);
+                let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "play-eng", &t("Engine"), &engs, sel, true);
+                if let Some(i) = c { a.engine = a.choices[i].0.clone(); }
+                y += hh + 16.0;
+            }
+            let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "play-color", &t("Your color"), &colors, a.color, false);
+            if let Some(i) = c { a.color = i; }
+            y += hh + 16.0;
+            let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "play-tc", &t("Time (minutes + increment in seconds)"), &tcs, a.tc, true);
+            if let Some(i) = c { a.tc = i; if i == CUSTOM_TC { a.focus = true; } }
+            y += hh + 16.0;
+            if a.tc == CUSTOM_TC {
+                let top = form::label(&p, &pal, x, y, &t("Your time control (minutes + increment in seconds)"));
+                enter = form::text_field(&mut kit, &p, Rect::from_min_size(Pos2::new(x, top), Vec2::new(bw, 32.0)), "play-custom", &mut a.custom, "e.g. 25+10", 12, std::mem::take(&mut a.focus));
+                y += form::FIELD_H + 16.0;
+            }
+            let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "play-st", &t("Engine strength (Elo)"), &sts, a.st, true);
+            if let Some(i) = c { a.st = i; }
+            y += hh + 16.0;
+            let hp = form::small_para(&p, &pal, x, y, bw, &hint, Some(pal.faint));
+            y += hp + 16.0;
+            let (tg, hh) = form::check(&mut kit, &p, x, y, bw, "play-from", &c1, a.from_pos);
+            if tg { a.from_pos = !a.from_pos; }
+            y += hh + 16.0;
+            let (tg, _) = form::check(&mut kit, &p, x, y, bw, "play-coach", &c2, a.coach);
+            if tg { a.coach = !a.coach; }
+        }
+        self.svg = svg;
+        let enter = enter || ui.ctx().input(|i| i.key_pressed(Key::Enter)) && !ui.ctx().egui_wants_keyboard_input();
+        if close || clicked == Some(1) { self.md.play_ask = None; return; }
+        if clicked == Some(0) { self.md.play_ask = None; let c = ui.ctx().clone(); self.start_match_dialog(&c); return; }
+        if clicked == Some(2) || enter {
+            let (mut base, mut inc) = (TIME_CONTROLS[a.tc].1 as f64, TIME_CONTROLS[a.tc].2 as f64);
+            if a.tc == CUSTOM_TC {
+                match parse_time_control(&a.custom) {
+                    Some((b, i)) => { base = b; inc = i; self.store.set("rs.play.custom", a.custom.trim()); }
+                    None => { self.show_toast(&t("Write the time as minutes+seconds, e.g. 25+10 (0.25 to 300 minutes, increment up to 180 s)"), true); a.focus = true; self.md.play_ask = Some(a); return; }
+                }
+            }
+            self.store.set("rs.play.tc", &a.tc.to_string());
+            self.store.set("rs.play.st", &a.st.to_string());
+            self.store.set("rs.play.color", ["w", "r", "b"][a.color]);
+            self.store.set("rs.play.coach", if a.coach { "1" } else { "0" });
+            if many { self.set_job("play", &a.engine); }
+            let human = match a.color { 0 => Side::W, 2 => Side::B, _ => if super::modes::rand_below(2) == 0 { Side::W } else { Side::B } };
+            let (_, elo, depth) = STRENGTHS[a.st];
+            let fen = if a.from_pos { self.game.pos().to_fen() } else { START_FEN.to_string() };
+            self.md.play_ask = None;
+            let ctx = ui.ctx().clone();
+            self.start_play(&ctx, human, base * 1000.0, inc * 1000.0, elo, depth, &fen, a.coach, &a.engine.clone());
+            return;
+        }
+        self.md.play_ask = Some(a);
+    }
+
+    pub(super) fn start_play(&mut self, ctx: &Context, human: Side, base_ms: f64, inc_ms: f64, elo: u32, depth: u32, fen: &str, coach: bool, engine_id: &str) {
+        let list = self.engine_list();
+        let main = self.main_engine_path();
+        let entry = el::resolve_id(&list, engine_id, &main).or_else(|| el::resolve_id(&list, el::BUILTIN, &main));
+        let Some(entry) = entry else { self.show_toast(&t("engine file not found"), true); return };
+        if entry.path.is_empty() { self.show_toast(&t("engine file not found"), true); return; }
+        let mut opts: Vec<(String, String)> = if entry.builtin { self.engine_opts().into_iter().filter(|(k, _)| k != "OwnBook" && k != "Language").collect() } else { entry.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect() };
+        // The book is used only at full strength, because weaker levels should play their own moves. It belongs to
+        // rsengine.
+        opts.push(("OwnBook".into(), if entry.builtin && self.s.play_book && elo == 0 { "true" } else { "false" }.into()));
+        opts.push(("UCI_LimitStrength".into(), if elo > 0 { "true" } else { "false" }.into()));
+        if elo > 0 { opts.push(("UCI_Elo".into(), elo.to_string())); }
+        let eng = match Eng::start(&entry.path, opts, ctx) {
+            Ok(e) => e,
+            Err(m) => { self.show_toast(&tv("Could not start {name}: {message}", &[("name", &entry.name), ("message", &crate::i18n::t_err(&m))]), true); return; }
+        };
+        self.leave_modes();
+        self.engines_off(ctx);
+        let Ok(mut g) = Game::new(fen, false) else { return };
+        let eng_name = if entry.builtin { let n = super::modes::short(&self.engine.name); if n.is_empty() { "rsengine".to_string() } else { n } } else { entry.name.clone() };
+        g.set_header("Event", "rsBase game");
+        g.set_header("Date", &super::modes::today());
+        let (you, them) = if human == Side::W { ("White", "Black") } else { ("Black", "White") };
+        g.set_header(you, "You");
+        g.set_header(them, &if elo > 0 { format!("{eng_name} ({elo})") } else { eng_name.clone() });
+        if elo > 0 { g.set_header(&format!("{them}Elo"), &elo.to_string()); }
+        g.set_header("TimeControl", &format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0));
+        self.set_mode_game(g);
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, message: String::new() }));
+        self.flipped = human == Side::B;
+        self.view = View::Analysis;
+        self.tab = super::SideTab::Notation;
+        if self.game.pos().turn != human { self.engine_turn(); }
+    }
+
+    fn engine_turn(&mut self) {
+        let fen = self.game.start_fen.clone();
+        let last = self.last_mainline();
+        let moves: Vec<String> = self.game.path(last).iter().map(|&n| self.game.node(n).uci.clone()).collect();
+        self.search_tag += 1;
+        let tag = self.search_tag;
+        let Mode::Play(p) = &mut self.md.mode else { return };
+        let depth = if p.eng.e.has("UCI_Elo") && p.eng.e.has("UCI_LimitStrength") { 0 } else if p.elo > 0 { p.depth } else { 0 };
+        let go = if depth > 0 { Go::Limits(vec![("depth", depth as u64)]) } else {
+            Go::Limits(vec![("wtime", p.clock[0].max(1.0) as u64), ("btime", p.clock[1].max(1.0) as u64), ("winc", p.inc as u64), ("binc", p.inc as u64)])
+        };
+        p.thinking = tag;
+        p.eng.search(tag, &fen, moves, go, 1);
+    }
+
+    pub(super) fn last_mainline(&self) -> NodeId { let mut n = self.game.root; while let Some(&c) = self.game.node(n).children.first() { n = c; } n }
+
+    /// After a move by either side: the clock, the end of the game, and then the other side's turn
+    pub(super) fn after_play_move(&mut self, ctx: &Context) {
+        let turn = self.game.pos().turn;
+        let mover = turn.other();
+        let last = self.game.current;
+        let out = self.game.outcome(last);
+        let Mode::Play(p) = &mut self.md.mode else { return };
+        if p.over { return; }
+        p.clock[ix(mover)] += p.inc;
+        if let Some(o) = out { self.finish_play(o.result, o.reason); return; }
+        let (human, coach) = (p.human, p.coach);
+        if turn != human {
+            if coach && mover == human { self.coach_check(ctx, last); } else { self.engine_turn(); }
+        }
+    }
+
+    /// The coach: rsengine makes two short searches at full strength, before and after the user's move, before the
+    /// opponent answers.
+    fn coach_check(&mut self, ctx: &Context, node: NodeId) {
+        let Some(parent) = self.game.node(node).parent else { self.engine_turn(); return };
+        let fen = self.game.start_fen.clone();
+        let path: Vec<String> = self.game.path(parent).iter().map(|&n| self.game.node(n).uci.clone()).collect();
+        let mut after = path.clone();
+        after.push(self.game.node(node).uci.clone());
+        let a = self.mq_search(ctx, &fen, path, Go::Limits(vec![("movetime", COACH_MS)]), 1, vec![]);
+        let b = self.mq_search(ctx, &fen, after, Go::Limits(vec![("movetime", COACH_MS)]), 1, vec![]);
+        if let Mode::Play(p) = &mut self.md.mode { p.check = Some(Check { node, tags: [a, b] }); }
+    }
+
+    fn coach_result(&mut self, node: NodeId, best: Option<Info>, after: Option<Info>) {
+        let resume = |s: &mut Self| { if let Mode::Play(p) = &mut s.md.mode { p.check = None; p.last = Instant::now(); } };
+        let (Some(b), Some(a)) = (best, after) else { resume(self); self.engine_turn(); return };
+        let Some(parent) = self.game.node(node).parent else { resume(self); self.engine_turn(); return };
+        let before = self.game.node(parent).pos;
+        let mover = before.turn;
+        let wb = engine::white_pov(&b, mover == Side::W);
+        let wa = engine::white_pov(&a, mover != Side::W);
+        let (eb, ea) = (Ev { cp: wb.cp, mate: wb.mate }, Ev { cp: wa.cp, mate: wa.mate });
+        let loss = cmt::loss_between(eb, ea, wb.wdl, wa.wdl, mover);
+        let uci = self.game.node(node).uci.clone();
+        let blunder = loss >= BLUNDER_LOSS && b.pv.first().is_some_and(|u| *u != uci);
+        if !blunder { resume(self); self.engine_turn(); return; }
+        let mate_in = match ea.mate { Some(m) if (m > 0) != (mover == Side::W) => m.abs(), _ => 0 };
+        let no = format!("{}{}", before.fullmove, if mover == Side::W { "." } else { "..." });
+        let what = if mate_in != 0 { tv("allows mate in {mateIn}", &[("mateIn", &mate_in.to_string())]) }
+            else { tv("gives away the game ({score} before, {score2} after; White's view)", &[("score", &engine::format_score(eb.cp, eb.mate)), ("score2", &engine::format_score(ea.cp, ea.mate))]) };
+        if let Mode::Play(p) = &mut self.md.mode { p.asking = Some(node); }
+        self.md.msg = Some(Msg { key: "coach", title: t("Coach"), paras: vec![(format!("{no}{} {what}.", local_san(&self.game.node(node).san)), false),
+            (t("Take it back and look for something better, or play on. The better move is shown after the game, in the analysis."), true)],
+            buttons: vec![(t("Play on"), "play-coach-on".into()), (t("Take it back"), "play-coach-back".into())], width: 460.0, close_act: "play-coach-on".into() });
+    }
+
+    pub(super) fn play_tick(&mut self, ctx: &Context) {
+        let turn = self.game.pos().turn;
+        let bare = { let other = turn.other(); self.game.pos().board.iter().all(|&p| p == 0 || crate::chess::position::Color::of(p) != other || crate::chess::position::type_of(p) == b'k') };
+        let mut flag = None;
+        let mut outs = vec![];
+        let mut check_tags = None;
+        if let Mode::Play(p) = &mut self.md.mode {
+            outs = p.eng.poll();
+            if !p.over {
+                let now = Instant::now();
+                if p.check.is_none() && p.asking.is_none() { p.clock[ix(turn)] -= (now - p.last).as_secs_f64() * 1000.0; }
+                p.last = now;
+                if p.clock[ix(turn)] <= 0.0 {
+                    p.clock[ix(turn)] = 0.0;
+                    // on time, but an opponent with only a king cannot win, so the game is a draw
+                    flag = Some(if bare { ("1/2-1/2", "time forfeit, the opponent has only a king") } else { (if turn == Side::W { "0-1" } else { "1-0" }, "time forfeit") });
+                }
+            }
+            check_tags = p.check.as_ref().map(|c| (c.node, c.tags));
+        }
+        if let Some((r, why)) = flag { self.finish_play(r, why); return; }
+        for o in outs {
+            match o {
+                EngOut::Best { tag, best, .. } => {
+                    let Mode::Play(p) = &mut self.md.mode else { return };
+                    if tag != p.thinking || p.over { continue; }
+                    p.thinking = 0;
+                    if best.is_empty() || best == "(none)" { continue; }
+                    let last = self.last_mainline();
+                    let before = self.game.node(last).pos;
+                    match self.game.play_uci(&best, last) {
+                        Some(n) => {
+                            if let Some(m) = self.game.node(n).mv { if self.s.animate { self.board.animate(&before, &m, false, 160.0); } }
+                            self.game.go_to(n);
+                            self.changed(true);
+                            self.after_play_move(ctx);
+                        }
+                        None => self.show_toast(&tv("The engine suggested an illegal move: {bestmove}", &[("bestmove", &best)]), true),
+                    }
+                }
+                EngOut::Failed { .. } => {}
+                EngOut::Dead(m) => {
+                    let name = if let Mode::Play(p) = &self.md.mode { p.eng_name.clone() } else { String::new() };
+                    self.show_toast(&tv("Could not start {name}: {message}", &[("name", &name), ("message", &crate::i18n::t_err(&m))]), true);
+                    if let Mode::Play(p) = &mut self.md.mode { if !p.over { p.over = true; p.message = crate::i18n::t_err(&m); } }
+                }
+            }
+        }
+        if let Some((node, [a, b])) = check_tags {
+            if self.mq_done(a) && self.mq_done(b) {
+                let la = self.mq_take(a).flatten().and_then(|l| l.into_iter().next().flatten());
+                let lb = self.mq_take(b).flatten().and_then(|l| l.into_iter().next().flatten());
+                if let Mode::Play(p) = &mut self.md.mode { if p.over { p.check = None; return; } }
+                self.coach_result(node, la, lb);
+            }
+        }
+    }
+
+    fn finish_play(&mut self, result: &str, reason: &str) {
+        let Mode::Play(p) = &mut self.md.mode else { return };
+        if p.over { return; }
+        p.over = true;
+        p.eng.stop();
+        p.check = None;
+        let won = (result == "1-0" && p.human == Side::W) || (result == "0-1" && p.human == Side::B);
+        let shown = reason_text(reason);
+        p.message = if result == "1/2-1/2" { tv("Draw ({reason})", &[("reason", &shown)]) } else if won { tv("You won ({reason})", &[("reason", &shown)]) } else { tv("You lost ({reason})", &[("reason", &shown)]) };
+        self.game.set_header("Result", result);
+        self.game.set_header("Termination", reason);
+        self.changed(true);
+    }
+
+    pub(super) fn play_resign(&mut self) {
+        if let Mode::Play(p) = &self.md.mode { let r = if p.human == Side::W { "0-1" } else { "1-0" }; self.finish_play(r, "resignation"); }
+    }
+
+    /// Ends the opponent's process together with the game.
+    pub(super) fn play_end(&mut self, mut p: Box<PlayState>) { p.eng.quit(); }
+
+    pub(super) fn end_play_mode(&mut self) {
+        if let Mode::Play(_) = &self.md.mode { self.leave_modes(); }
+        self.view = View::Analysis;
+        self.changed(false);
+    }
+
+    fn takeback(&mut self) {
+        let Mode::Play(p) = &self.md.mode else { return };
+        if p.thinking != 0 || p.check.is_some() || p.over { return; }
+        let human = p.human;
+        let mut n = self.last_mainline();
+        // back to the position before the user's last move
+        let mut steps = if self.game.node(n).parent.is_some_and(|pp| self.game.node(pp).pos.turn == human) { 1 } else { 2 };
+        if self.game.node(n).pos.turn == human { steps = 2; }
+        while steps > 0 { let Some(pp) = self.game.node(n).parent else { break }; self.game.delete_from(n); n = pp; steps -= 1; }
+        self.game.go_to(n);
+        self.changed(true);
+        // when the engine's first move from the start position is taken back, the engine has to move again
+        if self.game.node(n).pos.turn != human { self.engine_turn(); }
+    }
+
+    pub(super) fn play_act(&mut self, ctx: &Context, a: &str) {
+        match a {
+            "resign" => self.play_resign(),
+            "takeback" => self.takeback(),
+            "back" | "close" => self.end_play_mode(),
+            "new" => self.start_play_dialog(),
+            "analyze" => { self.end_play_mode(); self.analyze_game_click(); }
+            "coach-on" => {
+                if let Mode::Play(p) = &mut self.md.mode { p.asking = None; p.check = None; p.last = Instant::now(); }
+                self.engine_turn();
+            }
+            "coach-back" => {
+                let Mode::Play(p) = &mut self.md.mode else { return };
+                let Some(node) = p.asking.take() else { return };
+                p.check = None;
+                p.last = Instant::now();
+                p.takebacks += 1;
+                let tb = p.takebacks;
+                if let Some(parent) = self.game.node(node).parent {
+                    self.game.delete_from(node);
+                    self.game.go_to(parent);
+                    self.game.set_header("Annotator", &format!("rsBase coach ({tb} move{} taken back)", if tb == 1 { "" } else { "s" }));
+                    self.changed(true);
+                }
+            }
+            _ => { let _ = ctx; }
+        }
+    }
+
+    pub(super) fn play_items(&mut self) -> Vec<PItem> {
+        let Mode::Play(p) = &self.md.mode else { return vec![] };
+        let status = if p.over { p.message.clone() } else if p.check.is_some() || p.asking.is_some() { t("The coach is looking at your move…") } else if p.thinking != 0 { tv("{engName} is thinking…", &[("engName", &p.eng_name)]) } else { t("Your move") };
+        let mut b = vec![];
+        if p.over { b.push(pbtn("play-analyze", t("Analyze game"), BtnKind::Primary)); } else { b.push(pbtn("play-resign", t("Resign"), BtnKind::Normal)); }
+        if !p.over { b.push(pbtn("play-takeback", t("Take back"), BtnKind::Normal).off(p.thinking != 0 || p.check.is_some())); }
+        b.push(pbtn(if p.over { "play-new" } else { "play-back" }, if p.over { t("New game") } else { t("Back to analysis") }, BtnKind::Normal));
+        if p.over { b.push(pbtn("play-close", t("Close"), BtnKind::Normal)); }
+        vec![PItem::Status(status, Tone::Normal), PItem::Buttons(b)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn time_controls() {
+        assert_eq!(parse_time_control("25+10"), Some((1500.0, 10.0)));
+        assert_eq!(parse_time_control(" 0.5 + 1 "), Some((30.0, 1.0)));
+        assert_eq!(parse_time_control("3"), Some((180.0, 0.0)));
+        assert_eq!(parse_time_control("0,25+0"), Some((15.0, 0.0)));
+        assert_eq!(parse_time_control("0.1+0"), None);
+        assert_eq!(parse_time_control("10+200"), None);
+        assert_eq!(parse_time_control("abc"), None);
+        assert_eq!(parse_time_control(""), None);
+    }
+}

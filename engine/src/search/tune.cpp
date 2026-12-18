@@ -1,0 +1,110 @@
+#include "tune.hpp"
+#include <algorithm>
+#include <cctype>
+
+namespace rs::Tune {
+
+int RfpMargin = 85, RfpDepth = 7;
+int RazorBase = 220, RazorMult = 140, RazorDepth = 3;
+int NmpBase = 3, NmpDepthDiv = 4, NmpEvalDiv = 200, NmpMinDepth = 3;
+int FutBase = 100, FutMult = 120, FutDepth = 4;
+int LmpBase = 3, LmpDepth = 5;
+int SeeCapMargin = 50, SeeCapDepth = 4;
+int LmrBase = 75, LmrDiv = 225, LmrHistDiv = 8192;
+int IirDepth = 4;
+int SingDepth = 7, SingMargin = 2;
+int HistBonusMult = 16;
+int AspDelta = 25;
+int QsDeltaMargin = 200;
+int TmEffortBase = 50, TmEffortMult = 160;
+int ProbCut = 1, ProbCutMargin = 200;
+int HistPrune = 0, HistPruneMult = 3000;
+int CapLmr = 1;                        // SPRT: +6.6 Elo
+int QuietSee = 1, QuietSeeMult = 25;   // SPRT: +4.6 Elo
+int SingExt2 = 1;
+int SmpVote = 1;
+int CorrHist = 1, CorrHistMax = 64;   // SPRT: +19.1 Elo, and another +14.1 with a maximum of 64 instead of 32
+int DrawJitter = 0;
+int CheckExt = 2;                      // SPRT: +7.0 Elo
+int CheckExtMax = 4;                   // 4 instead of no cap: +6.2 +/- 8.6 Elo in 4000 games
+int CorrMinor = 0, CorrNonPawn = 0, CorrCont = 0;
+int UpcomingRep = 1;                   // SPRT: +5.1 Elo
+int CorrShared = 0;
+int TtEval = 0, TtMoveFirst = 0;   // tested without a gain
+int Cont4 = 0, LmrDeeper = 0;     // no clear gain in 5000 games each: Cont4 +5.0 +/- 7.4 Elo, LmrDeeper -0.5 +/- 7.4 Elo
+int RfpBlend = 1;                  // +13.0 +/- 8.3 Elo in 3916 games
+int Improving4 = 1;                // +5.2 +/- 7.4 Elo in 5000 games
+int EvalHist = 1;                  // +10.3 +/- 7.5 Elo in 5000 games
+int LmrTtCap = 1;                  // +21.1 +/- 11.0 Elo in 2436 games
+int TtPv = 0, LowPlyHist = 0, Cont6 = 0, AspDyn = 0, TmSf = 0;
+int FhBlend = 0, PriorBonus = 0, TtCutHist = 0;   // no clear gain in 1500 to 2600 games each (+3.2, +2.0 and -2.8 Elo)
+int ThreatHist = 0, PawnHist = 0, FutHist = 0, FutHistDiv = 160;   // no clear gain in 1600 to 2200 games each (+2.7,
+                                                                   // +0.7 and -1.6 Elo)
+
+const std::vector<Param>& params() {
+    static const std::vector<Param> list = {
+        {"RfpMargin", &RfpMargin, 85, 20, 300},       {"RfpDepth", &RfpDepth, 7, 1, 16},
+        {"RazorBase", &RazorBase, 220, 0, 1000},      {"RazorMult", &RazorMult, 140, 0, 600},
+        {"RazorDepth", &RazorDepth, 3, 0, 10},
+        {"NmpBase", &NmpBase, 3, 1, 8},               {"NmpDepthDiv", &NmpDepthDiv, 4, 1, 16},
+        {"NmpEvalDiv", &NmpEvalDiv, 200, 50, 1000},   {"NmpMinDepth", &NmpMinDepth, 3, 1, 10},
+        {"FutBase", &FutBase, 100, 0, 600},           {"FutMult", &FutMult, 120, 20, 600},
+        {"FutDepth", &FutDepth, 4, 0, 16},
+        {"LmpBase", &LmpBase, 3, 0, 20},              {"LmpDepth", &LmpDepth, 5, 0, 16},
+        {"SeeCapMargin", &SeeCapMargin, 50, 0, 300},  {"SeeCapDepth", &SeeCapDepth, 4, 0, 16},
+        {"LmrBase", &LmrBase, 75, 0, 300},            {"LmrDiv", &LmrDiv, 225, 100, 600},
+        {"LmrHistDiv", &LmrHistDiv, 8192, 1000, 50000},
+        {"IirDepth", &IirDepth, 4, 2, 16},
+        {"SingDepth", &SingDepth, 7, 4, 16},          {"SingMargin", &SingMargin, 2, 1, 8},
+        {"HistBonusMult", &HistBonusMult, 16, 1, 64},
+        {"AspDelta", &AspDelta, 25, 5, 200},
+        {"QsDeltaMargin", &QsDeltaMargin, 200, 0, 1000},
+        {"TmEffortBase", &TmEffortBase, 50, 0, 200},  {"TmEffortMult", &TmEffortMult, 160, 0, 400},
+        {"ProbCut", &ProbCut, 1, 0, 1},               {"ProbCutMargin", &ProbCutMargin, 200, 50, 600},
+        {"HistPrune", &HistPrune, 0, 0, 1},           {"HistPruneMult", &HistPruneMult, 3000, 500, 20000},
+        {"CapLmr", &CapLmr, 1, 0, 1},
+        {"QuietSee", &QuietSee, 1, 0, 1},             {"QuietSeeMult", &QuietSeeMult, 25, 5, 200},
+        {"SingExt2", &SingExt2, 1, 0, 1},
+        {"SmpVote", &SmpVote, 1, 0, 1},
+        {"CorrHist", &CorrHist, 1, 0, 1},             {"CorrHistMax", &CorrHistMax, 64, 8, 128},
+        {"DrawJitter", &DrawJitter, 0, 0, 1},
+        {"CheckExt", &CheckExt, 2, 0, 2},
+        {"CheckExtMax", &CheckExtMax, 4, 0, 64},
+        {"CorrMinor", &CorrMinor, 0, 0, 1},           {"CorrNonPawn", &CorrNonPawn, 0, 0, 1},
+        {"CorrCont", &CorrCont, 0, 0, 1},
+        {"UpcomingRep", &UpcomingRep, 1, 0, 1},
+        {"CorrShared", &CorrShared, 0, 0, 1},
+        {"TtEval", &TtEval, 0, 0, 1},             {"TtMoveFirst", &TtMoveFirst, 0, 0, 1},
+        {"LmrTtCap", &LmrTtCap, 1, 0, 1},
+        {"Cont4", &Cont4, 0, 0, 1},               {"LmrDeeper", &LmrDeeper, 0, 0, 1},
+        {"Improving4", &Improving4, 1, 0, 1},     {"RfpBlend", &RfpBlend, 1, 0, 1},
+        {"EvalHist", &EvalHist, 1, 0, 1},
+        {"TtPv", &TtPv, 0, 0, 2},                 {"LowPlyHist", &LowPlyHist, 0, 0, 1},
+        {"Cont6", &Cont6, 0, 0, 1},               {"AspDyn", &AspDyn, 0, 0, 1},
+        {"TmSf", &TmSf, 0, 0, 1},
+        {"FhBlend", &FhBlend, 0, 0, 1},           {"PriorBonus", &PriorBonus, 0, 0, 1},
+        {"TtCutHist", &TtCutHist, 0, 0, 1},
+        {"ThreatHist", &ThreatHist, 0, 0, 1},
+        {"PawnHist", &PawnHist, 0, 0, 1},
+        {"FutHist", &FutHist, 0, 0, 1},
+        {"FutHistDiv", &FutHistDiv, 160, 20, 2000},
+    };
+    return list;
+}
+
+bool set(const std::string& name, const std::string& value) {
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        return s;
+    };
+    const std::string n = lower(name);
+    for (const auto& p : params()) {
+        if (lower(p.name) != n) continue;
+        int v = std::stoi(value);
+        *p.value = std::clamp(v, p.min, p.max);
+        return true;
+    }
+    return false;
+}
+
+} // namespace rs::Tune

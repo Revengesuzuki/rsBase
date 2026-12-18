@@ -1,0 +1,61 @@
+# SPRT results
+
+| candidate | options | games | Elo | result | date |
+|--|--|--|--|--|--|
+| probcut | ProbCut=1 | 3698 | +12.7 +/- 8.0 | H1 (gain) | 2026-11-27 22:42 |
+| singext2 | SingExt2=1 | 2734 | +15.6 +/- 9.3 | H1 (gain) | 2026-11-28 00:25 |
+| corrhist | CorrHist=1 | 2240 | +19.1 +/- 10.2 | H1 (gain) | 2026-11-28 15:15 |
+| corrhist_64 | CorrHist=1 CorrHistMax=64 | 3183 | +14.1 +/- 8.6 | H1 (gain) | 2026-11-28 17:14 |
+| draw_jitter | DrawJitter=1 | 6700 | -2.8 +/- 5.9 | H0 (no gain) | 2026-11-29 17:29 |
+| upcoming_rep | UpcomingRep=1 | 14095 | +5.1 +/- 4.1 | H1 (gain) | 2026-11-30 02:10 |
+| corr_extra | CorrMinor=1 CorrNonPawn=1 CorrCont=1 | 20142 | +0.7 +/- 3.3 | H0 (no gain) | 2026-11-30 14:34 |
+| checkext_limited | CheckExt=2 | 7210 | +7.0 +/- 5.5 | H1 (gain) | 2026-11-30 18:58 |
+| histprune | HistPrune=1 | 9864 | -1.0 +/- 4.8 | H0 (no gain) | 2026-12-01 01:00 |
+| caplmr | CapLmr=1 | 8431 | +6.6 +/- 5.2 | H1 (gain) | 2026-12-01 06:11 |
+| quietsee | QuietSee=1 | 16422 | +4.6 +/- 3.7 | H1 (gain) | 2026-12-01 16:16 |
+| tt_move_first | TtMoveFirst=1 | 3401 | -0.8 +/- 9.3 | stopped, no gain (cloud; 03.12 cloud run: 5544 games +4.3) | 2026-12-04 17:30 |
+| tt_eval | TtEval=1 | 3481 | -6.0 +/- 9.3 | stopped, LLR -1.90 (cloud) | 2026-12-04 19:05 |
+| lmr_tt_cap | LmrTtCap=1 | 2436 | +21.1 +/- 11.0 | H1 (gain), now default (cloud) | 2026-12-04 19:50 |
+| net_all_512 | EvalFile=rs_lichess_all_512.rsnnue | 2617 | +20.7 +/- 10.9 | H1, now rsengine.rsnnue (cloud) | 2026-12-04 23:00 |
+| net_threats | EvalFile=rs_lichess_all_512_threats.rsnnue | 866 | -55.8 +/- 19.8 | H0 (cloud, 1+0.01); at 20k nodes per move +60.8 +/- 30.5 over 300 games, so the loss is speed | 2026-12-06 14:50 |
+| net_threats128 | EvalFile=rs_lichess_all_512_threats128.rsnnue | 1101 | -42.2 +/- 17.2 | H0 (cloud, 1+0.01); at 20k nodes per move +75.3 +/- 33.3 over 300 games; 68% of the speed | 2026-12-06 20:10 |
+| net_threats128_5s | EvalFile=rs_lichess_all_512_threats128.rsnnue, 5+0.05 | 1014 | -31.6 +/- 16.6 | stopped, LLR -2.42 (cloud) | 2026-12-06 22:20 |
+| checkext_max4 | CheckExtMax=4 (+ lone-king eval in the same build) | 4000 | +6.2 +/- 8.6 | inconclusive at the game limit (LLR +1.95 of 2.94, SPRT -3 3, LOS 92%), adopted as default (cloud, 1+0.01) | 2026-12-07 21:10 |
+| nnue_only | EvalMode=NNUE (net rsengine.rsnnue) | 531 | -91.7 +/- 26.4 | H0 (cloud, 1+0.01); Hybrid stays | 2026-12-08 01:45 |
+| eval_hist | EvalHist=1 | 5000 | +10.3 +/- 7.5 | inconclusive at the game limit (LLR +2.68 of 2.94, SPRT 0 5, LOS 99.6%), adopted as default (cloud, 1+0.01) | 2026-12-08 04:45 |
+| lmr_deeper | LmrDeeper=1 (base: EvalHist on) | 5000 | -0.5 +/- 7.4 | inconclusive at the game limit (LLR -1.06), stays off (cloud, 1+0.01) | 2026-12-08 16:50 |
+| improving4 | Improving4=1 (base: EvalHist on) | 5000 | +5.2 +/- 7.4 | inconclusive at the game limit (LLR +0.94, LOS 91.5%), adopted (cloud, 1+0.01) | 2026-12-08 19:15 |
+| rfp_blend | RfpBlend=1 (base: EvalHist on) | 3916 | +13.0 +/- 8.3 | H1 (cloud, 1+0.01) | 2026-12-08 21:50 |
+| cont4 | Cont4=1 (base: EvalHist on) | 5000 | +5.0 +/- 7.4 | inconclusive at the game limit (LLR +0.88, LOS 90.8%), stays off, retest on the new base (cloud, 1+0.01) | 2026-12-09 00:45 |
+| combo_0812 | new defaults (EvalHist + RfpBlend + Improving4) vs the morning build (EvalHist only) | 1738 | +27.2 +/- 12.8 | H1 (cloud, 1+0.01) | 2026-12-09 01:45 |
+| tt_pv | TtPv=1 | 541 | -36.7 +/- 23.1 | stopped, LLR -1.45 (cloud, 1+0.01); PV nodes were reduced two plies less (pv_node and the bit) | 2026-12-09 08:05 |
+| tt_pv2 | TtPv=2 (only non-PV nodes) | 2221 | -9.1 +/- 11.1 | stopped, LOS 5.4%, LLR -1.82 (cloud, 1+0.01); stays off | 2026-12-09 08:55 |
+| fh_blend | FhBlend=1 | 2571 | +3.2 +/- 10.2 | stopped, inconclusive (LOS 73%, cloud, 1+0.01); in the fh_prior combination | 2026-12-09 10:00 |
+| prior_bonus | PriorBonus=1 | 2231 | +2.0 +/- 11.1 | stopped, inconclusive (LOS 64%, cloud, 1+0.01); in the fh_prior combination | 2026-12-09 11:00 |
+| tt_cut_hist | TtCutHist=1 | 1486 | -2.8 +/- 13.8 | stopped, no sign of a gain (LOS 35%, cloud, 1+0.01); stays off | 2026-12-09 11:40 |
+| fh_prior | FhBlend=1 PriorBonus=1 | 1864 | +1.1 +/- 12.3 | stopped, no gain together (LOS 57%, cloud, 1+0.01); both stay off | 2026-12-09 12:45 |
+| threat_hist | ThreatHist=1 | 2206 | +2.7 +/- 11.3 | stopped, inconclusive (LOS 68%, cloud, 1+0.01); in the laptop queue as hist_combo | 2026-12-09 15:45 |
+| pawn_hist | PawnHist=1 | 1567 | +0.7 +/- 13.6 | stopped, no sign of a gain at 1+0.01 (LOS 54%, cloud); in the laptop queue as hist_combo | 2026-12-09 16:20 |
+| fut_hist | FutHist=1 (FutHistDiv 160) | 1968 | -1.6 +/- 11.9 | stopped, no gain (LOS 40%, cloud, 1+0.01); stays off, not queued | 2026-12-09 16:50 |
+| net_threats128_fast | EvalFile=rs_lichess_all_512_threats128.rsnnue (faster threat code, same net as 06.12) | 3000 | +12.5 +/- 10.0 | inconclusive at the game limit (LLR +1.94, LOS 99.3%, cloud, 1+0.01); was -42.2 with the old code; laptop check queued | 2026-12-09 18:25 |
+| threats512_vs_128 | EvalFile=threats512 vs EvalFile=threats128 (new code) | 445 | -64.0 +/- 26.3 | stopped, the full 512-column threat net is clearly worse (cloud, 1+0.01) | 2026-12-09 21:00 |
+| nnueweight_85_t128 | threats128 net, NNUEWeight=85 vs 70 | 814 | -42.5 +/- 18.9 | stopped (LLR -2.47), worse; 70 stays (cloud, 1+0.01) | 2026-12-09 21:20 |
+| nnueweight_60_t128 | threats128 net, NNUEWeight=60 vs 70 | 399 | +0.9 +/- 26.0 | stopped, no difference; 70 stays (cloud, 1+0.01) | 2026-12-09 21:30 |
+| net_threats128_fast_3s | EvalFile=threats128 vs rsengine.rsnnue, new code, 3+0.03 | 1824 | +15.8 +/- 12.1 | stopped at the end of the day, LOS 99.5%, LLR +1.76 (cloud); laptop check at 10+0.1 still queued | 2026-12-09 23:05 |
+
+## 10 December 2026 — self-play head tuning, QAT, output buckets (cloud, 1+0.01, SPRT [0, 5])
+| candidate | vs | result | games | verdict |
+|---|---|---|---|---|
+| A: 8 buckets + QAT, heads only, 1.4M self-play | rsengine.rsnnue | +32.1 +- 14.0 | 1606 | H1 |
+| B: 1 head + QAT, heads only, 1.4M self-play (`rs_selfplay_heads_qat.rsnnue`) | rsengine.rsnnue | +43.9 +- 16.7 | 1090 | H1 |
+| A | B | -30.8 +- 19.2 | 781 | stopped (B better) |
+| B | D (same, QAT off) | -4.2 +- 12.8 | 1747 | stopped: no effect (QAT now off by default) |
+| T: threat128 + heads only, 1.4M self-play | B | +3.3 +- 26.7 | 425 | running (10 Dec afternoon) |
+
+## 11 December 2026 — Kaggle GPU nets (11 h, 2 x T4, Lichess data only; cloud, 1+0.01, SPRT [0, 5])
+Both nets came out with threat rows on all 512 neurons (bug in `gpu export`, fixed the same day), ~12% slower than threats128.
+| candidate | vs | result | games | verdict |
+|---|---|---|---|---|
+| K_buckets: `run_buckets/best.rsnnue` (val 0.005775) | B (`rs_selfplay_heads_qat.rsnnue`) | -58.9 +- 29.6 | 387 | stopped, clearly worse |
+| K_buckets | threats128 (its start net) | -23.3 +- 29.4 | 373 | stopped, no gain |
+| K_full: `run_full/best.rsnnue` (val 0.005924) | threats128 (its start net) | +4.7 +- 29.5 | 372 | stopped, no gain |

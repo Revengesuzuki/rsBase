@@ -1,0 +1,54 @@
+# Queue of SPRT candidates: each line is "name: Option=Value ..." (the options are listed in src/search/tune.hpp).
+# A = the engine with these options, B = the defaults. H1 = the candidate is better, so make it the default.
+# "@Option=Value" is given to both engines (e.g. @Threads=4).
+# Candidates run in this order. Finished ones are written to tools/sprt_results.md and are not run again.
+#
+# Small changes of thresholds (RfpMargin, FutMult, LmrDiv ...) are not queued, because they promise little.
+
+# Draws in sharp positions. A repetition scored as exactly 0.00 can make the search choose a perpetual check that the
+# opponent refutes.
+draw_jitter: DrawJitter=1
+# Detection of upcoming repetitions as in Stockfish (cuckoo tables), and further correction histories
+upcoming_rep: UpcomingRep=1
+corr_extra: CorrMinor=1 CorrNonPawn=1 CorrCont=1
+checkext_limited: CheckExt=2
+
+# Search features
+histprune: HistPrune=1
+caplmr: CapLmr=1
+quietsee: QuietSee=1
+
+# Several threads and time management, both on by default. If H1 comes out here, switching them off is better.
+smp_vote_off: SmpVote=0 @Threads=4
+tm_effort_off: TmEffortBase=100 TmEffortMult=0
+
+# Correction histories shared by all threads, as in Stockfish (up to +11 Elo there with many threads)
+corr_shared: CorrShared=1 @Threads=4
+
+# Already tested and therefore not listed: TtMoveFirst and TtEval (no gain), LmrTtCap (won, now a default).
+
+# EvalHist, RfpBlend and Improving4 won and are defaults. LmrDeeper showed nothing (-0.5 Elo). Cont4 reached
+# +5.0 +/- 7.4 in 5000 games and is tested again against the new defaults.
+cont4_retest: Cont4=1
+
+# Ideas from Stockfish's list of features, each against the current defaults. TtPv lost (-36.7 and -9.1 Elo) and is
+# not listed. separate quiet history for the first 4 plies of the search
+low_ply: LowPlyHist=1
+# aspiration window that grows with the score, and a shallower search after a fail high
+asp_dyn: AspDyn=1
+# continuation history at 1, 2, 4 and 6 plies (Stockfish's set)
+cont46: Cont4=1 Cont6=1
+# Stockfish's time allocation (can only be measured with a clock, as here)
+tm_sf: TmSf=1
+
+# Not queued: FhBlend (+3.2) and PriorBonus (+2.0) were small alone and +1.1 together (1864 games), and TtCutHist
+# showed nothing (-2.8).
+
+# ThreatHist (+2.7, 2206 games), PawnHist (+0.7, 1567) and FutHist (-1.6, 1968) showed nothing at 1+0.01. History
+# tables fill slowly and may do better with more time per move, so the first two are tested once more together at
+# 10+0.1.
+hist_combo: ThreatHist=1 PawnHist=1
+
+# The net with threat inputs on 128 neurons beat rsengine.rsnnue at 1+0.01 (+12.5 +/- 10.0, 3000 games). Check it at
+# 10+0.1 before changing the default net.
+net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue

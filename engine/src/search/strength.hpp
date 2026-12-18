@@ -1,0 +1,33 @@
+#pragma once
+
+// Playing strength limit (UCI_LimitStrength / UCI_Elo).
+//
+// A weaker rsengine searches less deep and does not always play its best move. It looks at a few root lines (MultiPV)
+// and picks among those close to the best one, with some random noise. The lower the Elo, the shallower the search,
+// the wider the window and the larger the noise.
+// The Elo numbers are a rough scale that has not been measured against rated engines (see engine/README.md).
+
+#include "search.hpp"
+#include <cstdint>
+#include <random>
+
+namespace rs::Search {
+
+constexpr int ELO_MIN = 800;
+constexpr int ELO_MAX = 2600;
+
+struct StrengthPlan {
+    int      depth;       // depth limit of the search
+    uint64_t nodes;       // node limit of the search
+    int      multi_pv;    // root lines to choose from
+    int      window_cp;   // moves that are worse than the best line by more than this are never picked
+    int      noise_cp;    // a random bonus of 0..noise_cp is added to each candidate's score
+};
+
+StrengthPlan plan_for_elo(int elo);
+
+// Picks the move to play from a search that ran with plan.multi_pv lines. Falls back to res.best_move when there are
+// no lines, and keeps the best line when it is a forced mate.
+Move pick_move(const SearchResult& res, const StrengthPlan& plan, std::mt19937_64& rng);
+
+} // namespace rs::Search

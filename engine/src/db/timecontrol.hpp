@@ -1,0 +1,33 @@
+// Reads the TimeControl tag of a PGN game and puts the game in a speed class.
+//
+// The PGN standard uses seconds ("5400+30", "40/5400+30:1800+30"), but arbiters type what they like: "90+30",
+// "3 mins +2 secs increment", "90'/40+30'/G+30''", "40 moves in 100 minutes f.b. 50 minutes".
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace rs::db {
+
+enum Speed : uint8_t { SPEED_NONE = 0, SPEED_BULLET, SPEED_BLITZ, SPEED_RAPID, SPEED_CLASSICAL, SPEED_CORR };
+
+struct TimeControl {
+    uint16_t base = 0;   // seconds of the first period, 0 = unknown
+    uint8_t  inc = 0;    // seconds added per move
+    uint8_t  speed = SPEED_NONE;
+};
+
+// `online`: the game was played on a chess site, where a small number means seconds. "60+1" is a one-minute game
+// there and 60 minutes in a tournament.
+TimeControl parse_time_control(std::string_view tag, bool online);
+
+// The speed named in a text ("Rated Blitz game", "World Rapid Championship"), or SPEED_NONE
+uint8_t speed_in_text(std::string_view text);
+
+// True for a game played on lichess.org or Chess.com, but not for a tournament relayed there
+bool is_online_game(std::string_view site, std::string_view event);
+
+// "90+30", "3+2", "0:30+1". A base under a minute, or not in whole minutes, is written m:ss. Empty when unknown.
+std::string time_control_str(uint16_t base, uint8_t inc);
+
+}  // namespace rs::db

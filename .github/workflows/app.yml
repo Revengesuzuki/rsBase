@@ -1,0 +1,229 @@
+# rsBase release builds: rsengine and the native app (app/native, Rust + egui) for Windows, macOS and Linux, attached
+# to a GitHub release when a version tag (v0.2, v1.0 ...) is pushed. Can also be started by hand.
+#   Windows: rsBase-windows-x64.zip       macOS: rsBase.app in a .dmg (Apple Silicon and Intel)
+#   Linux:   rsBase-linux-x64.tar.gz
+# Each package has the same layout as the portable folder: the app, engine/ (rsengine builds, net, opening book),
+# databases/ (the titled players' games and the puzzle set) and tablebases/ (Syzygy 3-4-5). The app finds them next to
+# itself (macOS: Contents/Resources).
+# Git holds only the games, compressed. The job "data" unpacks them, builds the puzzle set from the Lichess file and
+# downloads the tables (engine/tools/fetch_data.sh), once for the four builds.
+name: app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write        # the build attestation
+  attestations: write
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # 1.3 GB of downloads, kept for a month. A tag can read what a run on main has stored, not what another tag has.
+      - name: Month
+        id: month
+        run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            databases/Puzzles.rspz
+            tablebases/syzygy
+          key: data-${{ steps.month.outputs.month }}-${{ hashFiles('tablebases/SHA256SUMS', 'engine/src/db/puzzles.*') }}
+      - name: Build rsengine, which makes the puzzle set
+        working-directory: engine
+        run: make -j4 ARCH=x86-64-avx2
+      - name: Games, puzzles, tablebases
+        run: |
+          command -v zstd >/dev/null || { sudo apt-get update; sudo apt-get install -y zstd; }
+          bash engine/tools/fetch_data.sh
+          ls -la databases
+      - uses: actions/upload-artifact@v7
+        with:
+          name: data
+          compression-level: 0
+          retention-days: 1
+          path: |
+            databases/*.pgn
+            databases/Puzzles.rspz
+            tablebases/syzygy
+
+  build:
+    needs: data
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64, archs: "x86-64-avx2 x86-64-avx512" }
+          - { os: macos-15,       name: macos-arm64, archs: "armv8" }
+          - { os: macos-15-intel, name: macos-x64,   archs: "x86-64-avx2" }
+          - { os: ubuntu-22.04,   name: linux-x64,   archs: "x86-64-avx2 x86-64-avx512" }
+    runs-on: ${{ matrix.os }}
+    env:
+      # the engine and the app must run on the minimum macOS (11), not only on the runner's version
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: data
+      - name: The compressed games stay out of the packages
+        shell: bash
+        run: rm -f databases/*.zst
+
+      # ---- engine (C++) ----
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make mingw-w64-ucrt-x86_64-gcc
+
+      - name: Build rsengine (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        working-directory: engine
+        run: for a in ${{ matrix.archs }}; do make -j4 ARCH=$a || exit 1; done
+
+      - name: Build rsengine (macOS / Linux)
+        if: runner.os != 'Windows'
+        working-directory: engine
+        run: for a in ${{ matrix.archs }}; do make -j4 ARCH=$a || exit 1; done
+
+      - name: Self-test the engine
+        shell: bash
+        working-directory: engine
+        run: |
+          exe=$(ls rsengine-* | grep -v '\.d$' | head -1)
+          printf 'position startpos\nperft 5\nquit\n' | ./$exe | grep "Total: 4865609"
+          printf 'explain fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 played e2e4\nquit\n' | ./$exe | grep "^explanation 1.e4"
+
+      # ---- app (Rust, egui) ----
+      - name: Linux libraries for the window and sound
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libgl1-mesa-dev libwayland-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the app
+        working-directory: app/native
+        run: cargo build --release --locked
+
+      - name: Package
+        shell: bash
+        run: |
+          set -e
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          mkdir -p dist
+          fill_engine() {   # $1 = folder that gets the engine builds, the net and the book
+            mkdir -p "$1"
+            for a in ${{ matrix.archs }}; do cp "engine/rsengine-$a$ext" "$1/"; chmod +x "$1/rsengine-$a$ext" || true; done
+            [ -f engine/rsengine.rsnnue ] && cp engine/rsengine.rsnnue "$1/"
+            [ -d engine/books ] && cp -R engine/books "$1/"
+            true
+          }
+          copy_licenses() {   # $1 = folder for the license texts of the fonts and the Rust crates
+            mkdir -p "$1"
+            cp app/native/assets/fonts/OFL.txt app/native/assets/fonts/NOTICE-*.txt app/native/LICENSES-crates.txt "$1/"
+          }
+          case "$RUNNER_OS" in
+            Windows|Linux)
+              root=pkg/rsBase
+              mkdir -p "$root"
+              cp "app/native/target/release/rsbase$ext" "$root/"
+              fill_engine "$root/engine"
+              cp -R databases tablebases "$root/"
+              cp README.md LICENSE THIRD_PARTY_NOTICES.md "$root/"
+              copy_licenses "$root/licenses"
+              if [ "$RUNNER_OS" = "Windows" ]; then
+                (cd pkg && 7z a -tzip "../dist/rsBase-${{ matrix.name }}.zip" rsBase >/dev/null)
+              else
+                tar -C pkg -czf "dist/rsBase-${{ matrix.name }}.tar.gz" rsBase
+              fi
+              ;;
+            macOS)
+              app=pkg/rsBase.app/Contents
+              mkdir -p "$app/MacOS" "$app/Resources"
+              cp app/native/target/release/rsbase "$app/MacOS/rsbase"
+              fill_engine "$app/Resources/engine"
+              mv databases tablebases "$app/Resources/"   # 1.6 GB, not copied to save room
+              cp README.md LICENSE THIRD_PARTY_NOTICES.md "$app/Resources/"
+              copy_licenses "$app/Resources/licenses"
+              cat > "$app/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>rsBase</string>
+            <key>CFBundleIdentifier</key><string>dev.rsengine.rsbase</string>
+            <key>CFBundleExecutable</key><string>rsbase</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${GITHUB_REF_NAME#v}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+              # No paid code signing: a free ad-hoc signature, so macOS offers "Open Anyway"
+              # instead of calling a downloaded app damaged
+              codesign --force --deep --sign - pkg/rsBase.app
+              # hdiutil needs room for an uncompressed copy, and now and then it fails with "Resource busy" while the
+              # system still scans the new files. So: free the build folder, then try a few times.
+              rm -rf app/native/target
+              df -h .
+              for n in 1 2 3 4 5 6; do
+                hdiutil create -volname rsBase -srcfolder pkg/rsBase.app -ov -format UDZO "dist/rsBase-${{ matrix.name }}.dmg" && break
+                [ "$n" = 6 ] && { echo "ERROR: no .dmg after 6 tries"; exit 1; }
+                echo "hdiutil failed, try $n"; sleep 20
+              done
+              ;;
+          esac
+          ls -la dist
+
+      # rsengine prints the net it loaded as the default of the EvalFile option
+      - name: Check the packed engine (runs, finds its net) and the data
+        shell: bash
+        run: |
+          set -e
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          case "$RUNNER_OS" in macOS) dir=pkg/rsBase.app/Contents/Resources ;; *) dir=pkg/rsBase ;; esac
+          a=$(echo ${{ matrix.archs }} | cut -d' ' -f1)
+          e="$dir/engine/rsengine-$a$ext"
+          printf 'position startpos\nperft 4\nquit\n' | "$e" | grep "Total: 197281" || { echo "ERROR: the packed engine does not run"; exit 1; }
+          if [ -f engine/rsengine.rsnnue ]; then printf 'uci\nquit\n' | "$e" | grep "option name EvalFile" | grep "rsengine.rsnnue" || { echo "ERROR: the packed engine did not find its net"; exit 1; }; fi
+          ls "$dir"/databases/*.pgn "$dir"/databases/Puzzles.rspz
+          [ "$(ls "$dir"/tablebases/syzygy | wc -l | tr -d ' ')" = 290 ] || { echo "ERROR: tablebase files are missing"; exit 1; }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rsbase-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:   # engine.yml writes to the same release
+      group: publish-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: rsbase-*
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > ../SHA256SUMS-app.txt && mv ../SHA256SUMS-app.txt .
+      - name: Attest where the files were built   # check with: gh attestation verify <file> --repo <owner>/<repo>
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*
+      - uses: softprops/action-gh-release@v3
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}   # v1.0.0-rc.1
+          files: dist/*

@@ -1,0 +1,32 @@
+[package]
+name = "rsbase"
+version = "1.0.0-rc.1"
+description = "Open-source chess analysis and database app for rsengine (native Rust interface)"
+edition = "2021"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+build = "build.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard", "accesskit"] }
+egui = "0.38"
+resvg = { version = "0.51", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rodio = { version = "0.23", default-features = false, features = ["playback", "wav"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+png = "0.18"
+ruzstd = "0.9.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,332 @@
+//! The game tree: main line, nested variations, comments and NAGs. Nodes are stored in an arena, and a node index
+//! stays valid for the life of the game, because deleted nodes are only unlinked.
+
+use super::position::{Move, Position, START_FEN};
+
+pub type NodeId = usize;
+
+/// A null move as PGN writes it and as UCI sends it
+pub const NULL_SAN: &str = "--";
+pub const NULL_UCI: &str = "0000";
+/// "--", and "Z0", which some programs write
+pub fn is_null_san(s: &str) -> bool { matches!(s.trim().trim_end_matches(['+', '#', '!', '?']), "--" | "Z0") }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Eval { Cp(i32), Mate(i32) }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShapeColor { Green, Red, Blue, Yellow }
+impl ShapeColor {
+    pub fn letter(self) -> char { match self { ShapeColor::Green => 'G', ShapeColor::Red => 'R', ShapeColor::Blue => 'B', ShapeColor::Yellow => 'Y' } }
+    pub fn from_letter(c: char) -> Option<Self> { match c { 'G' => Some(Self::Green), 'R' => Some(Self::Red), 'B' => Some(Self::Blue), 'Y' => Some(Self::Yellow), _ => None } }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shape { pub from: u8, pub to: u8, pub color: ShapeColor }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Quiz { pub points: u32, pub seconds: u32, pub text: String }
+
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub parent: Option<NodeId>,
+    pub pos: Position,
+    pub mv: Option<Move>,
+    pub san: String,
+    pub uci: String,
+    pub children: Vec<NodeId>,
+    pub comment: String,
+    pub pre_comment: String,
+    pub nags: Vec<u8>,
+    pub eval: Option<(Eval, u32)>,
+    pub shapes: Vec<Shape>,
+    pub clock: String,
+    pub quiz: Option<Quiz>,
+    /// Comment commands rsBase has no use for (`[%emt 0:00:12]`, a program's own marks), as they stood in the file.
+    /// They are not shown, and are written back so that the file keeps them.
+    pub other: Vec<String>,
+}
+
+impl Node {
+    fn new(parent: Option<NodeId>, pos: Position, mv: Option<Move>, san: String, uci: String) -> Self {
+        Node { parent, pos, mv, san, uci, children: vec![], comment: String::new(), pre_comment: String::new(), nags: vec![], eval: None, shapes: vec![], clock: String::new(), quiz: None, other: vec![] }
+    }
+}
+
+pub fn nag_symbol(n: u8) -> Option<&'static str> {
+    Some(match n {
+        1 => "!", 2 => "?", 3 => "!!", 4 => "??", 5 => "!?", 6 => "?!", 7 => "□", 10 => "=", 13 => "∞",
+        14 => "⩲", 15 => "⩱", 16 => "±", 17 => "∓", 18 => "+−", 19 => "−+", 22 => "⨀", 32 => "⟳", 36 => "→", 40 => "↑", 132 => "⇆", 146 => "N",
+        _ => return None,
+    })
+}
+pub const MOVE_NAGS: [u8; 6] = [1, 2, 3, 4, 5, 6];
+pub const POS_NAGS: [u8; 8] = [10, 13, 14, 15, 16, 17, 18, 19];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AddHow { Variation, Main, Overwrite, Insert }
+
+#[derive(Clone, Debug)]
+pub struct Outcome { pub result: &'static str, pub reason: &'static str }
+
+#[derive(Clone, Debug)]
+pub struct Game {
+    pub headers: Vec<(String, String)>,
+    pub start_fen: String,
+    pub chess960: bool,
+    pub nodes: Vec<Node>,
+    pub root: NodeId,
+    pub current: NodeId,
+    pub warnings: u32,
+}
+
+impl Default for Game { fn default() -> Self { Game::new(START_FEN, false).unwrap() } }
+
+impl Game {
+    pub fn new(fen: &str, chess960: bool) -> Result<Game, String> {
+        let pos = Position::from_fen(fen, chess960)?;
+        let mut headers: Vec<(String, String)> = [("Event", "?"), ("Site", "?"), ("Date", "????.??.??"), ("Round", "?"), ("White", "?"), ("Black", "?"), ("Result", "*")]
+            .iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let start_fen = pos.to_fen();
+        if pos.chess960 { headers.push(("Variant".into(), "Chess960".into())); }
+        if start_fen != START_FEN {
+            headers.push(("SetUp".into(), "1".into()));
+            headers.push(("FEN".into(), start_fen.clone()));
+        }
+        Ok(Game { headers, chess960: pos.chess960, start_fen, nodes: vec![Node::new(None, pos, None, String::new(), String::new())], root: 0, current: 0, warnings: 0 })
+    }
+
+    // ---- headers, kept in the order in which they were added ----
+    pub fn header(&self, k: &str) -> Option<&str> { self.headers.iter().find(|(a, _)| a == k).map(|(_, b)| b.as_str()) }
+    pub fn set_header(&mut self, k: &str, v: &str) {
+        if let Some(e) = self.headers.iter_mut().find(|(a, _)| a == k) { e.1 = v.to_string(); } else { self.headers.push((k.to_string(), v.to_string())); }
+    }
+    pub fn remove_header(&mut self, k: &str) { self.headers.retain(|(a, _)| a != k); }
+
+    pub fn node(&self, id: NodeId) -> &Node { &self.nodes[id] }
+    pub fn node_mut(&mut self, id: NodeId) -> &mut Node { &mut self.nodes[id] }
+    pub fn cur(&self) -> &Node { &self.nodes[self.current] }
+    pub fn pos(&self) -> &Position { &self.nodes[self.current].pos }
+
+    pub fn ply(&self, id: NodeId) -> usize { let mut n = 0; let mut x = id; while let Some(p) = self.nodes[x].parent { n += 1; x = p; } n }
+    pub fn is_mainline(&self, id: NodeId) -> bool {
+        let mut x = id;
+        while let Some(p) = self.nodes[x].parent { if self.nodes[p].children[0] != x { return false; } x = p; }
+        true
+    }
+    pub fn is_ancestor_or_self(&self, anc: NodeId, of: NodeId) -> bool {
+        let mut x = Some(of);
+        while let Some(n) = x { if n == anc { return true; } x = self.nodes[n].parent; }
+        false
+    }
+
+    /// Adds a move. If the move already exists, goes to it instead.
+    pub fn play(&mut self, m: &Move, at: NodeId) -> NodeId {
+        let pos = self.nodes[at].pos;
+        let uci = pos.to_uci(m);
+        if let Some(&e) = self.nodes[at].children.iter().find(|&&c| self.nodes[c].uci == uci) { self.current = e; return e; }
+        let san = pos.to_san(m);
+        let id = self.nodes.len();
+        self.nodes.push(Node::new(Some(at), pos.apply(m), Some(*m), san, uci));
+        self.nodes[at].children.push(id);
+        self.current = id;
+        id
+    }
+    /// A null move: a node without a move, written "--" and sent to engines as "0000". Returns None in check.
+    pub fn play_null(&mut self, at: NodeId) -> Option<NodeId> {
+        if let Some(&e) = self.nodes[at].children.iter().find(|&&c| self.nodes[c].uci == NULL_UCI) { self.current = e; return Some(e); }
+        let pos = self.nodes[at].pos.after_null()?;
+        let id = self.nodes.len();
+        self.nodes.push(Node::new(Some(at), pos, None, NULL_SAN.into(), NULL_UCI.into()));
+        self.nodes[at].children.push(id);
+        self.current = id;
+        Some(id)
+    }
+    pub fn play_san(&mut self, san: &str, at: NodeId) -> Option<NodeId> {
+        if is_null_san(san) { return self.play_null(at); }
+        let m = self.nodes[at].pos.move_from_san(san)?;
+        Some(self.play(&m, at))
+    }
+    pub fn play_uci(&mut self, uci: &str, at: NodeId) -> Option<NodeId> {
+        if uci == NULL_UCI { return self.play_null(at); }
+        let m = self.nodes[at].pos.move_from_uci(uci)?;
+        Some(self.play(&m, at))
+    }
+
+    pub fn go_to(&mut self, id: NodeId) { self.current = id; }
+    pub fn back(&mut self) { if let Some(p) = self.nodes[self.current].parent { self.current = p; } }
+    pub fn to_end(&mut self) { while let Some(&c) = self.nodes[self.current].children.first() { self.current = c; } }
+
+    pub fn mainline(&self) -> Vec<NodeId> {
+        let mut out = vec![];
+        let mut n = self.root;
+        while let Some(&c) = self.nodes[n].children.first() { out.push(c); n = c; }
+        out
+    }
+    pub fn path(&self, id: NodeId) -> Vec<NodeId> {
+        let mut out = vec![];
+        let mut x = id;
+        while let Some(p) = self.nodes[x].parent { out.push(x); x = p; }
+        out.reverse();
+        out
+    }
+
+    fn unlink(&mut self, id: NodeId) {
+        if let Some(p) = self.nodes[id].parent { self.nodes[p].children.retain(|&c| c != id); }
+    }
+
+    pub fn delete_from(&mut self, id: NodeId) {
+        let Some(parent) = self.nodes[id].parent else { return };
+        let was_inside = self.is_ancestor_or_self(id, self.current);
+        self.unlink(id);
+        if was_inside { self.current = parent; }
+    }
+
+    /// Moves the variation up one level, in front of the line it branches from.
+    pub fn promote(&mut self, id: NodeId) {
+        let mut n = id;
+        while let Some(p) = self.nodes[n].parent {
+            let sibs = &mut self.nodes[p].children;
+            let i = sibs.iter().position(|&c| c == n).unwrap();
+            if i > 0 { sibs.remove(i); sibs.insert(0, n); return; }
+            n = p;
+        }
+    }
+
+    /// First move of the variation that contains the node, or None on the main line
+    pub fn variation_start(&self, id: NodeId) -> Option<NodeId> {
+        let mut n = id;
+        while let Some(p) = self.nodes[n].parent { if self.nodes[p].children[0] != n { return Some(n); } n = p; }
+        None
+    }
+
+    /// Ctrl+Y: deletes the whole variation that contains the node
+    pub fn delete_variation(&mut self, id: NodeId) -> bool {
+        let Some(v) = self.variation_start(id) else { return false };
+        let back = self.nodes[v].parent.unwrap();
+        let inside = self.is_ancestor_or_self(v, self.current);
+        self.unlink(v);
+        if inside { self.current = back; }
+        true
+    }
+
+    /// ']': deletes all moves after this one
+    pub fn cut_after(&mut self, id: NodeId) -> bool {
+        if self.nodes[id].children.is_empty() { return false; }
+        self.nodes[id].children.clear();
+        if !self.is_ancestor_or_self(id, self.current) { self.current = id; }
+        true
+    }
+
+    /// '[': deletes the moves before this position, so the game starts from here
+    pub fn cut_before(&mut self, id: NodeId) -> bool {
+        if self.nodes[id].parent.is_none() { return false; }
+        let fen = self.nodes[id].pos.to_fen();
+        let inside = self.is_ancestor_or_self(id, self.current);
+        let n = &mut self.nodes[id];
+        n.parent = None; n.mv = None; n.san.clear(); n.uci.clear(); n.nags.clear(); n.pre_comment.clear();
+        self.root = id;
+        self.start_fen = fen.clone();
+        self.set_header("SetUp", "1");
+        self.set_header("FEN", &fen);
+        if !inside { self.current = id; }
+        true
+    }
+
+    /// Ctrl+Shift+Y: removes all variations and comments
+    pub fn strip_all(&mut self) {
+        let mut n = Some(self.root);
+        while let Some(id) = n {
+            let x = &mut self.nodes[id];
+            x.children.truncate(1);
+            x.comment.clear(); x.pre_comment.clear(); x.nags.clear(); x.shapes.clear(); x.quiz = None; x.other.clear();
+            n = x.children.first().copied();
+        }
+        if !self.is_mainline(self.current) { self.current = self.root; self.to_end(); }
+    }
+
+    /// Ctrl+Alt+Y: deletes all arrows and coloured squares
+    pub fn clear_shapes(&mut self) { for n in &mut self.nodes { n.shapes.clear(); } }
+
+    /// Adds a move in one of the ways that the dialog for a new move offers
+    pub fn add_move(&mut self, m: &Move, how: AddHow, at: NodeId) -> NodeId {
+        let uci = self.nodes[at].pos.to_uci(m);
+        if let Some(&e) = self.nodes[at].children.iter().find(|&&c| self.nodes[c].uci == uci) { self.current = e; return e; }
+        if how == AddHow::Overwrite && !self.nodes[at].children.is_empty() { self.nodes[at].children.remove(0); }
+        let old = self.nodes[at].children.first().copied();
+        let n = self.play(m, at);
+        if how == AddHow::Main || how == AddHow::Insert {
+            let ch = &mut self.nodes[at].children;
+            ch.retain(|&c| c != n);
+            ch.insert(0, n);
+        }
+        if let (AddHow::Insert, Some(old)) = (how, old) {
+            self.nodes[at].children.retain(|&c| c != old);
+            let mut src = self.nodes[old].children.first().copied();
+            let mut dst = n;
+            while let Some(s) = src {
+                let san = self.nodes[s].san.clone();
+                let dp = self.nodes[dst].pos;
+                let id = self.nodes.len();
+                let mut c = if is_null_san(&san) {
+                    let Some(after) = dp.after_null() else { break };
+                    Node::new(Some(dst), after, None, NULL_SAN.into(), NULL_UCI.into())
+                } else {
+                    let Some(mv) = dp.move_from_san(&san) else { break };
+                    Node::new(Some(dst), dp.apply(&mv), Some(mv), dp.to_san(&mv), dp.to_uci(&mv))
+                };
+                c.comment = self.nodes[s].comment.clone();
+                c.nags = self.nodes[s].nags.clone();
+                c.shapes = self.nodes[s].shapes.clone();
+                c.clock = self.nodes[s].clock.clone();
+                self.nodes.push(c);
+                self.nodes[dst].children.push(id);
+                dst = id;
+                src = self.nodes[s].children.first().copied();
+            }
+        }
+        self.current = n;
+        n
+    }
+
+    /// The node of a move number on the main line
+    pub fn find_move(&self, move_no: u32, white: bool) -> Option<NodeId> {
+        let rp = &self.nodes[self.root].pos;
+        let ply0 = (rp.fullmove as i64 - 1) * 2 + if rp.turn == super::position::Color::B { 1 } else { 0 };
+        let target = (move_no as i64 - 1) * 2 + if white { 0 } else { 1 } + 1 - ply0;
+        if target < 0 { return None; }
+        let mut n = self.root;
+        let mut i = 0;
+        while i < target { match self.nodes[n].children.first() { Some(&c) => { n = c; i += 1; } None => break } }
+        if i == target { Some(n) } else { None }
+    }
+
+
+    pub fn repetition_count(&self, id: NodeId) -> u32 {
+        let key = self.nodes[id].pos.key();
+        let mut c = 0;
+        let mut n = Some(id);
+        while let Some(x) = n {
+            if self.nodes[x].pos.key() == key { c += 1; }
+            if self.nodes[x].pos.halfmove == 0 && x != id { break; }
+            n = self.nodes[x].parent;
+        }
+        c
+    }
+
+    pub fn outcome(&self, id: NodeId) -> Option<Outcome> {
+        let p = &self.nodes[id].pos;
+        if p.is_checkmate() { return Some(Outcome { result: if p.turn == super::position::Color::W { "0-1" } else { "1-0" }, reason: "checkmate" }); }
+        if p.is_stalemate() { return Some(Outcome { result: "1/2-1/2", reason: "stalemate" }); }
+        if p.insufficient_material() { return Some(Outcome { result: "1/2-1/2", reason: "insufficient material" }); }
+        if p.halfmove >= 100 { return Some(Outcome { result: "1/2-1/2", reason: "50-move rule" }); }
+        if self.repetition_count(id) >= 3 { return Some(Outcome { result: "1/2-1/2", reason: "threefold repetition" }); }
+        None
+    }
+
+    /// The ply number of the root (0 = White to move at move 1)
+    pub fn start_ply(&self) -> usize {
+        let rp = &self.nodes[self.root].pos;
+        (rp.fullmove as usize - 1) * 2 + if rp.turn == super::position::Color::B { 1 } else { 0 }
+    }
+}

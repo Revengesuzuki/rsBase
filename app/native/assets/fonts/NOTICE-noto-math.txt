@@ -1,0 +1,2 @@
+noto-math-symbols.ttf is a subset (chess annotation signs only) of Noto Sans Math,
+Copyright 2022 The Noto Project Authors (Google LLC), licensed under the SIL Open Font License 1.1 (text in OFL.txt).

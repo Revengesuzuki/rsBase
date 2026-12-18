@@ -1,0 +1,370 @@
+//! Repertoire → "Scan a database": the C++ core (rsdb "repscan") follows every game of a database as long as it stays
+//! in the repertoire for one colour, and reports where the opponents leave it. Kind 1 is a move for which nothing is
+//! prepared, kind 2 a prepared move without an answer to it. The titled players' games are scanned unless the user
+//! chooses the open database (with its filter) in the dialog. A click on a line shows it on the board, where ⋯ →
+//! Repertoire adds the answer.
+
+use egui::{Pos2, Rect, Vec2};
+
+use super::RsApp;
+use crate::chess::game::Game;
+use crate::chess::position::{Color as Side, Position};
+use crate::gfx;
+use crate::i18n::{format_int, lang, local_san, t, tn, tv};
+use crate::rsdb::Rsdb;
+use crate::widgets::Kit;
+
+#[derive(Clone, Debug)]
+pub struct Hole {
+    pub kind: u8,
+    pub line: Vec<String>,
+    pub mv: String,
+    pub games: u64,
+    pub score2: u64,
+    pub known: u64,
+    /// what the side of the repertoire played next (UCI, games): after the opponent's move (kind 1), or as answers to
+    /// the prepared move (kind 2)
+    pub answers: Vec<(String, u64)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RepScan {
+    pub color: Side,
+    pub source: String,
+    /// true for the open database, false for the titled players' games
+    pub from_open: bool,
+    pub games: u64,
+    pub entered: u64,
+    #[allow(dead_code)] // sent by the core, but the screen shows only the number of games that entered the repertoire
+    pub avg10: u64,
+    pub hole_games: u64,
+    pub holes: Vec<Hole>,
+}
+
+/// The titled players' games have a core of their own: wait until their file is open, then send the request.
+#[derive(Clone, Debug)]
+pub enum RepScanJob { WaitGm(Side), Gm(u64, Side) }
+
+pub const LIMIT: usize = 100;
+
+/// The repertoire of one colour in the form that the core reads: "<FEN>\t<uci> <uci>..." for each position
+pub fn rep_text(rep: &super::repertoire::Repertoire, c: Side) -> String {
+    let book = if c == Side::W { &rep.w } else { &rep.b };
+    let mut s = String::new();
+    for e in book.values() {
+        s.push_str(&e.fen);
+        s.push('\t');
+        s.push_str(&e.moves.iter().map(|m| m.uci.as_str()).collect::<Vec<_>>().join(" "));
+        s.push('\n');
+    }
+    s
+}
+
+/// Sends a text with putchunk and ignores the replies. Each piece has at most about 3800 bytes when encoded.
+pub fn send_chunks(be: &mut Rsdb, text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let mut n = 1200.min(chars.len() - i);
+        loop {
+            let chunk: String = chars[i..i + n].iter().collect();
+            if n <= 1 || crate::rsdb::enc(&chunk).len() <= 3800 { break; }
+            n /= 2;
+        }
+        let chunk: String = chars[i..i + n].iter().collect();
+        match be.request("putchunk", &[&chunk]) { Some(id) => be.forget(id), None => return false }
+        i += n;
+    }
+    true
+}
+
+pub fn parse_scan(color: Side, source: String, r: &crate::rsdb::Reply) -> RepScan {
+    let num = |s: Option<&String>| s.and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
+    let holes = r.rows.iter().filter(|f| f.len() >= 8 && f[0] == "hole").map(|f| Hole {
+        kind: f[1].parse().unwrap_or(1),
+        line: f[3].split(' ').filter(|x| !x.is_empty()).map(String::from).collect(),
+        mv: f[4].clone(),
+        games: num(f.get(5)),
+        score2: num(f.get(6)),
+        known: num(f.get(7)),
+        answers: f.get(8).map(|a| a.split(',').filter_map(|x| { let (m, n) = x.split_once(':')?; Some((m.to_string(), n.parse().ok()?)) }).collect()).unwrap_or_default(),
+    }).collect();
+    RepScan { color, source, from_open: false, games: num(r.info.first()), entered: num(r.info.get(1)), avg10: num(r.info.get(2)), hole_games: num(r.info.get(3)), holes }
+}
+
+/// The SAN of UCI moves from the start position, with numbers ("1.e4 e5 2.Nf3") and the piece letters of the
+/// interface language
+pub fn san_line(moves: &[String]) -> Vec<String> {
+    let mut pos = Position::start();
+    let mut out = vec![];
+    for (i, u) in moves.iter().enumerate() {
+        let Some(m) = pos.move_from_uci(u) else { break };
+        let san = local_san(&pos.to_san(&m));
+        let n = i / 2 + 1;
+        out.push(if i % 2 == 0 { format!("{n}.{san}") } else if i == 0 { format!("{n}...{san}") } else { san });
+        pos = pos.apply(&m);
+    }
+    out
+}
+
+/// The SAN of a move after a line, with its number ("3.Nxe5", "5...g6")
+fn san_after(line: &[String], mv: &str) -> String {
+    let mut pos = Position::start();
+    for u in line { match pos.move_from_uci(u) { Some(m) => pos = pos.apply(&m), None => return mv.to_string() } }
+    let Some(m) = pos.move_from_uci(mv) else { return mv.to_string() };
+    let n = line.len() / 2 + 1;
+    let san = local_san(&pos.to_san(&m));
+    if line.len() % 2 == 0 { format!("{n}.{san}") } else { format!("{n}...{san}") }
+}
+
+/// one decimal with the decimal separator of the language (2.5 / 2,5)
+#[cfg(test)]
+fn dec1(x10: u64) -> String {
+    let s = format!("{}.{}", x10 / 10, x10 % 10);
+    if lang() == "en" { s } else { s.replace('.', ",") }
+}
+
+impl RsApp {
+    /// The button "Scan a database" of the Repertoire view. Uses the titled players' games, or the open database if
+    /// it was chosen in the dialog the last time.
+    pub(super) fn start_repscan(&mut self, ctx: &egui::Context, c: Side) {
+        let open = self.db.rs_open && self.repscan_open_ok();
+        self.run_repscan(ctx, c, open);
+    }
+
+    /// Is a database open that can be scanned?
+    fn repscan_open_ok(&self) -> bool { self.db.total > 0 && self.db.be.ready() }
+
+    /// "games of “name”" for the open database, with the number of games when a filter is on
+    fn repscan_open_name(&self) -> String {
+        let n = self.db.title_text().to_string();
+        let n = if n.is_empty() { t("Open database") } else { n };
+        if self.db.view < self.db.total { format!("{n}{}", t(" (the filtered list)")) } else { n }
+    }
+
+    fn run_repscan(&mut self, ctx: &egui::Context, c: Side, open: bool) {
+        if self.db.rs_job.is_some() || self.db.wait.is_some() { return; }
+        let text = rep_text(self.rep(), c);
+        if text.is_empty() { return; }
+        self.db.rs_last_open = open;
+        if open {
+            let source = self.repscan_open_name();
+            self.db.wait = Some((t("Repertoire scan"), tv("Reading the games of “{name}”…", &[("name", &source)])));
+            if !(send_chunks(&mut self.db.be, &text) && self.db_repscan_request(c, source)) {
+                self.db.wait = None;
+                self.show_toast(&t("The database core closed; reopen the database"), true);
+            }
+            return;
+        }
+        self.gm_start_pub(ctx);
+        if self.tree.gm_failed() {
+            if self.repscan_open_ok() { return self.run_repscan(ctx, c, true); }
+            self.show_toast(&t("Open a database first (the titled players' games could not be loaded)."), true);
+            return;
+        }
+        self.db.wait = Some((t("Repertoire scan"), tv("Reading the games of “{name}”…", &[("name", &t("Titled players' games"))])));
+        self.db.rs_job = Some(RepScanJob::WaitGm(c));
+    }
+
+    pub(super) fn repscan_pump(&mut self) {
+        let Some(job) = self.db.rs_job.clone() else { return };
+        match job {
+            RepScanJob::WaitGm(c) => {
+                if self.tree.gm_failed() { self.db.rs_job = None; self.db.wait = None; self.show_toast(&t("Open a database first (the titled players' games could not be loaded)."), true); return; }
+                if self.tree.gm_is_open() {
+                    let text = rep_text(self.rep(), c);
+                    let side = if c == Side::W { "w" } else { "b" };
+                    let id = if send_chunks(&mut self.tree.gm, &text) { self.tree.gm.request("repscan", &[side, &LIMIT.to_string()]) } else { None };
+                    match id {
+                        Some(id) => self.db.rs_job = Some(RepScanJob::Gm(id, c)),
+                        None => { self.db.rs_job = None; self.db.wait = None; }
+                    }
+                }
+            }
+            RepScanJob::Gm(id, c) => {
+                if let Some(r) = self.tree.gm.take(id) { self.db.rs_job = None; self.repscan_answer(c, t("Titled players' games"), r); }
+            }
+        }
+    }
+
+    pub(super) fn repscan_answer(&mut self, c: Side, source: String, r: Result<crate::rsdb::Reply, String>) {
+        self.db.wait = None;
+        match r {
+            Ok(r) => { let mut d = parse_scan(c, source, &r); d.from_open = self.db.rs_last_open; self.db.repscan = Some(d); }
+            Err(e) => self.show_toast(&tv("Could not build the report: {message}", &[("message", &e)]), true),
+        }
+    }
+
+    fn repscan_open(&mut self, h: &Hole) {
+        let mut g = Game::default();
+        let mut at = g.root;
+        let mut moves = h.line.clone();
+        if h.kind == 1 { moves.push(h.mv.clone()); }
+        for u in &moves { match g.play_uci(u, at) { Some(c) => at = c, None => break } }
+        if !self.tab_for_open() { return; }
+        self.db.repscan = None;
+        self.leave_modes();
+        self.set_mode_game(g);
+        self.game.go_to(at);
+        self.changed_pub();
+        self.view = super::View::Analysis;
+    }
+
+    pub(super) fn repscan_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
+        let Some(d) = self.db.repscan.clone() else { return };
+        let pal = self.pal;
+        let w = 660.0f32.min(full.width() - 40.0);
+        let inner = w - 42.0;
+        let p0 = ui.painter().clone();
+        let white = d.color == Side::W;
+        // one line that says what the dialog is for, before the numbers
+        let ilh = 12.5 * 1.45;
+        let intro = if white { t("Games that start with your White repertoire, and the opponent moves in them you have not prepared for, most frequent first.") }
+            else { t("Games that start with your Black repertoire, and the opponent moves in them you have not prepared for, most frequent first.") };
+        let ig = gfx::galley_lines(&p0, &intro, gfx::font(12.5, 400), pal.muted, inner, ilh);
+        let slh = 13.5 * 1.45;
+        let mut summary = if d.entered == 0 {
+            t("None of these games enters the repertoire.")
+        } else if white {
+            tn("{n} game starts with your White repertoire.", "{n} games start with your White repertoire.", d.entered as i64, &[])
+        } else {
+            tn("{n} game starts with your Black repertoire.", "{n} games start with your Black repertoire.", d.entered as i64, &[])
+        };
+        if d.entered > 0 {
+            summary.push(' ');
+            summary.push_str(&if d.hole_games > 0 {
+                tn("{n} game leaves it with an opponent move you have not prepared for.", "{n} games leave it with an opponent move you have not prepared for.", d.hole_games as i64, &[])
+            } else { t("No game leaves it with an opponent move you have not prepared for.") });
+        }
+        let sg = gfx::galley_lines(&p0, &summary, gfx::font(13.5, 400), pal.text, inner, slh);
+        let src = format!("{} \u{b7} {}", tv("Source: {name}", &[("name", &d.source)]), tn("{n} game", "{n} games", d.games as i64, &[]));
+        // the other source, if there is one
+        let open_ok = self.repscan_open_ok();
+        let switch = if d.from_open { Some(t("Scan the titled players' games instead")) }
+            else if open_ok { Some(tv("Scan “{name}” instead", &[("name", &self.repscan_open_name())])) } else { None };
+        let nlh = 12.5 * 1.45;
+        let note = t("Click a line to open it on the board, then add your move with ⋯ → Repertoire.");
+        let ng = gfx::galley_lines(&p0, &note, gfx::font(12.5, 400), pal.muted, inner, nlh);
+        let row_h = 52.0;
+        let content_h = d.holes.len() as f32 * row_h;
+        let list_h = if d.holes.is_empty() { 0.0 } else { content_h.min((full.height() - 360.0).clamp(160.0, 420.0)) };
+        let intro_h = ig.rows.len() as f32 * ilh + 8.0;
+        let sum_h = sg.rows.len() as f32 * slh;
+        let src_h = nlh * if switch.is_some() { 2.0 } else { 1.0 };
+        let body_h = intro_h + sum_h + 4.0 + src_h + if d.holes.is_empty() { 0.0 } else { 14.0 + list_h + 12.0 + ng.rows.len() as f32 * nlh };
+        let (body, layer, clicked, close) = self.modal_frame(ui, full, "repscan", &t("Repertoire scan"), w, body_h, &[t("Close")]);
+        let p = ui.painter().clone().with_layer_id(layer);
+        gfx::paint_lines(&p, body.left(), body.top(), ilh, 12.5, ig, pal.muted);
+        let mut y = body.top() + intro_h;
+        gfx::paint_lines(&p, body.left(), y, slh, 13.5, sg, pal.text);
+        y += sum_h + 4.0;
+        let sf = gfx::font(12.5, 400);
+        gfx::text_in_line(&p, body.left(), y, nlh, &gfx::ellipsize(&p, &src, &sf, inner), sf.clone(), pal.muted);
+        y += nlh;
+        let mut swap = false;
+        if let Some(label) = &switch {
+            let label = gfx::ellipsize(&p, label, &sf, inner);
+            let r = gfx::text_in_line(&p, body.left(), y, nlh, &label, gfx::font(12.5, 500), pal.accent);
+            let hit = Rect::from_min_size(Pos2::new(body.left(), y), Vec2::new(r.width(), nlh));
+            let cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(hit));
+            let resp = cui.interact(hit, cui.id().with("repscan-src"), egui::Sense::click()); crate::a11y::named(&resp);
+            if resp.hovered() {
+                cui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                p.hline(hit.x_range(), (r.bottom() - 2.5).round() + 0.5, egui::Stroke::new(1.0, pal.accent));
+            }
+            if resp.clicked() { swap = true; }
+            y += nlh;
+        }
+        let side_name = if white { t("White") } else { t("Black") };
+        let mut open: Option<Hole> = None;
+        if !d.holes.is_empty() {
+            let list = Rect::from_min_size(Pos2::new(body.left(), y + 14.0), Vec2::new(body.width(), list_h));
+            gfx::hline(&p, list.left(), list.right(), list.top() - 6.0, pal.line_soft);
+            gfx::hline(&p, list.left(), list.right(), list.bottom() + 6.0, pal.line_soft);
+            let mut svg = std::mem::take(&mut self.svg);
+            {
+                let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(list));
+                cui.set_clip_rect(list);
+                egui::ScrollArea::vertical().id_salt("repscan-list").auto_shrink([false, false]).show(&mut cui, |ui| {
+                    let top = ui.cursor().min.y;
+                    let p = ui.painter().clone();
+                    let right = list.right() - 12.0;
+                    let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
+                    let lf = gfx::font(14.0, 400);
+                    let mf = gfx::font(14.0, 600);
+                    for (i, h) in d.holes.iter().enumerate() {
+                        let r = Rect::from_min_size(Pos2::new(list.left(), top + i as f32 * row_h), Vec2::new(right - list.left(), row_h - 2.0));
+                        let resp = kit.hit(r, ("repscan-row", i), true);
+                        if resp.hovered() { gfx::fill_rect(&p, r, 6.0, pal.panel2); }
+                        // first line: the moves inside the repertoire, then in bold the move that leaves it (kind 1)
+                        let mut words = san_line(&h.line);
+                        // the move that leaves it continues the line: "1.e4 e6" and not "1.e4 1...e6"
+                        let tail = if h.kind != 1 { String::new() } else {
+                            let s = san_after(&h.line, &h.mv);
+                            match s.find("...") { Some(i) if !h.line.is_empty() => s[i + 3..].to_string(), _ => s }
+                        };
+                        let tw = if tail.is_empty() { 0.0 } else { gfx::text_width(&p, &tail, mf.clone()) + 5.0 };
+                        let avail = r.width() - 20.0 - tw;
+                        let mut head = words.join(" ");
+                        while gfx::text_width(&p, &head, lf.clone()) > avail && words.len() > 1 { words.remove(0); head = format!("\u{2026} {}", words.join(" ")); }
+                        let x0 = r.left() + 10.0;
+                        let hr = gfx::text_in_line(&p, x0, r.top() + 6.0, 20.0, &head, lf.clone(), pal.text);
+                        if !tail.is_empty() { gfx::text_in_line(&p, if head.is_empty() { x0 } else { hr.right() + 5.0 }, r.top() + 6.0, 20.0, &tail, mf.clone(), pal.text); }
+                        // second line: the reason, the games, the score of the repertoire's side, and what it played
+                        // next
+                        let games = tn("{n} game", "{n} games", h.games as i64, &[]);
+                        let mut line = h.line.clone();
+                        if h.kind == 1 { line.push(h.mv.clone()); }
+                        let next = h.answers.iter().take(3).map(|(m, n)| format!("{} ({})", san_after(&line, m), format_int(*n as i64))).collect::<Vec<_>>().join(", ");
+                        let mut info = format!("{} \u{b7} {games}", if h.kind == 1 { t("Not prepared") } else { t("No answer prepared") });
+                        if h.known > 0 {
+                            let v = (h.score2 * 50 + h.known / 2) / h.known;
+                            let pct = if lang() == "tr" { format!("%{v}") } else { format!("{v}%") };
+                            info.push_str(&format!(" \u{b7} {}", tv("{side} scored {pct}", &[("side", &side_name), ("pct", &pct)])));
+                        }
+                        if !next.is_empty() {
+                            info.push_str(&format!(" \u{b7} {}", if h.kind == 1 { tv("then: {moves}", &[("moves", &next)]) } else { tv("played: {moves}", &[("moves", &next)]) }));
+                        }
+                        gfx::text_in_line(&p, x0, r.top() + 6.0 + 20.0 + 2.0, 18.0, &gfx::ellipsize(&p, &info, &sf, r.width() - 20.0), sf.clone(), pal.muted);
+                        if resp.clicked() { open = Some(h.clone()); }
+                    }
+                    kit.ui.allocate_rect(Rect::from_min_size(Pos2::new(list.left(), top), Vec2::new(list.width(), content_h)), egui::Sense::hover());
+                });
+            }
+            self.svg = svg;
+            gfx::paint_lines(&p, body.left(), list.bottom() + 12.0, nlh, 12.5, ng, pal.muted);
+        }
+        if let Some(h) = open { self.repscan_open(&h); return; }
+        if swap {
+            self.db.repscan = None;
+            self.db.rs_open = !d.from_open;
+            let ctx = ui.ctx().clone();
+            self.run_repscan(&ctx, d.color, self.db.rs_open);
+            return;
+        }
+        if close || clicked == Some(0) { self.db.repscan = None; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_and_rows() {
+        let l: Vec<String> = ["e2e4", "e7e5", "g1f3", "g8f6"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(san_line(&l).join(" "), "1.e4 e5 2.Nf3 Nf6");
+        assert_eq!(san_after(&l, "f3e5"), "3.Nxe5");
+        assert_eq!(san_after(&l[..1], "e7e6"), "1...e6");
+        let row = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let r = crate::rsdb::Reply {
+            rows: vec![row(&["hole", "1", "fen", "e2e4", "e7e6", "3", "3", "3", ""]), row(&["hole", "2", "fen", "e2e4 e7e5 g1f3 g8f6", "f3e5", "2", "4", "2", "f3e5:2"])],
+            info: row(&["9", "8", "25", "6", "2", "1"]),
+        };
+        let s = parse_scan(Side::W, "x".into(), &r);
+        assert_eq!((s.games, s.entered, s.avg10, s.hole_games), (9, 8, 25, 6));
+        assert_eq!(s.holes.len(), 2);
+        assert_eq!(s.holes[1].answers, vec![("f3e5".to_string(), 2)]);
+        assert_eq!(dec1(13), if lang() == "en" { "1.3" } else { "1,3" });
+    }
+}

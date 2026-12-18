@@ -1,0 +1,2 @@
+noto-devanagari-*.ttf are subsets (Devanagari block, all layout features) of Noto Sans Devanagari,
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari), licensed under the SIL Open Font License 1.1 (text in OFL.txt).

@@ -1,0 +1,9 @@
+# Anchors for tools/gauntlet.py: name | exe | UCI options (;) | rating
+# Stockfish with UCI_LimitStrength uses Stockfish's own Elo calibration, which gives a rough idea and not a CCRL
+# rating. The path leads from engine\ to a folder named stockfish next to the rsBase folder. Change it if your exe is
+# elsewhere.
+sf2800 | ..\..\stockfish\stockfish.exe | UCI_LimitStrength=true;UCI_Elo=2800;Threads=1;Hash=16 | 2800
+sf3000 | ..\..\stockfish\stockfish.exe | UCI_LimitStrength=true;UCI_Elo=3000;Threads=1;Hash=16 | 3000
+sf3190 | ..\..\stockfish\stockfish.exe | UCI_LimitStrength=true;UCI_Elo=3190;Threads=1;Hash=16 | 3190
+# Engines with a CCRL Blitz rating can be added the same way, for example:
+# stash30 | ..\..\anchors\stash-30.exe | Threads=1;Hash=16 | 3130

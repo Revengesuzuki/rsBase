@@ -1,0 +1,100 @@
+# Builds rsengine for every supported platform and CPU family.
+# - on every push / pull request: build + quick self-test (perft) to catch breakage
+# - on a version tag (v1.0, v1.1 ...): also attaches the binaries to a GitHub release
+name: engine
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write        # the build attestation
+  attestations: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04,   name: linux-x86_64,   archs: "x86-64-avx2 x86-64-avx512", test: x86-64-avx2 }
+          - { os: windows-latest, name: windows-x86_64, archs: "x86-64-avx2 x86-64-avx512", test: x86-64-avx2 }
+          # ubuntu-22.04: the binary asks for the glibc it was built with, so the oldest image runs on most systems
+          - { os: macos-15-intel, name: macos-x86_64,   archs: "x86-64-avx2",               test: x86-64-avx2 }
+          - { os: macos-15,       name: macos-arm64,    archs: "armv8",                                         test: armv8 }
+    runs-on: ${{ matrix.os }}
+    env:
+      # the binaries must run on the minimum macOS (11), not only on the runner's version
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    defaults:
+      run:
+        shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up MSYS2 (Windows)
+        if: matrix.os == 'windows-latest'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make mingw-w64-ucrt-x86_64-gcc
+
+      - name: Build
+        run: |
+          for a in ${{ matrix.archs }}; do
+            make -j4 ARCH=$a || exit 1
+          done
+
+      - name: Self-test (perft + short search)
+        run: |
+          exe=./rsengine-${{ matrix.test }}
+          [ -f "$exe.exe" ] && exe="$exe.exe"
+          out=$(printf 'position startpos\nperft 5\nquit\n' | $exe)
+          echo "$out" | tail -3
+          echo "$out" | grep "Total: 4865609"
+          printf 'position startpos\ngo depth 10\nquit\n' | $exe | grep bestmove
+
+      - name: Package
+        run: |
+          mkdir -p ../dist/rsengine-${{ matrix.name }}
+          cp rsengine-* ../dist/rsengine-${{ matrix.name }}/
+          [ -f rsengine.rsnnue ] && cp rsengine.rsnnue ../dist/rsengine-${{ matrix.name }}/ || true
+          cp README.md ../LICENSE ../THIRD_PARTY_NOTICES.md ../dist/rsengine-${{ matrix.name }}/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rsengine-${{ matrix.name }}
+          path: dist/rsengine-${{ matrix.name }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:   # app.yml writes to the same release
+      group: publish-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+      - name: Zip
+        run: |
+          cd dist
+          chmod +x rsengine-linux-*/rsengine-* rsengine-macos-*/rsengine-*   # an uploaded artifact loses the executable bit
+          for d in */; do (cd "$d" && zip -r "../${d%/}.zip" .); done
+          sha256sum *.zip > SHA256SUMS-engine.txt
+      - name: Attest where the files were built   # check with: gh attestation verify <file> --repo <owner>/<repo>
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*.zip
+      - uses: softprops/action-gh-release@v3
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}   # v1.0.0-rc.1
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS-engine.txt

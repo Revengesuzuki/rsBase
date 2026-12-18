@@ -1,0 +1,1198 @@
+// Tests for rsdb, the database core: write a small PGN file and drive the protocol through string streams.
+#include "../src/core/bitboard.hpp"
+#include "../src/core/zobrist.hpp"
+#include "../src/db/rsdb.hpp"
+#include "../src/db/timecontrol.hpp"
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <chrono>
+#include <vector>
+
+static int g_passed = 0, g_failed = 0;
+#define CHECK(cond, msg) do { if (cond) g_passed++; else { g_failed++; std::cerr << "[FAIL] " << msg << " (line " << __LINE__ << ")\n"; } } while (0)
+
+// Collects the rows and the final line of one request from the output
+struct Reply { std::vector<std::vector<std::string>> rows; std::vector<std::string> end; };
+static std::vector<std::string> split(const std::string& s) {
+    std::vector<std::string> f; std::string cur;
+    for (char c : s) { if (c == '\t') { f.push_back(cur); cur.clear(); } else cur += c; }
+    f.push_back(cur); return f;
+}
+static Reply reply_of(const std::string& out, int id) {
+    Reply r; std::istringstream ss(out); std::string line;
+    while (std::getline(ss, line)) {
+        auto f = split(line);
+        if (f.size() < 2 || f[0] != std::to_string(id)) continue;
+        if (f[1] == "end") r.end = f; else r.rows.push_back(f);
+    }
+    return r;
+}
+
+int main() {
+    rs::Bitboards::init();
+    rs::Zobrist::init();
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "rsdb_test";
+    fs::create_directories(dir);
+    const std::string pgn = (dir / "t.pgn").string();
+    {
+        std::ofstream o(pgn, std::ios::binary);
+        o << "[Event \"Dortmund\"]\n[White \"Anand\"]\n[Black \"Kramnik\"]\n[Result \"1-0\"]\n[Date \"2001.07.10\"]\n[WhiteElo \"2790\"]\n\n"
+             "1. e4 c5 2. Nf3 d6 { comment\n[%clk 0:01:00] } 3. d4 (3. Bb5+ Bd7) cxd4 4. Nxd4 Nf6 5. Nc3 a6 1-0\n\n"
+             "[Event \"Dortmund\"]\n[White \"Kramnik\"]\n[Black \"Topalov\"]\n[Result \"1/2-1/2\"]\n\n1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 1/2-1/2\n\n"
+             "[Event \"Linares\"]\n[White \"Erdo\xC4\x9Fmu\xC5\x9F\"]\n[Black \"Anand\"]\n[Result \"0-1\"]\n\n1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 0-1\n\n"
+             "[Event \"Dortmund\"]\n[White \"Anand\"]\n[Black \"Kramnik\"]\n[Result \"1-0\"]\n[Date \"2001.07.10\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 1-0\n\n"
+             "[Event \"Broken\"]\n[White \"\xC5\x81ukasz\"]\n[Black \"X\"]\n[Result \"*\"]\n\n1. e4 ; line comment { never closed\n*\n\n"
+             "[Event \"After\"]\n[White \"Y\"]\n[Black \"Z\"]\n[Result \"*\"]\n\n1. d4 { unclosed comment\n\n"
+             "[Event \"EnSon\"]\n[White \"W\"]\n[Black \"V\"]\n[Result \"*\"]\n\n1. c4 *\n";
+    }
+    const std::string enc = [&] { std::string e; for (unsigned char c : pgn) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; }();
+    const std::string sicilian = "rnbqkbnr/pp2pppp/3p4/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4";
+
+    // Round 1: opening and querying. The tree is built in the background, so it is tested in a later round.
+    std::stringstream in1, out1;
+    in1 << "1 open " << enc << "\n12 filter white=%C5%82UKASZ\n13 export " << enc << "\n2 filter q=anand\n3 filter white=ERDO%C4%9EMU%C5%9E\n4 filter pos=" << "rnbqkbnr%2Fpp2pppp%2F3p4%2F8%2F3pP3%2F5N2%2FPPP2PPP%2FRNBQKB1R%20w%20KQkq%20-%200%204"
+        << "\n5 rows 0 10\n6 filter\n7 players n 10\n8 events n 10\n9 event Dortmund\n10 dups count\n11 game 0\n14 report anand\nquit\n";
+    rs::db::run(in1, out1);
+    const std::string o1 = out1.str();
+    CHECK(reply_of(o1, 1).end.size() > 3 && reply_of(o1, 1).end[3] == "7", "open: 7 games (unclosed comments did not merge games)");
+    CHECK(reply_of(o1, 2).end[3] == "3", "quick search: anand");
+    CHECK(reply_of(o1, 3).end[3] == "1", "upper-case search with Turkish letters");
+    CHECK(reply_of(o1, 4).end[3] == "2", "position search (after 3. d4 cxd4)");
+    auto rows = reply_of(o1, 5).rows;
+    CHECK(rows.size() == 2 && rows[0][13] == "6", "position row reports ply 6");
+    CHECK(reply_of(o1, 6).end[3] == "7", "filter cleared");
+    CHECK(reply_of(o1, 12).end[3] == "1", "Polish Ł case folding (found with łukasz)");
+    {
+        Reply rp = reply_of(o1, 14);
+        int games = 0, wins = 0, ecos = 0;
+        for (auto& r : rp.rows) {
+            if (r.size() > 5 && r[1] == "tot") { games += std::stoi(r[3]); wins += std::stoi(r[4]); }
+            if (r.size() > 3 && r[1] == "eco") ++ecos;
+        }
+        CHECK(games == 3, "report: Anand has 3 games");
+        CHECK(rp.end.size() > 3 && rp.end[3].find("Anand") != std::string::npos, "report: player name");
+        CHECK(ecos >= 1 && wins >= 1, "report: openings and results");
+        int years = 0, evs = 0; std::string y2001;
+        for (auto& r : rp.rows) {
+            if (r.size() > 7 && r[1] == "year") { ++years; if (r[2] == "2001") y2001 = r[3] + "/" + r[4] + "/" + r[5] + "/" + r[6]; }
+            if (r.size() > 7 && r[1] == "event") ++evs;
+        }
+        CHECK(y2001 == "2/4/2790/2790", "report: 2001 = 2 games, 2 points, peak and last Elo 2790 [" + y2001 + "]");
+        CHECK(years == 1 && evs == 2, "report: one dated year, two tournaments [" + std::to_string(years) + " " + std::to_string(evs) + "]");
+    }
+    CHECK(reply_of(o1, 13).end[2] == "err", "export over the source file is refused");
+    auto pl = reply_of(o1, 7).rows;
+    CHECK(!pl.empty() && pl[0][2] == "Anand" && pl[0][3] == "3", "player index: Anand, 3 games");
+    CHECK(reply_of(o1, 8).rows.size() == 5, "five tournaments");
+    CHECK(reply_of(o1, 9).rows.size() == 3, "Dortmund: 3 games");
+    CHECK(reply_of(o1, 10).end[3] == "1", "one duplicate game");
+    bool has_comment = false;
+    for (auto& r : reply_of(o1, 11).rows) if (r.size() > 2 && r[2].find("[%clk") != std::string::npos) has_comment = true;
+    CHECK(has_comment, "[%clk inside a multi-line comment did not split the game");
+
+    // Round 2: adding a game and saving
+    std::stringstream in2, out2;
+    in2 << "1 open " << enc << "\n";
+    // A ping first. run() handles commands one after another; only the tree has its own thread.
+    in2 << "2 ping\n";
+    std::string fen_enc = "rnbqkbnr%2Fpppppppp%2F8%2F8%2F8%2F8%2FPPPPPPPP%2FRNBQKBNR%20w%20KQkq%20-%200%201";
+    in2 << "3 putchunk %5BEvent%20%22New%22%5D%0A%5BWhite%20%22Tester%22%5D%0A%0A1.%20e4%20e5%20*%0A\n4 putend -1\n5 filter q=tester\n";
+    const std::string out_pgn = (dir / "out.pgn").string();
+    in2 << "6 save " << (dir / "out.pgn").string() << "\n7 filter\nquit\n";
+    rs::db::run(in2, out2);
+    const std::string o2 = out2.str();
+    CHECK(reply_of(o2, 4).end[2] == "ok", "game added");
+    CHECK(reply_of(o2, 5).end[3] == "1", "the added game is found by search");
+    CHECK(reply_of(o2, 6).end[2] == "ok" && reply_of(o2, 6).end[3] == "8", "saved 8 games");
+    CHECK(reply_of(o2, 7).end[3] == "8", "the saved file was reopened");
+
+    // Round 3: the opening tree; waittree waits until it is ready
+    std::stringstream in3, out3;
+    in3 << "1 open " << enc << "\n2 waittree 20000\n3 tree " << fen_enc
+        << "\n4 theory test%20games - - " << fen_enc << " e2e4 e7e5"
+        << "\n5 theory test%20games - - " << fen_enc << " e2e4 c7c5 g1f3 b8c6 f1b5"
+        << "\n6 theory test%20games - - " << fen_enc << " e2e4 c7c5"
+        << "\n7 theory test%20games - - " << fen_enc << " e2e4 e2e4"
+        << "\n8 theory test%20games Anand Kramnik " << fen_enc << " e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3"
+        << "\n9 theory test%20games - - " << fen_enc << " e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3\nquit\n";
+    rs::db::run(in3, out3);
+    auto t = reply_of(out3.str(), 3);
+    const bool tree_ok = !t.end.empty() && t.end[2] == "ok";
+    if (tree_ok) {
+        CHECK(t.rows.size() == 3, "three moves from the start (e4, d4, c4)");
+        CHECK(t.rows[0][2] == "e2e4" && t.rows[0][4] == "4", "e4 in four games");
+    }
+    CHECK(tree_ok, "opening tree became ready");
+    if (tree_ok) {
+        auto t4 = reply_of(out3.str(), 4);
+        CHECK(t4.end.size() > 5 && t4.end[3] == "2" && t4.end[4] == "novelty", "theory: 1...e5 is new at ply 2");
+        CHECK(t4.end.size() > 5 && t4.end[5].find("1...e5 is a new move") != std::string::npos && t4.end[5].find("1...c5 (3 games)") != std::string::npos,
+              "theory: sentence names the move and the database move");
+        CHECK(!t4.rows.empty() && t4.rows[0][1] == "th" && t4.rows[0][3] == "4", "theory: 1.e4 in four games");
+        auto t5 = reply_of(out3.str(), 5);
+        CHECK(t5.end.size() > 4 && t5.end[3] == "5", "theory: 3.Bb5 is the novelty after 2...Nc6");
+        bool alt_d4 = false;
+        for (auto& r : t5.rows) if (r.size() > 4 && r[1] == "alt" && r[3] == "d4" && r[4] == "1") alt_d4 = true;
+        CHECK(alt_d4, "theory: the database move 3.d4 is listed");
+        auto t6 = reply_of(out3.str(), 6);
+        CHECK(t6.end.size() > 4 && t6.end[3] == "-1" && t6.end[4] == "end", "theory: a game inside the known moves");
+        CHECK(reply_of(out3.str(), 7).end[2] == "err", "theory: an illegal move is rejected");
+        auto t8 = reply_of(out3.str(), 8);
+        CHECK(t8.end.size() > 4 && t8.end[3] == "4" && t8.end[4] == "novelty",
+              "theory: the game's own two copies are not counted, so 2...d6 is the novelty");
+        auto t9 = reply_of(out3.str(), 9);
+        CHECK(t9.end.size() > 4 && t9.end[3] == "11", "theory: without the player names 6.Be3 is the novelty");
+    }
+    // Round 4: a database in memory (opentext), searches for material and pawn structure, dump
+    {
+        const std::string mem =
+            "[Event \"A\"]\n[White \"a\"]\n[Black \"b\"]\n[Result \"*\"]\n\n1. e4 e5 2. d4 exd4 3. Qxd4 Qf6 4. Qxf6 Nxf6 *\n\n"
+            "[Event \"B\"]\n[White \"c\"]\n[Black \"d\"]\n[Result \"*\"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. cxd5 exd5 *\n\n"
+            "[Event \"C\"]\n[White \"e\"]\n[Black \"f\"]\n[Result \"*\"]\n\n1. e4 d5 2. exd5 Qxd5 3. Qh5 Qxh5 *\n";
+        auto pct = [](const std::string& t) {
+            std::string e;
+            for (unsigned char c : t) { if (std::isalnum(c)) e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } }
+            return e;
+        };
+        std::stringstream in4, out4;
+        in4 << "1 putchunk " << pct(mem) << "\n2 opentext\n"
+            << "3 filter mat=" << pct("0,,,,,0,,,,") << "\n4 rows 0 10\n"
+            << "5 filter mat=" << pct("0,,,,,0,,,,") << " hold=2\n"
+            << "6 filter mat=" << pct("1,,,,,0,,,,") << "\n"
+            << "7 filter mat=" << pct("1,,,,,0,,,,") << " rev=1\n8 rows 0 10\n"
+            << "9 filter pawns=" << pct("8/4x3/4x3/3px3/3P4/8/8/8") << "\n10 rows 0 10\n"
+            << "11 filter pawns=" << pct("8/pppppppp/8/8/8/8/PPPPPPPP/8") << " pexact=1\n"
+            << "12 filter pawns=" << pct("8/8/8/8/8/8/8/P7") << "\n"
+            << "13 filter mat=" << pct("1,2") << "\n"
+            << "14 dump\n15 filter q=e\n"
+            << "17 filter pcs=" << pct("8/8/5n2/8/8/2N5/8/8") << "\n18 rows 0 10\n"
+            << "19 filter pcs=" << pct("8/8/8/8/3Q4/8/8/8") << "\n"
+            << "20 filter pcs=" << pct("8/8/8/8/3Q4/8/8/8") << " rev=1\n21 rows 0 10\n"
+            << "22 filter pcs=" << pct("8/8/8/8/8/8/8/3o4") << "\n"
+            << "23 filter pcs=" << pct("8/8/8/8/8/8/8/6o1") << "\n"
+            << "24 filter pcs=" << pct("8/8/5n2/3p4/3P4/2N5/8/8") << "\n25 rows 0 10\n"
+            << "26 filter pcs=" << pct("8/8/8/8/8/8/8/P7") << "\n"
+            << "27 filter pcs=" << pct("K7/8/8/8/8/8/8/7K") << "\n"
+            << "28 filter pcs=" << pct("8/8/8/8/8/8/8/7Z") << "\n"
+            << "29 filter pawns=" << pct("8/8/8/8/3P4/8/8/8") << " pcs=" << pct("8/8/8/8/3N4/8/8/8") << "\n"
+            << "30 filter pawns=" << pct("8/8/8/8/3P4/8/8/8") << " pcs=" << pct("8/8/8/3p4/3P4/8/8/8") << "\n"
+            << "31 filter pcs=" << pct("8/8/8/8/8/8") << "\n"
+            << "16 save " << pct((dir / "mem.pgn").string()) << "\nquit\n";
+        rs::db::run(in4, out4);
+        const std::string o4 = out4.str();
+        CHECK(reply_of(o4, 2).end.size() > 3 && reply_of(o4, 2).end[3] == "3", "opentext: 3 games in memory");
+        CHECK(reply_of(o4, 3).end[3] == "1", "material: no queens -> game A");
+        auto r4 = reply_of(o4, 4).rows;
+        CHECK(r4.size() == 1 && r4[0][13] == "8", "material: first ply without queens is 8");
+        CHECK(reply_of(o4, 5).end[3] == "0", "hold=2: the queenless position lasts only one ply");
+        CHECK(reply_of(o4, 6).end[3] == "1", "material: white queen against no queen");
+        CHECK(reply_of(o4, 7).end[3] == "2", "colors reversed finds the black queen against no queen too");
+        auto r8 = reply_of(o4, 8).rows;
+        bool c_at_6 = false;
+        for (auto& r : r8) if (r.size() > 13 && r[3] == "2" && r[13] == "6") c_at_6 = true;
+        CHECK(c_at_6, "reversed match in game C at ply 6");
+        CHECK(reply_of(o4, 9).end[3] == "1", "pawn structure: d4 vs d5 without black e-pawn -> game B");
+        auto r10 = reply_of(o4, 10).rows;
+        CHECK(r10.size() == 1 && r10[0][13] == "8", "pawn structure reached after 4...exd5 (ply 8)");
+        CHECK(reply_of(o4, 11).end[3] == "3", "exact start structure: all games at ply 0");
+        CHECK(reply_of(o4, 12).end[2] == "err", "a pawn on the first rank is rejected");
+        CHECK(reply_of(o4, 13).end[2] == "err", "a material pattern needs ten fields");
+        auto d = reply_of(o4, 14).rows;
+        CHECK(d.size() == 3 && d[2].size() > 2 && d[2][2].find("Qh5") != std::string::npos && d[2][2].find("%0A") != std::string::npos,
+              "dump: three games, newlines encoded");
+        CHECK(reply_of(o4, 15).end[3] == "1", "header search works in memory (filter is replaced, not combined)");
+        CHECK(reply_of(o4, 16).end[2] == "ok" && reply_of(o4, 16).end[3] == "3", "in-memory database saved to a file");
+        // piece placement (pcs=)
+        auto n4 = [&](int i) { auto e = reply_of(o4, i).end; return e.size() > 3 && e[2] == "ok" ? e[3] : std::string("?"); };
+        CHECK(n4(17) == "1", "pieces: Nc3 against ...Nf6 -> game B [" + n4(17) + "]");
+        auto r18 = reply_of(o4, 18).rows;
+        CHECK(r18.size() == 1 && r18[0][13] == "6", "pieces: game B opens after 3...Nf6 (ply 6)");
+        CHECK(n4(19) == "1", "pieces: a white queen on d4 -> game A [" + n4(19) + "]");
+        CHECK(n4(20) == "2", "pieces reversed: a black queen on d5 in game C too [" + n4(20) + "]");
+        bool c_at_4 = false;
+        for (auto& r : reply_of(o4, 21).rows) if (r.size() > 13 && r[3] == "2" && r[13] == "4") c_at_4 = true;
+        CHECK(c_at_4, "pieces reversed: game C at 2...Qxd5 (ply 4)");
+        CHECK(n4(22) == "2", "pieces: d1 empty in games A and C [" + n4(22) + "]");
+        CHECK(n4(23) == "0", "pieces: g1 never empty [" + n4(23) + "]");
+        CHECK(n4(24) == "1", "pieces with pawns: knights and the d-pawns of game B [" + n4(24) + "]");
+        auto r25 = reply_of(o4, 25).rows;
+        CHECK(r25.size() == 1 && r25[0][13] == "6", "pieces with pawns: already there after 3...Nf6 (ply 6)");
+        CHECK(reply_of(o4, 26).end[2] == "err", "pieces: a pawn on the first rank is rejected");
+        CHECK(reply_of(o4, 27).end[2] == "err", "pieces: two white kings are rejected");
+        CHECK(reply_of(o4, 28).end[2] == "err", "pieces: an unknown letter is rejected");
+        CHECK(reply_of(o4, 29).end[2] == "err", "pieces: a knight where the pawn structure wants a pawn is rejected");
+        CHECK(n4(30) == "1", "pieces: the same pawn in both fields is fine [" + n4(30) + "]");
+        CHECK(reply_of(o4, 31).end[2] == "err", "pieces: six ranks are rejected");
+    }
+    // Round 5: the move cache, which is built with the opening tree. Searches and the count of duplicates must give
+    // the same result before and after it is ready. The file has exact copies, a copy with another result (not a
+    // duplicate), a game with a broken move (compared by its text) and a game from a set-up position.
+    {
+        const std::string p5 = (dir / "cache.pgn").string();
+        {
+            std::ofstream o(p5, std::ios::binary);
+            const char* g[] = {
+                "[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nb3 Be6 8. f3 Be7 9. Qd2 O-O 10. O-O-O Nbd7 11. g4 b5 12. g5 Nh5 13. Nd5 Bxd5 14. exd5 Qc7 15. Qxb5 1-0\n\n",
+                "[White \"C\"]\n[Black \"D\"]\n[Result \"1/2-1/2\"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 h6 7. Bh4 b6 8. cxd5 Nxd5 9. Bxe7 Qxe7 10. Nxd5 exd5 11. Rc1 Be6 12. Qa4 c5 13. Qa3 Rc8 14. Bb5 a6 15. dxc5 bxc5 16. O-O Ra7 1/2-1/2\n\n",
+                "[White \"E\"]\n[Black \"F\"]\n[Result \"0-1\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. Zz9 Bb7 0-1\n\n",
+                "[White \"G\"]\n[Black \"H\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K2R w K - 0 1\"]\n\n1. O-O Kd7 2. e4 Ke6 *\n\n",
+            };
+            for (int rep = 0; rep < 3; ++rep) for (const char* x : g) o << x;   // three copies of each
+            o << "[White \"A\"]\n[Black \"B\"]\n[Result \"0-1\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nb3 Be6 8. f3 Be7 9. Qd2 O-O 10. O-O-O Nbd7 11. g4 b5 12. g5 Nh5 13. Nd5 Bxd5 14. exd5 Qc7 15. Qxb5 0-1\n\n";
+        }
+        auto penc = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
+        const std::string najdorf = penc("rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 6");
+        const std::string qgd = penc("rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4");
+        const std::string ending = penc("8/3k4/8/8/4P3/8/8/5RK1 b - - 0 2");   // after 1. O-O Kd7 2. e4
+        std::stringstream in5, out5;
+        in5 << "1 open " << penc(p5) << "\n"
+            << "2 filter pos=" << najdorf << "\n3 filter pos=" << qgd << "\n4 filter mat=" << penc("0,,,,,0,,,,") << "\n5 filter pawns=" << penc("8/8/8/3p4/3P4/8/8/8") << "\n6 filter pos=" << ending << "\n7 filter\n8 dups count\n"
+            << "10 filter pcs=" << penc("8/8/5n2/8/3N4/2N5/8/8") << "\n"
+            << "9 waittree 20000\n"
+            << "11 filter pcs=" << penc("8/8/5n2/8/3N4/2N5/8/8") << "\n"
+            << "12 filter pos=" << najdorf << "\n13 filter pos=" << qgd << "\n14 filter mat=" << penc("0,,,,,0,,,,") << "\n15 filter pawns=" << penc("8/8/8/3p4/3P4/8/8/8") << "\n16 filter pos=" << ending << "\n17 filter\n18 dups count\n"
+            << "19 dups remove\n20 filter\nquit\n";
+        rs::db::run(in5, out5);
+        const std::string o5 = out5.str();
+        auto n_of = [&](int i) { auto e = reply_of(o5, i).end; return e.size() > 3 ? e[3] : std::string("?"); };
+        CHECK(n_of(1) == "13", "cache file: 13 games");
+        CHECK(n_of(2) == "4", "Najdorf position: 3 copies + the copy with another result [" + n_of(2) + "]");
+        CHECK(n_of(9).empty() || reply_of(o5, 9).end[2] == "ok", "move cache / tree ready");
+        for (int i = 2; i <= 6; ++i) CHECK(n_of(i) == n_of(i + 10), "search " + std::to_string(i) + " same from the file and from the cache: " + n_of(i) + " vs " + n_of(i + 10));
+        CHECK(n_of(8) == "8", "duplicates from the text: 2 extra copies of each of the 4 games [" + n_of(8) + "]");
+        CHECK(n_of(18) == n_of(8), "duplicates from the cache agree: " + n_of(18));
+        CHECK(n_of(20) == "5", "after removing the duplicates 5 games are left [" + n_of(20) + "]");
+        CHECK(n_of(6) == "3", "the set-up game reaches the ending position (3 copies) [" + n_of(6) + "]");
+        CHECK(n_of(10) == "4" && n_of(11) == "4", "pieces Nd4 Nc3 / ...Nf6: the four Najdorf games, from the file and the cache [" + n_of(10) + " " + n_of(11) + "]");
+    }
+
+    // Round 6: delete and undelete, and medals, which are stored as a [Medals] tag and survive saving
+    {
+        std::stringstream in6, out6;
+        const std::string med_pgn = (dir / "medals.pgn").string();
+        in6 << "1 open " << enc << "\n2 delete 1,2\n3 filter\n4 undelete 2\n5 filter\n6 medals 0 tactics,endgame,nonsense\n"
+            << "7 filter medal=tactics\n8 filter medal=any\n9 rows 0 5\n10 game 0\n11 medals 0\n12 filter medal=any\n13 medals 3 best\n"
+            << "14 save " << med_pgn << "\n15 filter medal=best\n16 filter\nquit\n";
+        rs::db::run(in6, out6);
+        const std::string o6 = out6.str();
+        auto n6 = [&](int i) { auto e = reply_of(o6, i).end; return e.size() > 3 ? e[3] : std::string("?"); };
+        CHECK(n6(2) == "2" && n6(3) == "5", "two games deleted, 5 left [" + n6(3) + "]");
+        CHECK(n6(4) == "1" && n6(5) == "6", "one game back [" + n6(5) + "]");
+        CHECK(n6(6) == "tactics,endgame", "medals set, unknown names ignored [" + n6(6) + "]");
+        CHECK(n6(7) == "1" && n6(8) == "1", "medal filter");
+        auto r9 = reply_of(o6, 9).rows;
+        CHECK(!r9.empty() && r9[0].size() > 14 && r9[0][14] == "tactics,endgame", "medals in the row");
+        bool tag = false, moves = false;
+        for (auto& r : reply_of(o6, 10).rows) {
+            if (r.size() > 2 && r[2] == "[Medals \"tactics endgame\"]") tag = true;
+            if (r.size() > 2 && r[2].find("1. e4 c5") != std::string::npos) moves = true;
+        }
+        CHECK(tag && moves, "the game text has the Medals tag and keeps its moves");
+        CHECK(n6(11).empty() && n6(12) == "0", "medals cleared");
+        CHECK(n6(14) == "6", "saved without the deleted game [" + n6(14) + "]");
+        CHECK(n6(15) == "1", "medal read back from the saved file [" + n6(15) + "]");
+    }
+
+    // Round 6b: a PGN that ChessBase wrote carries its medals as [%mdl <bits>] in a comment. They count until the
+    // game has a [Medals] tag of its own.
+    {
+        const std::string cb_pgn = (dir / "cbmedals.pgn").string(), cb_saved = (dir / "cbmedals2.pgn").string();
+        {
+            std::ofstream o(cb_pgn, std::ios::binary);
+            o << "\xEF\xBB\xBF[Event \"A\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"*\"]\n\n1. e4 {[%mdl 64]} e5 2. Nf3 {[%mdl 32768] a good move} *\n\n"
+                 "[Event \"B\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"*\"]\n[Medals \"best\"]\n\n1. d4 {[%mdl 64]} d5 *\n\n"
+                 "[Event \"C\"]\n[White \"W3\"]\n[Black \"B3\"]\n[Result \"*\"]\n\n1. c4 {[%mdl 2] [%mdl x] [%mdl 4} c5 *\n\n"
+                 "[Event \"D\"]\n[White \"W4\"]\n[Black \"B4\"]\n[Result \"*\"]\n\n1. Nf3 *\n";
+        }
+        std::stringstream in, out;
+        in << "1 open " << cb_pgn << "\n2 filter medal=any\n3 rows 0 5\n4 filter medal=tactics\n5 filter\n6 medals 0\n7 filter medal=any\n8 game 0\n"
+           << "9 save " << cb_saved << "\n10 filter medal=any\n11 rows 0 5\nquit\n";
+        rs::db::run(in, out);
+        const std::string o = out.str();
+        auto n = [&](int i) { auto e = reply_of(o, i).end; return e.size() > 3 ? e[3] : std::string("?"); };
+        auto r3 = reply_of(o, 3).rows;
+        CHECK(n(2) == "2", "two games have medals: one from [%mdl], one from its tag [" + n(2) + "]");
+        CHECK(r3.size() == 2 && r3[0].size() > 14 && r3[0][14] == "tactics,user" && r3[1][14] == "best", "[%mdl 64] and [%mdl 32768] are tactics and user; a [Medals] tag wins over [%mdl]");
+        CHECK(n(4) == "1", "the medal filter finds a medal that came from a comment [" + n(4) + "]");
+        CHECK(n(6).empty() && n(7) == "1", "medals from a comment can be taken off [" + n(7) + "]");
+        bool empty_tag = false;
+        for (auto& r : reply_of(o, 8).rows) if (r.size() > 2 && r[2] == "[Medals \"\"]") empty_tag = true;
+        CHECK(empty_tag, "an empty [Medals] tag keeps them off");
+        auto r11 = reply_of(o, 11).rows;
+        CHECK(n(10) == "1" && r11.size() == 1 && r11[0][14] == "best", "and they stay off after saving and reading the file again");
+    }
+
+    // Round 7: text in comments, annotation symbols, manoeuvres and sacrifices, from the file and from the move cache
+    {
+        const std::string ann_pgn = (dir / "ann.pgn").string();
+        {
+            std::ofstream o(ann_pgn, std::ios::binary);
+            o << "[Event \"A\"]\n[White \"Ann\"]\n[Black \"Otto\"]\n[Result \"1-0\"]\n\n"
+                 "1. e4 e5 2. Nf3 $1 { The KNIGHT develops with tempo [%clk 0:01:00] } Nc6 3. Bb5 a6?! (3... Nf6 $14 { Berlin wall }) 4. Ba4 Nf6 1-0\n\n"
+                 "[Event \"B\"]\n[White \"Man\"]\n[Black \"Oeuvre\"]\n[Result \"1/2-1/2\"]\n\n"
+                 "1. d4 d5 2. Nf3 Nf6 3. e3 e6 4. Bd3 Be7 5. Nbd2 O-O 6. O-O c5 7. c3 Nc6 8. Re1 b6 9. Nf1 Bb7 10. Ng3 Qc7 1/2-1/2\n\n"
+                 "[Event \"C\"]\n[White \"Greek\"]\n[Black \"Gift\"]\n[Result \"1-0\"]\n\n"
+                 "1. e4 e6 2. d4 d5 3. Nc3 Nf6 4. e5 Nfd7 5. Nf3 Be7 6. Bd3 O-O 7. Bxh7+ Kxh7 8. Ng5+ Kg8 9. Qh5 Bxg5 10. Bxg5 Qe8 1-0\n\n"
+                 "[Event \"D\"]\n[White \"Scholar\"]\n[Black \"Victim\"]\n[Result \"1-0\"]\n\n"
+                 "1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6?? 4. Qxf7# 1-0\n";
+        }
+        const std::string ae = [&] { std::string e; for (unsigned char c : ann_pgn) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; }();
+        const char* Q = "2 filter text=knight%20TEMPO\n3 rows 0 5\n4 filter text=berlin\n5 rows 0 5\n6 filter nag=6\n7 filter nag=%2B%3D\n8 rows 0 5\n"
+                        "9 filter nag=3\n10 filter text=clk\n11 filter man=Nd2-f1-g3\n12 rows 0 5\n13 filter man=Nb1-d2-f1-g3\n14 rows 0 5\n"
+                        "15 filter man=nd7-f8\n16 filter sac=2\n17 rows 0 5\n18 filter sac=5\n19 filter man=Nd2-f1-g3 text=knight\n20 filter nag=4\n"
+                        "21 filter man=Xd2-f1\n22 filter text=wall nag=14\n23 filter man=nf6-d7\n";
+        for (int round = 0; round < 2; ++round) {
+            std::stringstream in7, out7;
+            in7 << "1 open " << ae << "\n" << (round ? "30 waittree 20000\n" : "") << Q << "quit\n";
+            rs::db::run(in7, out7);
+            const std::string o7 = out7.str();
+            const std::string tag = round ? " (cache)" : " (file)";
+            auto n7 = [&](int i) { auto e = reply_of(o7, i).end; return e.size() > 3 ? e[3] : std::string("?"); };
+            auto ply7 = [&](int i) { auto r = reply_of(o7, i).rows; return r.size() == 1 && r[0].size() > 13 ? r[0][13] + "@" + r[0][5] : std::to_string(r.size()) + " rows"; };
+            CHECK(n7(2) == "1" && ply7(3) == "3@Ann", "comment text, every word, any case" + tag + " [" + ply7(3) + "]");
+            CHECK(n7(4) == "1" && ply7(5) == "5@Ann", "comment in a variation opens where it branches" + tag + " [" + ply7(5) + "]");
+            CHECK(n7(6) == "1", "?! as a suffix" + tag);
+            CHECK(n7(7) == "1" && ply7(8) == "5@Ann", "+= as a sign: $14 in the variation" + tag + " [" + ply7(8) + "]");
+            CHECK(n7(9) == "0", "no !! anywhere" + tag);
+            CHECK(n7(10) == "0", "[%clk] is not comment text" + tag);
+            CHECK(n7(11) == "1" && ply7(12) == "16@Man", "manoeuvre Nd2-f1-g3" + tag + " [" + ply7(12) + "]");
+            CHECK(n7(13) == "1" && ply7(14) == "8@Man", "manoeuvre Nb1-d2-f1-g3 starts at 5.Nbd2" + tag + " [" + ply7(14) + "]");
+            CHECK(n7(15) == "0", "black manoeuvre not played" + tag);
+            CHECK(n7(16) == "1" && ply7(17) == "12@Greek", "Greek gift found as a sacrifice, not the Scholar's mate" + tag + " [" + ply7(17) + "]");
+            CHECK(n7(18) == "0", "no rook-sized sacrifice" + tag);
+            CHECK(n7(19) == "0", "both parts must hold" + tag);
+            CHECK(n7(20) == "1", "?? found" + tag);
+            CHECK(reply_of(o7, 21).end.size() > 2 && reply_of(o7, 21).end[2] == "err", "bad piece letter is an error" + tag);
+            CHECK(n7(22) == "1", "text and symbol together" + tag);
+            CHECK(n7(23) == "1", "black manoeuvre Nf6-d7 (4...Nfd7)" + tag);
+        }
+    }
+
+    // Round 8: performance rating in the player dossier
+    {
+        const std::string tp = (dir / "tpr.pgn").string();
+        {
+            std::ofstream o(tp, std::ios::binary);
+            const char* res[4] = {"1-0", "1/2-1/2", "1-0", "0-1"};
+            for (int i = 0; i < 4; ++i)
+                o << "[Event \"Open\"]\n[Date \"2020.0" << (i + 1) << ".01\"]\n[White \"Hero, A\"]\n[Black \"Opp" << i << "\"]\n[WhiteElo \"" << 2400 + i * 10
+                  << "\"]\n[BlackElo \"2500\"]\n[Result \"" << res[i] << "\"]\n\n1. e4 e5 " << res[i] << "\n\n";
+        }
+        std::string te; for (unsigned char c : tp) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') te += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); te += b; } }
+        std::stringstream in8, out8;
+        in8 << "1 open " << te << "\n2 report hero\nquit\n";
+        rs::db::run(in8, out8);
+        std::string yr, evr;
+        for (auto& r : reply_of(out8.str(), 2).rows) {
+            if (r.size() > 7 && r[1] == "year") yr = r[3] + "/" + r[4] + "/" + r[5] + "/" + r[6] + "/" + r[7];
+            if (r.size() > 7 && r[1] == "event") evr = r[2] + "/" + r[5] + "/" + r[6] + "/" + r[7];
+        }
+        // 2.5/4 = 62.5% against 2500 gives 2500 + 400·log10(0.625/0.375) = 2589. The last Elo is that of the April
+        // game, 2430.
+        CHECK(yr == "4/5/2430/2430/2589", "year row: games, half points, peak, last Elo, performance [" + yr + "]");
+        CHECK(evr == "Open/5/2500/2589", "tournament row: score, average opponent, performance [" + evr + "]");
+    }
+
+    // Round 9: copying games to another file (append) and counting the games of a file (filecount)
+    {
+        const fs::path tgt = dir / "target.pgn";
+        { std::ofstream o(tgt, std::ios::binary); o << "[Event \"Old\"]\n\n1. f4 *"; }   // no newline at the end
+        const fs::path fresh = dir / "fresh.pgn";
+        fs::remove(fresh);
+        std::stringstream in9, out9;
+        in9 << "1 open " << enc << "\n2 append " << tgt.string() << " 0,2,99\n3 filecount " << tgt.string()
+            << "\n4 append " << fresh.string() << " 1\n5 filecount " << fresh.string() << "\n6 filecount " << (dir / "none.pgn").string()
+            << "\n7 append " << enc << " 0\n8 delete 3\n9 append " << fresh.string() << " 3\n10 filecount " << enc << "\nquit\n";
+        rs::db::run(in9, out9);
+        const std::string o9 = out9.str();
+        auto n9 = [&](int i) { auto e = reply_of(o9, i).end; return e.size() > 3 ? e[3] : std::string("?"); };
+        auto st9 = [&](int i) { auto e = reply_of(o9, i).end; return e.size() > 2 ? e[2] : std::string("?"); };
+        CHECK(n9(2) == "2", "append: two games, the unknown number skipped [" + n9(2) + "]");
+        CHECK(n9(3) == "3", "filecount after append [" + n9(3) + "]");
+        CHECK(n9(4) == "1" && n9(5) == "1", "append creates a new file");
+        CHECK(n9(6) == "0" && st9(6) == "ok", "filecount of a missing file is 0");
+        CHECK(st9(7) == "err", "append to the open database is refused");
+        CHECK(n9(9) == "0", "a deleted game is not copied [" + n9(9) + "]");
+        CHECK(n9(10) == "7", "filecount agrees with indexing, unclosed comments included [" + n9(10) + "]");
+        std::ifstream f(tgt, std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        CHECK(text.rfind("[Event \"Old\"]\n\n1. f4 *\n\n[Event \"Dortmund\"]", 0) == 0, "old text kept, a blank line before the new game");
+        CHECK(text.find("Erdo\xC4\x9Fmu\xC5\x9F") != std::string::npos, "UTF-8 names copied as they are");
+    }
+
+    // Round 10: opening report (openrep): transpositions, next moves, main lines, years, players, sample games,
+    // endgames
+    {
+        const fs::path op = dir / "openrep.pgn";
+        {
+            std::ofstream o(op, std::ios::binary);
+            o << "[White \"Anand\"]\n[Black \"Kramnik\"]\n[Result \"1-0\"]\n[Date \"2001.07.10\"]\n[WhiteElo \"2790\"]\n[BlackElo \"2770\"]\n\n"
+                 "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 1-0\n\n"
+                 "[White \"Carlsen\"]\n[Black \"Caruana\"]\n[Result \"0-1\"]\n[Date \"2005.01.02\"]\n[WhiteElo \"2700\"]\n[BlackElo \"2750\"]\n\n"
+                 "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 0-1\n\n"
+                 "[White \"Kramnik\"]\n[Black \"Anand\"]\n[Result \"1/2-1/2\"]\n[Date \"2010.03.03\"]\n\n1. Nf3 c5 2. e4 Nc6 1/2-1/2\n\n"
+                 "[White \"Anand\"]\n[Black \"Topalov\"]\n[Result \"1-0\"]\n[Date \"2010.05.05\"]\n[WhiteElo \"2800\"]\n[BlackElo \"2780\"]\n\n1. e4 c5 2. Nf3 e6 1-0\n\n"
+                 "[White \"Other\"]\n[Black \"Game\"]\n[Result \"*\"]\n\n1. d4 d5 *\n\n"
+                 "[White \"R1\"]\n[Black \"R2\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"4k2r/8/8/8/8/8/R7/4K3 w - - 0 1\"]\n\n1. Ra8+ Ke7 1/2-1/2\n\n"
+                 "[White \"Q1\"]\n[Black \"Q2\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n[FEN \"3qk3/8/8/8/8/8/8/3QK2R w K - 0 1\"]\n\n1. Qxd8+ Kxd8 2. Rh8+ Kc7 1-0\n\n"
+                 "[White \"B1\"]\n[Black \"B2\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/3b4/8/8/8/2B1K3 w - - 0 1\"]\n\n1. Kd2 Kd7 1/2-1/2\n";
+        }
+        std::string oenc;
+        for (unsigned char c : op.string()) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') oenc += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); oenc += b; } }
+        auto fenarg = [](const std::string& f) { std::string e; for (char c : f) { if (c == ' ') e += "%20"; else if (c == '/') e += "%2F"; else e += c; } return e; };
+        const std::string t = fenarg("rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2");
+        std::stringstream in10, out10;
+        in10 << "1 open " << oenc << "\n2 openrep " << t << "\n3 waittree 30000\n4 openrep " << t
+             << "\n5 openrep " << fenarg("4k2r/8/8/8/8/8/R7/4K3 w - - 0 1") << "\n6 openrep " << fenarg("3qk3/8/8/8/8/8/8/3QK2R w K - 0 1")
+             << "\n7 openrep " << fenarg("4k3/8/8/3b4/8/8/8/2B1K3 w - - 0 1") << "\n8 filter white=anand\n9 openrep " << t
+             << "\n10 openrep nonsense\n11 filter\n12 openrep " << fenarg("8/8/8/8/8/8/8/K6k w - - 0 1") << "\nquit\n";
+        rs::db::run(in10, out10);
+        const std::string o10 = out10.str();
+        auto r2 = reply_of(o10, 2), r4 = reply_of(o10, 4);
+        auto endstr = [](const Reply& r) { std::string s; for (size_t i = 2; i < r.end.size(); ++i) s += r.end[i] + (i + 1 < r.end.size() ? "/" : ""); return s; };
+        CHECK(endstr(r4) == "ok/4/2/1/1/2765/2001/2010/3/b", "openrep totals (transposition counted) [" + endstr(r4) + "]");
+        CHECK(endstr(r2) == endstr(r4) && r2.rows.size() == r4.rows.size(), "same report from the file and from the move cache");
+        for (size_t i = 0; i < std::min(r2.rows.size(), r4.rows.size()); ++i) { auto a2 = r2.rows[i], a4 = r4.rows[i]; a2[0] = a4[0] = ""; CHECK(a2 == a4, "same row " + std::to_string(i)); }
+        auto rowsOf = [](const Reply& r, const std::string& k) { std::vector<std::string> v; for (auto& f : r.rows) if (f[1] == k) { std::string s; for (size_t i = 2; i < f.size(); ++i) s += f[i] + (i + 1 < f.size() ? "/" : ""); v.push_back(s); } return v; };
+        auto mv = rowsOf(r4, "mv");
+        CHECK(mv.size() == 3 && mv[0] == "d7d6/d6/2/1/0/1/2760/2001/2005" && mv[1] == "b8c6/Nc6/1/0/1/0/0/2010/2010" && mv[2] == "e7e6/e6/1/1/0/0/2780/2010/2010",
+              "openrep next moves [" + (mv.empty() ? std::string() : mv[0]) + "]");
+        auto ln = rowsOf(r4, "ln");
+        CHECK(ln.size() == 3 && ln[0] == "d7d6/2/d6/d4/cxd4/Nxd4/Nf6", "openrep main line stops where fewer than 2 games go on [" + (ln.empty() ? std::string() : ln[0]) + "]");
+        auto yr = rowsOf(r4, "yr");
+        CHECK(yr.size() == 3 && yr[0] == "2001/1/1/0/0" && yr[2] == "2010/2/1/1/0", "openrep years");
+        auto ym = rowsOf(r4, "ym");
+        CHECK(ym.size() == 4 && ym[0] == "2001/d7d6/1", "openrep moves per year");
+        auto pl = rowsOf(r4, "pl");
+        CHECK(!pl.empty() && pl[0] == "w/Anand/2/4/2795", "openrep players with White [" + (pl.empty() ? std::string() : pl[0]) + "]");
+        auto gm = rowsOf(r4, "gm");
+        bool top_ok = gm.size() >= 3 && gm[0].rfind("top/3/Anand/Topalov", 0) == 0 && gm[1].rfind("top/0/", 0) == 0 && gm[2].rfind("top/1/", 0) == 0;
+        bool recent_ok = false, no_dup = true;
+        for (auto& g : gm) { if (g.rfind("recent/2/", 0) == 0) recent_ok = true; if (g.rfind("recent/3/", 0) == 0) no_dup = false; }
+        CHECK(top_ok && recent_ok && no_dup, "openrep sample games: highest Elo first, recent games not repeated");
+        auto eg4 = rowsOf(r4, "eg");
+        CHECK(eg4.size() == 1 && eg4[0] == "none/4/2/1/1", "openrep: no endgame in the short games");
+        auto eg5 = rowsOf(reply_of(o10, 5), "eg"), eg6 = rowsOf(reply_of(o10, 6), "eg"), eg7 = rowsOf(reply_of(o10, 7), "eg");
+        CHECK(eg5.size() == 1 && eg5[0] == "rook/1/0/1/0", "endgame type: rook ending [" + (eg5.empty() ? std::string() : eg5[0]) + "]");
+        CHECK(eg6.size() == 1 && eg6[0] == "piece-vs-pawns/1/1/0/0", "endgame type: rook against bare king after the queen trade [" + (eg6.empty() ? std::string() : eg6[0]) + "]");
+        CHECK(eg7.size() == 1 && eg7[0] == "bishops-opposite/1/0/1/0", "endgame type: opposite-coloured bishops");
+        CHECK(endstr(reply_of(o10, 9)).rfind("ok/3/2/1/0/", 0) == 0, "openrep counts only the games in the list (Anand with either colour) [" + endstr(reply_of(o10, 9)) + "/" + endstr(reply_of(o10, 8)) + "]");
+        CHECK(reply_of(o10, 10).end.size() > 2 && reply_of(o10, 10).end[2] == "err", "openrep: a bad FEN is refused");
+        CHECK(endstr(reply_of(o10, 12)).rfind("ok/0/0/0/0/0/0/0/0/w", 0) == 0, "openrep: a position no game reached");
+
+        // Round 10b: score by Elo band of the mover, the first game with each move, upsets
+        const fs::path ob = dir / "openrep_bands.pgn";
+        {
+            std::ofstream o(ob, std::ios::binary);
+            o << "[White \"W1\"]\n[Black \"Club\"]\n[Result \"1-0\"]\n[Date \"2012.01.01\"]\n[WhiteElo \"1700\"]\n[BlackElo \"1500\"]\n\n1. e4 c5 2. Nf3 d6 1-0\n\n"
+                 "[White \"W2\"]\n[Black \"Master\"]\n[Result \"0-1\"]\n[Date \"2003.05.05\"]\n[WhiteElo \"2450\"]\n[BlackElo \"2500\"]\n\n1. e4 c5 2. Nf3 d6 0-1\n\n"
+                 "[White \"Low\"]\n[Black \"High\"]\n[Result \"1-0\"]\n[Date \"2008.02.02\"]\n[WhiteElo \"2100\"]\n[BlackElo \"2420\"]\n\n1. e4 c5 2. Nf3 d6 1-0\n\n"
+                 "[White \"W4\"]\n[Black \"Mid\"]\n[Result \"1/2-1/2\"]\n[Date \"1999.09.09\"]\n[WhiteElo \"2200\"]\n[BlackElo \"2150\"]\n\n1. e4 c5 2. Nf3 e6 1/2-1/2\n";
+        }
+        std::string benc;
+        for (unsigned char c : ob.string()) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') benc += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); benc += b; } }
+        std::stringstream inb, outb;
+        inb << "1 open " << benc << "\n2 openrep " << t << "\nquit\n";
+        rs::db::run(inb, outb);
+        auto rb = reply_of(outb.str(), 2);
+        auto eb = rowsOf(rb, "eb"), fp = rowsOf(rb, "fp"), gb = rowsOf(rb, "gm");
+        CHECK(eb.size() == 3 && eb[0] == "0/d7d6/1/1/0/0" && eb[1] == "3/d7d6/2/1/0/1" && eb[2] == "2/e7e6/1/0/1/0",
+              "openrep Elo bands of the mover [" + (eb.empty() ? std::string() : eb[0] + " " + (eb.size() > 1 ? eb[1] : "")) + "]");
+        CHECK(fp.size() == 2 && fp[0].rfind("d7d6/1/W2/Master/2003.05.05", 0) == 0 && fp[1].rfind("e7e6/3/W4/Mid/1999", 0) == 0,
+              "openrep: first game of each move [" + (fp.empty() ? std::string() : fp[0]) + "]");
+        bool up = false, up_only = true;
+        for (auto& g : gb) if (g.rfind("upset/", 0) == 0) { if (g.rfind("upset/2/Low/High", 0) == 0) up = true; else up_only = false; }
+        if (!(up && up_only)) for (auto& g : gb) std::cout << "  gm " << g << "\n";
+        CHECK(up && up_only, "openrep: the 2100 player beating the 2420 player is the one upset");
+    }
+
+    // Round 11: strategic themes (theme=) and similar positions (similar)
+    {
+        const fs::path tp = dir / "themes.pgn";
+        {
+            std::ofstream o(tp, std::ios::binary);
+            o << "[White \"Opp\"]\n[Black \"Castle\"]\n[Result \"*\"]\n\n1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 Nf6 5. Nf3 Bf5 6. Bd2 e6 7. Bc4 Bb4 8. Qe2 Nbd7 "
+                 "9. O-O-O O-O 10. a3 Rfe8 11. h3 Rad8 12. g4 Bg6 *\n\n"
+                 "[White \"Minority\"]\n[Black \"Attack\"]\n[Result \"1-0\"]\n[WhiteElo \"2700\"]\n[BlackElo \"2600\"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. cxd5 exd5 5. Bg5 c6 6. e3 Be7 7. Bd3 O-O "
+                 "8. Qc2 Nbd7 9. Nf3 Re8 10. O-O Nf8 11. Rab1 Bd6 12. b4 a6 13. a4 Ng6 14. b5 axb5 15. axb5 1-0\n\n"
+                 "[White \"Short\"]\n[Black \"Game\"]\n[Result \"*\"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 *\n";
+        }
+        std::string tenc;
+        for (unsigned char c : tp.string()) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') tenc += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); tenc += b; } }
+        auto fa = [](const std::string& f) { std::string e; for (char c : f) { if (c == ' ') e += "%20"; else if (c == '/') e += "%2F"; else e += c; } return e; };
+        // the Carlsbad structure of the second game with the pieces on other squares; pawns and material are the same
+        // from 6.e3 (ply 11) on
+        const std::string carlsbad = fa("rnbq1rk1/pp2bppp/2p2n2/3p2B1/3P4/2NBP3/PP3PPP/R2QK1NR w KQ - 2 8");
+        std::stringstream in11, out11;
+        in11 << "1 open " << tenc << "\n2 filter theme=oppcastle\n3 rows 0 10\n4 filter theme=minority\n5 rows 0 10\n6 filter theme=minority tside=b"
+             << "\n7 filter theme=kingside\n8 filter theme=nonsense\n9 filter\n10 similar " << carlsbad << " 70 1 10\n11 waittree 30000\n12 similar " << carlsbad
+             << " 70 1 10\n13 similar " << carlsbad << " 100 1 10\n14 similar nonsense\n15 filter theme=minority\n16 waittree 30000\n17 filter theme=oppcastle\n18 rows 0 10\nquit\n";
+        rs::db::run(in11, out11);
+        const std::string o11 = out11.str();
+        auto e11 = [&](int i, size_t k) { auto e = reply_of(o11, i).end; return e.size() > k ? e[k] : std::string("?"); };
+        auto r3 = reply_of(o11, 3).rows, r5 = reply_of(o11, 5).rows, r18 = reply_of(o11, 18).rows;
+        CHECK(e11(2, 3) == "1" && r3.size() == 1 && r3[0][5] == "Opp" && r3[0][13] == "18", "theme oppcastle: found from 9...O-O (ply 18)");
+        CHECK(e11(4, 3) == "1" && r5.size() == 1 && r5[0][5] == "Minority" && r5[0][13] == "27", "theme minority: found at 14.b5 (ply 27) [" + (r5.empty() ? std::string() : r5[0][13]) + "]");
+        CHECK(e11(6, 3) == "0", "theme minority for Black: none");
+        CHECK(e11(7, 2) == "ok", "theme kingside runs");
+        CHECK(e11(8, 2) == "err", "unknown theme refused");
+        CHECK(e11(17, 3) == "1" && r18.size() == 1 && r18[0][13] == "18", "theme from the move cache: same ply");
+        auto sm = [&](int i) { std::vector<std::string> v; for (auto& f : reply_of(o11, i).rows) if (f[1] == "sm") v.push_back(f[2] + "/" + f[3] + "/" + f[4]); return v; };
+        auto s10 = sm(10), s12 = sm(12), s13 = sm(13);
+        CHECK(s10.size() == 1 && s10[0] == "1/11/100", "similar: the Carlsbad game from 6.e3 on (same pawns, same material), 100% [" + (s10.empty() ? std::string() : s10[0]) + "]");
+        CHECK(s10 == s12, "similar: same from the file and from the move cache");
+        CHECK(e11(10, 3) == "1" && e11(10, 4) == "3", "similar: games found / games read");
+        CHECK(s13.size() == 1, "similar at 100%");
+        CHECK(e11(14, 2) == "err", "similar: bad FEN refused");
+    }
+
+    // Round 12: style report (style) and beauty stars (beauty=)
+    {
+        const fs::path sp = dir / "style.pgn";
+        {
+            std::ofstream o(sp, std::ios::binary);
+            // Legal's mate: 5.Nxe5 gives up the queen (White is still 7 points down when it mates), mate on move 7
+            o << "[White \"Sharp, Sam\"]\n[Black \"X\"]\n[Result \"1-0\"]\n[WhiteElo \"2400\"]\n[BlackElo \"2450\"]\n\n"
+                 "1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1 6. Bxf7+ Ke7 7. Nd5# 1-0\n\n"
+                 "[White \"Solid\"]\n[Black \"Y\"]\n[Result \"1/2-1/2\"]\n\n1. e4 e5 2. Nf3 Nc6 1/2-1/2\n\n"
+                 "[White \"Z\"]\n[Black \"Solid\"]\n[Result \"1/2-1/2\"]\n\n1. d4 d5 2. c4 dxc4 3. Qa4+ Qd7 4. Qxd7+ Kxd7 5. e3 e6 1/2-1/2\n\n"
+                 // the same queen given up by the side that loses: not a sacrifice, and no stars
+                 "[White \"Sharp, Sam\"]\n[Black \"W\"]\n[Result \"0-1\"]\n\n1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1 6. Kxd1 dxe5 0-1\n";
+        }
+        std::string senc;
+        for (unsigned char c : sp.string()) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') senc += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); senc += b; } }
+        std::stringstream in12, out12;
+        in12 << "1 open " << senc << "\n2 style sharp\n3 style solid\n4 style nobody\n5 style\n6 filter beauty=2\n7 rows 0 10\n8 filter beauty=3\n"
+             << "9 filter beauty=7\n10 filter sac=2\n11 rows 0 10\n12 waittree 30000\n13 style sharp\n14 filter beauty=1\n15 rows 0 10\nquit\n";
+        rs::db::run(in12, out12);
+        const std::string o12 = out12.str();
+        auto e12 = [&](int i, size_t k) { auto e = reply_of(o12, i).end; return e.size() > k ? e[k] : std::string("?"); };
+        auto row = [&](int i, const std::string& type, const std::string& key) {
+            for (auto& f : reply_of(o12, i).rows) if (f[1] == type && f.size() > 2 && f[2] == key) return f;
+            return std::vector<std::string>{};
+        };
+        auto join = [](const std::vector<std::string>& f, size_t from) { std::string s; for (size_t k = from; k < f.size(); ++k) s += (k > from ? "/" : "") + f[k]; return s; };
+        // sg <grp> n w d l decPlies decN drawPlies drawN shortDec shortDraw sacOwn sacOpp oppCastle ksOwn ksOpp queensEarly egN egScore2 egKnown
+        const auto sa = row(2, "sg", "all"), sb = row(3, "sg", "all"), base = row(2, "sg", "base");
+        CHECK(join(sa, 3) == "2/1/0/1/25/2/0/0/2/0/1/0/0/0/0/0/0/0/0", "style: Sharp's two games [" + join(sa, 3) + "]");
+        CHECK(join(sb, 3) == "2/0/2/0/0/0/14/2/0/2/0/0/0/0/0/1/0/0/0", "style: Solid's two short draws, one with an early queen trade [" + join(sb, 3) + "]");
+        CHECK(!base.empty() && base[3] == "8" && base[4] == "2" && base[6] == "2" && base[5] == "4" && base[14] == "1", "style: the database counted from both sides");
+        CHECK(row(2, "sg", "w").size() > 3 && row(2, "sg", "w")[3] == "2" && row(2, "sg", "b")[3] == "0", "style: by colour");
+        CHECK(row(2, "rk", "").size() == 3, "style: no risk index under 20 games");
+        CHECK(join(row(2, "seg", "none"), 2) == "none/2/1/0/1" && join(row(2, "sl", "30"), 2) == "30/2/1/0/1", "style: endgames and lengths");
+        const auto beauty = row(2, "sb", "0");
+        CHECK(beauty.size() > 8 && beauty[3] == "2" && beauty[4] == "9" && beauty[5] == "8", "beauty: Legal's mate, 9 points, two stars, the sacrifice at 5.Nxe5 (ply 8)");
+        CHECK(e12(2, 3) == "Sharp, Sam" && e12(2, 4) == "2", "style: name and games");
+        CHECK(e12(4, 2) == "ok" && e12(4, 4) == "0", "style: a player with no games");
+        CHECK(e12(5, 2) == "err", "style: no player");
+        CHECK(e12(6, 3) == "1" && reply_of(o12, 7).rows.size() == 1 && reply_of(o12, 7).rows[0][13] == "8", "beauty=2: the game, opened at the sacrifice");
+        CHECK(e12(8, 3) == "0", "beauty=3: none");
+        CHECK(e12(9, 2) == "err", "beauty: out of range refused");
+        CHECK(e12(10, 3) == "1", "sac=2 unchanged: the lost game does not count");
+        std::vector<std::string> s2, s13;
+        for (auto& f : reply_of(o12, 2).rows) s2.push_back(join(f, 1));
+        for (auto& f : reply_of(o12, 13).rows) s13.push_back(join(f, 1));
+        CHECK(s2 == s13, "style: same from the file and from the move cache");
+        CHECK(e12(14, 3) == "1" && reply_of(o12, 15).rows[0][13] == "8", "beauty from the move cache");
+
+        // Round 12b: the baseline of the whole database is counted once and reused for the next player until the
+        // games change
+        std::stringstream in12b, out12b;
+        in12b << "1 open " << senc << "\n2 style sharp\n3 style solid\n4 delete 0\n5 style solid\n6 undelete 0\n7 style solid\nquit\n";
+        rs::db::run(in12b, out12b);
+        const std::string o12b = out12b.str();
+        auto rows_of = [&](const std::string& o, int i) { std::vector<std::string> v; for (auto& f : reply_of(o, i).rows) v.push_back(join(f, 1)); return v; };
+        auto base_of = [&](const std::string& o, int i) { for (auto& f : reply_of(o, i).rows) if (f[1] == "sg" && f.size() > 3 && f[2] == "base") return f; return std::vector<std::string>{}; };
+        CHECK(rows_of(o12b, 3) == rows_of(o12, 3), "style baseline reused: the second player's report is unchanged");
+        const auto b5 = base_of(o12b, 5);
+        CHECK(!b5.empty() && b5[3] == "6", "style baseline counted again after a delete (3 games, both sides) [" + (b5.empty() ? "" : b5[3]) + "]");
+        CHECK(rows_of(o12b, 7) == rows_of(o12, 3), "style baseline counted again after undelete: as before");
+    }
+
+    // Speed classes (filter tc=): from TimeControl, or from the Event name when the tag is missing
+    {
+        const std::string tp = (dir / "tc.pgn").string();
+        {
+            std::ofstream o(tp, std::ios::binary);
+            auto g = [&](const char* ev, const char* tc) {
+                o << "[Event \"" << ev << "\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n";
+                if (*tc) o << "[TimeControl \"" << tc << "\"]\n";
+                o << "\n1. e4 *\n\n";
+            };
+            g("Rated Bullet game", "60+0"); // bullet: on a chess site the number is in seconds
+            g("x", "180+2");                // blitz (180 + 80 = 260 s)
+            g("x", "600+5");                // rapid
+            g("x", "40/5400+30:1800+30");   // classical; the first period counts
+            g("x", "1/86400");              // correspondence (a day per move)
+            g("Rated Blitz game", "");      // blitz from the Event name
+            g("Club game", "?");            // unknown
+        }
+        std::string te; for (unsigned char c : tp) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') te += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); te += b; } }
+        std::stringstream in, out;
+        in << "1 open " << te << "\n2 filter tc=bullet\n3 filter tc=blitz\n4 filter tc=rapid,classical\n"
+              "5 filter tc=correspondence\n6 filter tc=nonsense\n7 filter tc=unknown\n8 filter\n9 sort Time -1\n10 rows 0 9\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        auto n = [&](int id) { auto r = reply_of(ot, id); return r.end.size() > 3 ? r.end[3] : std::string("?"); };
+        CHECK(n(1) == "7", "tc: 7 games");
+        CHECK(n(2) == "1", "tc: one bullet game [" + n(2) + "]");
+        CHECK(n(3) == "2", "tc: two blitz games, one named in the Event [" + n(3) + "]");
+        CHECK(n(4) == "2", "tc: rapid or classical [" + n(4) + "]");
+        CHECK(n(5) == "1", "tc: one correspondence game [" + n(5) + "]");
+        CHECK(n(7) == "1", "tc: games without a known class [" + n(7) + "]");
+        {
+            auto rows = reply_of(ot, 10).rows;
+            CHECK(rows.size() == 7 && rows[0].size() > 16 && rows[0][15] == "90+30" && rows[0][16] == "classical", "tc: longest game first, with its time control");
+            CHECK(rows.size() == 7 && rows[6].size() > 16 && rows[6][15].empty() && rows[6][16].empty(), "tc: the unknown one last");
+            const auto f = reply_of(ot, 8).end;
+            CHECK(f.size() > 4 && f[4] == "0", "filter: no game with a medal");
+        }
+        CHECK(n(6) == "7", "tc: an unknown class does not filter [" + n(6) + "]");
+    }
+
+    // time controls as arbiters type them, taken from the shipped database
+    {
+        struct T { const char* tag; bool online; const char* want; uint8_t speed; };
+        using namespace rs::db;
+        const T cases[] = {
+            {"90+30", false, "90+30", SPEED_CLASSICAL}, {"3+2", false, "3+2", SPEED_BLITZ}, {"15+10", false, "15+10", SPEED_RAPID},
+            {"25+10", false, "25+10", SPEED_RAPID}, {"45+10", false, "45+10", SPEED_RAPID}, {"45+15", false, "45+15", SPEED_CLASSICAL},
+            {"60+30", false, "60+30", SPEED_CLASSICAL}, {"5400+30", false, "90+30", SPEED_CLASSICAL}, {"180+2", false, "3+2", SPEED_BLITZ},
+            {"40/5400+30:1800+30", false, "90+30", SPEED_CLASSICAL}, {"40/90 + 30 + 30s/move", false, "90+30", SPEED_CLASSICAL},
+            {"3 mins +2 secs increment", false, "3+2", SPEED_BLITZ}, {"3'+2''", false, "3+2", SPEED_BLITZ}, {"15' + 10\"/move", false, "15+10", SPEED_RAPID},
+            {"90'/40+30'/G+30''", false, "90+30", SPEED_CLASSICAL}, {"G:3 min + 2 seconds per move", false, "3+2", SPEED_BLITZ},
+            {"40 in 100 f.b. 50 mins with 30 secs per move", false, "100+30", SPEED_CLASSICAL},
+            {"40 moves in 100 minutes f.b. 50 minutes to complete the game with 30 seconds increment", false, "100+30", SPEED_CLASSICAL},
+            {"90/40 + 30 min, 30 s/move", false, "90+30", SPEED_CLASSICAL}, {"1:30:30", false, "90+30", SPEED_CLASSICAL},
+            {"1:30:00 +30", false, "90+30", SPEED_CLASSICAL}, {"1h30 + 30s", false, "90+30", SPEED_CLASSICAL},
+            {"2x90min/40moves+30min+30s/move", false, "90+30", SPEED_CLASSICAL}, {"G/90; +30", false, "90+30", SPEED_CLASSICAL},
+            {"90 minuta s dodatkom od 30 sekundi po potezu", false, "90+30", SPEED_CLASSICAL}, {"15 dakika + 10 saniye", false, "15+10", SPEED_RAPID},
+            {"60+1", true, "1+1", SPEED_BULLET}, {"600+0", true, "10+0", SPEED_RAPID}, {"180", true, "3+0", SPEED_BLITZ}, {"30+0", true, "0:30+0", SPEED_BULLET},
+            {"10+0.1", false, "0:10+0", SPEED_BULLET}, {"1/86400", true, "", SPEED_CORR}, {"-", true, "", SPEED_CORR}, {"?", false, "", SPEED_NONE},
+            {"Torre Entel, Amunategui #20. Santiago", false, "", SPEED_NONE}, {"Rapid", false, "", SPEED_RAPID}, {"", false, "", SPEED_NONE},
+            {"99999999999999999999+30", false, "", SPEED_CORR}, {"40/", false, "40+0", SPEED_RAPID},
+        };
+        for (const T& c : cases) {
+            const TimeControl tc = parse_time_control(c.tag, c.online);
+            const std::string got = time_control_str(tc.base, tc.inc);
+            CHECK(got == c.want && tc.speed == c.speed, std::string("time control ") + c.tag + " [" + got + ", " + std::to_string(tc.speed) + "]");
+        }
+        CHECK(speed_in_text("Grand Rapids Open 2023") == SPEED_NONE && speed_in_text("World Rapid 2023") == SPEED_RAPID, "speed in text: Grand Rapids is a place");
+        CHECK(is_online_game("https://lichess.org/abcdefgh", "x") && !is_online_game("https://lichess.org/broadcast/x", "x"), "online game or relayed one");
+    }
+
+    // Spellings of names: "names" groups the spellings of one player, "rename" rewrites the tags, "save" keeps them
+    {
+        const std::string tp = (dir / "names.pgn").string();
+        {
+            std::ofstream o(tp, std::ios::binary);
+            auto g = [&](const char* w, const char* b, const char* date) {
+                o << "[Event \"x\"]\n[Date \"" << date << "\"]\n[White \"" << w << "\"]\n[Black \"" << b << "\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n";
+            };
+            for (int i = 0; i < 6; ++i) g("Carlsen, Magnus", "Kramnik, Vladimir", "2014.01.01");
+            g("Carlsen, M", "Kramnik, Vladimir", "2010.01.01");
+            g("Magnus Carlsen", "Kranmik, Vladimir", "2012.01.01");
+            g("Ivanova, Anna", "Ivanov, Sergey", "2012.01.01");
+            g("Say \\\"Hi\\\", Bob", "?", "2012.01.01");
+        }
+        std::string te; for (unsigned char c : tp) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') te += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); te += b; } }
+        std::stringstream in, out;
+        in << "1 open " << te << "\n2 names\n"
+              "3 rename Carlsen%2C%20Magnus Carlsen%2C%20M Magnus%20Carlsen\n"
+              "4 rename Kramnik%2C%20Vladimir Kranmik%2C%20Vladimir\n"
+              "5 names\n6 players n 50\n"
+              "7 rename Carlsen%2C%20Magnus Nobody\n"
+              "8 rename Bob%20%22B%22%20Smith Say%20%22Hi%22%2C%20Bob\n9 game 9\n"
+              "10 save " << te << "\n11 players n 50\n12 rename\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        auto end = [&](int id) { auto r = reply_of(ot, id); return r.end.size() > 3 ? r.end[3] : std::string("?"); };
+        auto r2 = reply_of(ot, 2);
+        CHECK(end(2) == "2", "names: two groups [" + end(2) + "]");
+        bool carlsen_first = false, kram = false, ivanova = false;
+        for (const auto& f : r2.rows) {
+            if (f.size() < 8) continue;
+            if (f[4] == "Carlsen, Magnus" && f[5] == "6") carlsen_first = true;
+            if (f[4] == "Kranmik, Vladimir") kram = true;
+            if (f[4] == "Ivanova, Anna" || f[4] == "Ivanov, Sergey") ivanova = true;
+        }
+        CHECK(carlsen_first, "names: Carlsen, Magnus with 6 games");
+        CHECK(r2.rows.size() >= 5 && r2.rows[0].size() >= 8 && r2.rows[0][4] == "Carlsen, Magnus", "names: the suggested spelling first");
+        CHECK(kram, "names: the typing error Kranmik is found");
+        CHECK(!ivanova, "names: Ivanov and Ivanova are not grouped");
+        CHECK(end(3) == "2", "rename: two games of Carlsen [" + end(3) + "]");
+        CHECK(end(4) == "1", "rename: one game of Kranmik [" + end(4) + "]");
+        CHECK(end(5) == "0", "names: no groups after renaming [" + end(5) + "]");
+        auto pl = [&](int id, const std::string& name) {
+            for (const auto& f : reply_of(ot, id).rows) if (f.size() > 3 && f[2] == name) return f[3];
+            return std::string("-");
+        };
+        CHECK(pl(6, "Carlsen, Magnus") == "8", "players: Carlsen, Magnus has 8 games [" + pl(6, "Carlsen, Magnus") + "]");
+        CHECK(pl(6, "Kramnik, Vladimir") == "8", "players: Kramnik has 8 games");
+        CHECK(pl(6, "Carlsen, M") == "-", "players: the short form is gone");
+        CHECK(end(7) == "0", "rename: an unknown name changes nothing");
+        CHECK(end(8) == "1", "rename: a name with quotes and a comma");
+        bool esc = false;
+        for (const auto& f : reply_of(ot, 9).rows) if (f.size() > 2 && f[2].find("[White \"Bob \\\"B\\\" Smith\"]") != std::string::npos) esc = true;
+        CHECK(esc, "rename: quotes are escaped in the tag");
+        CHECK(end(10) == "10", "save: 10 games [" + end(10) + "]");
+        CHECK(pl(11, "Carlsen, Magnus") == "8" && pl(11, "Bob \"B\" Smith") == "1", "after save the new spellings are in the file");
+        auto r12 = reply_of(ot, 12);
+        CHECK(r12.end.size() > 2 && r12.end[2] == "err", "rename without names is an error");
+    }
+
+    // "renameall": many players in one pass, the same file as one "rename" after the other, and one journal line
+    {
+        const fs::path rdir = dir / "renameall";
+        fs::create_directories(rdir);
+        auto pe = [](const std::string& v) { std::string r; for (unsigned char c : v) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') r += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); r += b; } } return r; };
+        auto write = [&](const fs::path& p) {
+            std::ofstream o(p, std::ios::binary);
+            const char* who[] = {"Aa, B", "Aa, Bert", "Cc, D", "Cc, Dora", "Say \\\"Hi\\\", Bob", "Zz, Y"};
+            for (int i = 0; i < 60; ++i)
+                o << "[Event \"x\"]\n[White \"" << who[i % 6] << "\"]\n[Black \"" << who[(i / 6) % 6] << "\"]\n[Result \"1-0\"]\n\n1. e4 e5 {White \"Aa, B\"} 1-0\n\n";
+        };
+        auto run = [&](const std::string& cmds) { std::stringstream in(cmds), out; rs::db::run(in, out); return out.str(); };
+        auto bytes = [](const fs::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream b; b << f.rdbuf(); return b.str(); };
+        const fs::path one = rdir / "one.pgn", all = rdir / "all.pgn", crash = rdir / "crash.pgn";
+        write(one); write(all); write(crash);
+        const std::string cache = "90 cachedir " + pe((rdir / "cache").string()) + "\n";
+        run("1 open " + pe(one.string()) + "\n2 rename Aa%2C%20Bert Aa%2C%20B\n3 rename Cc%2C%20Dora Cc%2C%20D\n4 rename Bob%20%22B%22 Say%20%22Hi%22%2C%20Bob\n5 save " + pe(one.string()) + "\nquit\n");
+        const std::string groups = pe("Aa, Bert\tAa, B\nCc, Dora\tCc, D\tNobody\nBob \"B\"\tSay \"Hi\", Bob\n");
+        std::string o = run("1 open " + pe(all.string()) + "\n2 putchunk " + groups + "\n3 renameall\n4 save " + pe(all.string()) + "\n5 renameall\nquit\n");
+        auto r3 = reply_of(o, 3), r5 = reply_of(o, 5);
+        // 60 games with six names on each side; only the games among the three kept names stay as they were
+        CHECK(r3.end.size() > 3 && r3.end[2] == "ok" && r3.end[3] == "45", "renameall: 45 games changed [" + (r3.end.size() > 3 ? r3.end[3] : std::string("?")) + "]");
+        CHECK(r5.end.size() > 2 && r5.end[2] == "err", "renameall without names is an error");
+        CHECK(bytes(one) == bytes(all) && bytes(all).find("{White \"Aa, B\"}") != std::string::npos, "renameall writes the same file as single renames and leaves the moves alone");
+        run(cache + "1 open " + pe(crash.string()) + "\n2 putchunk " + groups + "\n3 renameall\n");
+        o = run(cache + "1 open " + pe(crash.string()) + "\n2 recover apply\n3 save " + pe(crash.string()) + "\nquit\n");
+        CHECK(bytes(crash) == bytes(all), "renameall comes back from the journal after a crash");
+    }
+
+    // Repertoire scan: where the games leave a repertoire sent with putchunk
+    {
+        const std::string tp = (dir / "rep.pgn").string();
+        {
+            std::ofstream o(tp, std::ios::binary);
+            auto g = [&](const char* moves, const char* res, const char* extra = "") {
+                o << "[Event \"x\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"" << res << "\"]\n" << extra << "\n" << moves << " " << res << "\n\n";
+            };
+            g("1. e4 e6 2. d4 d5", "1-0"); g("1. e4 e6 2. d4 d5", "0-1"); g("1. e4 e6 2. d4 d5", "1/2-1/2");
+            g("1. e4 c5 2. Nf3 d6", "1-0");
+            g("1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6", "1-0"); g("1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6", "1-0");
+            g("1. d4 d5", "1/2-1/2");
+            g("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", "1-0");
+            g("1. e4 d5", "0-1");
+            g("1. e4 e6", "1-0", "[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[SetUp \"1\"]\n");
+        }
+        std::string te; for (unsigned char c : tp) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') te += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); te += b; } }
+        auto enc = [](const std::string& x) { std::string r; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '-') r += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); r += b; } } return r; };
+        const std::string white_rep =
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\te2e4\n"
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1\tc7c5 e7e5\n"
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2\tg1f3\n"
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2\tb8c6 g8f6\n"
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3\tf1b5\n"
+            "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2\tg1f3\n";
+        const std::string black_rep =
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\te2e4 d2d4\n"
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1\tc7c5\n"
+            "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3 0 1\tg8f6\n";
+        std::stringstream in, out;
+        in << "1 open " << te << "\n2 waittree 5000\n";
+        // the repertoire in two chunks, as the app sends it
+        in << "3 putchunk " << enc(white_rep.substr(0, 100)) << "\n4 putchunk " << enc(white_rep.substr(100)) << "\n5 repscan w 50\n";
+        in << "6 putchunk " << enc(black_rep) << "\n7 repscan b\n8 repscan x\n9 repscan w\n";
+        in << "10 filter q=nobody\n11 putchunk " << enc(white_rep) << "\n12 repscan w\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        auto r5 = reply_of(ot, 5);
+        auto info = [&](const Reply& r) { std::string x; for (size_t i = 3; i < r.end.size(); ++i) { if (i > 3) x += ' '; x += r.end[i]; } return x; };
+        // games entered plies*10 holes line-ends own
+        CHECK(info(r5) == "9 8 25 6 2 1", "repscan w: summary [" + info(r5) + "]");
+        CHECK(r5.rows.size() == 3, "repscan w: three holes [" + std::to_string(r5.rows.size()) + "]");
+        if (r5.rows.size() == 3) {
+            const auto& a = r5.rows[0]; const auto& b = r5.rows[1]; const auto& c = r5.rows[2];
+            CHECK(a.size() >= 10 && a[2] == "1" && a[5] == "e7e6" && a[6] == "3" && a[7] == "3" && a[8] == "3" && a[4] == "e2e4", "repscan: 1...e6 not prepared, 3 games, 1.5 points");
+            CHECK(b.size() >= 10 && b[2] == "2" && b[5] == "f3e5" && b[6] == "2" && b[4] == "e2e4 e7e5 g1f3 g8f6" && b[9] == "f3e5:2", "repscan: 2...Nf6 prepared without an answer, 3.Nxe5 played");
+            CHECK(c.size() >= 10 && c[2] == "1" && c[5] == "d7d5" && c[6] == "1" && c[7] == "0", "repscan: 1...d5 not prepared, lost");
+            CHECK(a.size() >= 10 && a[9] == "d2d4:3", "repscan: after 1...e6 the games went on with 2.d4 [" + (a.size() > 9 ? a[9] : "") + "]");
+            CHECK(c.size() >= 10 && c[9].empty(), "repscan: 1...d5 ended the game, no reply listed");
+            CHECK(a.size() >= 4 && a[3].rfind("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b", 0) == 0, "repscan: the FEN of the hole [" + (a.size() > 3 ? a[3] : "") + "]");
+        }
+        auto r7 = reply_of(ot, 7);
+        CHECK(info(r7) == "9 9 11 0 1 8", "repscan b: summary [" + info(r7) + "]");
+        auto r8 = reply_of(ot, 8);
+        CHECK(r8.end.size() > 2 && r8.end[2] == "err", "repscan: a bad colour is an error");
+        auto r9 = reply_of(ot, 9);
+        CHECK(r9.end.size() > 2 && r9.end[2] == "err", "repscan: no repertoire sent is an error");
+        auto r12 = reply_of(ot, 12);
+        CHECK(info(r12) == "0 0 0 0 0 0" && r12.rows.empty(), "repscan: an empty filtered list [" + info(r12) + "]");
+    }
+
+    // ---- sorting by interest: a win with a sacrifice by the lower rated side comes first, a short draw last
+    {
+        const fs::path f = dir / "interest.pgn";
+        std::ofstream(f) << "[White \"A\"]\n[Black \"B\"]\n[Result \"1/2-1/2\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1/2-1/2\n\n"
+            "[White \"C\"]\n[Black \"D\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. d3 Be7 5. O-O O-O 6. Re1 d6 7. c3 a6 8. a4 h6 1-0\n\n"
+            "[White \"Morphy\"]\n[WhiteElo \"2400\"]\n[Black \"Duke\"]\n[BlackElo \"2650\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 "
+            "9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0\n\n";
+        std::stringstream in, out;
+        in << "1 open " << f.string() << "\n2 rows 0 3\n3 sort Interest -1\n4 rows 0 3\n5 sort Interest 1\n6 rows 0 1\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        auto r2 = reply_of(ot, 2), r4 = reply_of(ot, 4), r6 = reply_of(ot, 6);
+        CHECK(r2.rows.size() == 3 && r2.rows[0].back().empty(), "interest: no score before the list is sorted by it");
+        CHECK(r4.rows.size() == 3 && r4.rows[0][5] == "Morphy" && r4.rows[1][5] == "C" && r4.rows[2][5] == "A", "interest: order");
+        CHECK(r4.rows.size() == 3 && std::stoi(r4.rows[0].back()) >= 50 && r4.rows[2].back() == "0", "interest: scores " + (r4.rows.empty() ? "" : r4.rows[0].back()));
+        CHECK(r6.rows.size() == 1 && r6.rows[0][5] == "A", "interest: the other way round");
+    }
+
+    // ---- a game comes whole out of "game": tabs between the moves, and a line too long for one reply
+    {
+        const fs::path f = dir / "tabs.pgn";
+        std::string longer;
+        for (int i = 0; i < 2000; ++i) longer += "{a comment that makes the line long, " + std::to_string(i) + "} " + (i % 2 ? "Ng8 Ng1 " : "Nf6 Nf3 ");
+        { std::ofstream o(f, std::ios::binary); o << "[White \"A\"]\n[Black \"B\"]\n\n1. e4\te5 2. Nf3\tNc6 *\n\n[White \"C\"]\n[Black \"D\"]\n\n" << longer << "*\n"; }
+        std::stringstream in, out;
+        in << "1 open " << f.string() << "\n2 game 0\n3 game 1\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        auto text = [&](int id) { std::string r; for (const auto& row : reply_of(ot, id).rows) r += (row.size() > 2 ? row[2] : std::string()) + "\n"; return r; };
+        CHECK(text(2).find("1. e4 e5 2. Nf3 Nc6 *") != std::string::npos, "game: a tab in the moves does not cut the game");
+        std::string got = text(3), want = longer + "*";
+        std::replace(got.begin(), got.end(), '\n', ' ');
+        auto squeeze = [](const std::string& x) { std::string r; for (char c : x) if (c != ' ') r += c; return r; };
+        CHECK(squeeze(got).find(squeeze(want)) != std::string::npos, "game: a long line keeps every move");
+        int parts = 0;
+        bool whole = true;
+        for (const auto& row : reply_of(ot, 3).rows) {
+            if (row.size() < 3 || row[2].size() < 1000) continue;
+            ++parts;
+            const size_t at = want.find(row[2]);
+            if (at == std::string::npos || (at + row[2].size() < want.size() && want[at + row[2].size()] != ' ')) whole = false;
+        }
+        CHECK(whole && parts >= 3, "game: the parts end between words");
+    }
+
+    // ---- the opening book viewer
+    {
+        auto enc = [](const std::string& x) { std::string r; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '-') r += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); r += b; } } return r; };
+        const std::string start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        const std::string castle = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+        const std::string file = (dir / "book \xC5\x9F.bin").string(), bad = (dir / "bad.bin").string();
+        { std::ofstream f(bad, std::ios::binary); for (int i = 0; i < 64; ++i) f.put(char(255 - i)); }
+        std::stringstream in, out;
+        in << "1 booknew\n2 bookset " << enc(start) << " e2e4 10\n3 bookset " << enc(start) << " d2d4 5\n4 bookset " << enc(start) << " e2e5 5\n"
+           << "5 bookset " << enc(castle) << " e1g1 7\n6 bookmoves " << enc(castle) << "\n7 booksave " << enc(file) << "\n8 booknew\n"
+           << "9 bookmoves " << enc(start) << "\n10 bookopen " << enc(file) << "\n11 bookset " << enc(start) << " d2d4 99999\n12 bookmoves " << enc(start) << "\n"
+           << "13 bookset " << enc(start) << " e2e4 -1\n14 bookset " << enc(start) << " e2e4 -1\n15 bookmoves " << enc(start) << "\n16 bookopen " << enc(bad) << "\n17 bookmoves x\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        auto ok = [&](int id) { auto r = reply_of(ot, id); return r.end.size() > 2 && r.end[2] == "ok"; };
+        CHECK(ok(2) && ok(3) && !ok(4), "book: an illegal move is refused");
+        auto r6 = reply_of(ot, 6);
+        CHECK(r6.rows.size() == 1 && r6.rows[0].size() > 3 && r6.rows[0][2] == "e1g1" && r6.rows[0][3] == "7", "book: castling is written and read as e1g1");
+        CHECK(ok(7) && reply_of(ot, 9).rows.empty(), "book: saved, and a new book is empty");
+        auto r10 = reply_of(ot, 10);
+        CHECK(r10.end.size() > 4 && r10.end[3] == "3" && r10.end[4] == "2", "book: 3 moves in 2 positions after opening the file again");
+        auto r12 = reply_of(ot, 12);
+        CHECK(r12.rows.size() == 2 && r12.rows[0][2] == "e2e4" && r12.rows[1][3] == "65535", "book: a weight above 65535 is cut to it");
+        CHECK(ok(13) && !ok(14) && reply_of(ot, 15).rows.size() == 1, "book: a move is taken out once");
+        CHECK(!ok(16) && !ok(17), "book: a file that is not a book and a bad FEN are errors");
+    }
+
+    // pzmine: the first games of the list are written to a file, and the mate in one of the second game is found
+    {
+        const fs::path g = dir / "mine.pgn", part = dir / "part.pgn";
+        {
+            std::ofstream o(g, std::ios::binary);
+            o << "[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 *\n\n"
+                 "[Event \"Cup\"]\n[White \"Reti\"]\n[Black \"Tartakower\"]\n[Date \"1910.01.01\"]\n[Result \"1-0\"]\n\n"
+                 "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Qd3 e5 6. dxe5 Qa5+ 7. Bd2 Qxe5 8. O-O-O Nxe4 9. Qd8+ Kxd8 10. Bg5+ Kc7 11. Bd8# 1-0\n\n"
+                 "[White \"C\"]\n[Black \"D\"]\n[Result \"*\"]\n\n1. d4 d5 *\n";
+        }
+        auto pe = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
+        std::stringstream in, out;
+        in << "1 open " << pe(g.string()) << "\n2 export " << pe(part.string()) << " 2\n3 pzmine " << pe(part.string()) << " 20000 2\n4 pzmine " << pe((dir / "none.pgn").string()) << "\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        auto e = reply_of(ot, 2);
+        CHECK(e.end.size() > 3 && e.end[2] == "ok" && e.end[3] == "2", "export: at most two games");
+        auto r = reply_of(ot, 3);
+        CHECK(r.end.size() > 4 && r.end[2] == "ok" && r.end[3] == "2", "pzmine: two games read");
+        bool reti = false;
+        for (auto& f : r.rows) if (f.size() == 12 && f[1] == "puzzle" && f[7] == "Reti" && f[4].find("d3d8") != std::string::npos && f[11] == "9" && f[6].find("mate") != std::string::npos) reti = true;
+        CHECK(reti, "pzmine: 9.Qd8+ with mate is found, with the players and the move number");
+        CHECK(ot.find("0\tprogress\tmine\t2\t2") != std::string::npos, "pzmine: progress after the second game");
+        CHECK(reply_of(ot, 4).end.size() > 2 && reply_of(ot, 4).end[2] == "err", "pzmine: a missing file is an error");
+    }
+
+    // The puzzle set over the protocol: pzinfo lists the openings with their family, pzpick takes "op:" and sends
+    // the opening and the Lichess game with every puzzle.
+    {
+        const fs::path csv = dir / "pz.csv", set = dir / "pz.rspz";
+        {
+            std::ofstream o(csv, std::ios::binary);
+            o << "PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags,DailyDate\n"
+                 "pz001,r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3,g8f6 h5f7,700,75,95,5000,mate opening,https://lichess.org/game/787zsVup/black#6,Italian_Game Italian_Game_Classical_Variation,\n"
+                 "pz002,r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3,g8f6 h5f7,710,75,95,5000,mate opening,https://lichess.org/game/F8M8OS71#6,Italian_Game,\n"
+                 "pz003,6k1/p4ppp/8/8/8/8/5PPP/3R2K1 b - - 0 30,a7a6 d1d8,720,75,95,5000,mate endgame,https://lichess.org/game/EwHRkfas#60,,\n";
+        }
+        auto pe = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
+        std::stringstream in, out;
+        in << "1 pzimport " << pe(csv.string()) << " " << pe(set.string()) << " 1000\n2 pzopen " << pe(set.string()) << "\n3 pzinfo\n"
+              "4 pzpick 10 0 4000 - 1 0\n5 pzpick 10 0 4000 - 1 0 op%3AItalian_Game\n6 pzpick 10 0 4000 - 1 0 op%3AItalian_Game_Classical_Variation\n"
+              "7 pzpick 10 0 4000 - 1 0 op%3ANo_Such_Opening\n8 pzpick 10 0 4000 endgame 1 0 op%3AItalian_Game\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        CHECK(reply_of(ot, 1).end.size() > 3 && reply_of(ot, 1).end[3] == "3", "puzzles: three imported");
+        std::string ops;
+        for (auto& f : reply_of(ot, 3).rows) if (f.size() == 5 && f[1] == "opening") ops += f[2] + "=" + f[3] + "<" + f[4] + ";";
+        CHECK(ops == "Italian_Game=2<;Italian_Game_Classical_Variation=1<Italian_Game;", "pzinfo: openings with count and family: " + ops);
+        auto ids = [&](int id) { std::string v; for (auto& f : reply_of(ot, id).rows) if (f.size() == 11 && f[1] == "item") v += f[2] + ":" + f[9] + ":" + f[10] + ";"; return v; };
+        const std::string all = ids(4);
+        CHECK(all.find("pz001:Italian_Game_Classical_Variation:787zsVup;") != std::string::npos && all.find("pz002:Italian_Game:F8M8OS71;") != std::string::npos &&
+              all.find("pz003::EwHRkfas;") != std::string::npos, "pzpick: opening and game in every row: " + all);
+        CHECK(ids(5).find("pz001") != std::string::npos && ids(5).find("pz002") != std::string::npos && ids(5).find("pz003") == std::string::npos, "pzpick op: a family with its variation: " + ids(5));
+        CHECK(ids(6) == "pz001:Italian_Game_Classical_Variation:787zsVup;", "pzpick op: one variation: " + ids(6));
+        CHECK(ids(7).empty() && reply_of(ot, 7).end.size() > 2 && reply_of(ot, 7).end[2] == "ok", "pzpick op: an unknown opening gives no puzzle and no error");
+        CHECK(ids(8).empty(), "pzpick op: theme and opening must both match");
+    }
+
+    // Safe saving (safefile.hpp): backups, restoring one, the note of an unfinished append, and the journal of
+    // changes that were not saved
+    {
+        const fs::path sdir = dir / "safe dir";
+        fs::remove_all(sdir);
+        fs::create_directories(sdir);
+        auto pe = [](const std::string& s) { std::string e; for (unsigned char c : s) { if (std::isalnum(c) || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
+        auto four_games = [&](const fs::path& p) {
+            std::ofstream o(p, std::ios::binary);
+            for (int i = 1; i <= 4; ++i) o << "[Event \"E" << i << "\"]\n[White \"W" << i << "\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n\n";
+        };
+        auto games_in = [&](const fs::path& p) {
+            std::stringstream in, out;
+            in << "1 filecount " << pe(p.string()) << "\nquit\n";
+            rs::db::run(in, out);
+            auto e = reply_of(out.str(), 1).end;
+            return e.size() > 3 ? e[3] : std::string("?");
+        };
+        auto session = [&](const std::string& commands, bool quit = true) {
+            std::stringstream in, out;
+            in << "90 cachedir " << pe((sdir / "cache").string()) << "\n" << commands << (quit ? "quit\n" : "");
+            rs::db::run(in, out);
+            return out.str();
+        };
+        auto list_dir_empty = [&](const fs::path& d, const std::string& prefix) {
+            std::error_code e2;
+            for (auto& f : fs::directory_iterator(d, e2)) if (f.path().filename().string().rfind(prefix, 0) == 0) return false;
+            return true;
+        };
+        auto info = [&](const std::string& o, int id, size_t k = 3) { auto e = reply_of(o, id).end; return e.size() > k ? e[k] : std::string("?"); };
+        const fs::path db = sdir / "my games.pgn", bdir = sdir / "rsBase backups";
+        const std::string dbe = pe(db.string());
+        four_games(db);
+
+        // a save with a backup: the file before the save is kept under a dated name
+        std::string o = session("1 open " + dbe + "\n2 delete 0\n3 save " + dbe + " backup 2\n4 backups\n5 filter\n");
+        CHECK(info(o, 3, 2) == "ok" && info(o, 3) == "3", "save with a backup: 3 games written [" + info(o, 3) + "]");
+        const std::string first_backup = info(o, 3, 4);
+        CHECK(first_backup.rfind("my games 2", 0) == 0 && first_backup.size() == std::string("my games 2026-12-17 03.45.12.pgn").size(), "the backup has a dated name [" + first_backup + "]");
+        CHECK(games_in(db) == "3" && games_in(bdir / first_backup) == "4", "the database has 3 games, the backup the 4 from before");
+        CHECK(reply_of(o, 4).rows.size() == 1 && info(o, 4) == "1", "backups: one row");
+        CHECK(info(o, 5) == "3", "the saved file was reopened");
+        CHECK(!fs::exists(fs::path(db.string() + ".rsdb-tmp")), "no temporary file is left");
+        CHECK(o.find("0\tchanges\t1\n") != std::string::npos && o.rfind("0\tchanges\t0\n") > o.find("0\tchanges\t1\n"), "changes: 1 after the delete, 0 after the save");
+
+        // only the newest n backups stay; two within one second get a counter
+        o = session("1 open " + dbe + "\n2 delete 0\n3 save " + dbe + " backup 2\n4 delete 0\n5 save " + dbe + " backup 2\n6 backups\n");
+        auto rows = reply_of(o, 6).rows;
+        CHECK(rows.size() == 2, "two backups are kept [" + std::to_string(rows.size()) + "]");
+        CHECK(rows.size() == 2 && games_in(bdir / rows[0][4]) == "2" && games_in(bdir / rows[1][4]) == "3", "newest first: the files with 2 and 3 games");
+        CHECK(!fs::exists(bdir / first_backup), "the oldest backup was deleted");
+        CHECK(games_in(db) == "1", "the database has one game left");
+
+        // a save without "backup" keeps none; restore puts a backup back and keeps the present file as one
+        const std::string older = rows.size() == 2 ? rows[1][2] : "";
+        o = session("1 open " + dbe + "\n2 save " + dbe + "\n3 backups\n4 delete 0\n5 restore " + pe(older) + "\n6 filter\n7 backups\n8 restore nothing\n");
+        CHECK(info(o, 2, 4).empty() && reply_of(o, 3).rows.size() == 2, "a plain save makes no backup");
+        CHECK(info(o, 5, 2) == "ok" && info(o, 5) == "3" && info(o, 6) == "3" && games_in(db) == "3", "restore: the 3 games are back [" + info(o, 5) + "]");
+        CHECK(reply_of(o, 7).rows.size() == 3, "the file from before the restore is a backup as well");
+        CHECK(info(o, 8, 2) == "err", "restore: an unknown backup is refused");
+        CHECK(o.rfind("0\tchanges\t0\n") > o.rfind("0\tchanges\t1\n"), "restore drops the unsaved delete");
+
+        // the backup cannot be made (a file stands where the folder should be): nothing is changed
+        const fs::path lone = sdir / "lone" / "x.pgn";
+        fs::create_directories(lone.parent_path());
+        four_games(lone);
+        { std::ofstream block(lone.parent_path() / "rsBase backups"); block << "x"; }
+        o = session("1 open " + pe(lone.string()) + "\n2 delete 0\n3 save " + pe(lone.string()) + " backup 3\n");
+        CHECK(info(o, 3, 2) == "err" && games_in(lone) == "4" && !fs::exists(fs::path(lone.string() + ".rsdb-tmp")), "no backup, no save: the file still has 4 games");
+
+        // what an interrupted save or append left behind is cleared by the next open
+        const fs::path ap = sdir / "append.pgn";
+        four_games(ap);
+        const auto whole = fs::file_size(ap);
+        { std::ofstream note(ap.string() + ".rsdb-append"); note << "rsbase-append " << whole << "\n"; }
+        { std::ofstream tail(ap, std::ios::binary | std::ios::app); tail << "[Event \"half\"]\n[White \"cut"; }
+        { std::ofstream tmp(ap.string() + ".rsdb-tmp"); tmp << "half a save"; }
+        o = session("1 open " + pe(ap.string()) + "\n");
+        CHECK(info(o, 1) == "4" && fs::file_size(ap) == whole, "open: the half game of an unfinished append is cut off");
+        CHECK(!fs::exists(fs::path(ap.string() + ".rsdb-append")) && !fs::exists(fs::path(ap.string() + ".rsdb-tmp")), "open: the note and the temporary file are gone");
+        o = session("1 open " + dbe + "\n2 append " + pe(ap.string()) + " 0,1\n");
+        CHECK(info(o, 2) == "2" && games_in(ap) == "6" && !fs::exists(fs::path(ap.string() + ".rsdb-append")), "append: 2 games added, no note left");
+
+        // the journal: the input ends without "quit", as when the app crashes
+        const fs::path jp = sdir / "journal.pgn";
+        four_games(jp);
+        const std::string je = pe(jp.string());
+        const std::string newgame = "%5BEvent%20%22New%22%5D%0A%5BWhite%20%22N%22%5D%0A%5BBlack%20%22M%22%5D%0A%5BResult%20%22*%22%5D%0A%0A1.%20d4%20*";
+        o = session("1 open " + je + "\n2 delete 1,2\n3 undelete 2\n4 medals 0 best\n5 putchunk " + newgame + "\n6 putend -1\n7 rename Wx W4\n", false);
+        // changes are counted in games (2 deleted, 1 back, a medal, a new game, a name), the journal in commands
+        CHECK(info(o, 1, 4) == "0" && o.find("0\tchanges\t6\n") != std::string::npos, "six changed games counted, none pending at first");
+        // a line cut short by the crash is not carried out
+        { std::ofstream j; for (auto& f : fs::directory_iterator(sdir / "cache")) if (f.path().filename().string().rfind("rsjournal-", 0) == 0) j.open(f.path(), std::ios::app); j << "delete 0"; }
+        o = session("1 open " + je + "\n2 filter\n3 recover apply\n4 filter\n5 filter medal=best\n6 filter white=Wx\n7 game 4\n8 recover apply\n", false);
+        CHECK(info(o, 1) == "4" && info(o, 1, 4) == "5", "open reports the 5 commands of the crashed session [" + info(o, 1, 4) + "]");
+        CHECK(info(o, 2) == "4" && info(o, 3) == "5" && info(o, 4) == "4", "recover apply: one game deleted, one added [" + info(o, 4) + "]");
+        CHECK(info(o, 5) == "1" && info(o, 6) == "1", "recover apply: the medal and the corrected name are back");
+        bool has_new = false;
+        for (auto& r : reply_of(o, 7).rows) if (r.size() > 2 && r[2].find("1. d4 *") != std::string::npos) has_new = true;
+        CHECK(has_new, "recover apply: the added game has its moves");
+        CHECK(info(o, 8) == "0" && o.find("0\tchanges\t6\n") != std::string::npos, "a second recover does nothing; the 6 changes are unsaved again");
+        // that session ended without quit too: the journal is still whole, and one more change is added to it
+        o = session("1 open " + je + "\n2 recover apply\n3 delete 0\n", false);
+        CHECK(info(o, 1, 4) == "5" && info(o, 2) == "5", "after a second crash the same 5 changes are there");
+        o = session("1 open " + je + "\n2 recover apply\n3 filter\n4 save " + je + " backup 1\n");
+        CHECK(info(o, 1, 4) == "6" && info(o, 3) == "3" && info(o, 4) == "3", "6 changes after the third crash; saved with 3 games [" + info(o, 1, 4) + "]");
+        o = session("1 open " + je + "\n2 delete 0\n");
+        CHECK(info(o, 1, 4) == "0", "nothing is pending after a save");
+        o = session("1 open " + je + "\n");
+        CHECK(info(o, 1, 4) == "0", "quit means the changes were given up: no journal");
+        // a journal does not fit a file that was changed by another program
+        o = session("1 open " + je + "\n2 delete 0\n", false);
+        { std::ofstream touch(jp, std::ios::binary | std::ios::app); touch << "\n"; }
+        o = session("1 open " + je + "\n");
+        CHECK(info(o, 1, 4) == "0", "a changed file: the old journal is not offered");
+        // "recover drop", and a new change in place of an answer, both discard the pending changes
+        session("1 open " + je + "\n2 delete 0\n", false);
+        o = session("1 open " + je + "\n2 recover drop\n", false);
+        CHECK(info(o, 1, 4) == "1" && info(o, 2, 2) == "ok", "recover drop");
+        o = session("1 open " + je + "\n2 delete 1\n", false);
+        CHECK(info(o, 1, 4) == "0", "dropped changes do not come back");
+        o = session("1 open " + je + "\n2 delete 2\n3 filter\n", false);
+        CHECK(info(o, 1, 4) == "1" && info(o, 3) == "2", "pending change ignored: only the new delete counts");
+        o = session("1 open " + je + "\n2 recover apply\n3 filter\n");
+        CHECK(info(o, 2) == "1" && info(o, 2, 4) == "2" && info(o, 3) == "2", "the journal holds the new session's change alone");
+
+        // a file that another program wrote to while it was open is not saved over: the offsets no longer fit
+        const fs::path ext = sdir / "outside.pgn";
+        four_games(ext);
+        {
+            // the input hands over its second part only after the file was written to, as another program would
+            struct TwoParts : std::streambuf {
+                std::string a, b; std::function<void()> between; int part = 0;
+                int_type underflow() override {
+                    if (part == 0) { part = 1; setg(a.data(), a.data(), a.data() + a.size()); return traits_type::to_int_type(a[0]); }
+                    if (part == 1) { part = 2; between(); setg(b.data(), b.data(), b.data() + b.size()); return traits_type::to_int_type(b[0]); }
+                    return traits_type::eof();
+                }
+            } buf;
+            buf.a = "1 open " + pe(ext.string()) + "\n2 delete 0\n";
+            buf.b = "3 save " + pe(ext.string()) + " backup 2\nquit\n";
+            buf.between = [&] { std::ofstream other(ext, std::ios::binary | std::ios::app); other << "[Event \"late\"]\n\n1. c4 *\n"; };
+            std::istream in(&buf);
+            std::stringstream out;
+            rs::db::run(in, out);
+            CHECK(info(out.str(), 3, 2) == "err" && games_in(ext) == "5" && list_dir_empty(sdir / "rsBase backups", "outside"), "save refuses a file changed from outside; it keeps its 5 games");
+        }
+        // save answers whether the games kept their numbers
+        o = session("1 open " + pe(ext.string()) + "\n2 medals 0 best\n3 save " + pe(ext.string()) + "\n4 delete 1\n5 save " + pe(ext.string()) + "\n");
+        CHECK(info(o, 3, 5) == "1" && info(o, 5, 5) == "0", "save: numbers unchanged after a medal, changed after a delete");
+
+        // A save copies unchanged stretches of the file and keeps the game list instead of reading the new file. The
+        // file must be the one that writing every game on its own gives, and the list the one a fresh open finds.
+        // Games with every kind of gap between them, and replaced games that hold two games, none, or no moves.
+        const fs::path mix = sdir / "mix.pgn", mix2 = sdir / "mix2.pgn";
+        uint32_t seed = 88;
+        auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
+        auto plain_game = [&](int i) {
+            static const char* lines[] = {"1. e4 e5 2. Nf3 Nc6 1-0", "1. d4 { a note\n\nover lines } d5 2. c4 1/2-1/2", "1. c4 (1. Nf3 d5) e5 {[%mdl 8]} *",
+                                          "1. e4 ; rest { of line\nc5 2. Nf3 0-1", "1. e4 { never closed", "1. Nf3 d5 *"};
+            return "[Event \"E" + std::to_string(i % 5) + "\"]\n[White \"W" + std::to_string(i % 7) + "\"]\n[Black \"B" + std::to_string(i) +
+                   "\"]\n[Date \"20" + std::to_string(10 + i % 15) + ".01.02\"]\n[WhiteElo \"" + std::to_string(2000 + i) + "\"]\n\n" + lines[rnd(6)];
+        };
+        int wrong_file = 0, wrong_list = 0, bad = 0;
+        std::string shown;
+        for (int round = 0; round < 150; ++round) {
+            const int n = 1 + int(rnd(round % 10 == 0 ? 400 : 12));
+            {
+                std::ofstream f(mix, std::ios::binary);
+                static const char* gaps[] = {"\n\n", "\n\n", "\n\n", "\n\n\n", "\n", " \n\n", "\r\n\r\n", "\n \t\n"};
+                if (round % 7 == 1) f << "\xEF\xBB\xBF";
+                if (round % 11 == 2) f << "1. e4 c5 *\n\n";              // a first game without tags
+                for (int i = 0; i < n; ++i) {
+                    f << plain_game(i);
+                    if (rnd(60) == 0) f << " {" << std::string(9000, 'x') << "}";
+                    f << gaps[round % 3 ? 0 : rnd(8)];
+                }
+                if (round % 13 == 3) f << "[Event \"no moves\"]\n\n";   // and a last one without moves
+            }
+            std::string ops;
+            for (int k = int(rnd(5)); k > 0; --k) {
+                const int at = int(rnd(uint32_t(n)));
+                const uint32_t what = rnd(8);
+                if (what < 3) ops += "20 delete " + std::to_string(at) + "\n";
+                else if (what == 3) ops += "21 medals " + std::to_string(at) + " best\n";
+                else if (what == 4) ops += "22 rename Z" + std::to_string(at) + " W" + std::to_string(at % 7) + "\n";
+                else {
+                    static const char* odd[] = {"", "1. e4 *", "[Event \"only tags\"]", "\t", "[Event \"a\"]\n\n1. e4 *\n\n[Event \"b\"]\n\n1. d4 *"};
+                    const std::string text = what == 7 ? odd[rnd(5)] : plain_game(1000 + at);
+                    ops += (text.empty() ? std::string() : "23 putchunk " + pe(text) + "\n") + "24 putend " + (rnd(2) ? std::to_string(at) : std::string("-1")) + "\n";
+                }
+            }
+            const bool over = rnd(2);
+            const fs::path to = over ? mix : mix2;
+            const std::string ask = "31 filter\n32 rows 0 2000\n33 dump\n34 players n 50\n35 filter medal=any\n36 filter q=W3\n37 rows 0 2000\n";
+            o = session("1 open " + pe(mix.string()) + "\n" + ops + "30 dump\n2 save " + pe(to.string()) + "\n" + ask);
+            std::string want;
+            bool first = true;
+            for (auto& r : reply_of(o, 30).rows) {
+                std::string t;
+                for (size_t i = 0; i < r[2].size(); ++i) {
+                    if (r[2][i] == '%') { t += char(std::stoi(r[2].substr(i + 1, 2), nullptr, 16)); i += 2; } else t += r[2][i];
+                }
+                while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
+                if (!first) want += "\n\n";
+                want += t;
+                first = false;
+            }
+            want += '\n';
+            std::ifstream f(to, std::ios::binary);
+            const std::string got((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            if (info(o, 2, 2) != "ok") ++bad;
+            if (got != want) ++wrong_file;
+            const std::string fresh = session("1 open " + pe(to.string()) + "\n" + ask);
+            for (int q = 31; q <= 37; ++q) {
+                const Reply x = reply_of(o, q), y = reply_of(fresh, q);
+                if (x.rows != y.rows || x.end != y.end) { ++wrong_list; shown += " " + std::to_string(round) + ":" + std::to_string(q); break; }
+            }
+        }
+        CHECK(bad == 0 && wrong_file == 0, "save: 150 files are what writing game by game gives [" + std::to_string(bad) + ", " + std::to_string(wrong_file) + "]");
+        CHECK(wrong_list == 0, "save: the game list is the one a fresh open finds [" + shown + "]");
+    }
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    std::cout << "rsdb tests: " << g_passed << " passed, " << g_failed << " failed\n";
+    return g_failed ? 1 : 0;
+}

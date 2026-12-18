@@ -1,0 +1,863 @@
+//! Jobs of the Tools menu that run the engine over the games of the list:
+//! - Analyze games: writes evaluations ([%eval]), ?! ? ?? with the engine's line and, if wanted, rsengine's comments
+//!   into the open database. The file is written when the user leaves the database.
+//! - Engine conformity of a player: how often the player's moves were among the engine's first choices, compared with
+//!   the opponents in the same games. The games do not change.
+//! The rules for counting and annotating are in src/batch.rs. One job runs at a time, and a dialog shows its
+//! progress.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use egui::{Key, Pos2, Rect, Vec2};
+
+use super::form::{self, cell, lcell, Cell};
+use super::RsApp;
+use crate::batch::{self, Choices, ConfRow, Found, Tally};
+use crate::chess::game::{Game, NodeId};
+use crate::chess::pgn;
+use crate::chess::position::Color as Side;
+use crate::commentary::{self as cmt, Ev};
+use crate::engine::{self, Engine, Go, Info, Job};
+use crate::engines as el;
+use crate::gfx;
+use crate::i18n::{t, tn, tv};
+use crate::widgets::Kit;
+
+const BATCH_COUNTS: [usize; 7] = [10, 25, 50, 100, 250, 500, 1000];
+const CONF_COUNTS: [usize; 7] = [25, 50, 100, 250, 500, 1000, 2000];
+const TIMES: [(u64, &str); 4] = [(200, "0.2 s"), (500, "0.5 s"), (1000, "1 s"), (2000, "2 s")];
+
+#[derive(Default)]
+pub struct Jobs {
+    pub online: Option<super::online::OnlineDlg>,
+    pub batch_ask: Option<BatchAsk>,
+    /// A finished broadcast round on its way to "Analyze games": 1 = its games are being opened, 2 = they are open
+    /// and the list is still to come. Then the dialog opens.
+    pub round_ask: u8,
+    pub conf_ask: Option<ConfAsk>,
+    pub run: Option<JobRun>,
+    pub conf_report: Option<ConfReport>,
+    pub report_scroll: f32,
+}
+
+impl Jobs {
+    /// is a dialog of these jobs open? The keys of the board are then off.
+    pub fn any(&self) -> bool { self.online.is_some() || self.batch_ask.is_some() || self.conf_ask.is_some() || self.run.is_some() || self.conf_report.is_some() }
+}
+
+#[derive(Clone, Debug)]
+pub struct BatchAsk { count: usize, ms: u64, marks: bool, skip: bool, words: bool, engine: String, steps: Vec<usize>, open: Option<&'static str> }
+
+#[derive(Clone, Debug)]
+pub struct ConfAsk { name: String, count: usize, ms: u64, quick: Vec<String>, steps: Vec<usize>, open: Option<&'static str>, focus: bool }
+
+#[derive(Clone, Debug)]
+pub struct ConfReport { name: String, rows: Vec<ConfRow>, total: Tally, opp: Tally, eng_name: String, ms: u64, not_in: u32, failed: u32, partial: bool }
+
+enum Kind {
+    Batch { marks: bool, skip: bool, words: bool, done: u32, skipped: u32, failed: u32, marked: u32, commented: u32, no_words: bool },
+    Conf { name: String, total: Tally, opp: Tally, rows: Vec<ConfRow>, not_in: u32, failed: u32 },
+    /// Find mistakes for training / Error report: only positions around the player's moves
+    Mistakes { report: bool, names: Vec<String>, sides: Vec<Side>, puzzles: bool, rep: crate::trainlogic::ErrorReport, added: usize, analysed: u32, failed: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Phase { Rows, Start, Fetch, Search, Words, Put }
+
+pub struct JobRun {
+    kind: Kind,
+    ms: u64,
+    gids: Vec<Option<u32>>,
+    pages: usize,
+    gi: usize,
+    phase: Phase,
+    game: Option<Game>,
+    nodes: Vec<NodeId>,
+    /// the positions (indices into nodes) that are still to be searched, in this order; `k` counts through it
+    order: Vec<usize>,
+    /// Find mistakes / Error report: this is the first, quick pass over the game. The second one searches again only
+    /// the positions around moves that looked bad.
+    quick: bool,
+    k: usize,
+    wi: usize,
+    waiting: bool,
+    found: HashMap<NodeId, Found>,
+    choices: HashMap<NodeId, Choices>,
+    side: Side,
+    tag: u64,
+    own: Option<Engine>,
+    eng_name: String,
+    t0: Instant,
+    ident: (String, String),
+    was_on: bool,
+    status: String,
+    detail: String,
+    progress: f32,
+}
+
+/// The message at the end of "Analyze games"
+fn batch_summary(done: u32, min: i64, marked: u32, commented: u32, skipped: u32, failed: u32, no_words: bool) -> String {
+    let mut parts = vec![if min > 0 { tn("{n} game analysed in {min} min", "{n} games analysed in {min} min", done as i64, &[("min", &min.to_string())]) } else { tn("{n} game analysed", "{n} games analysed", done as i64, &[]) }];
+    if marked > 0 { parts.push(tn("{n} mistake marked", "{n} mistakes marked", marked as i64, &[])); }
+    if commented > 0 { parts.push(tn("{n} comment", "{n} comments", commented as i64, &[])); }
+    if skipped > 0 { parts.push(tn("{n} game skipped", "{n} games skipped", skipped as i64, &[])); }
+    if failed > 0 { parts.push(tv("{failed} could not be read", &[("failed", &failed.to_string())])); }
+    let mut s = format!("{}.", parts.join(", "));
+    if no_words { s += &t(" This engine writes no commentary."); }
+    s
+}
+
+/// Find mistakes skips the positions before this ply, which is the first four moves of each side.
+const MISTAKES_FROM_PLY: usize = 8;
+/// A move that lost this much win chance in the quick pass is searched again with the full time.
+const REFINE_LOSS: f64 = 0.03;
+
+/// The time per position in the quick pass: a quarter of the chosen time, but at least 40 ms
+fn quick_ms(ms: u64) -> u64 { (ms / 4).max(40).min(ms) }
+
+/// The positions for the second pass: those before and after every move by the player that lost some win chance,
+/// again from the end of the game. All others keep their quick evaluation, which is enough to say that the move was
+/// fine.
+fn refine_order(g: &Game, nodes: &[NodeId], found: &HashMap<NodeId, Found>, kind: &Kind) -> Vec<usize> {
+    let Kind::Mistakes { sides, .. } = kind else { return vec![] };
+    let mut want = vec![false; nodes.len()];
+    for i in 1..nodes.len() {
+        let mover = g.node(nodes[i - 1]).pos.turn;
+        if !sides.contains(&mover) { continue; }
+        let (Some(a), Some(b)) = (found.get(&nodes[i - 1]), found.get(&nodes[i])) else { continue };
+        let (wb, wa) = (a.ev.win(), b.ev.win());
+        let loss = if mover == Side::W { wb - wa } else { wa - wb };
+        if loss >= REFINE_LOSS { want[i - 1] = true; want[i] = true; }
+    }
+    // a position with a fixed result (mate on the board, or the last one of the game) needs no second search
+    (0..nodes.len()).rev().filter(|&i| want[i] && batch::outcome_ev(g, nodes[i]).is_none()).collect()
+}
+
+fn steps_for(counts: &[usize], n: usize) -> Vec<usize> {
+    let mut s: Vec<usize> = counts.iter().copied().filter(|&c| c < n).collect();
+    s.push(n.min(*counts.last().unwrap()));
+    s
+}
+fn count_opts(steps: &[usize], n: usize) -> Vec<(String, String)> {
+    steps.iter().map(|&c| (c.to_string(), if c == n { tv("All {count} of the list", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]) } else { tv("First {n} games of the list", &[("n", &c.to_string())]) })).collect()
+}
+fn time_opts() -> Vec<(String, String)> { TIMES.iter().map(|(v, l)| (v.to_string(), tv("{t} per position", &[("t", l)]))).collect() }
+fn label_of(opts: &[(String, String)], v: &str) -> String { opts.iter().find(|o| o.0 == v).map(|o| o.1.clone()).unwrap_or_default() }
+fn duration(min: u64) -> String { if min < 60 { tn("{n} minute", "{n} minutes", min as i64, &[]) } else { tv("{n} hours", &[("n", &format!("{:.1}", min as f64 / 60.0))]) } }
+fn short_name(n: &str) -> String { match n.rfind(" (") { Some(i) if n.ends_with(')') => n[..i].trim_end().to_string(), _ => n.trim().to_string() } }
+
+impl RsApp {
+    fn db_ident(&self) -> (String, String) { (self.db_path(), self.db.title_text().to_string()) }
+
+    // ------------------------------------------------------------------ dialogs that start a job
+
+    pub(super) fn open_batch_ask(&mut self) {
+        if self.db.view == 0 { self.show_toast(&t("Open a database first"), false); return; }
+        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        let saved: serde_json::Value = serde_json::from_str(self.store.get("rs.batch.v1").unwrap_or("{}")).unwrap_or_default();
+        let n = self.db.view;
+        let steps = steps_for(&BATCH_COUNTS, n);
+        let sc = saved["count"].as_u64().map(|x| x as usize);
+        let count = match sc { Some(c) if steps.contains(&c) => c, _ => steps.iter().copied().find(|&c| c >= 25).unwrap_or(*steps.last().unwrap()) };
+        let ms = saved["ms"].as_u64().filter(|m| TIMES.iter().any(|x| x.0 == *m)).unwrap_or(500);
+        let engine = self.engine_jobs().get("batch").cloned().unwrap_or_else(|| el::BUILTIN.to_string());
+        self.jobs.batch_ask = Some(BatchAsk { count, ms, marks: saved["marks"].as_bool().unwrap_or(true), skip: saved["skip"].as_bool().unwrap_or(true),
+            words: saved["words"].as_bool().unwrap_or(false), engine, steps, open: None });
+    }
+
+    pub(super) fn open_conf_ask(&mut self) {
+        if self.db.view == 0 { self.show_toast(&t("Open a database first"), false); return; }
+        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        let saved: serde_json::Value = serde_json::from_str(self.store.get("rs.conformity.v1").unwrap_or("{}")).unwrap_or_default();
+        let n = self.db.view;
+        let steps = steps_for(&CONF_COUNTS, n);
+        let sc = saved["count"].as_u64().map(|x| x as usize);
+        let count = match sc { Some(c) if steps.contains(&c) => c, _ => steps.iter().copied().find(|&c| c >= 50).unwrap_or(*steps.last().unwrap()) };
+        let ms = saved["ms"].as_u64().filter(|m| TIMES.iter().any(|x| x.0 == *m)).unwrap_or(500);
+        let sel = self.db.selected.and_then(|i| self.db.rows.get(&i));
+        let quick: Vec<String> = sel.map(|r| vec![r.white().to_string(), r.black().to_string()]).unwrap_or_default().into_iter().filter(|x| !x.is_empty() && x != "?").collect();
+        let mask_name = self.db.mask.as_ref().map(|m| if !m.white.is_empty() { m.white.clone() } else { m.black.clone() }).unwrap_or_default();
+        let name = if !mask_name.is_empty() { mask_name } else { saved["name"].as_str().unwrap_or("").to_string() };
+        self.jobs.conf_ask = Some(ConfAsk { name, count, ms, quick, steps, open: None, focus: true });
+    }
+
+    /// The dialog "Analyze games": which games, engine time, engine, three options, and the estimated duration
+    pub(super) fn batch_ask_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
+        let Some(mut a) = self.jobs.batch_ask.take() else { return };
+        let pal = self.pal;
+        let p0 = ui.painter().clone();
+        let w = 460.0f32.min(full.width() - 40.0);
+        let iw = w - 42.0;
+        let col = ((iw - 16.0) / 2.0).floor();
+        let list = self.engine_list();
+        let n = a.count.min(self.db.view) as u64;
+        let min = (n * 80 * a.ms).div_ceil(60000);
+        let est = format!("{} {} {}", t("Uses the current filter and sort."),
+            tn("Roughly {time} for {n} game of 40 moves.", "Roughly {time} for {n} games of 40 moves.", n as i64, &[("time", &duration(min))]),
+            t("Your own comments and symbols are kept."));
+        // a list in memory has no file that could change
+        let est = if self.db_can_save() { format!("{est} {}", t("The changes are written to the file when you leave the database.")) } else { est };
+        let checks = [t("Mark mistakes (?! ? ??) and add the engine’s line"), t("Skip games that were already analysed"), t("Write rsengine’s commentary for every move (slower)")];
+        let grid_rows = if list.is_empty() { 1.0 } else { 2.0 };
+        let checks_h: f32 = checks.iter().map(|c| form::check_height(&p0, &pal, c, iw)).sum::<f32>();
+        let body_h = grid_rows * form::FIELD_H + (grid_rows - 1.0) * 14.0 + 12.0 + checks_h + 3.0 * 8.0 + form::small_para_height(&p0, &pal, iw, &est);
+        let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "batch-ask", &t("Analyze games"), w, body_h, &[t("Cancel"), t("Start")]);
+        if close && a.open.is_some() { close = false; a.open = None; }
+        let p = ui.painter().clone().with_layer_id(layer);
+        let counts = count_opts(&a.steps, self.db.view);
+        let engines: Vec<(String, String)> = el::choices(&list, false);
+        let mut svg = std::mem::take(&mut self.svg);
+        let mut anchors: HashMap<&'static str, Rect> = HashMap::new();
+        {
+            let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
+            if a.open.is_some() { cui.disable(); }
+            let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
+            let (x, mut y) = (body.left(), body.top());
+            let (c1, r1) = form::select_field(&mut kit, &p, x, y, col, "batch-count", &t("Games"), &label_of(&counts, &a.count.to_string()), a.open == Some("count"));
+            let (c2, r2) = form::select_field(&mut kit, &p, x + col + 16.0, y, col, "batch-time", &t("Engine time"), &label_of(&time_opts(), &a.ms.to_string()), a.open == Some("time"));
+            anchors.insert("count", r1); anchors.insert("time", r2);
+            if c1 { a.open = Some("count"); }
+            if c2 { a.open = Some("time"); }
+            y += form::FIELD_H;
+            if !list.is_empty() {
+                y += 14.0;
+                let (c3, r3) = form::select_field(&mut kit, &p, x, y, col, "batch-engine", &t("Engine"), &label_of(&engines, &a.engine), a.open == Some("engine"));
+                anchors.insert("engine", r3);
+                if c3 { a.open = Some("engine"); }
+                y += form::FIELD_H;
+            }
+            y += 12.0;
+            let vals = [a.marks, a.skip, a.words];
+            let mut flip = [false; 3];
+            for (i, c) in checks.iter().enumerate() {
+                let (cl, h) = form::check(&mut kit, &p, x, y, iw, &format!("batch-c{i}"), c, vals[i]);
+                flip[i] = cl;
+                y += h + 8.0;
+            }
+            if flip[0] { a.marks = !a.marks; }
+            if flip[1] { a.skip = !a.skip; }
+            if flip[2] { a.words = !a.words; }
+            form::small_para(&p, &pal, x, y, iw, &est, None);
+        }
+        self.svg = svg;
+        if let Some(which) = a.open {
+            let (opts, cur) = match which { "count" => (counts.clone(), a.count.to_string()), "time" => (time_opts(), a.ms.to_string()), _ => (engines.clone(), a.engine.clone()) };
+            let mut shut = false;
+            if let Some(v) = form::select_popup(ui, full, &pal, anchors[which], &opts, &cur, "batch-pop", &mut shut) {
+                match which { "count" => a.count = v.parse().unwrap_or(a.count), "time" => a.ms = v.parse().unwrap_or(a.ms), _ => a.engine = v }
+            }
+            if shut { a.open = None; }
+        }
+        let enter = a.open.is_none() && ui.ctx().input(|i| i.key_pressed(Key::Enter));
+        if clicked == Some(1) || enter {
+            let v = serde_json::json!({ "count": a.count, "ms": a.ms, "marks": a.marks, "skip": a.skip, "words": a.words });
+            self.store.set("rs.batch.v1", &v.to_string());
+            if !list.is_empty() { self.set_job("batch", &a.engine.clone()); }
+            let c = ui.ctx().clone();
+            self.start_batch(&c, &a);
+            return;
+        }
+        self.jobs.batch_ask = if close || clicked == Some(0) { None } else { Some(a) };
+    }
+
+    /// The dialog "Engine conformity": the player (with buttons for the two names of the selected game), which games,
+    /// engine time, the rules for counting, and the estimated duration
+    pub(super) fn conf_ask_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
+        let Some(mut a) = self.jobs.conf_ask.take() else { return };
+        let pal = self.pal;
+        let p0 = ui.painter().clone();
+        let w = 460.0f32.min(full.width() - 40.0);
+        let iw = w - 42.0;
+        let col = ((iw - 16.0) / 2.0).floor();
+        let n = a.count.min(self.db.view) as u64;
+        let min = (n * 64 * a.ms).div_ceil(60000);
+        let est = format!("{} {} {}", t("Uses the current filter and sort; games without this player are skipped."), tv("At most {time}.", &[("time", &duration(min))]), t("The games are not changed."));
+        let rules = tv("Counted: moves from move {FROM_MOVE} on, except forced moves (only one legal move) and positions already decided (±{n} or more). The engine looks at its first {LINES} choices in every position.",
+            &[("FROM_MOVE", &batch::FROM_MOVE.to_string()), ("n", &(batch::DECIDED_CP / 100).to_string()), ("LINES", &batch::LINES.to_string())]);
+        let quick_h = if a.quick.is_empty() { 0.0 } else { 8.0 + 28.0 };
+        let body_h = form::FIELD_H + quick_h + 14.0 + form::FIELD_H + 12.0 + form::small_para_height(&p0, &pal, iw, &rules) + 10.0 + form::small_para_height(&p0, &pal, iw, &est);
+        let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "conf-ask", &t("Engine conformity"), w, body_h, &[t("Cancel"), t("Start")]);
+        if close && a.open.is_some() { close = false; a.open = None; }
+        let p = ui.painter().clone().with_layer_id(layer);
+        let counts = count_opts(&a.steps, self.db.view);
+        let mut svg = std::mem::take(&mut self.svg);
+        let mut anchors: HashMap<&'static str, Rect> = HashMap::new();
+        let enter;
+        {
+            let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
+            if a.open.is_some() { cui.disable(); }
+            let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
+            let (x, mut y) = (body.left(), body.top());
+            let top = form::label(&p, &pal, x, y, &t("Player"));
+            let r = Rect::from_min_size(Pos2::new(x, top), Vec2::new(iw, 32.0));
+            enter = form::text_field(&mut kit, &p, r, "conf-name", &mut a.name, &t("Player name, e.g. Carlsen"), 80, std::mem::take(&mut a.focus));
+            y += form::FIELD_H;
+            if !a.quick.is_empty() {
+                // a button for each name of the selected game
+                y += 8.0;
+                let mut bx = x;
+                for (i, nm) in a.quick.clone().iter().enumerate() {
+                    let f = gfx::font(12.5, 500);
+                    let lab = gfx::ellipsize(&p, nm, &f, col - 22.0);
+                    let bw = gfx::text_width(&p, &lab, f.clone()) + 22.0;
+                    let br = Rect::from_min_size(Pos2::new(bx, y), Vec2::new(bw, 28.0));
+                    let resp = kit.hit(br, ("conf-quick", i), true);
+                    let hov = resp.hovered();
+                    gfx::box_rect(&p, br, 6.0, if hov { pal.panel3 } else { pal.panel2 }, if hov { pal.faint } else { pal.line });
+                    gfx::text_center(&p, br.center(), &lab, f, pal.text);
+                    if resp.clicked() { a.name = nm.clone(); }
+                    bx += bw + 8.0;
+                }
+                y += 28.0;
+            }
+            y += 14.0;
+            let (c1, r1) = form::select_field(&mut kit, &p, x, y, col, "conf-count", &t("Games"), &label_of(&counts, &a.count.to_string()), a.open == Some("count"));
+            let (c2, r2) = form::select_field(&mut kit, &p, x + col + 16.0, y, col, "conf-time", &t("Engine time"), &label_of(&time_opts(), &a.ms.to_string()), a.open == Some("time"));
+            anchors.insert("count", r1); anchors.insert("time", r2);
+            if c1 { a.open = Some("count"); }
+            if c2 { a.open = Some("time"); }
+            y += form::FIELD_H + 12.0;
+            y += form::small_para(&p, &pal, x, y, iw, &rules, None) + 10.0;
+            form::small_para(&p, &pal, x, y, iw, &est, None);
+        }
+        self.svg = svg;
+        if let Some(which) = a.open {
+            let (opts, cur) = if which == "count" { (counts.clone(), a.count.to_string()) } else { (time_opts(), a.ms.to_string()) };
+            let mut shut = false;
+            if let Some(v) = form::select_popup(ui, full, &pal, anchors[which], &opts, &cur, "conf-pop", &mut shut) {
+                if which == "count" { a.count = v.parse().unwrap_or(a.count); } else { a.ms = v.parse().unwrap_or(a.ms); }
+            }
+            if shut { a.open = None; }
+        }
+        if (clicked == Some(1) || (enter && a.open.is_none())) && !a.name.trim().is_empty() {
+            let v = serde_json::json!({ "name": a.name.trim(), "count": a.count, "ms": a.ms });
+            self.store.set("rs.conformity.v1", &v.to_string());
+            let c = ui.ctx().clone();
+            self.start_conf(&c, &a);
+            return;
+        }
+        if clicked == Some(1) { a.focus = true; }
+        self.jobs.conf_ask = if close || clicked == Some(0) { None } else { Some(a) };
+    }
+
+    /// For tests: starts a short batch analysis of the list, or the conformity of the first game's White player.
+    pub(super) fn shot_job(&mut self, ctx: &egui::Context, batch: bool) {
+        let ms = std::env::var("RSBASE_JOB_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
+        let count = std::env::var("RSBASE_JOB_N").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+        let words = std::env::var("RSBASE_JOB_WORDS").is_ok();
+        if batch { self.start_batch(ctx, &BatchAsk { count, ms, marks: true, skip: false, words, engine: el::BUILTIN.into(), steps: vec![], open: None }); }
+        else {
+            let name = self.db.rows.get(&0).map(|r| r.white().to_string()).unwrap_or_default();
+            self.start_conf(ctx, &ConfAsk { name, count, ms, quick: vec![], steps: vec![], open: None, focus: false });
+        }
+    }
+
+    // ------------------------------------------------------------------ starting
+
+    fn job_common(&mut self, ctx: &egui::Context, need_main: bool) -> Option<bool> {
+        if need_main && !self.ensure_engine(ctx) { if let Some(e) = self.engine_error.clone() { self.show_toast(&e, true); } return None; }
+        let was_on = self.engine_on;
+        let mut ev = vec![];
+        self.engine.stop(&mut ev);
+        self.engine_on = false;
+        self.search_node = None;
+        self.lines.clear();
+        Some(was_on)
+    }
+
+    fn new_run(&mut self, kind: Kind, count: usize, ms: u64, own: Option<Engine>, eng_name: String, was_on: bool) {
+        let n = count.min(self.db.view);
+        self.jobs.run = Some(JobRun { kind, ms, gids: vec![None; n], pages: 0, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: false,
+            found: HashMap::new(), choices: HashMap::new(), side: Side::W, tag: 0, own, eng_name, t0: Instant::now(),
+            ident: self.db_ident(), was_on, status: String::new(), detail: String::new(), progress: 0.0 });
+        // fix the list of games before the job changes them, because a filter on comments could otherwise reorder it
+        let mut i = 0;
+        let mut pages = 0;
+        while i < n {
+            let c = 2000.min(n - i);
+            if self.db_job_request("rows", &[i.to_string(), c.to_string()], super::database::JobReq::Rows) { pages += 1; }
+            i += c;
+        }
+        if pages == 0 { self.jobs.run = None; self.show_toast(&t("The database core closed; reopen the database"), true); return; }
+        self.jobs.run.as_mut().unwrap().pages = pages;
+    }
+
+    fn start_batch(&mut self, ctx: &egui::Context, a: &BatchAsk) {
+        let entry = self.job_engine("batch").unwrap_or_else(|| el::resolve_id(&[], el::BUILTIN, &self.main_engine_path()).unwrap());
+        let use_main = entry.builtin || !self.engine_list().iter().any(|e| e.id == a.engine);
+        let Some(was_on) = self.job_common(ctx, use_main || a.words) else { return };
+        let mut own = None;
+        let eng_name = if use_main { let n = short_name(&el::engine_label(&self.engine.name, &self.main_engine_path())); if n.is_empty() { "rsengine".into() } else { n } } else {
+            let mut e = Engine::new();
+            let c = ctx.clone();
+            let opts: Vec<(String, String)> = entry.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            if let Err(m) = e.start(&entry.path, opts, move || c.request_repaint()) {
+                self.show_toast(&tv("Could not start {name}: {message}", &[("name", &entry.name), ("message", &crate::i18n::t_err(&m))]), true);
+                if was_on { self.engine_on = true; self.start_analysis(); }
+                return;
+            }
+            own = Some(e);
+            entry.name.clone()
+        };
+        let kind = Kind::Batch { marks: a.marks, skip: a.skip, words: a.words, done: 0, skipped: 0, failed: 0, marked: 0, commented: 0, no_words: false };
+        self.new_run(kind, a.count, a.ms, own, eng_name, was_on);
+    }
+
+    fn start_conf(&mut self, ctx: &egui::Context, a: &ConfAsk) {
+        let Some(was_on) = self.job_common(ctx, true) else { return };
+        let n = short_name(&el::engine_label(&self.engine.name, &self.main_engine_path()));
+        let eng_name = if n.is_empty() { "rsengine".to_string() } else { n };
+        let kind = Kind::Conf { name: a.name.trim().to_string(), total: Tally::default(), opp: Tally::default(), rows: vec![], not_in: 0, failed: 0 };
+        self.new_run(kind, a.count, a.ms, None, eng_name, was_on);
+    }
+
+    /// Find mistakes for training / Error report: a quick analysis of the first games of the list
+    pub(super) fn start_mistakes(&mut self, ctx: &egui::Context, report: bool, count: usize, ms: u64, puzzles: bool) {
+        let Some(was_on) = self.job_common(ctx, true) else { return };
+        let n = short_name(&el::engine_label(&self.engine.name, &self.main_engine_path()));
+        let eng_name = if n.is_empty() { "rsengine".to_string() } else { n };
+        let names = self.my_names();
+        let kind = Kind::Mistakes { report, names, sides: vec![], puzzles, rep: Default::default(), added: 0, analysed: 0, failed: 0 };
+        self.new_run(kind, count, ms, None, eng_name, was_on);
+    }
+
+    // ------------------------------------------------------------------ replies of the database core
+
+    pub(super) fn job_db_reply(&mut self, req: super::database::JobReq, rep: Result<crate::rsdb::Reply, String>) {
+        use super::database::JobReq;
+        let Some(r) = self.jobs.run.as_mut() else { return };
+        match (req, rep) {
+            (JobReq::Rows, Ok(rep)) => {
+                for f in rep.rows {
+                    if f.first().map(String::as_str) != Some("row") || f.len() < 3 { continue; }
+                    let (Ok(vi), Ok(gid)) = (f[1].parse::<usize>(), f[2].parse::<u32>()) else { continue };
+                    if let Some(s) = r.gids.get_mut(vi) { *s = Some(gid); }
+                }
+                r.pages -= 1;
+                if r.pages == 0 {
+                    r.gids.retain(|g| g.is_some());
+                    if r.gids.is_empty() { self.job_finish(); self.show_toast(&t("No games to analyse"), true); return; }
+                    r.phase = Phase::Start;
+                }
+            }
+            (JobReq::Game, Ok(rep)) => {
+                let text = rep.rows.iter().map(|f| f.get(1).cloned().unwrap_or_default()).collect::<Vec<_>>().join("\n");
+                self.job_game_text(&text);
+            }
+            (JobReq::Game, Err(_)) => { self.job_game_text(""); }
+            (JobReq::Put, res) => {
+                if let Kind::Batch { done, failed, .. } = &mut r.kind { if res.is_ok() { *done += 1; } else { *failed += 1; } }
+                r.gi += 1;
+                r.phase = Phase::Start;
+            }
+            (JobReq::Rows, Err(e)) => { self.job_finish(); self.show_toast(&e, true); return; }
+        }
+        self.job_tick();
+    }
+
+    fn job_game_text(&mut self, text: &str) {
+        let r = self.jobs.run.as_mut().unwrap();
+        let g = pgn::parse_game(text).ok().filter(|_| !text.trim().is_empty());
+        let Some(g) = g else {
+            match &mut r.kind { Kind::Batch { failed, .. } | Kind::Conf { failed, .. } | Kind::Mistakes { failed, .. } => *failed += 1 }
+            r.gi += 1; r.phase = Phase::Start; return;
+        };
+        let ml = g.mainline();
+        let ok = match &mut r.kind {
+            Kind::Batch { skip, skipped, .. } => { if ml.is_empty() || (*skip && batch::already_analysed(&g)) { *skipped += 1; false } else { true } }
+            Kind::Conf { name, not_in, .. } => match batch::player_side(g.header("White").unwrap_or(""), g.header("Black").unwrap_or(""), name) {
+                Some(s) if !ml.is_empty() => { r.side = s; true }
+                _ => { *not_in += 1; false }
+            },
+            Kind::Mistakes { names, sides, .. } => {
+                *sides = crate::trainlogic::sides_for(g.header("White").unwrap_or(""), g.header("Black").unwrap_or(""), names, true);
+                !ml.is_empty()
+            }
+        };
+        if !ok { r.gi += 1; r.phase = Phase::Start; return; }
+        let mut nodes = vec![g.root];
+        nodes.extend(ml);
+        r.detail = format!("{} – {}", g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"));
+        // Find mistakes starts with the last position, as the other jobs do, because the engine's hash table then
+        // helps with the earlier ones. It searches only the positions before and after the player's moves, from move
+        // 5 on, since the first moves are opening theory and almost never the mistake.
+        r.order = match &r.kind {
+            Kind::Mistakes { sides, .. } => (0..nodes.len()).rev().filter(|&i| {
+                if i < MISTAKES_FROM_PLY { return false; }
+                let before = g.node(nodes[i]).pos.turn;
+                let prev = if i > 0 { Some(g.node(nodes[i - 1]).pos.turn) } else { None };
+                sides.contains(&before) || prev.is_some_and(|p| sides.contains(&p))
+            }).collect(),
+            _ => (0..nodes.len()).rev().collect(),
+        };
+        r.quick = matches!(r.kind, Kind::Mistakes { .. });
+        r.nodes = nodes;
+        r.game = Some(g);
+        r.k = 0;
+        r.wi = 1;
+        r.found.clear();
+        r.choices.clear();
+        r.phase = Phase::Search;
+    }
+
+    // ------------------------------------------------------------------ the job's steps
+
+    /// Moves the job forward. Called every frame and after every answer.
+    pub(super) fn job_tick(&mut self) {
+        // an engine from the engine list that this job started: its events are handled here
+        if let Some(e) = self.jobs.run.as_mut().and_then(|r| r.own.as_mut()) {
+            let evs = e.poll();
+            for ev in evs {
+                match ev {
+                    engine::Event::Best { tag, lines, .. } => { self.job_best(tag, &lines); }
+                    engine::Event::Cancelled { tag } => self.job_cancelled(tag),
+                    engine::Event::Error(m) | engine::Event::Closed(Some(m)) => { let n = self.jobs.run.as_ref().map(|r| r.eng_name.clone()).unwrap_or_default(); self.job_finish(); self.show_toast(&tv("Could not start {name}: {message}", &[("name", &n), ("message", &crate::i18n::t_err(&m))]), true); return; }
+                    engine::Event::Closed(None) => { self.job_finish(); return; }
+                    _ => {}
+                }
+            }
+        }
+        loop {
+            let ident = self.db_ident();
+            let Some(r) = self.jobs.run.as_mut() else { return };
+            if r.tag != 0 || r.waiting { return; }
+            match r.phase {
+                Phase::Rows | Phase::Fetch | Phase::Put => return,
+                Phase::Start => {
+                    if r.gi >= r.gids.len() { self.job_finish(); return; }
+                    if ident != r.ident {
+                        let batch = matches!(r.kind, Kind::Batch { .. });
+                        self.job_finish();
+                        self.show_toast(&t(if batch { "Another database was opened; the analysis stopped" } else { "Another database was opened; the count stopped" }), true);
+                        return;
+                    }
+                    let gid = r.gids[r.gi].unwrap();
+                    r.status = tv("Game {n} / {length}", &[("n", &(r.gi + 1).to_string()), ("length", &r.gids.len().to_string())]);
+                    r.progress = r.gi as f32 / r.gids.len() as f32;
+                    r.phase = Phase::Fetch;
+                    if !self.db_job_request("game", &[gid.to_string()], super::database::JobReq::Game) { self.job_finish(); self.show_toast(&t("The database core closed; reopen the database"), true); }
+                    return;
+                }
+                Phase::Search => {
+                    let len = r.order.len();
+                    let conf = matches!(r.kind, Kind::Conf { .. });
+                    let done_game = r.k >= len || (conf && r.game.as_ref().unwrap().node(r.nodes[r.order[r.k]]).pos.fullmove < batch::FROM_MOVE);
+                    if done_game {
+                        if r.quick { r.quick = false; r.order = refine_order(r.game.as_ref().unwrap(), &r.nodes, &r.found, &r.kind); r.k = 0; continue; }
+                        self.job_game_done();
+                        continue;
+                    }
+                    let i = r.order[r.k];
+                    let n = r.nodes[i];
+                    let g = r.game.as_ref().unwrap();
+                    let step = if matches!(r.kind, Kind::Mistakes { .. }) && !r.quick { format!(" · {}", t("second look")) } else { String::new() };
+                    r.detail = format!("{} – {}: {}{step}", g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"), tv("position {n} / {length}", &[("n", &(r.k + 1).to_string()), ("length", &len.to_string())]));
+                    if let Some(ev) = batch::outcome_ev(g, n) {
+                        r.found.insert(n, Found { ev, pv: vec![], wdl: None });
+                        r.choices.insert(n, Choices { lines: vec![], legal: 0, ev: Some(ev) });
+                        r.k += 1;
+                        continue;
+                    }
+                    // wait until the engine is ready
+                    let eng_state = match &r.own { Some(e) => e.state, None => self.engine.state };
+                    let running = match &r.own { Some(e) => e.running(), None => self.engine.running() };
+                    if !running { self.job_finish(); return; }
+                    if eng_state == engine::State::Starting { return; }
+                    let legal = g.node(n).pos.legal_moves().len();
+                    let multipv = if conf { batch::LINES.min(legal).max(1) as u32 } else { 1 };
+                    let moves: Vec<String> = g.path(n).iter().map(|&x| g.node(x).uci.clone()).collect();
+                    let fen = g.start_fen.clone();
+                    if conf { r.choices.insert(n, Choices { lines: vec![], legal, ev: None }); }
+                    self.search_tag += 1;
+                    let tag = self.search_tag;
+                    let r = self.jobs.run.as_mut().unwrap();
+                    r.tag = tag;
+                    let ms = if r.quick { quick_ms(r.ms) } else { r.ms };
+                    let job = Job { tag, fen, moves, go: Go::Limits(vec![("movetime", ms)]), multipv: Some(multipv), searchmoves: vec![] };
+                    let mut ev = vec![];
+                    match r.own.as_mut() { Some(e) => e.search(job, &mut ev), None => self.engine.search(job, &mut ev) }
+                    for e in ev { if let engine::Event::Cancelled { tag } = e { self.job_cancelled(tag); } }
+                    return;
+                }
+                Phase::Words => {
+                    if self.cm.busy() || self.explain.is_some() || self.comments.is_some() { return; }
+                    let g = r.game.as_ref().unwrap();
+                    if r.wi >= r.nodes.len() || !self.engine.running() || self.engine.no_commentary {
+                        if self.engine.no_commentary { if let Kind::Batch { no_words, .. } = &mut r.kind { *no_words = true; } }
+                        r.phase = Phase::Put; self.job_put(); return;
+                    }
+                    let (p, n) = (r.nodes[r.wi - 1], r.nodes[r.wi]);
+                    if !g.node(n).comment.is_empty() { r.wi += 1; continue; }
+                    let gp = if r.wi >= 2 { Some(r.nodes[r.wi - 2]) } else { None };
+                    let eng: HashMap<NodeId, cmt::NodeEngine> = [p, n].iter().chain(gp.iter()).filter_map(|x| r.found.get(x).map(|f| (*x, cmt::NodeEngine { ev: f.ev, pv: f.pv.clone(), depth: 0, wdl: None, more: vec![] }))).collect();
+                    let pe = r.found.get(&p).map(|f| f.pv.clone());
+                    let ne = r.found.get(&n).map(|f| f.pv.clone());
+                    let cmd = cmt::explain_cmd(g, p, n, pe.as_deref(), ne.as_deref(), cmt::eval_of(g, &eng, p), cmt::eval_of(g, &eng, n),
+                        gp.and_then(|x| cmt::eval_of(g, &eng, x)));
+                    r.waiting = true;
+                    self.engine.command(&cmd, cmt::EXPLAIN_PREFIX, cmt::ANSWER_MS);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn job_game_done(&mut self) {
+        let r = self.jobs.run.as_mut().unwrap();
+        let g = r.game.as_mut().unwrap();
+        match &mut r.kind {
+            Kind::Batch { marks, marked, words, no_words, .. } => {
+                batch::make_consistent(g, &r.nodes, &mut r.found);
+                *marked += batch::annotate(g, &r.nodes, &r.found, &r.eng_name, *marks).0;
+                if *words && !*no_words { r.phase = Phase::Words; r.wi = 1; } else { r.phase = Phase::Put; self.job_put(); }
+            }
+            Kind::Mistakes { report, sides, puzzles, rep, added, analysed, .. } => {
+                use crate::trainlogic as tl;
+                let nodes = r.nodes.clone();
+                let mut recs = vec![];
+                for i in 1..nodes.len() {
+                    let (p, nd) = (nodes[i - 1], nodes[i]);
+                    let mover = g.node(p).pos.turn;
+                    if !sides.contains(&mover) { continue; }
+                    let (Some(fp), Some(fnd)) = (r.found.get(&p), r.found.get(&nd)) else { continue };
+                    let (wb, wa) = (fp.ev.win(), fnd.ev.win());
+                    let loss = if mover == Side::W { wb - wa } else { wa - wb };
+                    let pp = g.node(p).pos;
+                    recs.push(tl::MoveRec { fen: pp.to_fen(), mover, uci: g.node(nd).uci.clone(), san: g.node(nd).san.clone(), loss, best: fp.pv.clone(), move_no: pp.fullmove, ply: i,
+                        win_before: if mover == Side::W { wb } else { 1.0 - wb }, phase: tl::phase_of(&pp), clock: g.node(nd).clock.clone() });
+                }
+                *analysed += 1;
+                let gid = r.gids[r.gi].unwrap_or(0);
+                if *report && !recs.is_empty() {
+                    let evals: Vec<Option<Ev>> = nodes.iter().map(|x| r.found.get(x).map(|f| f.ev)).collect();
+                    let (aw, ab) = crate::review::game_accuracy(&evals, g.node(g.root).pos.turn);
+                    let own = if sides.len() == 1 { if sides[0] == Side::W { aw } else { ab } } else { match (aw, ab) { (Some(a), Some(b)) => Some((a + b) / 2.0), (a, b) => a.or(b) } };
+                    let last = nodes[(nodes.len() - 1).min(30)];
+                    let op = crate::eco::classify_node(g, last).map(|o| (o.eco, o.name));
+                    rep.add_game(g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"), op, own, gid, &recs);
+                }
+                let pz: Vec<tl::MoveRec> = recs.into_iter().filter(|x| x.ply > 10).collect();
+                let list = if *puzzles { tl::extract_puzzles(&pz, &g.headers, sides, tl::now_ms()) } else { vec![] };
+                let _ = added;
+                r.gi += 1;
+                r.phase = Phase::Start;
+                if !list.is_empty() {
+                    let n = self.add_puzzles(list);
+                    if let Some(JobRun { kind: Kind::Mistakes { added, .. }, .. }) = self.jobs.run.as_mut() { *added += n; }
+                }
+            }
+            Kind::Conf { total, opp, rows, .. } => {
+                let (me, them) = batch::tally_game(g, &r.nodes, r.side, &r.choices);
+                total.merge(&me);
+                opp.merge(&them);
+                let h = |k: &str, d: &str| g.header(k).unwrap_or(d).to_string();
+                rows.push(ConfRow { date: h("Date", "?"), white: h("White", "?"), black: h("Black", "?"), result: h("Result", "*"), side: r.side, s: me });
+                r.gi += 1;
+                r.phase = Phase::Start;
+            }
+        }
+    }
+
+    /// Writes the annotated game over its old version in the open database.
+    fn job_put(&mut self) {
+        let r = self.jobs.run.as_mut().unwrap();
+        let mut g = r.game.take().unwrap();
+        batch::write_evals(&mut g, &r.found);
+        batch::sign_game(&mut g, &r.eng_name);
+        let gid = r.gids[r.gi].unwrap();
+        let text = pgn::write_pgn(&g, true, true);
+        if !self.db_put_job(&text, gid) { self.job_finish(); self.show_toast(&t("The database core closed; reopen the database"), true); }
+    }
+
+    /// A search of the job has ended, in the main engine or in the job's own one.
+    pub(super) fn job_best(&mut self, tag: u64, lines: &[Option<Info>]) -> bool {
+        let Some(r) = self.jobs.run.as_mut() else { return false };
+        if r.tag != tag || tag == 0 { return false; }
+        r.tag = 0;
+        let n = r.nodes[r.order[r.k]];
+        let g = r.game.as_ref().unwrap();
+        let white = g.node(n).pos.turn == Side::W;
+        let ok: Vec<&Info> = lines.iter().flatten().filter(|l| !l.pv.is_empty()).collect();
+        if let Some(top) = lines.first().cloned().flatten() {
+            let w = engine::white_pov(&top, white);
+            r.found.insert(n, Found { ev: Ev { cp: w.cp, mate: w.mate }, pv: top.pv.clone(), wdl: w.wdl });
+        }
+        if let Some(c) = r.choices.get_mut(&n) {
+            c.lines = ok.iter().map(|l| { let w = engine::white_pov(l, white); (l.pv[0].clone(), Ev { cp: w.cp, mate: w.mate }) }).collect();
+            c.ev = c.lines.first().map(|x| x.1);
+        }
+        r.k += 1;
+        self.job_tick();
+        true
+    }
+
+    pub(super) fn job_cancelled(&mut self, tag: u64) {
+        if self.jobs.run.as_ref().is_some_and(|r| r.tag == tag && tag != 0) { self.job_finish(); }
+    }
+
+    /// rsengine's comment on a move of the batch job
+    pub(super) fn job_answer(&mut self, prefix: &str, text: Option<String>) -> bool {
+        let Some(r) = self.jobs.run.as_mut() else { return false };
+        if !r.waiting || prefix != cmt::EXPLAIN_PREFIX || r.phase != Phase::Words { return false; }
+        r.waiting = false;
+        match text {
+            None => { if let Kind::Batch { no_words, .. } = &mut r.kind { *no_words = true; } r.phase = Phase::Put; self.job_put(); }
+            Some(s) => {
+                let n = r.nodes[r.wi];
+                r.wi += 1;
+                if !s.is_empty() { r.game.as_mut().unwrap().node_mut(n).comment = crate::i18n::stops(s); if let Kind::Batch { commented, .. } = &mut r.kind { *commented += 1; } }
+                self.job_tick();
+            }
+        }
+        true
+    }
+
+    fn job_stop(&mut self) {
+        let Some(r) = self.jobs.run.as_mut() else { return };
+        if let Kind::Conf { .. } = r.kind { r.game = None; }
+        self.job_finish();
+    }
+
+    /// Ends the job: stops the engine's search, reads the list again and shows the summary or the report.
+    fn job_finish(&mut self) {
+        let Some(mut r) = self.jobs.run.take() else { return };
+        let mut ev = vec![];
+        if let Some(mut e) = r.own.take() { e.quit(); } else if r.tag != 0 { self.engine.stop(&mut ev); }
+        let same = self.db_ident() == r.ident;
+        let secs = r.t0.elapsed().as_secs();
+        let partial = r.gi < r.gids.len();
+        match r.kind {
+            Kind::Batch { done, skipped, failed, marked, commented, no_words, .. } => {
+                if same && done > 0 { self.db.tree_ready = false; self.db_apply_filter(); }
+                // for tests: write the analysed games to a file
+                if same && done > 0 { if let Ok(p) = std::env::var("RSBASE_JOB_EXPORT") { self.db_export_request(p); } }
+                let min = ((secs as f64) / 60.0).round() as i64;
+                let s = batch_summary(done, min, marked, commented, skipped, failed, no_words);
+                if !r.gids.is_empty() { self.show_toast(&s, false); }
+            }
+            Kind::Mistakes { report, rep, added, analysed, .. } => {
+                if report {
+                    if analysed == 0 || rep.games == 0 { if !r.gids.is_empty() { self.show_toast(&t("No games could be analysed"), true); } }
+                    else { self.md.tr.er = Some(super::training::ErDlg::new(rep, added)); }
+                } else {
+                    self.show_toast(&tn("{n} game analyzed, {puzzles}", "{n} games analyzed, {puzzles}", analysed as i64, &[("puzzles", &tn("{n} new puzzle", "{n} new puzzles", added as i64, &[]))]), false);
+                    if added > 0 { if r.was_on { self.engine_on = false; } let c = self.ctx.clone(); if let Some(c) = c { self.start_training(&c, None); } return; }
+                }
+            }
+            Kind::Conf { name, total, opp, rows, not_in, failed } => {
+                if rows.is_empty() {
+                    if !r.gids.is_empty() {
+                        if partial { self.show_toast(&t("Stopped before the first game was done"), false); }
+                        else { self.show_toast(&tv("No games of “{name}” among the first {count} of the list", &[("name", &name), ("count", &tn("{n} game", "{n} games", r.gids.len() as i64, &[]))]), true); }
+                    }
+                } else {
+                    self.jobs.report_scroll = 0.0;
+                    self.jobs.conf_report = Some(ConfReport { name, rows, total, opp, eng_name: r.eng_name.clone(), ms: r.ms, not_in, failed, partial });
+                }
+            }
+        }
+        if r.was_on { self.engine_on = true; self.start_analysis(); }
+    }
+
+    // ------------------------------------------------------------------ the progress and report dialogs
+
+    /// The dialog with the status, the progress bar and the details. Stop ends the job.
+    pub(super) fn job_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
+        let Some(r) = &self.jobs.run else { return };
+        let pal = self.pal;
+        let title = match &r.kind { Kind::Batch { .. } => t("Analyzing games"), Kind::Conf { .. } => t("Engine conformity"), Kind::Mistakes { report: true, .. } => t("Building the error report"), Kind::Mistakes { .. } => t("Finding mistakes") };
+        let (status, detail, prog) = (if r.status.is_empty() { t("Reading the games…") } else { r.status.clone() }, r.detail.clone(), r.progress);
+        let body_h = form::LH + 10.0 + 4.0 + 10.0 + 12.0 * 1.45;
+        let (body, layer, clicked, _close) = self.modal_frame(ui, full, "db-job", &title, 460.0, body_h, &[t("Stop")]);
+        let p = ui.painter().clone().with_layer_id(layer);
+        gfx::text_in_line(&p, body.left(), body.top(), form::LH, &status, gfx::font(13.5, 400), pal.muted);
+        form::progress(&p, &pal, body.left(), body.top() + form::LH + 10.0, body.width(), prog);
+        let df = gfx::font(12.0, 400);
+        let d = gfx::ellipsize(&p, &detail, &df, body.width());
+        gfx::text_in_line(&p, body.left(), body.top() + form::LH + 24.0, 12.0 * 1.45, &d, df, pal.muted);
+        // Escape and a click outside do not stop a long job; only the button does
+        if clicked == Some(0) { self.job_stop(); }
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+    }
+
+    /// The dialog "Engine conformity: {name}": the summary, the games, the notes and the warning
+    /// For the walk through the screens: the message at the end of "Analyze games" with every part it can have
+    pub(super) fn tour_batch_summary(&mut self) { let s = batch_summary(112, 47, 310, 1240, 12, 3, true); self.show_toast(&s, false); }
+
+    /// For the walk through the screens: a running job is ended before the next stop
+    pub(super) fn tour_stop_job(&mut self) { if self.jobs.run.is_some() { self.job_stop(); } self.jobs.conf_report = None; self.md.tr.er = None; }
+
+    /// For the walk through the screens: the error report job on the first three games of the list
+    pub(super) fn tour_mistakes_job(&mut self, ctx: &egui::Context) { self.start_mistakes(ctx, true, 3, 100, false); }
+
+    /// For the walk through the screens: the conformity report of one player over four games. Names and numbers are made up.
+    pub(super) fn tour_conf_report(&mut self) {
+        use crate::chess::position::Color as Side;
+        let tally = |moves: u32, t1: u32, t3: u32, loss: i64| crate::batch::Tally { moves, t1, t3, loss, book: 9, forced: 3, decided: 4, noeval: 0 };
+        let row = |date: &str, white: &str, black: &str, result: &str, side: Side, s: crate::batch::Tally| crate::batch::ConfRow { date: date.into(), white: white.into(), black: black.into(), result: result.into(), side, s };
+        let name = "Longfamilyname, Alexander".to_string();
+        let rows = vec![
+            row("2026.11.02", &name, "Double-Barrelled, Maxime", "1-0", Side::W, tally(31, 22, 28, 420)),
+            row("2026.11.03", "Averyverylongname, Rameshbabu", &name, "1/2-1/2", Side::B, tally(44, 27, 39, 910)),
+            row("2026.11.05", &name, "Samplesurname, Nodirbek", "0-1", Side::W, tally(52, 25, 41, 2380)),
+            row("2026.11.06", "Placeholderov, Shakhriyar", &name, "0-1", Side::B, tally(38, 29, 35, 350)),
+        ];
+        let mut total = crate::batch::Tally::default();
+        for r in &rows { let s = &r.s; total.moves += s.moves; total.t1 += s.t1; total.t3 += s.t3; total.loss += s.loss; total.book += s.book; total.forced += s.forced; total.decided += s.decided; }
+        self.jobs.conf_report = Some(ConfReport { name, rows, total, opp: tally(160, 88, 131, 5200), eng_name: "rsengine 1.0.0-rc.1".into(), ms: 500, not_in: 2, failed: 1, partial: true });
+    }
+
+    pub(super) fn conf_report_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
+        let Some(rep) = self.jobs.conf_report.clone() else { return };
+        let pal = self.pal;
+        let p0 = ui.painter().clone();
+        let w = 860.0f32.min(full.width() - 40.0);
+        let iw = w - 42.0;
+        let me = rep.total.summary();
+        let them = rep.opp.summary();
+        let settings_line = tv("{engName}, {n} s per position, {count}{x}", &[("engName", &rep.eng_name), ("n", &format!("{}", rep.ms as f64 / 1000.0)),
+            ("count", &tn("{n} game", "{n} games", rep.rows.len() as i64, &[])), ("x", &if rep.partial { t(" (stopped early)") } else { String::new() })]);
+        let srow = |label: &str, s: Option<(u32, f64, f64, f64)>| -> Vec<Cell> {
+            vec![lcell(label), cell(s.map(|x| x.0).unwrap_or(0).to_string()), cell(batch::pct(s.map(|x| x.1))), cell(batch::pct(s.map(|x| x.2))), cell(batch::cp0(s.map(|x| x.3)))]
+        };
+        let shead = vec![lcell(""), cell(t("Moves")), cell(t("Engine’s 1st choice")), cell(tv("Top {LINES}", &[("LINES", &batch::LINES.to_string())])), cell(t("Avg. loss (cp)"))];
+        let srows = vec![srow(&rep.name, me), srow(&t("Opponents in the same games"), them)];
+        let ghead = vec![cell(t("Date")), lcell(t("White")), lcell(t("Black")), cell(t("Result")), cell(t("Moves")), cell(t("1st choice")), cell(t("Avg. loss"))];
+        let grows: Vec<Vec<Cell>> = rep.rows.iter().map(|r| { let s = r.s.summary(); vec![cell(&r.date),
+            Cell { text: r.white.clone(), left: true, bold: r.side == Side::W }, Cell { text: r.black.clone(), left: true, bold: r.side == Side::B },
+            cell(&r.result), cell(s.map(|x| x.0).unwrap_or(0).to_string()), cell(batch::pct(s.map(|x| x.1))), cell(batch::cp0(s.map(|x| x.3)))] }).collect();
+        let mut notes = vec![format!("{settings_line}{}", crate::i18n::stop()),
+            tv("Not counted for {name}: {book} moves before move {FROM_MOVE}, {forced} forced, {decided} in decided positions.", &[("name", &rep.name), ("book", &rep.total.book.to_string()), ("FROM_MOVE", &batch::FROM_MOVE.to_string()), ("forced", &rep.total.forced.to_string()), ("decided", &rep.total.decided.to_string())])];
+        if rep.not_in > 0 { notes.push(tn("{n} game of the list without this player was skipped.", "{n} games of the list without this player were skipped.", rep.not_in as i64, &[])); }
+        if rep.failed > 0 { notes.push(tv("{failed} could not be read.", &[("failed", &rep.failed.to_string())])); }
+        let warn = t("This is a statistic about these games, not a judgement of the player. Strong players often match the engine in simple positions, a few short or one-sided games move the numbers a lot, and a different engine or time gives different numbers.");
+        let notes_h: f32 = notes.iter().chain(std::iter::once(&warn)).map(|n| form::small_para_height(&p0, &pal, iw, n) + 8.0).sum();
+        let sum_h = form::XT_HEAD_H + 2.0 * form::XT_ROW_H;
+        let games_h = form::XT_HEAD_H + grows.len() as f32 * form::XT_ROW_H;
+        let games_max = (full.height() - 220.0).max(120.0);
+        let shown_games = games_h.min(games_max);
+        let body_h = sum_h + 18.0 + shown_games + 10.0 + notes_h;
+        let (body, layer, clicked, close) = self.modal_frame(ui, full, "conf-report", &tv("Engine conformity: {name}", &[("name", &rep.name)]), w, body_h, &[t("Copy as text"), t("Close")]);
+        let p = ui.painter().clone().with_layer_id(layer);
+        let sw = form::xt_widths(&p, &shead, &srows);
+        form::paint_xt(&p, &pal, body.left(), body.top(), &sw, &shead, &srows);
+        // the games scroll in an area of their own
+        let gy = body.top() + sum_h + 18.0;
+        let gw = form::xt_widths(&p, &ghead, &grows);
+        let wrap = Rect::from_min_size(Pos2::new(body.left(), gy), Vec2::new(body.width(), shown_games.min((body.bottom() - gy - 10.0 - notes_h).max(60.0))));
+        let over = (games_h - wrap.height()).max(0.0);
+        if ui.rect_contains_pointer(wrap) && over > 0.0 { let d = ui.ctx().input(|i| i.smooth_scroll_delta.y); self.jobs.report_scroll = (self.jobs.report_scroll - d).clamp(0.0, over); }
+        let pc = p.with_clip_rect(wrap);
+        form::paint_xt(&pc, &pal, body.left(), gy - self.jobs.report_scroll, &gw, &ghead, &grows);
+        let mut y = wrap.bottom() + 10.0;
+        for n in &notes { y += form::small_para(&p, &pal, body.left(), y, iw, n, None) + 8.0; }
+        form::small_para(&p, &pal, body.left(), y, iw, &warn, None);
+        if clicked == Some(0) {
+            let text = batch::report_text(&rep.name, &rep.rows, &rep.total, &rep.opp, &settings_line);
+            ui.ctx().copy_text(text);
+            self.show_toast(&tv("{what} copied", &[("what", &t("Report"))]), false);
+        }
+        if close || clicked == Some(1) { self.jobs.conf_report = None; }
+    }
+}

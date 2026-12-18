@@ -1,0 +1,3 @@
+ss3-*.ttf are subsets of Source Sans 3, (c) 2023 Adobe (http://www.adobe.com/), with Reserved Font Name "Source",
+licensed under the SIL Open Font License 1.1 (text in OFL.txt). A changed copy may not carry the reserved name, so
+the family is called "rsBase Sans" inside the files.

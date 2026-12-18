@@ -1,0 +1,16 @@
+name: Suggestion
+description: A feature you miss, or one that could work better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: The task at the board or in your database comes first, the button second.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: In rsBase, in ChessBase or anywhere else.

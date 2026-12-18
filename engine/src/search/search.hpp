@@ -1,0 +1,204 @@
+#pragma once
+
+#include "../core/types.hpp"
+#include "../core/position.hpp"
+#include "../core/tt.hpp"
+#include "../core/timeman.hpp"
+#include "../eval/nnue.hpp"
+#include "tune.hpp"
+#include <atomic>
+#include <thread>
+#include <vector>
+#include <functional>
+
+namespace rs::Search {
+
+// A counter that only its own thread increments and that others may read (nodes, tablebase hits). A relaxed load and
+// store compiles to a plain inc/mov without a lock, but is not a data race under the C++ standard.
+struct RelaxedCounter {
+    std::atomic<uint64_t> v{0};
+    RelaxedCounter& operator=(uint64_t x) { v.store(x, std::memory_order_relaxed); return *this; }
+    void operator++(int) { v.store(v.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed); }
+    operator uint64_t() const { return v.load(std::memory_order_relaxed); }
+};
+
+struct PVLine {
+    Move moves[MAX_PLY];
+    int  length = 0;
+
+    void clear() { length = 0; }
+    void update(Move m, const PVLine& child) {
+        moves[0] = m;
+        length = std::min(child.length + 1, MAX_PLY);
+        for (int i = 0; i < length - 1; ++i)
+            moves[i + 1] = child.moves[i];
+    }
+};
+
+struct SearchStack {
+    Move  current_move = MOVE_NONE;
+    Move  excluded_move = MOVE_NONE;
+    Move  killers[2] = {MOVE_NONE, MOVE_NONE};
+    Value static_eval = VALUE_NONE;
+    Piece moved_piece = NO_PIECE;   // piece that made current_move, for the continuation history
+    int   double_exts = 0;          // double extensions on the path to this node (capped)
+    int   check_exts = 0;           // check extensions on the path to this node (capped by Tune::CheckExtMax)
+    bool  tt_pv = false;            // this node is or was on a principal variation (Tune::TtPv)
+    Bitboard threats = 0;           // squares attacked by the opponent of the side to move (Tune::ThreatHist, otherwise
+                                    // 0)
+    int   ply = 0;
+};
+
+struct SearchResult {
+    Move     best_move   = MOVE_NONE;
+    Move     ponder_move = MOVE_NONE;
+    Value    score       = VALUE_ZERO;
+    Depth    depth       = 0;
+    uint64_t nodes       = 0;
+    uint64_t tb_hits     = 0;
+    PVLine   pv;
+    // MultiPV: score and first move of every root line of the last finished iteration, best first
+    std::vector<std::pair<Value, Move>> lines;
+    std::vector<std::vector<Move>> line_pvs;   // all the moves of each entry in `lines`
+};
+
+struct SearchOptions {
+    int  threads       = 1;
+    int  hash_mb       = 64;
+    int  multi_pv      = 1;
+    bool use_book      = true;
+    bool use_syzygy    = true;
+    bool show_wdl      = true;
+};
+
+class Engine {
+public:
+    Engine();
+    ~Engine();
+
+    void set_hash_mb(int mb);
+    void set_threads(int n);
+    // for a new game, so the move histories are forgotten too
+    void clear_hash() { tt_.clear(); clear_histories_ = true; tm_.new_game(); }
+    TranspositionTable& tt() { return tt_; }
+
+    // Runs a search with all threads and returns when it is finished.
+    SearchResult search(const Position& root_pos, const SearchLimits& limits,
+                        const SearchOptions& opts, bool silent = false);
+
+    // Control of a search that runs in another thread (UCI stop and ponder). Call arm() before that thread is
+    // started. A stop() or ponderhit() that comes after arm() counts even when the search has not begun yet.
+    void arm();
+    void stop();
+    void ponderhit();
+    bool is_stopped() const { return stop_flag_.load(std::memory_order_relaxed); }
+
+private:
+    struct Worker {
+        int id = 0;
+        Engine* engine = nullptr;
+        Position pos;
+        NNUE::AccumulatorStack acc_stack;
+        bool use_nnue_acc = false;
+        const SearchLimits* limits = nullptr;
+        std::vector<Move> root_excluded;   // MultiPV: root moves already used by earlier lines
+        std::vector<Move> root_allowed;    // Syzygy: only these root moves may be played (empty = all)
+        bool tb_probe_in_search = true;    // false when the root itself is in the tablebases
+        SearchStack ss[MAX_PLY + 8];
+        // [side][from attacked][to attacked][from][to]. The two middle indexes are always 0 without Tune::ThreatHist.
+        int history[COLOR_NB][2][2][SQUARE_NB][SQUARE_NB] = {};
+        int& hist(Color c, Bitboard thr, Move m) {
+            return history[c][(thr >> m.from_sq()) & 1][(thr >> m.to_sq()) & 1][m.from_sq()][m.to_sq()];
+        }
+        int hist(Color c, Bitboard thr, Move m) const {
+            return history[c][(thr >> m.from_sq()) & 1][(thr >> m.to_sq()) & 1][m.from_sq()][m.to_sq()];
+        }
+        Move countermoves[PIECE_NB][SQUARE_NB] = {};
+        // capture_history[moving piece][to][captured piece type]
+        int capture_history[PIECE_NB][SQUARE_NB][PIECE_TYPE_NB] = {};
+        // Continuation history: [previous piece][previous to][piece][to], used for 1 and 2 plies back
+        using ContHist = int16_t[PIECE_NB][SQUARE_NB];
+        ContHist cont_history[PIECE_NB][SQUARE_NB] = {};
+        // Tune::PawnHist: quiet history by pawn structure, [pawn key % PAWN_HIST][piece][to] (as in Stockfish)
+        static constexpr int PAWN_HIST = 1024;
+        int16_t pawn_history[PAWN_HIST][PIECE_NB][SQUARE_NB] = {};
+        int16_t& pawn_hist(Piece pc, Square to) { return pawn_history[pos.pawn_key() % PAWN_HIST][pc][to]; }
+        int pawn_hist(Piece pc, Square to) const { return pawn_history[pos.pawn_key() % PAWN_HIST][pc][to]; }
+        void update_pawn_hist(Piece pc, Square to, int bonus);
+        // Tune::LowPlyHist: quiet history of the first LOW_PLY plies, [ply][from*64+to], cleared at every new search
+        static constexpr int LOW_PLY = 4;
+        int low_ply_history[LOW_PLY][SQUARE_NB * SQUARE_NB] = {};
+        // Tune::CorrHist: correction of the static eval by pawn structure, in units of 1/256 cp
+        static constexpr int CORR_SIZE = 16384;
+        int corr_hist[COLOR_NB][CORR_SIZE] = {};
+        int corr_minor[COLOR_NB][CORR_SIZE] = {};                 // Tune::CorrMinor
+        int corr_nonpawn[COLOR_NB][COLOR_NB][CORR_SIZE] = {};     // [side to move][key colour], Tune::CorrNonPawn
+        int16_t corr_cont[PIECE_NB][SQUARE_NB][PIECE_NB][SQUARE_NB] = {};   // [move-2 piece][to][move-1 piece][to], Tune::CorrCont
+        // The correction tables in use: this worker's own, or those shared by all threads (Tune::CorrShared)
+        int (*ch)[CORR_SIZE] = corr_hist;
+        int (*cm)[CORR_SIZE] = corr_minor;
+        int (*cn)[COLOR_NB][CORR_SIZE] = corr_nonpawn;
+
+        RelaxedCounter nodes;     // read by other threads for "info nodes"
+        RelaxedCounter tb_hits;
+        int seldepth = 0;
+        Move best_move = MOVE_NONE;
+        Move ponder_move = MOVE_NONE;
+        Value best_score = VALUE_ZERO;
+        Depth completed_depth = 0;
+        Depth root_depth = 0;              // depth of the current iteration (for Tune::CheckExt)
+        PVLine root_pv;
+        std::vector<std::pair<Value, Move>> root_lines;   // MultiPV lines of the last finished iteration
+        std::vector<std::vector<Move>> root_line_pvs;     // and their moves
+        uint64_t root_move_nodes[SQUARE_NB * SQUARE_NB] = {};   // nodes per root move (from*64+to) in this iteration
+
+        void clear_heuristics();
+        void reset_for_search();   // clears only the state of one search and keeps the histories
+        Value corrected_eval(Value raw, int ply) const;
+        int   correction(int ply) const;   // average of the correction tables in use (1/256 cp)
+        // Score of a drawn position (repetition, 50 moves, insufficient material). See Tune::DrawJitter.
+        Value draw_value() const { return Tune::DrawJitter ? Value(VALUE_DRAW - 1 + int(uint64_t(nodes) & 2)) : VALUE_DRAW; }
+        void  update_correction(Value best, Value static_eval, Depth depth, int ply);
+        void update_history(Color c, Bitboard thr, Move m, int bonus);
+        void update_low_ply(int ply, Move m, int bonus);
+        void update_capture_history(Piece pc, Square to, PieceType captured, int bonus);
+        void update_cont_history(int ply, Piece pc, Square to, int bonus);
+        int  cont_score(int ply, Piece pc, Square to) const;
+        int  score_move(Move m, Move tt_move, const SearchStack* st, Move prev_move, Piece prev_piece) const;
+
+        Value qsearch(Value alpha, Value beta, int ply);
+        Value alphabeta(Depth depth, Value alpha, Value beta, int ply, bool cut_node, PVLine& pv);
+        void  iterative_deepening(const SearchLimits& limits, const SearchOptions& opts, bool silent);
+    };
+
+    // Correction histories shared by all threads (Tune::CorrShared), as in Stockfish since December 2025
+    struct SharedCorr {
+        int hist[COLOR_NB][Worker::CORR_SIZE];
+        int minor[COLOR_NB][Worker::CORR_SIZE];
+        int nonpawn[COLOR_NB][COLOR_NB][Worker::CORR_SIZE];
+    };
+    std::unique_ptr<SharedCorr> shared_corr_;
+
+    void check_time(Worker& w, const SearchLimits& limits);
+    uint64_t total_nodes() const;
+    uint64_t total_tb_hits() const;
+
+    TranspositionTable tt_;
+    TimeManager tm_;
+    SearchOptions options_;
+    std::atomic<bool> stop_flag_{false};
+    std::atomic<bool> pondering_{false};
+    // set by stop() and ponderhit() and cleared only by arm(), because search() resets the two flags above
+    std::atomic<bool> stop_asked_{false};
+    std::atomic<bool> hit_asked_{false};
+    std::vector<std::unique_ptr<Worker>> workers_;
+    bool clear_histories_ = true;   // the workers and their histories are kept between moves
+
+    static int lmr_table_[MAX_PLY][MAX_MOVES];
+    static void init_tables();
+public:
+    static void rebuild_lmr_table();   // call after LmrBase or LmrDiv changed
+private:
+};
+
+} // namespace rs::Search
