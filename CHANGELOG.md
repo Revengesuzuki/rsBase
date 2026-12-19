@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.2
 
 - Settings → Appearance has a switch for each mark on the board: the last move, the squares a picked-up piece can go
   to, and the red glow under a king in check. All three are on by default. With the target squares off, the colours of

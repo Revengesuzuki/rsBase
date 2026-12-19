@@ -45,7 +45,7 @@ void Interface::join_search_thread() {
 }
 
 #ifndef RS_VERSION
-#define RS_VERSION "1.0.0-rc.1"  // must match the version in app/native/Cargo.toml
+#define RS_VERSION "1.0.0-rc.2"  // must match the version in app/native/Cargo.toml
 #endif
 
 void Interface::cmd_uci() {
