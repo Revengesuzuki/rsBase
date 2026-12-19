@@ -113,7 +113,7 @@ impl RsApp {
     /// A piece was picked up: one short search limited to its moves (searchmoves), with one line per move.
     pub(super) fn assisted_hints(&mut self, from: u8) {
         // never in a puzzle, a game or a quiz, because the coloured squares would give the answer away
-        if !self.md.mode.is_analysis() || !self.s.assisted || self.run.is_some() || self.explain.is_some() || !self.engine.running() || !self.engine.has("MultiPV") { return; }
+        if !self.md.mode.is_analysis() || !self.s.assisted || !self.s.legal_moves || self.run.is_some() || self.explain.is_some() || !self.engine.running() || !self.engine.has("MultiPV") { return; }
         if self.engine.state == engine::State::Starting { return; }
         let node = self.game.current;
         let pos = self.game.node(node).pos;

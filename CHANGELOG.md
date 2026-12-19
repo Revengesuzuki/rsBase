@@ -2,6 +2,12 @@
 
 # Changelog
 
+## Unreleased
+
+- Settings → Appearance has a switch for each mark on the board: the last move, the squares a picked-up piece can go
+  to, and the red glow under a king in check. All three are on by default. With the target squares off, the colours of
+  the assisted analysis are hidden too. A saved diagram follows the last-move switch.
+
 ## 1.0.0-rc.1
 
 The first public version, a release candidate. [The feature list](app/README.md#features) says what it does.

@@ -401,7 +401,7 @@ impl RsApp {
         let bt_ = self.s.board_theme.clone();
         let ps = self.s.piece_style.clone();
         {
-            let v = BoardView { pos: &pos, flipped: color == Side::B, last_move: last, can_move: false, coords: self.s.coords, board_theme: &bt_, piece_style: &ps, user_shapes: &[], auto_shapes: &[], hints: &[] };
+            let v = BoardView { pos: &pos, flipped: color == Side::B, last_move: last, can_move: false, coords: self.s.coords, marks: self.s.marks(), board_theme: &bt_, piece_style: &ps, user_shapes: &[], auto_shapes: &[], hints: &[] };
             let _ = self.md.rep.board.show(ui, br, &v, &mut svg, pal.panel, pal.panel2, pal.line);
         }
         let mut y = br.bottom() + 12.0;

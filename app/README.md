@@ -31,6 +31,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 
 - **Analysis board:** drag and drop or click-click moves, promotion choice, last-move and check highlights,
   right-click arrows and circles (Shift red, Alt blue, Ctrl yellow), board flip, board colors, dark (default) and light theme.
+  Settings → Appearance turns off the last-move highlight, the squares a picked-up piece can go to, and the red glow
+  under a king in check, each on its own.
 - **Engine analysis (rsengine or any UCI engine):** infinite analysis, 1–5 lines (MultiPV), eval bar, win/draw/loss bar,
   best-move arrows (one per engine line by default, up to 5; Settings → Appearance can fix 1–5), threat display. Clicking a move in an engine line adds that continuation as a variation.
 - **Engine line preview**: hovering a move of an engine line shows the position after it on the board (a thin ring

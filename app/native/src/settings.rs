@@ -74,6 +74,10 @@ pub struct Settings {
     pub theme: String,
     pub board_theme: String,
     pub coords: bool,
+    /// the marks on the board: the squares of the last move, the targets of the piece in hand, the king in check
+    pub last_move: bool,
+    pub legal_moves: bool,
+    pub check_glow: bool,
     pub animate: bool,
     pub arrows: bool,
     pub arrow_count: u32,
@@ -133,6 +137,9 @@ impl Default for Settings {
             theme: "dark".into(),
             board_theme: "stone".into(),
             coords: true,
+            last_move: true,
+            legal_moves: true,
+            check_glow: true,
             animate: true,
             arrows: true,
             arrow_count: 0,
@@ -158,6 +165,7 @@ impl Default for Settings {
 
 impl Settings {
     fn path() -> PathBuf { data_dir().join("settings.json") }
+    pub fn marks(&self) -> crate::board::Marks { crate::board::Marks { last_move: self.last_move, legal_moves: self.legal_moves, check: self.check_glow } }
     /// A new installation has neither settings nor a stored game.
     pub fn first_run() -> bool { !Self::path().exists() && !Store::path().exists() }
     pub fn load() -> Settings {
@@ -273,6 +281,16 @@ fn path_from_stored(p: &str) -> String {
 #[cfg(test)]
 mod path_tests {
     use super::*;
+
+    #[test]
+    fn the_board_marks_stay_on_in_settings_from_an_older_version() {
+        let old: Settings = serde_json::from_str(r#"{"coords": false, "theme": "light"}"#).unwrap();
+        let m = old.marks();
+        assert!(m.last_move && m.legal_moves && m.check && !old.coords && old.theme == "light");
+        let off = Settings { last_move: false, legal_moves: false, check_glow: false, ..Default::default() };
+        let m = serde_json::from_str::<Settings>(&serde_json::to_string(&off).unwrap()).unwrap().marks();
+        assert!(!m.last_move && !m.legal_moves && !m.check);
+    }
 
     #[test]
     fn paths_in_the_app_folder_are_saved_relative() {

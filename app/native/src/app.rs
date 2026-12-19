@@ -992,7 +992,7 @@ impl RsApp {
             if n != self.game.current { self.board.cancel_anim(); }
         }
         let can_move = can_move && !self.sight_on();
-        let v = BoardView { pos: &pos, flipped: self.flipped, last_move: last, can_move, coords: self.s.coords && !self.sight_on(), board_theme: &self.s.board_theme.clone(), piece_style: &self.s.piece_style.clone(), user_shapes: &shapes, auto_shapes: &auto, hints: &hints };
+        let v = BoardView { pos: &pos, flipped: self.flipped, last_move: last, can_move, coords: self.s.coords && !self.sight_on(), marks: self.s.marks(), board_theme: &self.s.board_theme.clone(), piece_style: &self.s.piece_style.clone(), user_shapes: &shapes, auto_shapes: &auto, hints: &hints };
         let evs = self.board.show(ui, board_rect, &v, &mut self.svg, self.pal.panel, self.pal.panel2, self.pal.line);
         self.board_drawn = self.frame;
         for e in evs {

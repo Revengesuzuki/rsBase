@@ -27,7 +27,7 @@ impl RsApp {
             let is_light = ((s % 8) + s / 8) % 2 == 1;
             out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"{}\"/>", hex(if is_light { light } else { dark })));
         }
-        if let Some(m) = n.mv { for s in [m.from, m.to] { let (x, y) = xy(s); out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"rgba(222,210,80,0.45)\"/>")); } }
+        if let Some(m) = n.mv.filter(|_| self.s.last_move) { for s in [m.from, m.to] { let (x, y) = xy(s); out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"rgba(222,210,80,0.45)\"/>")); } }
         for s in 0..64u8 {
             let p = n.pos.board[s as usize];
             if p == 0 { continue; }

@@ -39,12 +39,17 @@ pub struct Board {
     pub hover_sq: Option<u8>,
 }
 
+/// The marks that the board draws by itself, each with its own switch in Settings → Appearance
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Marks { pub last_move: bool, pub legal_moves: bool, pub check: bool }
+
 pub struct BoardView<'a> {
     pub pos: &'a Position,
     pub flipped: bool,
     pub last_move: Option<(u8, u8)>,
     pub can_move: bool,
     pub coords: bool,
+    pub marks: Marks,
     pub board_theme: &'a str,
     pub piece_style: &'a str,
     pub user_shapes: &'a [Shape],
@@ -170,11 +175,11 @@ impl Board {
             let r = Self::sq_rect(rect, s, v.flipped);
             let is_light = ((s >> 3) + (s & 7)) % 2 == 1;
             painter.rect_filled(r, 0.0, if is_light { light } else { dark });
-            if let Some((a, b)) = v.last_move { if s == a || s == b { painter.rect_filled(r, 0.0, theme::sq_last()); } }
+            if let Some((a, b)) = v.last_move.filter(|_| v.marks.last_move) { if s == a || s == b { painter.rect_filled(r, 0.0, theme::sq_last()); } }
             if self.selected == Some(s) { painter.rect_filled(r, 0.0, theme::sq_sel()); }
         }
         // a soft red glow under a king in check
-        if v.pos.in_check(v.pos.turn) {
+        if v.marks.check && v.pos.in_check(v.pos.turn) {
             let k = v.pos.king_square(v.pos.turn);
             if k >= 0 {
                 let r = Self::sq_rect(rect, k as u8, v.flipped);
@@ -191,7 +196,7 @@ impl Board {
         }
         // targets of the selected piece
         if let Some(sel) = self.selected {
-            for m in v.pos.moves_from(sel) {
+            for m in if v.marks.legal_moves { v.pos.moves_from(sel) } else { vec![] } {
                 let r = Self::sq_rect(rect, m.to, v.flipped);
                 let hint = v.hints.iter().find(|h| h.0 == m.to).map(|h| h.1);
                 let col = match hint { Some(0) => rgba(86, 178, 92, 0.9), Some(1) => rgba(222, 178, 52, 0.9), Some(2) => rgba(214, 78, 66, 0.9), _ => theme::sq_target() };
@@ -382,4 +387,61 @@ fn arrow_svg(a: (f64, f64), b: (f64, f64), w: f64, color: &str, opacity: f32) ->
         "<g opacity=\"{opacity}\"><polyline points=\"{poly}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{w}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><path d=\"M{:.2},{:.2} L{:.2},{:.2} L{:.2},{:.2} L{:.2},{:.2} Z\" fill=\"{color}\" stroke=\"{color}\" stroke-width=\"2\" stroke-linejoin=\"round\"/></g>",
         tip.0, tip.1, base.0 + nx * wing, base.1 + ny * wing, bb.0, bb.1, base.0 - nx * wing, base.1 - ny * wing
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{pos2, vec2, Event, Modifiers};
+
+    const ALL: Marks = Marks { last_move: true, legal_moves: true, check: true };
+    const OFF: Marks = Marks { last_move: false, legal_moves: false, check: false };
+
+    /// Draws the board once per entry of `frames`, each with its own input. Returns the number of shapes in the last
+    /// frame and all moves that were made. White is in check from the bishop that went from d8 to h4.
+    fn draw(b: &mut Board, marks: Marks, frames: Vec<Vec<Event>>) -> (usize, Vec<String>) {
+        let pos = Position::from_fen("4k3/8/8/8/7b/8/6P1/4K2R w - - 0 1", false).unwrap();
+        let ctx = egui::Context::default();
+        gfx::install_fonts(&ctx);
+        let mut svg = SvgCache::default();
+        let (mut shapes, mut moves) = (0, vec![]);
+        for events in frames {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let v = BoardView { pos: &pos, flipped: false, last_move: Some((59, 31)), can_move: true, coords: true, marks, board_theme: "stone", piece_style: "classic", user_shapes: &[], auto_shapes: &[], hints: &[] };
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
+                for e in b.show(ui, rect, &v, &mut svg, Color32::WHITE, Color32::WHITE, Color32::WHITE) { if let BoardEvent::Move(m) = e { moves.push(pos.to_uci(&m)); } }
+            });
+            out.textures_delta.clear();
+            shapes = out.shapes.len();
+        }
+        (shapes, moves)
+    }
+
+    #[test]
+    fn every_mark_can_be_turned_off_alone() {
+        let count = |marks, selected| draw(&mut Board { selected, ..Default::default() }, marks, vec![vec![]; 2]).0;
+        let king = Some(4); // Kd1, Kd2, Ke2 and Kf1
+        let all = count(ALL, king);
+        assert_eq!(all - count(Marks { last_move: false, ..ALL }, king), 2, "the two squares of the last move");
+        assert_eq!(all - count(Marks { legal_moves: false, ..ALL }, king), 4, "the dots");
+        assert_eq!(all - count(Marks { check: false, ..ALL }, king), 1, "the red glow");
+        assert_eq!(all - count(OFF, king), 7);
+        assert_eq!(count(ALL, Some(7)) - count(Marks { legal_moves: false, ..ALL }, Some(7)), 1, "the ring around the bishop");
+    }
+
+    #[test]
+    fn moves_are_made_the_same_way_without_the_marks() {
+        let button = |p: Pos2, pressed| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let (e1, e2, e4) = (pos2(225.0, 375.0), pos2(225.0, 325.0), pos2(225.0, 225.0));
+        let click = |p| vec![vec![Event::PointerMoved(p)], vec![button(p, true)], vec![button(p, false)]];
+        let drag = |a, b| vec![vec![Event::PointerMoved(a)], vec![button(a, true)], vec![Event::PointerMoved(b)], vec![button(b, false)]];
+        for marks in [ALL, OFF] {
+            assert_eq!(draw(&mut Board::default(), marks, [click(e1), click(e2)].concat()).1, ["e1e2"]);
+            assert_eq!(draw(&mut Board::default(), marks, drag(e1, e2)).1, ["e1e2"]);
+            // not a legal move
+            assert!(draw(&mut Board::default(), marks, [click(e1), click(e4)].concat()).1.is_empty());
+            assert!(draw(&mut Board::default(), marks, drag(e1, e4)).1.is_empty());
+        }
+    }
 }

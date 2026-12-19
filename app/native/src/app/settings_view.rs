@@ -143,7 +143,7 @@ impl RsApp {
         match key {
             "playBook" => &mut s.play_book, "commentary" => &mut s.commentary, "commentaryInNotation" => &mut s.commentary_in_notation,
             "saveAnalysed" => &mut s.save_analysed, "dbBackups" => &mut s.db_backups, "onlineTablebase" => &mut s.online_tablebase, "autoFlip" => &mut s.auto_flip,
-            "showClocks" => &mut s.show_clocks, "boardNames" => &mut s.board_names, "coords" => &mut s.coords, "animate" => &mut s.animate,
+            "showClocks" => &mut s.show_clocks, "boardNames" => &mut s.board_names, "coords" => &mut s.coords, "lastMove" => &mut s.last_move, "legalMoves" => &mut s.legal_moves, "checkGlow" => &mut s.check_glow, "animate" => &mut s.animate,
             "assisted" => &mut s.assisted, "blunderCheck" => &mut s.blunder_check, "moveBadges" => &mut s.move_badges, "arrows" => &mut s.arrows,
             "newMoveDialog" => &mut s.new_move_dialog, "sound" => &mut s.sound, _ => &mut s.dgt_connect,
         }
@@ -471,7 +471,7 @@ impl RsApp {
         let dgt_ports = self.set_ui.dgt.ports.clone();
         let vals: HashMap<&'static str, String> = ["evalMode", "lang", "theme", "pieceStyle", "boardTheme", "textScale", "notationStyle", "notationZoom", "hintColors", "arrowCount", "soundSet", "soundVolume"].iter().map(|k| (*k, self.set_value(k))).collect();
         let mut flags: HashMap<&'static str, bool> = HashMap::new();
-        for k in ["playBook", "commentary", "commentaryInNotation", "saveAnalysed", "dbBackups", "onlineTablebase", "autoFlip", "showClocks", "boardNames", "coords", "animate", "assisted", "blunderCheck", "moveBadges", "arrows", "newMoveDialog", "sound", "dgtConnect"] { flags.insert(k, *self.set_flag(k)); }
+        for k in ["playBook", "commentary", "commentaryInNotation", "saveAnalysed", "dbBackups", "onlineTablebase", "autoFlip", "showClocks", "boardNames", "coords", "lastMove", "legalMoves", "checkGlow", "animate", "assisted", "blunderCheck", "moveBadges", "arrows", "newMoveDialog", "sound", "dgtConnect"] { flags.insert(k, *self.set_flag(k)); }
         let paths: HashMap<&'static str, String> = [("enginePath", self.s.engine_path.clone()), ("evalFile", self.s.eval_file.clone()), ("syzygyPath", self.syzygy_dir()), ("bookFile", self.s.book_file.clone())].into_iter().collect();
         for (k, v) in [("threads", self.s.threads.to_string()), ("hash", self.s.hash.to_string()), ("analysisMs", self.s.analysis_ms.to_string()), ("myNames", self.s.my_names.clone())] { self.set_ui.bufs.entry(k.into()).or_insert(v); }
         for e in &list { self.set_ui.bufs.entry(format!("name:{}", e.id)).or_insert_with(|| e.name.clone()); }
@@ -703,6 +703,9 @@ impl RsApp {
             check!("showClocks", t("Clock times in the notation (from [%clk] in the game, as Lichess and Chess.com write them)"));
             check!("boardNames", t("Player names above and below the board in analysis (off: a bigger board, the names are in the side panel)"));
             check!("coords", t("Show coordinates"));
+            check!("lastMove", t("Highlight the last move"));
+            check!("legalMoves", t("Show the squares a piece can go to when you pick it up (off: the colours of the assisted analysis are hidden too)"));
+            check!("checkGlow", t("Mark a king in check with a red glow"));
             check!("animate", t("Animate moves"));
             check!("assisted", t("Assisted analysis: when you pick up a piece, colour its target squares by the engine (green good, yellow so-so, red bad)"));
             select!("hintColors", t("Colours of the assisted analysis"));
