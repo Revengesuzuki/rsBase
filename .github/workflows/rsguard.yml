@@ -1,0 +1,35 @@
+# Copy to .github/workflows/rsguard.yml
+name: rsGuard
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  discussion:
+    types: [created, edited]
+  discussion_comment:
+    types: [created, edited]
+  release:
+    types: [published, edited]
+  # Pull request text, reviews and commit comments are checked by this sweep,
+  # because pull request events from forks only get a read-only token.
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  rsguard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      discussions: write
+    steps:
+      # Safer: replace v0.2.0 with the full commit SHA of the release.
+      - uses: Revengesuzuki/rsguard@v0.2.0
+        with:
+          mode: protect
