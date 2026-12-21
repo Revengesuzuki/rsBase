@@ -206,6 +206,7 @@ void Engine::Worker::reset_for_search() {
     root_allowed.clear();
     root_lines.clear();
     root_line_pvs.clear();
+    root_hint = MOVE_NONE;
     limits = nullptr;
     nodes = 0;
     tb_hits = 0;
@@ -535,6 +536,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     bool tt_hit = false;
     TTEntry* tte = excluded.is_ok() ? nullptr : engine->tt_.probe(key, tt_hit);
     Move tt_move = tt_hit ? tte->move() : MOVE_NONE;
+    // a further MultiPV line: the TT move belongs to line 1 and is excluded here
+    if (root_node && root_hint.is_ok()) tt_move = root_hint;
     Value tt_val = tt_hit ? TranspositionTable::value_from_tt(tte->value(), ply) : VALUE_NONE;
     Depth tt_depth = tt_hit ? tte->depth() : -1;
     Bound tt_bound = tt_hit ? tte->bound() : BOUND_NONE;
@@ -1073,12 +1076,12 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         // The main thread reports UCI info. MultiPV lines are also computed in silent searches, because Deep Analysis
         // uses them.
         if (id == 0 && (!silent || opts.multi_pv > 1)) {
-            auto print_line = [&](int multipv_idx, Value sc, const PVLine& line) {
+            auto print_line = [&](int multipv_idx, Value sc, const PVLine& line, Depth line_depth) {
                 std::lock_guard<std::recursive_mutex> io_line_(io_mutex());   // print the whole line in one piece
                 int64_t elapsed = std::max<int64_t>(1, engine->tm_.elapsed_ms());
                 uint64_t tot_nodes = engine->total_nodes();
                 uint64_t nps = (tot_nodes * 1000ULL) / static_cast<uint64_t>(elapsed);
-                rs::out() << "info depth " << depth << " seldepth " << seldepth;
+                rs::out() << "info depth " << line_depth << " seldepth " << seldepth;
                 if (opts.multi_pv > 1) rs::out() << " multipv " << multipv_idx;
                 rs::out() << " score ";
                 if (sc >= VALUE_MATE_IN_MAX_PLY) {
@@ -1106,7 +1109,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                 rs::out() << std::endl;
             };
             if (opts.multi_pv <= 1 || root_pv.length == 0) {
-                if (!silent) print_line(1, score, root_pv);
+                if (!silent) print_line(1, score, root_pv, depth);
             } else {
                 // MultiPV: each further line excludes the first moves of the earlier ones. All lines are then sorted
                 // by score and reported; line 1 is the best and gives the bestmove.
@@ -1114,16 +1117,53 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                 lines.emplace_back(score, root_pv);
                 root_excluded.clear();
                 root_excluded.push_back(root_pv.moves[0]);
+                auto taken = [&](Move m) {
+                    return std::find(root_excluded.begin(), root_excluded.end(), m) != root_excluded.end();
+                };
                 for (int k = 2; k <= opts.multi_pv; ++k) {
+                    // The best move of the previous iteration that has no line yet is the likely answer. It is
+                    // searched first, in a window around its previous score.
+                    Value lo = -VALUE_INFINITE, hi = VALUE_INFINITE, step = Tune::AspDelta;
+                    root_hint = MOVE_NONE;
+                    for (const auto& [old_score, old_move] : root_lines) {
+                        if (opts.independent_lines) break;
+                        if (taken(old_move)) continue;
+                        root_hint = old_move;
+                        if (depth >= 4 && std::abs(old_score) < VALUE_MATE_IN_MAX_PLY) {
+                            lo = old_score - step;
+                            hi = old_score + step;
+                        }
+                        break;
+                    }
                     PVLine extra;
-                    Value esc = alphabeta(depth, -VALUE_INFINITE, VALUE_INFINITE, 0, false, extra);
+                    Value esc = VALUE_ZERO;
+                    while (true) {
+                        esc = alphabeta(depth, lo, hi, 0, false, extra);
+                        if (engine->is_stopped() || esc == -VALUE_INFINITE) break;
+                        if (esc <= lo)      lo = std::max(-VALUE_INFINITE, lo - step);
+                        else if (esc >= hi) hi = std::min(VALUE_INFINITE, hi + step);
+                        else break;
+                        step = step * 2 + 10;
+                    }
                     if (engine->is_stopped() || esc == -VALUE_INFINITE || extra.length == 0) break;
                     lines.emplace_back(esc, extra);
                     root_excluded.push_back(extra.moves[0]);
                 }
+                root_hint = MOVE_NONE;
+                const auto by_score = [](const auto& a, const auto& b) { return a.first > b.first; };
+                std::stable_sort(lines.begin(), lines.end(), by_score);
+                const size_t fresh = lines.size();
+                // Stopped in the middle of the iteration: the lines not reached keep their result from the previous
+                // one, below the finished lines, instead of disappearing.
+                if (engine->is_stopped() && !opts.independent_lines) {
+                    for (size_t j = 0; j < root_lines.size() && int(lines.size()) < opts.multi_pv; ++j) {
+                        if (taken(root_lines[j].second)) continue;
+                        PVLine old;
+                        for (Move m : root_line_pvs[j]) old.moves[old.length++] = m;
+                        lines.emplace_back(root_lines[j].first, old);
+                    }
+                }
                 root_excluded.clear();
-                std::stable_sort(lines.begin(), lines.end(),
-                                 [](const auto& a, const auto& b) { return a.first > b.first; });
                 if (lines[0].first > score) {   // a further line turned out better: make it the main line
                     root_pv = lines[0].second;
                     best_move = root_pv.moves[0];
@@ -1133,11 +1173,19 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                 root_lines.clear();
                 root_line_pvs.clear();
                 for (size_t k = 0; k < lines.size(); ++k) {
-                    if (!silent) print_line(int(k) + 1, lines[k].first, lines[k].second);
+                    if (!silent) print_line(int(k) + 1, lines[k].first, lines[k].second, k < fresh ? depth : depth - 1);
                     root_lines.emplace_back(lines[k].first, lines[k].second.moves[0]);
                     root_line_pvs.emplace_back(lines[k].second.moves, lines[k].second.moves + lines[k].second.length);
                 }
             }
+        }
+
+        // "go mate N": done as soon as a mate in N moves or fewer is on the board, for either side
+        if (id == 0 && limits.mate > 0 && completed_depth == depth
+            && ((best_score >= VALUE_MATE_IN_MAX_PLY && (VALUE_MATE - best_score + 1) / 2 <= limits.mate)
+                || (best_score <= VALUE_MATED_IN_MAX_PLY && (VALUE_MATE + best_score + 1) / 2 <= limits.mate))) {
+            engine->stop_flag_.store(true, std::memory_order_relaxed);
+            break;
         }
 
         // only the main thread decides about stopping early
@@ -1219,7 +1267,8 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
     MoveList legal;
     MoveGen::generate_legal(root_pos, legal);
     if (legal.empty()) return SearchResult{};
-    if (legal.size() == 1 && !limits.infinite && !limits.ponder && limits.depth == 0) {
+    // A forced move is played at once in a game. A search by time, nodes or mate is analysis and needs a score.
+    if (legal.size() == 1 && limits.time_given && !limits.infinite && !limits.ponder && limits.depth == 0) {
         SearchResult res;
         res.best_move = legal[0];
         return res;

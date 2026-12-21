@@ -34,7 +34,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   Settings → Appearance turns off the last-move highlight, the squares a picked-up piece can go to, and the red glow
   under a king in check, each on its own.
 - **Engine analysis (rsengine or any UCI engine):** infinite analysis, 1–5 lines (MultiPV), eval bar, win/draw/loss bar,
-  best-move arrows (one per engine line by default, up to 5; Settings → Appearance can fix 1–5), threat display. Clicking a move in an engine line adds that continuation as a variation.
+  best-move arrows (one per engine line by default, up to 5; Settings → Appearance can fix 1–5), threat display. Settings →
+  Engine can stop the search at a depth. Clicking a move in an engine line adds that continuation as a variation.
 - **Engine line preview**: hovering a move of an engine line shows the position after it on the board (a thin ring
   around the board; nothing is played). Side lines of the notation from the current position get thin grey arrows.
 - **Second engine:** run two engines side by side on the same position, each with its own lines and arrows. The folder

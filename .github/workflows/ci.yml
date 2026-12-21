@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# a new push to a branch replaces the run of the one before it
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   engine:
     name: engine tests (${{ matrix.name }})
@@ -26,10 +31,10 @@ jobs:
         shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}
         working-directory: engine
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
       - name: MSYS2 (Windows)
         if: matrix.os == 'windows-latest'
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e   # v2
         with:
           msystem: UCRT64
           install: make mingw-w64-ucrt-x86_64-gcc
@@ -46,7 +51,7 @@ jobs:
           for t in test_rsdb test_cbimport test_titled test_names test_ctg test_san test_keys test_deep test_dgt test_kbnk \
                    test_puzzles test_pv_expand test_explain test_explain_ref test_explain_claims test_explain_compare \
                    test_complexity test_score test_facts test_motif test_positional test_threats test_buckets \
-                   test_data_pipeline test_fuzz_parsers; do
+                   test_data_pipeline test_fuzz_parsers test_uci test_pgn; do
             g++ -std=c++20 -O2 -pthread -Isrc -o "$t" "tests/$t.cpp" $obj $( [ "$RUNNER_OS" = Linux ] && echo -ldl ) $( [ "$RUNNER_OS" = Windows ] && echo -static -Wl,--stack,16777216 ) || { echo "::error::$t did not compile"; fail=1; continue; }
             # the claim checker plays 300 games by default, which takes about an hour; 20 are enough here
             args=""; [ "$t" = test_explain_claims ] && args=20
@@ -80,7 +85,7 @@ jobs:
       run:
         working-directory: engine
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
       - name: Build with sanitizers and fuzz
         run: |
           F="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc -pthread"
@@ -107,7 +112,7 @@ jobs:
       run:
         working-directory: app/native
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
       - name: Linux libraries for the window and sound
         if: runner.os == 'Linux'
         run: |

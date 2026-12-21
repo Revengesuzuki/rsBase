@@ -2544,7 +2544,7 @@ std::vector<std::vector<Move>> plan_lines(const Position& p, int depth) {
     lim.depth = depth;
     lim.nodes = PLAN_NODES;
     Search::SearchOptions o;
-    o.threads = 1; o.hash_mb = 4; o.multi_pv = 3; o.use_book = false; o.use_syzygy = false; o.show_wdl = false;
+    o.threads = 1; o.hash_mb = 4; o.multi_pv = 3; o.independent_lines = true; o.use_book = false; o.use_syzygy = false; o.show_wdl = false;
     const Search::SearchResult r = eng->search(p, lim, o, true);
     std::vector<std::vector<Move>> raw = r.line_pvs;
     if (raw.empty() && r.pv.length > 0) raw.emplace_back(r.pv.moves, r.pv.moves + r.pv.length);

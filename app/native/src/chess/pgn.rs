@@ -52,6 +52,8 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
     while i < n {
         let j = text[i..].find('\n').map(|x| x + i).unwrap_or(n);
         let line = text[i..j].strip_suffix('\r').unwrap_or(&text[i..j]);
+        // a line that starts with '%' is not part of the game
+        if !depth_brace && line.starts_with('%') { i = j + 1; continue; }
         let t = line.trim_start();
         if !depth_brace && t.starts_with('[') && (in_moves || cur.is_none()) {
             if let Some(mut c) = cur.take() { c.end = i; games.push(c); }
@@ -62,7 +64,14 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
             if !in_moves { if let Some(h) = parse_header_line(t) { cur.as_mut().unwrap().headers.push(h); } }
         } else if !t.is_empty() && cur.is_some() {
             if !depth_brace { in_moves = true; }
-            for ch in line.chars() { if ch == '{' { depth_brace = true; } else if ch == '}' { depth_brace = false; } }
+            for ch in line.chars() {
+                match ch {
+                    '{' => depth_brace = true,
+                    '}' => depth_brace = false,
+                    ';' if !depth_brace => break, // a comment to the end of the line: a "{" inside it does not count
+                    _ => {}
+                }
+            }
         } else if !t.is_empty() && cur.is_none() {
             cur = Some(GameIndex { start: i, end: n, headers: vec![] });
             in_moves = true;
@@ -71,6 +80,23 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
     }
     if let Some(mut c) = cur { c.end = n; games.push(c); }
     games
+}
+
+/// The position of the `]` that ends the tag at the start of `b`: the first one outside the quoted value. A tag with a
+/// missing quote ends at its first `]`.
+fn tag_end(b: &[u8]) -> Option<usize> {
+    let mut quoted = false;
+    let mut k = 0;
+    while k < b.len() && b[k] != b'\n' {
+        match b[k] {
+            b'\\' if quoted => k += 1,
+            b'"' => quoted = !quoted,
+            b']' if !quoted => return Some(k),
+            _ => {}
+        }
+        k += 1;
+    }
+    b.iter().position(|&c| c == b']')
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,7 +127,7 @@ fn tokenize(s: &str) -> Vec<Tok> {
             b'(' => { toks.push(Tok::Open); i += 1; }
             b')' => { toks.push(Tok::Close); i += 1; }
             b'[' => {
-                let end = s[i..].find(']').map(|x| x + i).unwrap_or(n);
+                let end = tag_end(&b[i..]).map(|x| x + i).unwrap_or(n);
                 let slice = &s[i..(end + 1).min(n)];
                 if let Some((k, v)) = parse_header_line(slice) { if slice.ends_with(']') { toks.push(Tok::Header(k, v)); } }
                 i = end + 1;
@@ -551,6 +577,23 @@ mod tests {
 
     /// A game the way ChessBase saves it as PGN: a byte-order mark, the evaluation profile in the first comment,
     /// a medal, a training question in front of its answer, and the time spent on a move.
+    #[test]
+    fn brackets_escapes_and_line_comments() {
+        // brackets inside a tag value, also in what rsBase writes itself
+        let src = "[Event \"Open [rapid] \\\"A\\\"\"]\n[White \"A\"]\n\n1. e4 e5 *\n";
+        let g = parse_game(src).unwrap();
+        assert_eq!((g.header("Event"), g.mainline().len()), (Some("Open [rapid] \"A\""), 2));
+        let again = parse_game(&write_pgn(&g, true, true)).unwrap();
+        assert_eq!((again.header("Event"), again.mainline().len()), (Some("Open [rapid] \"A\""), 2));
+        // a brace in a ";" comment does not open a comment, and "%" lines are skipped
+        let two = "[Event \"a\"]\n\n1. e4 ; good { move\n e5 *\n\n% { [ note\n[Event \"b\"]\n\n1. d4 *\n";
+        let (games, errors) = parse_pgn(two);
+        assert!(errors.is_empty());
+        assert_eq!(games.iter().map(|g| g.mainline().len()).collect::<Vec<_>>(), [2, 1]);
+        // a tag without its closing quote or bracket
+        for bad in ["[Event \"a]\n\n1. e4 *\n", "[Event \"a\n\n1. e4 *\n", "[A \"\\", "["] { let _ = parse_pgn(bad); }
+    }
+
     #[test]
     fn chessbase_dialect() {
         let src = "\u{feff}[Event \"Test\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n{[%evp 0,4,19,31,-25,40,32766]} 1. e4 {[%emt 0:00:12]} e5 {[%eval 0.50]} \

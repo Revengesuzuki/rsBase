@@ -1,0 +1,137 @@
+// The UCI commands (src/uci/uci.cpp) and the MultiPV search behind them, through the text a chess program sees.
+// Build and run (from engine\, after `make`):
+//   g++ -std=c++20 -O2 -Isrc tests/test_uci.cpp $(ls src/*/*.o | grep -v main) -o test_uci -pthread
+//   ./test_uci
+// It uses the built-in net, so it does not depend on rsengine.rsnnue.
+#include "../src/core/bitboard.hpp"
+#include "../src/core/io.hpp"
+#include "../src/core/zobrist.hpp"
+#include "../src/eval/eval.hpp"
+#include "../src/eval/nnue.hpp"
+#include "../src/uci/uci.hpp"
+
+#include <chrono>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace rs;
+
+static int g_pass = 0, g_fail = 0;
+static std::ostringstream g_log;   // everything the engine prints
+
+static std::string printed() {
+    std::lock_guard<std::recursive_mutex> lock(io_mutex());
+    return g_log.str();
+}
+
+static void check(bool ok, const std::string& what) {
+    if (ok) { ++g_pass; return; }
+    ++g_fail;
+    std::cerr << "FAIL: " << what << "\n--- output\n" << printed() << "---\n";
+}
+
+static bool has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+
+static void send(UCI::Interface& uci, const std::vector<std::string>& lines) {
+    { std::lock_guard<std::recursive_mutex> lock(io_mutex()); g_log.str(""); }
+    for (const auto& l : lines) uci.process_line(l);
+}
+
+static bool wait_for(const std::string& part, int ms) {
+    for (int waited = 0; waited < ms; waited += 5) {
+        if (has(printed(), part)) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return has(printed(), part);
+}
+
+// the last info line of each MultiPV line
+static std::vector<std::string> last_lines(const std::string& text) {
+    std::vector<std::string> out;
+    std::istringstream is(text);
+    for (std::string line; std::getline(is, line); ) {
+        const size_t p = line.find(" multipv ");
+        if (p == std::string::npos) continue;
+        const size_t k = std::stoul(line.substr(p + 9));
+        if (k == 1) out.clear();
+        if (k == out.size() + 1) out.push_back(line);
+    }
+    return out;
+}
+
+static std::string first_move(const std::string& line) {
+    std::istringstream is(line.substr(line.find(" pv ") + 4));
+    std::string m;
+    is >> m;
+    return m;
+}
+
+int main() {
+    Bitboards::init();
+    Zobrist::init();
+    NNUE::global_network().init_default_weights();
+    std::streambuf* const console = std::cout.rdbuf(g_log.rdbuf());
+    {
+        UCI::Interface uci;
+        uci.process_line("setoption name OwnBook value false");
+        const std::string mate1 = "position fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1";
+        const std::string forced = "position fen 7k/8/8/8/8/8/6q1/7K w - - 0 1";   // Kxg2 is the only move
+        const std::string mated = "position fen 7k/5KQ1/8/8/8/8/8/8 b - - 0 1";
+
+        // "go infinite" answers only after "stop"
+        for (const std::string& pos : {mated, std::string("position fen 8/8/8/8/8/k7/8/K7 w - - 0 1")}) {
+            send(uci, {pos, "go infinite"});
+            check(!wait_for("bestmove", 400), "go infinite ended without stop: " + pos);
+            uci.process_line("stop");
+            check(has(printed(), "bestmove"), "no bestmove after stop: " + pos);
+        }
+
+        // a forced move: no thinking in a game, but a score in a search by nodes
+        send(uci, {forced, "go nodes 2000"});
+        check(wait_for("bestmove h1g2", 20000) && has(printed(), " score "), "go nodes gives a score for a forced move");
+        send(uci, {forced, "go wtime 60000 btime 60000"});
+        check(wait_for("bestmove h1g2", 1000), "a forced move is played at once");
+
+        // go mate
+        send(uci, {mate1, "go mate 1"});
+        check(wait_for("bestmove a1a8", 10000) && has(printed(), "score mate 1"), "go mate 1 ends with the mate");
+
+        // the commands after searchmoves are read
+        send(uci, {"position startpos", "go searchmoves e2e4 d2d4 depth 3"});
+        check(wait_for("bestmove", 20000), "go searchmoves ... depth 3 ends");
+        check(has(printed(), "bestmove e2e4") || has(printed(), "bestmove d2d4"), "searchmoves restricts the root");
+        check(!has(printed(), "info depth 4 "), "the depth after searchmoves counts");
+
+        // an illegal move ends the list
+        send(uci, {"position startpos moves e2e4 e2e4 e7e5", "gamestate"});
+        check(has(printed(), "illegal move e2e4") && has(printed(), "stm b"), "moves after an illegal one are ignored");
+
+        // options: any case, and a message for unknown names
+        send(uci, {"setoption name multipv value 3", "position startpos", "go depth 5"});
+        check(wait_for("bestmove", 20000) && last_lines(printed()).size() == 3, "option names are not case-sensitive");
+        send(uci, {"setoption name NoSuchOption value 1"});
+        check(has(printed(), "Unknown option: NoSuchOption"), "an unknown option is reported");
+
+        // MultiPV: all lines, different first moves, best first; also when the search is cut short
+        for (const char* go : {"go depth 8", "go nodes 3000", "go nodes 9000", "go nodes 20000", "go nodes 41000"}) {
+            send(uci, {"ucinewgame", "setoption name MultiPV value 4",
+                       "position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", go});
+            check(wait_for("bestmove", 60000), std::string(go) + " ends");
+            const auto lines = last_lines(printed());
+            check(lines.size() == 4, std::string(go) + ": four lines at the end");
+            for (size_t i = 0; i < lines.size(); ++i)
+                for (size_t j = i + 1; j < lines.size(); ++j)
+                    check(first_move(lines[i]) != first_move(lines[j]), std::string(go) + ": the lines differ");
+            if (!lines.empty())
+                check(has(printed(), "bestmove " + first_move(lines[0])), std::string(go) + ": line 1 is the best move");
+        }
+        send(uci, {"setoption name MultiPV value 10", forced, "go depth 6"});
+        check(wait_for("bestmove h1g2", 20000) && last_lines(printed()).size() == 1, "MultiPV 10 with one legal move");
+    }
+    std::cout.rdbuf(console);
+    std::cout << g_pass << " passed, " << g_fail << " failed\n";
+    return g_fail != 0;
+}

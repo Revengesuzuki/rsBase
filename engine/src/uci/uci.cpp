@@ -24,6 +24,7 @@
 #include <sstream>
 #include <chrono>
 #include <algorithm>
+#include <cctype>
 
 namespace rs::UCI {
 
@@ -42,6 +43,18 @@ Interface::~Interface() {
 void Interface::join_search_thread() {
     if (search_thread_.joinable())
         search_thread_.join();
+}
+
+// UCI: a search with "infinite" may not end before "stop", even when there is nothing left to search
+void Interface::hold_bestmove(const SearchLimits& limits) {
+    while (limits.infinite && !mcts_stop_.load(std::memory_order_relaxed))
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+}
+
+static bool same_text(const std::string& a, const std::string& b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) {
+        return std::tolower(x) == std::tolower(y);
+    });
 }
 
 #ifndef RS_VERSION
@@ -92,6 +105,19 @@ void Interface::cmd_setoption(std::istringstream& is) {
         if (!value.empty()) value += " ";
         value += token;
     }
+
+    // UCI: the names and values of options are not case-sensitive
+    static constexpr const char* NAMES[] = {
+        "Hash", "Threads", "Language", "Ponder", "Move Overhead", "UCI_Chess960", "UCI_LimitStrength", "UCI_Elo",
+        "MultiPV", "SearchMode", "EvalMode", "NNUEWeight", "UseNNUE", "EvalFile", "OwnBook", "BookFile", "SyzygyPath",
+        "UCI_ShowWDL", "MCTSSimulations", "CPuct", "Temperature", "DirichletNoise", "ComputeBackend", "Optimizer"};
+    for (const char* n : NAMES)
+        if (same_text(name, n)) { name = n; break; }
+    static constexpr const char* VALUES[] = {"true", "false", "MCTS", "Hybrid", "AlphaBeta", "Positional", "Classical",
+                                             "NNUE", "Adam", "SGD"};
+    if (name != "EvalFile" && name != "BookFile" && name != "SyzygyPath")
+        for (const char* v : VALUES)
+            if (same_text(value, v)) { value = v; break; }
 
     if (name == "Hash") {
         const int want = std::stoi(value);
@@ -185,6 +211,8 @@ void Interface::cmd_setoption(std::istringstream& is) {
         rs::out() << "info string ComputeBackend: " << AZ::DeviceContext::global().name() << std::endl;
     } else if (name == "Optimizer") {
         trainer_cfg_.optimizer = (value == "SGD") ? AZ::OptimizerType::SGD : AZ::OptimizerType::ADAM;
+    } else {
+        rs::out() << "info string Unknown option: " << name << std::endl;
     }
 }
 
@@ -212,8 +240,12 @@ void Interface::cmd_position(std::istringstream& is) {
     if (token == "moves") {
         while (is >> token) {
             Move m = pos_.parse_uci_move(token);
-            if (m != MOVE_NONE)
-                pos_.do_move_internal(m);
+            if (m == MOVE_NONE) {
+                // the moves after it belong to another position
+                rs::out() << "info string ERROR: illegal move " << token << ", the rest of the line is ignored" << std::endl;
+                break;
+            }
+            pos_.do_move_internal(m);
         }
     }
 }
@@ -231,8 +263,12 @@ void Interface::cmd_go(std::istringstream& is) {
     Search::DeepConfig deep;
     bool deep_mode = false;
 
+    static constexpr const char* KEYWORDS[] = {"wtime", "btime", "winc", "binc", "movestogo", "depth", "nodes",
+                                               "movetime", "mate", "infinite", "ponder", "deep"};
     std::string token;
-    while (is >> token) {
+    bool have_token = false;   // the token that ended a list of searchmoves is still to be read
+    while (have_token || is >> token) {
+        have_token = false;
         // Deep Analysis: "go deep [movetime <ms>] [lines <n>] [size <n>]", see search/deep.hpp
         if (token == "deep")       { deep_mode = true; continue; }
         if (deep_mode && token == "lines") { is >> deep.root_lines; continue; }
@@ -248,8 +284,12 @@ void Interface::cmd_go(std::istringstream& is) {
         else if (token == "mate")  is >> limits.mate;
         else if (token == "infinite") limits.infinite = true;
         else if (token == "ponder")   limits.ponder = true;
-        else if (token == "searchmoves") {   // the rest of the line is moves in UCI notation
+        else if (token == "searchmoves") {   // moves in UCI notation up to the next keyword
             while (is >> token) {
+                if (std::find(std::begin(KEYWORDS), std::end(KEYWORDS), token) != std::end(KEYWORDS)) {
+                    have_token = true;
+                    break;
+                }
                 Move m = pos_.parse_uci_move(token);
                 if (m != MOVE_NONE) limits.searchmoves.push_back(m);
             }
@@ -281,6 +321,7 @@ void Interface::cmd_go(std::istringstream& is) {
         limits.nodes = limits.nodes > 0 ? std::min<uint64_t>(limits.nodes, plan.nodes) : plan.nodes;
         Search::SearchOptions opts = ab_opts_;
         opts.multi_pv = std::max(opts.multi_pv, plan.multi_pv);
+        opts.independent_lines = true;
         search_thread_ = std::thread([this, root_copy, limits, opts, plan]() {
             Search::SearchResult res = ab_engine_.search(root_copy, limits, opts, false);
             const Move m = Search::pick_move(res, plan, strength_rng_);
@@ -299,6 +340,7 @@ void Interface::cmd_go(std::istringstream& is) {
 
             AZ::MCTS mcts(AZ::global_resnet());
             AZ::MCTSResult res = mcts.search(root_copy, cfg, &mcts_stop_, false);
+            hold_bestmove(limits);
             std::lock_guard<std::recursive_mutex> io_line_(io_mutex());
             rs::out() << "bestmove " << move_to_uci(res.best_move);
             if (res.pv.size() >= 2)
@@ -306,6 +348,7 @@ void Interface::cmd_go(std::istringstream& is) {
             rs::out() << std::endl;
         } else {
             Search::SearchResult res = ab_engine_.search(root_copy, limits, ab_opts_, false);
+            hold_bestmove(limits);
             std::lock_guard<std::recursive_mutex> io_line_(io_mutex());
             rs::out() << "bestmove " << move_to_uci(res.best_move);
             if (res.ponder_move.is_ok())

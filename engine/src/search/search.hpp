@@ -69,6 +69,10 @@ struct SearchOptions {
     bool use_book      = true;
     bool use_syzygy    = true;
     bool show_wdl      = true;
+    // MultiPV: search every further line from nothing, with an open window, instead of starting from its result in the
+    // previous iteration. About twice as slow, and used only where thresholds were set on such lines: the plans in the
+    // commentary and the playing levels.
+    bool independent_lines = false;
 };
 
 class Engine {
@@ -150,6 +154,7 @@ private:
         PVLine root_pv;
         std::vector<std::pair<Value, Move>> root_lines;   // MultiPV lines of the last finished iteration
         std::vector<std::vector<Move>> root_line_pvs;     // and their moves
+        Move root_hint = MOVE_NONE;        // MultiPV, lines 2 and up: the root move to try first
         uint64_t root_move_nodes[SQUARE_NB * SQUARE_NB] = {};   // nodes per root move (from*64+to) in this iteration
 
         void clear_heuristics();

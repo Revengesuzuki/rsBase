@@ -11,7 +11,8 @@ const MAX_MY_GAMES: u64 = 512 * 1024 * 1024;
 
 pub fn my_games_path() -> std::path::PathBuf { crate::settings::data_dir().join(MY_GAMES_FILE) }
 
-fn decode(b: Vec<u8>) -> String {
+/// The text of a file: UTF-8, or Latin-1 as in many older PGN files
+pub(crate) fn decode(b: Vec<u8>) -> String {
     let b = if b.starts_with(&[0xEF, 0xBB, 0xBF]) { b[3..].to_vec() } else { b };
     match String::from_utf8(b) { Ok(s) => s, Err(e) => e.into_bytes().iter().map(|&c| c as char).collect() }
 }
