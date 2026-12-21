@@ -1023,6 +1023,7 @@
  "Rating {rating}": "रेटिंग {rating}",
  "Puzzles rated about {lo}–{hi}": "लगभग {lo}–{hi} रेटिंग की पहेलियाँ",
  "The import failed": "आयात विफल रहा",
+ "Depth limit of the live analysis": "लाइव विश्लेषण की गहराई की सीमा",
  "No limit": "कोई सीमा नहीं",
  "Wrong answers with their own comment: {list}.": "अपनी टिप्पणी वाले ग़लत उत्तर: {list}।",
  "Training question after {moveName}": "{moveName} के बाद प्रशिक्षण प्रश्न",

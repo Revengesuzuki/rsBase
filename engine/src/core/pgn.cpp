@@ -251,6 +251,19 @@ Move san_to_move(const Position& pos, const std::string& raw_san) {
     return m != MOVE_NONE ? m : san_to_move_reference(pos, raw_san);
 }
 
+// The end of the tag pair that starts before `i`: the first ']' outside the quoted value. A tag with a missing quote
+// ends at the first ']' of its line.
+static size_t tag_end(const std::string& s, size_t i) {
+    const size_t line_end = std::min(s.find('\n', i), s.size());
+    bool quoted = false;
+    for (size_t k = i; k < line_end; ++k) {
+        if (quoted && s[k] == '\\') ++k;
+        else if (s[k] == '"') quoted = !quoted;
+        else if (s[k] == ']' && !quoted) return k;
+    }
+    return s.find(']', i);
+}
+
 std::vector<PGNGame> parse_string(const std::string& pgn_text) {
     std::vector<PGNGame> games;
     PGNGame current;
@@ -273,12 +286,18 @@ std::vector<PGNGame> parse_string(const std::string& pgn_text) {
         while (i < n && std::isspace(static_cast<unsigned char>(pgn_text[i]))) ++i;
         if (i >= n) break;
 
+        // a line that starts with '%' is not part of the game
+        if (pgn_text[i] == '%' && (i == 0 || pgn_text[i - 1] == '\n')) {
+            i = std::min(pgn_text.find('\n', i), n);
+            continue;
+        }
+
         // tag pair: [Key "Value"]
         if (pgn_text[i] == '[') {
             if (in_moves) flush_game();
             has_data = true;
             ++i;
-            size_t end = pgn_text.find(']', i);
+            size_t end = tag_end(pgn_text, i);
             if (end == std::string::npos) break;
             std::string tag = pgn_text.substr(i, end - i);
             i = end + 1;
@@ -287,7 +306,11 @@ std::vector<PGNGame> parse_string(const std::string& pgn_text) {
             size_t q2 = tag.rfind('"');
             if (sp != std::string::npos && q1 != std::string::npos && q2 != std::string::npos && q2 > q1) {
                 std::string key = tag.substr(0, sp);
-                std::string val = tag.substr(q1 + 1, q2 - q1 - 1);
+                std::string val;
+                for (size_t k = q1 + 1; k < q2; ++k) {
+                    if (tag[k] == '\\' && k + 1 < q2 && (tag[k + 1] == '"' || tag[k + 1] == '\\')) ++k;
+                    val += tag[k];
+                }
                 current.headers[key] = val;
                 if (key == "FEN") {
                     current.start_fen = val;
@@ -311,6 +334,9 @@ std::vector<PGNGame> parse_string(const std::string& pgn_text) {
             int depth = 1;
             ++i;
             while (i < n && depth > 0) {
+                // brackets inside a comment do not count
+                if (pgn_text[i] == '{') { i = std::min(pgn_text.find('}', i), n - 1) + 1; continue; }
+                if (pgn_text[i] == ';') { i = std::min(pgn_text.find('\n', i), n - 1) + 1; continue; }
                 if (pgn_text[i] == '(') depth++;
                 else if (pgn_text[i] == ')') depth--;
                 ++i;
@@ -373,7 +399,12 @@ std::vector<PGNGame> parse_file(const std::string& filepath) {
 std::string export_pgn(const PGNGame& game) {
     std::ostringstream ss;
     for (const auto& [k, v] : game.headers) {
-        ss << "[" << k << " \"" << v << "\"]\n";
+        ss << "[" << k << " \"";
+        for (char c : v) {
+            if (c == '"' || c == '\\') ss << '\\';
+            ss << c;
+        }
+        ss << "\"]\n";
     }
     if (game.headers.find("Result") == game.headers.end()) {
         ss << "[Result \"" << game.result << "\"]\n";

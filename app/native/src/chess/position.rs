@@ -175,7 +175,13 @@ impl Position {
             || ((self.castling[CK] || self.castling[CQ]) && board[4] != b'K')
             || ((self.castling[BK] || self.castling[BQ]) && board[60] != b'k')
             || !standard(CK, 7, self) || !standard(CQ, 0, self) || !standard(BK, 63, self) || !standard(BQ, 56, self);
-        self.ep = ep;
+        // An en passant square is kept only when it can be real: a pawn of the other side has just passed over it. With
+        // a wrong one the move generator would take whatever stands behind it.
+        let dir = if turn == Color::W { 8 } else { -8 };
+        let (want, their_pawn) = if turn == Color::W { (5, b'p') } else { (2, b'P') };
+        let real = ep >= 0 && ep / 8 == want && self.board[ep as usize] == 0
+            && self.board[(ep + dir) as usize] == 0 && self.board[(ep - dir) as usize] == their_pawn;
+        self.ep = if real { ep } else { -1 };
         self.halfmove = half as u32;
         self.fullmove = full as u32;
         if self.in_check(self.turn.other()) { return Err("The side not to move cannot be in check".into()); }
@@ -541,6 +547,16 @@ mod tests {
             ("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", 3, 62379),
         ];
         for (fen, d, n) in cases { assert_eq!(perft(&Position::from_fen(fen, false).unwrap(), d), n, "{fen}"); }
+    }
+    #[test]
+    fn impossible_en_passant_square_is_dropped() {
+        // on the wrong rank with the king on it, and on the right rank without a pawn to take
+        for fen in ["8/8/8/8/3Pk3/8/8/K7 w - e5 0 1", "4k3/8/8/3P4/8/8/8/4K3 w - e6 0 1", "4k3/8/8/8/3p4/8/8/4K3 b - e3 0 1"] {
+            assert!(Position::from_fen(fen, false).unwrap().legal_moves().iter().all(|m| m.flag != Flag::EnPassant), "{fen}");
+        }
+        for fen in ["4k3/8/8/3Pp3/8/8/8/4K3 w - e6 0 1", "4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 1"] {
+            assert!(Position::from_fen(fen, false).unwrap().legal_moves().iter().any(|m| m.flag == Flag::EnPassant), "{fen}");
+        }
     }
     #[test]
     fn san_roundtrip() {

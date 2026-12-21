@@ -91,7 +91,7 @@ impl RsApp {
         let p = path.to_string_lossy().to_string();
         if size > 64 * 1024 * 1024 { self.view = super::View::Database; self.db_open(ctx, &p, "user"); return; }
         let Ok(bytes) = std::fs::read(&path) else { return };
-        let text = String::from_utf8_lossy(&bytes).to_string();
+        let text = super::mygames::decode(bytes);
         let one = text.trim();
         if !one.contains('\n') && crate::chess::position::Position::from_fen(one, false).is_ok() { self.new_game(one); self.view = super::View::Analysis; self.show_toast(&t("FEN loaded"), false); return; }
         let games = pgn::index_pgn(&text);

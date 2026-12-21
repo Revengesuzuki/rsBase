@@ -8,7 +8,7 @@ use super::RsApp;
 use crate::board::{ArrowColor, AutoShape};
 use crate::chess::game::NodeId;
 use crate::chess::position::Color as Side;
-use crate::engine::{self, Engine, Event, Go, Info, Job};
+use crate::engine::{self, Engine, Event, Info, Job};
 use crate::gfx;
 use crate::i18n::{local_san, t, tv};
 use crate::widgets::Kit;
@@ -75,7 +75,7 @@ impl RsApp {
         self.e2.tag = self.search_tag;
         self.e2.node = Some(node);
         let moves: Vec<String> = self.game.path(node).iter().map(|&n| self.game.node(n).uci.clone()).collect();
-        self.e2.e.search(Job { tag: self.e2.tag, fen: self.game.start_fen.clone(), moves, go: Go::Infinite, multipv: Some(2), searchmoves: vec![] }, &mut ev);
+        self.e2.e.search(Job { tag: self.e2.tag, fen: self.game.start_fen.clone(), moves, go: self.s.live_go(), multipv: Some(2), searchmoves: vec![] }, &mut ev);
     }
 
     pub(super) fn engine2_tick(&mut self) {

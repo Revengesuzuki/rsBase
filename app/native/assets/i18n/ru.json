@@ -1208,6 +1208,7 @@
  ],
  "The import failed": "Импорт не удался",
  "Could not read the puzzle set": "Не удалось прочитать сборник задач",
+ "Depth limit of the live analysis": "Предел глубины текущего анализа",
  "No limit": "Без ограничения",
  "Right answer: {list}.": [
   "Верный ответ: {list}.",

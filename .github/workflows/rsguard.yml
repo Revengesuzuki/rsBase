@@ -29,7 +29,6 @@ jobs:
       pull-requests: write
       discussions: write
     steps:
-      # Safer: replace v0.2.0 with the full commit SHA of the release.
-      - uses: Revengesuzuki/rsguard@v0.2.0
+      - uses: Revengesuzuki/rsguard@637daa29733b98b7a3e8dcf606d80d77d94aaad3   # v0.2.0
         with:
           mode: protect

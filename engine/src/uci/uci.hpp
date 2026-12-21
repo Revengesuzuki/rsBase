@@ -44,6 +44,7 @@ private:
     void cmd_ingest(std::istringstream& is);
 
     void join_search_thread();
+    void hold_bestmove(const SearchLimits& limits);
 
     Position pos_;
     Search::Engine ab_engine_;

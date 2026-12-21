@@ -1172,6 +1172,7 @@
  ],
  "The import failed": "İçe aktarma başarısız oldu",
  "Could not read the puzzle set": "Bulmaca seti okunamadı",
+ "Depth limit of the live analysis": "Canlı analizin derinlik sınırı",
  "No limit": "Sınır yok",
  "Right answer: {list}.": [
   "Doğru cevap: {list}."

@@ -52,6 +52,8 @@ pub struct Settings {
     pub search_mode: String,
     pub eval_mode: String,
     pub multipv: u32,
+    /// the analysis beside the board stops at this depth (0 = no limit)
+    pub live_depth: u32,
     pub analysis_ms: u32,
     pub analysis_engine: String,
     pub analysis_verify: bool,
@@ -115,6 +117,7 @@ impl Default for Settings {
             search_mode: "AlphaBeta".into(),
             eval_mode: "Hybrid".into(),
             multipv: 3,
+            live_depth: 0,
             analysis_ms: 1500,
             analysis_engine: "main".into(),
             analysis_verify: true,
@@ -165,6 +168,11 @@ impl Default for Settings {
 
 impl Settings {
     fn path() -> PathBuf { data_dir().join("settings.json") }
+    /// The search of the analysis beside the board
+    pub fn live_go(&self) -> crate::engine::Go {
+        use crate::engine::Go;
+        if self.live_depth == 0 { Go::Infinite } else { Go::Limits(vec![("depth", self.live_depth as u64)]) }
+    }
     pub fn marks(&self) -> crate::board::Marks { crate::board::Marks { last_move: self.last_move, legal_moves: self.legal_moves, check: self.check_glow } }
     /// A new installation has neither settings nor a stored game.
     pub fn first_run() -> bool { !Self::path().exists() && !Store::path().exists() }

@@ -1190,6 +1190,7 @@
  ],
  "The import failed": "Der Import ist fehlgeschlagen",
  "Could not read the puzzle set": "Die Aufgabensammlung war nicht lesbar",
+ "Depth limit of the live analysis": "Tiefenbegrenzung der laufenden Analyse",
  "No limit": "Kein Limit",
  "Right answer: {list}.": [
   "Richtige Antwort: {list}.",

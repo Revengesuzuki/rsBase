@@ -314,7 +314,7 @@ impl RsApp {
         if let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn", "PGN"]).pick_file() {
             match std::fs::read(&p) {
                 Ok(b) if b.len() <= 64 * 1024 * 1024 => {
-                    let txt = String::from_utf8_lossy(&b).to_string();
+                    let txt = mygames::decode(b);
                     let first = pgn::index_pgn(&txt).into_iter().next();
                     if let Some(g) = first { if self.tab_for_open() && self.load_pgn_text(&txt[g.start..g.end]) { self.db.cur = None; self.mark_clean(); } } else { self.show_toast(&t("Could not read the PGN"), true); }
                 }
@@ -406,7 +406,7 @@ impl RsApp {
         self.search_tag += 1;
         self.search_node = Some(node);
         let moves: Vec<String> = self.game.path(node).iter().map(|&n| self.game.node(n).uci.clone()).collect();
-        let job = Job { tag: self.search_tag, fen: self.game.start_fen.clone(), moves, go: Go::Infinite, multipv: Some(self.s.multipv), searchmoves: vec![] };
+        let job = Job { tag: self.search_tag, fen: self.game.start_fen.clone(), moves, go: self.s.live_go(), multipv: Some(self.s.multipv), searchmoves: vec![] };
         let mut ev = vec![];
         self.engine.search(job, &mut ev);
     }

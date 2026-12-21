@@ -1190,6 +1190,7 @@
  ],
  "The import failed": "La importación falló",
  "Could not read the puzzle set": "No se pudo leer la colección de problemas",
+ "Depth limit of the live analysis": "Límite de profundidad del análisis en vivo",
  "No limit": "Sin límite",
  "Right answer: {list}.": [
   "Respuesta correcta: {list}.",
