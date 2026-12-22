@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use egui::{Color32, Pos2, Rect, Vec2};
 
 use super::dossier::{gold, rep_bar, W4};
+use super::database::Src;
 use super::RsApp;
 use crate::wheel::DialogScroll as _;
 use crate::chess::position::Position;
@@ -273,11 +274,11 @@ pub fn report_text(r: &Report, source: &str) -> String {
 
 /// The report on the screen. `gm`: its games come from the titled players' file.
 #[derive(Clone, Debug)]
-pub struct OpenRep { pub rep: Report, pub sub: String, pub gm: bool, pub content_h: f32 }
+pub struct OpenRep { pub rep: Report, pub sub: String, pub src: Src, pub content_h: f32 }
 
 /// Where the games of the next report come from
 #[derive(Clone, Debug)]
-pub enum OrJob { WaitGm(String), Gm(u64, String), GmGame(u64, i64) }
+pub enum OrJob { Wait(Src, String), Report(Src, u64, String), Game(Src, u64, i64) }
 
 enum Act { None, Play(Vec<String>), Game(u32, i64), Copy }
 
@@ -573,7 +574,6 @@ fn report_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32,
     let nh = g.rows.len() as f32 * 17.4;
     gfx::paint_lines(p, x0, y, 17.4, 12.0, g, pal.muted);
     y += nh;
-    let _ = d.gm;
     y - top
 }
 
@@ -587,44 +587,64 @@ fn local_line_text(s: &str) -> String {
 }
 
 impl RsApp {
-    /// Tools → "Opening report for the board position…" and the Report button of the tree. prefer_gm: the tree shows
-    /// the titled players' games.
-    pub(super) fn open_opening_report(&mut self, ctx: Option<&egui::Context>, prefer_gm: bool) {
+    /// Tools → "Opening report for the board position…" and the Report button of the tree. src: the games the
+    /// tree shows. The open database comes first when there is one, unless the user looks at another source.
+    pub(super) fn open_opening_report(&mut self, ctx: Option<&egui::Context>, src: Src) {
         if self.db.or_job.is_some() || self.db.wait.is_some() { return; }
         let fen = self.game.pos().to_fen();
         let db_ok = self.db.total > 0 && self.db.be.ready();
-        if db_ok && !(prefer_gm && !self.tree.gm_failed()) {
+        if db_ok && (src == Src::Db || src == Src::Gm && self.tree.gm_failed()) {
             let name = { let n = self.db.title_text().to_string(); if n.is_empty() { t("Open database") } else { n } };
             let sub = format!("{name}{}", if self.db.view < self.db.total { t(" (the filtered list)") } else { String::new() });
             self.db.wait = Some((t("Opening report"), tv("Reading the games of “{name}”…", &[("name", &name)])));
             if !self.db_openrep_request(fen, sub) { self.db.wait = None; self.show_toast(&t("The opening report needs the database core of rsengine; it is not running for this database."), true); }
             return;
         }
+        // without an open database, the menu Tools uses the titled players' games
+        let src = if src == Src::Db { Src::Gm } else { src };
+        let name = if src == Src::Am { self.am_title() } else { t("Titled players' games") };
+        if src == Src::Am {
+            self.db.wait = Some((t("Opening report"), tv("Reading the games of “{name}”…", &[("name", &name)])));
+            self.db.or_job = Some(OrJob::Wait(src, fen));
+            return;
+        }
         if let Some(c) = ctx { self.gm_start_pub(c); }
         if self.tree.gm_failed() { self.show_toast(&t("Open a database first (the titled players' games could not be loaded)."), true); return; }
-        self.db.wait = Some((t("Opening report"), tv("Reading the games of “{name}”…", &[("name", &t("Titled players' games"))])));
-        self.db.or_job = Some(OrJob::WaitGm(fen));
+        self.db.wait = Some((t("Opening report"), tv("Reading the games of “{name}”…", &[("name", &name)])));
+        self.db.or_job = Some(OrJob::Wait(src, fen));
     }
 
-    /// For the titled players' games: waits until their file is open, sends the request and takes the answer, or a
+    fn or_core(&mut self, src: Src) -> &mut crate::rsdb::Rsdb { if src == Src::Am { &mut self.tree.am.be } else { &mut self.tree.gm } }
+
+    /// For the titled players' and the amateur games: waits until their file is open, sends the request and takes the answer, or a
     /// game to open.
     pub(super) fn openrep_pump(&mut self) {
         let Some(job) = self.db.or_job.clone() else { return };
         match job {
-            OrJob::WaitGm(fen) => {
-                if self.tree.gm_failed() { self.db.or_job = None; self.db.wait = None; self.show_toast(&t("Open a database first (the titled players' games could not be loaded)."), true); return; }
-                if self.tree.gm_is_open() {
-                    match self.tree.gm.request("openrep", &[&fen]) {
-                        Some(id) => self.db.or_job = Some(OrJob::Gm(id, fen)),
+            OrJob::Wait(Src::Am, fen) => {
+                if !self.tree.am.error.is_empty() { self.db.or_job = None; self.db.wait = None; let e = self.tree.am.error.clone(); self.show_toast(&e, true); return; }
+                if self.tree.am.ready {
+                    match self.tree.am.be.request("openrep", &[&fen]) {
+                        Some(id) => self.db.or_job = Some(OrJob::Report(Src::Am, id, fen)),
                         None => { self.db.or_job = None; self.db.wait = None; }
                     }
                 }
             }
-            OrJob::Gm(id, fen) => {
-                if let Some(r) = self.tree.gm.take(id) { self.db.or_job = None; self.openrep_answer(fen, t("Titled players' games"), true, r); }
+            OrJob::Wait(_, fen) => {
+                if self.tree.gm_failed() { self.db.or_job = None; self.db.wait = None; self.show_toast(&t("Open a database first (the titled players' games could not be loaded)."), true); return; }
+                if self.tree.gm_is_open() {
+                    match self.tree.gm.request("openrep", &[&fen]) {
+                        Some(id) => self.db.or_job = Some(OrJob::Report(Src::Gm, id, fen)),
+                        None => { self.db.or_job = None; self.db.wait = None; }
+                    }
+                }
             }
-            OrJob::GmGame(id, ply) => {
-                if let Some(r) = self.tree.gm.take(id) {
+            OrJob::Report(src, id, fen) => {
+                let name = if src == Src::Am { self.am_title() } else { t("Titled players' games") };
+                if let Some(r) = self.or_core(src).take(id) { self.db.or_job = None; self.openrep_answer(fen, name, src, r); }
+            }
+            OrJob::Game(src, id, ply) => {
+                if let Some(r) = self.or_core(src).take(id) {
                     self.db.or_job = None;
                     match r {
                         Ok(r) => {
@@ -642,11 +662,11 @@ impl RsApp {
         }
     }
 
-    pub(super) fn openrep_answer(&mut self, fen: String, sub: String, gm: bool, r: Result<crate::rsdb::Reply, String>) {
+    pub(super) fn openrep_answer(&mut self, fen: String, sub: String, src: Src, r: Result<crate::rsdb::Reply, String>) {
         self.db.wait = None;
         let r = match r { Ok(r) => r, Err(e) => { self.show_toast(&tv("Could not build the report: {message}", &[("message", &e)]), true); return; } };
         let rep = parse_report(&r.rows, &r.info, &fen);
-        self.db.openrep = Some(OpenRep { rep, sub, gm, content_h: 600.0 });
+        self.db.openrep = Some(OpenRep { rep, sub, src, content_h: 600.0 });
     }
 
     /// Plays UCI moves from the position of the report, but only while the board still shows it.
@@ -727,14 +747,14 @@ impl RsApp {
         self.svg = svg;
         d.content_h = content_h;
         if clicked == Some(0) { act = Act::Copy; }
-        let (fen, gm) = (d.rep.fen.clone(), d.gm);
+        let (fen, src) = (d.rep.fen.clone(), d.src);
         let text = report_text(&d.rep, &d.sub);
         self.db.openrep = Some(d);
         match act {
             Act::Play(u) => { if self.openrep_play(&fen, &u) { self.db.openrep = None; } }
             Act::Game(gid, ply) => {
                 self.db.openrep = None;
-                if gm { if let Some(id) = self.tree.gm.request("game", &[&gid.to_string()]) { self.db.or_job = Some(OrJob::GmGame(id, ply)); } }
+                if src != Src::Db { if let Some(id) = self.or_core(src).request("game", &[&gid.to_string()]) { self.db.or_job = Some(OrJob::Game(src, id, ply)); } }
                 else { self.db_open_gid(gid, ply); }
             }
             Act::Copy => { ui.ctx().copy_text(text); self.show_toast(&tv("{what} copied", &[("what", &t("Report"))]), false); }

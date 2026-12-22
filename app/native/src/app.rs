@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use egui::{Color32, Context, Key, Modifiers, Pos2, Rect, Vec2};
 
+mod amateur;
 mod assist;
 mod bookview;
 mod database;
@@ -643,7 +644,7 @@ impl RsApp {
             if !self.tree.gm_is_ready() { self.gm_start_pub(ctx); return; }
             let parent = self.game.node(c).parent.unwrap();
             let fen = self.game.node(parent).pos.to_fen();
-            match self.tree_moves(false, &fen) {
+            match self.tree_moves(database::Src::Gm, &fen) {
                 None => { ctx.request_repaint_after(std::time::Duration::from_millis(100)); return; }
                 Some(None) => { self.gm_not.insert(c); return; }
                 Some(Some((rows, _))) => {
@@ -766,6 +767,7 @@ impl eframe::App for RsApp {
             self.cb_report_modal(ui, full);
             self.cbz_modal(ui, full);
             self.td_modal(ui, full);
+            self.am_modal(ui, full);
             self.copy_to_modal(ui, full);
             self.backups_modal(ui, full);
             self.names_modal(ui, full);
@@ -856,6 +858,7 @@ impl RsApp {
         if name.contains("-dbgm") { self.db.shot_gm = true; }
         if name.contains("-cbreport") { self.cb_report_sample(); }
         for k in ["ask", "run", "done", "fail"] { if name.contains(&format!("-td{k}")) { self.td_sample(k); } }
+        for k in ["ask", "run", "fail"] { if name.contains(&format!("-am{k}")) { self.am_sample(k); } }
         if name.contains("-tdopen") { self.db.td.shot_open = true; }
         if name.contains("-bclist") { if let Some(j) = std::env::var("RSBASE_BROADCASTS").ok().and_then(|p| std::fs::read_to_string(p).ok()) { self.shot_broadcasts(&j); } }
         if name.contains("-repadd") { self.shot_rep_add(); }

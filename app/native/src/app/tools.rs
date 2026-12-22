@@ -85,7 +85,7 @@ impl RsApp {
             "tool-dossier" => self.open_dossier_dialog(),
             "tool-similar" => self.open_similar(),
             "tool-print" => self.print_db_start(),
-            "tool-openrep" => self.open_opening_report(None, false),
+            "tool-openrep" => self.open_opening_report(None, super::database::Src::Db),
             "tool-batch" => self.open_batch_ask(),
             "tool-conf" => self.open_conf_ask(),
             "tool-errors" => self.open_mistakes_ask(true),

@@ -33,6 +33,9 @@
   the study list of the week, where the positions are solved again at the top of Training.
 - A game is analysed for the error report only once. The next report reuses the result, so the same games give the same
   findings and only new ones take time.
+- The opening tree can show what players of your strength play: choose a Lichess rating range, the time controls and the
+  number of games, and rsBase picks them out of last month's rated games while the file downloads. The arrow next to
+  “Games from” changes the source, and the opening report uses it too.
 
 ## 1.0.0
 

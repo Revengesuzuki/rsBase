@@ -88,7 +88,7 @@ pub struct DbState {
     pub be: Rsdb,
     pub at_home: bool,
     pub kind: &'static str,
-    path: String,
+    pub(super) path: String,
     title: String,
     pub total: usize,
     pub view: usize,
@@ -238,17 +238,39 @@ pub struct TreeState {
     gm_ready: bool,
     gm_failed: bool,
     gm_req: Option<u64>,
+    /// the amateur games of Lichess that the user downloaded (amateur.rs)
+    pub am: super::amateur::AmState,
     /// for each source and position (FEN): the moves and the number of games
-    cache: HashMap<(bool, String), Option<(Vec<TreeMove>, u32)>>,
-    waiting: HashMap<u64, (bool, String)>,
-    /// false: use the titled players' games even when a database is open
-    pub use_db: bool,
+    cache: HashMap<(Src, String), Option<(Vec<TreeMove>, u32)>>,
+    /// Each source has a core of its own, and their request numbers can be the same.
+    waiting: HashMap<(Src, u64), String>,
+    /// The source the user chose; None until then. The titled players' games come first, also when a database is open.
+    pub src: Option<Src>,
+}
+
+const SRC_KEY: &str = "rs.treeSource";
+
+/// Where the opening tree gets its games from
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Src {
+    /// the open database
+    Db,
+    /// the titled players' games
+    #[default]
+    Gm,
+    /// amateur games of Lichess
+    Am,
 }
 
 impl TreeState {
     pub fn gm_failed(&self) -> bool { self.gm_failed }
     pub fn gm_is_open(&self) -> bool { self.gm_open }
     pub fn gm_is_ready(&self) -> bool { self.gm_ready }
+    /// Drops what a source answered so far, because its games change.
+    pub(super) fn forget(&mut self, src: Src) {
+        self.cache.retain(|k, _| k.0 != src);
+        self.waiting.retain(|k, _| k.0 != src);
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -432,6 +454,7 @@ impl RsApp {
         if self.s.db_backups && self.db.backed_up != self.db.path { args.extend(["backup".to_string(), if len >= 1 << 30 || self.db.kind == "gm" { "2" } else { "5" }.to_string()]); }
         // the opening tree has a process of its own that reads this file; Windows replaces no file that is in use
         if self.db.kind == "gm" { self.gm_release(); }
+        if self.db.kind == "am" { self.am_release(); }
         let ok = self.db_request("save", &args, Req::SaveHere);
         if !ok { self.db.after_save = None; self.show_toast(&t("The database core closed; reopen the database"), true); }
         ok
@@ -633,7 +656,7 @@ impl RsApp {
     /// every frame.
     pub(super) fn db_pump(&mut self, ctx: &egui::Context) {
         if std::mem::take(&mut self.db.reopen_mine) { let mp = super::mygames::my_games_path().to_string_lossy().to_string(); let home = self.db.at_home; self.db_open(ctx, &mp, "mine"); self.db.at_home = home; }
-        if std::mem::take(&mut self.db.shot_orgm) { self.open_opening_report(Some(ctx), true); }
+        if std::mem::take(&mut self.db.shot_orgm) { self.open_opening_report(Some(ctx), Src::Gm); }
         if self.db.total > 0 && self.db.view > 0 {
             if let Some(m) = self.db.shot_index.take() { self.db_toggle_index(m); }
             if self.db.rows.contains_key(&2) { match self.db.shot_row.take() {
@@ -666,7 +689,7 @@ impl RsApp {
                 Some("mistakesrun") => self.tour_mistakes_job(ctx),
                 Some("printdb") => { self.menu = None; self.print_db_start(); }
                 Some("similar") => { self.menu = None; self.db.similar_ask = None; let fen = self.game.pos().to_fen(); self.db_similar_request(fen, 70, false); }
-                Some("openrep") => { self.menu = None; self.db.similar = None; self.db.similar_ask = None; self.open_opening_report(None, false) }
+                Some("openrep") => { self.menu = None; self.db.similar = None; self.db.similar_ask = None; self.open_opening_report(None, Src::Db) }
                 _ => {}
             } }
             if self.db.shot_xt && !self.db.events.is_empty() { self.db.shot_xt = false; let n = self.db.events[0].name.clone(); self.db_request("event", &[n.clone()], Req::Event(n)); }
@@ -733,7 +756,7 @@ impl RsApp {
                 }
                 DbEvent::TreeReady(pos, ms) => {
                     self.db.tree_ready = true;
-                    self.tree.cache.retain(|k, _| !k.0);
+                    self.tree.forget(Src::Db);
                     self.db.status = tv("{length} games. Opening tree ready ({positions} positions, {n} s).", &[("length", &format_int(self.db.total as i64)), ("positions", &format_int(pos as i64)), ("n", &format!("{:.1}", ms as f64 / 1000.0))]);
                 }
                 DbEvent::Changes(n) => self.db.unsaved = n,
@@ -752,7 +775,7 @@ impl RsApp {
             match (req, rep) {
                 (Req::Open(p, kind, t0), Ok(r)) => {
                     if kind == "user" { self.add_library(&p); }
-                    let title = match kind { "mine" => t("My analysed games"), "gm" => t("Titled players' games"), "clip" => t("Clip database"), _ => base_name(&p) };
+                    let title = match kind { "mine" => t("My analysed games"), "gm" => t("Titled players' games"), "am" => self.am_title(), "clip" => t("Clip database"), _ => base_name(&p) };
                     let n = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                     self.db_opened(p, kind, title, n, t0);
                     // the core found changes of a session that ended before they were in the file (a crash)
@@ -810,7 +833,7 @@ impl RsApp {
                 (Req::Job(j), r) => self.job_db_reply(j, r),
                 (Req::Report(q), r) => self.report_answer(q, r),
                 (Req::Similar(min, mat), r) => self.similar_answer(min, mat, r),
-                (Req::OpenRep(fen, sub), r) => self.openrep_answer(fen, sub, false, r),
+                (Req::OpenRep(fen, sub), r) => self.openrep_answer(fen, sub, Src::Db, r),
                 (Req::Prep(q, white, years, empty), r) => self.prep_answer(q, white, years, empty, r),
                 (Req::Style(q), r) => self.style_answer(q, r),
                 (req @ (Req::Game(..) | Req::GameAt(..)), Ok(r)) => {
@@ -890,14 +913,15 @@ impl RsApp {
                 (Req::Save, Err(e)) => self.show_toast(&e, true),
                 (Req::Tree(fen), r) => {
                     let v = r.ok().map(|r| (parse_tree(&r.rows), r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0)));
-                    self.tree.cache.insert((true, fen), v);
-                    if let Some(k) = self.tree.waiting.remove(&id) { let _ = k; }
+                    self.tree.cache.insert((Src::Db, fen), v);
+                    self.tree.waiting.remove(&(Src::Db, id));
                 }
                 _ => {}
             }
         }
         if self.db.be.state == State::Starting || !self.db.reqs.is_empty() { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         self.gm_pump(ctx);
+        self.am_pump(ctx);
         self.openrep_pump();
         self.repscan_pump();
         if self.db.rs_job.is_some() { ctx.request_repaint_after(std::time::Duration::from_millis(60)); }
@@ -921,7 +945,7 @@ impl RsApp {
         self.db.total = total;
         self.db.tree_ready = false;
         self.unlink_games();
-        self.tree.cache.retain(|k, _| !k.0);
+        self.tree.forget(Src::Db);
         self.db.selected = None;
         self.db.marked.clear();
         // the newest games first in the database that ships with rsBase; the user's own files keep their order
@@ -948,6 +972,8 @@ impl RsApp {
         let syncing = self.jobs.sync.is_some();
         let gm_games = self.td_games();
         let td_button = self.td_button();
+        let am_button = self.am_button();
+        let am = self.am_have().map(|h| (self.am_title(), self.am_detail(&h), h.choice.games as i64));
         let w = 860.0f32.min(body.width() - 48.0);
         let x0 = (body.center().x - w / 2.0).round();
         let inner_l = x0 + 2.0;
@@ -1124,6 +1150,16 @@ impl RsApp {
             group_head(&mut kit, &mut y, &t("Titled players' games"), &[("refresh", &td_button, "update-gm")], &mut act);
             let gm_open = self.db.total > 0 && self.db.kind == "gm";
             item(&mut kit, &mut y, "gm", "trophy", &t("Titled players, 2020–2026"), &t("Over-the-board games, both players titled · feeds the opening tree"), Some(gm_games), gm_open, &[("save", t("Export as a PGN file"), "export-gm")], &mut act, "open-gm");
+            y += 20.0;
+            // 4. amateur games
+            group_head(&mut kit, &mut y, &t("Amateur games"), &[("download", &am_button, "am-dialog")], &mut act);
+            match &am {
+                Some((title, detail, n)) => {
+                    let open_tag = self.db.total > 0 && self.db.kind == "am";
+                    item(&mut kit, &mut y, "am", "user", title, detail, Some(*n), open_tag, &[("save", t("Export as a PGN file"), "export-am")], &mut act, "open-am");
+                }
+                None => none_line(&mut kit, &mut y, "user", &[(t("What do players of your strength play?"), None), (t("Download amateur games from Lichess"), Some("am-dialog"))], &mut act),
+            }
             y += 44.0;
             kit.ui.allocate_rect(Rect::from_min_max(Pos2::new(body.left(), top), Pos2::new(body.right(), y)), egui::Sense::hover());
         });
@@ -1140,6 +1176,11 @@ impl RsApp {
             Some(("open-user", p)) => {
                 if self.db.total > 0 && self.db.kind == "user" && self.db.path == p { self.db.at_home = false; } else { self.db_open(ctx, &p, "user"); }
             }
+            Some(("export-am", _)) => if let Some(h) = self.am_have() { let name = self.am_title(); self.export_db_file(&h.path.to_string_lossy(), &name); },
+            Some(("open-am", _)) => {
+                if self.db.total > 0 && self.db.kind == "am" { self.db.at_home = false; } else if let Some(h) = self.am_have() { self.db_open(ctx, &h.path.to_string_lossy(), "am"); }
+            }
+            Some(("am-dialog", _)) => self.am_dialog(),
             Some(("update-gm", _)) => self.td_open(ctx),
             Some(("open-gm", _)) => {
                 if self.db.total > 0 && self.db.kind == "gm" { self.db.at_home = false; }
@@ -1667,7 +1708,7 @@ impl RsApp {
     fn gm_pump(&mut self, ctx: &egui::Context) {
         self.tree.gm.poll();
         for ev in std::mem::take(&mut self.tree.gm.events) {
-            match ev { DbEvent::TreeReady(..) => { self.tree.gm_ready = true; self.tree.cache.retain(|k, _| k.0); } DbEvent::Exit => { self.tree.gm_ready = false; self.tree.gm_open = false; } _ => {} }
+            match ev { DbEvent::TreeReady(..) => { self.tree.gm_ready = true; self.tree.cache.retain(|k, _| k.0 != Src::Gm); } DbEvent::Exit => { self.tree.gm_ready = false; self.tree.gm_open = false; } _ => {} }
         }
         if self.tree.gm.state == State::Failed { self.tree.gm_failed = true; }
         if self.tree.gm.ready() && !self.tree.gm_open && self.tree.gm_req.is_none() {
@@ -1679,13 +1720,13 @@ impl RsApp {
         if let Some(id) = self.tree.gm_req {
             if let Some(r) = self.tree.gm.take(id) { self.tree.gm_req = None; match r { Ok(_) => self.tree.gm_open = true, Err(_) => { self.tree.gm_failed = true; self.tree.gm.stop(); } } }
         }
-        let ids: Vec<u64> = self.tree.waiting.keys().copied().collect();
-        for id in ids {
-            let (src_db, _) = self.tree.waiting[&id].clone();
-            if src_db { continue; }
-            if let Some(r) = self.tree.gm.take(id) {
-                let k = self.tree.waiting.remove(&id).unwrap();
-                self.tree.cache.insert(k, r.ok().map(|r| (parse_tree(&r.rows), r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0))));
+        let ids: Vec<(Src, u64)> = self.tree.waiting.keys().copied().collect();
+        for (src, id) in ids {
+            // the answers of the open database arrive in db_pump
+            let r = match src { Src::Db => None, Src::Gm => self.tree.gm.take(id), Src::Am => self.tree.am.be.take(id) };
+            if let Some(r) = r {
+                let fen = self.tree.waiting.remove(&(src, id)).unwrap();
+                self.tree.cache.insert((src, fen), r.ok().map(|r| (parse_tree(&r.rows), r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0))));
             }
         }
         if self.tree.gm.state == State::Starting || (self.tree.gm_open && !self.tree.gm_ready) || !self.tree.waiting.is_empty() { ctx.request_repaint_after(std::time::Duration::from_millis(60)); }
@@ -1700,8 +1741,7 @@ impl RsApp {
         self.tree.gm_open = false;
         self.tree.gm_ready = false;
         self.tree.gm_req = None;
-        self.tree.cache.retain(|k, _| k.0);
-        self.tree.waiting.retain(|_, k| k.0);
+        self.tree.forget(Src::Gm);
     }
 
     fn gm_start(&mut self, ctx: &egui::Context) {
@@ -1713,17 +1753,27 @@ impl RsApp {
         if !self.tree.gm.start(&path, move || c.request_repaint()) { self.tree.gm_failed = true; }
     }
 
-    /// The moves of the tree for a position, from one of the two sources. The first time, the core is asked.
-    pub(super) fn tree_moves(&mut self, src_db: bool, fen: &str) -> Option<Option<(Vec<TreeMove>, u32)>> {
-        let key = (src_db, fen.to_string());
+    /// The user picked a source for the tree. The amateur games stay the choice after a restart.
+    pub(super) fn tree_source(&mut self, src: Src) {
+        self.tree.src = Some(src);
+        self.store.set(SRC_KEY, if src == Src::Am { "am" } else { "" });
+    }
+
+    /// The moves of the tree for a position, from one of the sources. The first time, the core is asked.
+    pub(super) fn tree_moves(&mut self, src: Src, fen: &str) -> Option<Option<(Vec<TreeMove>, u32)>> {
+        let key = (src, fen.to_string());
         if let Some(v) = self.tree.cache.get(&key) { return Some(v.clone()); }
-        if self.tree.waiting.values().any(|k| *k == key) { return None; }
-        let id = if src_db {
-            let id = self.db.be.request("tree", &[fen]);
-            if let Some(i) = id { self.db.reqs.insert(i, Req::Tree(fen.to_string())); }
-            id
-        } else { self.tree.gm.request("tree", &[fen]) };
-        match id { Some(i) => { self.tree.waiting.insert(i, key); None } None => Some(None) }
+        if self.tree.waiting.iter().any(|(k, f)| k.0 == src && f == fen) { return None; }
+        let id = match src {
+            Src::Db => {
+                let id = self.db.be.request("tree", &[fen]);
+                if let Some(i) = id { self.db.reqs.insert(i, Req::Tree(fen.to_string())); }
+                id
+            }
+            Src::Gm => self.tree.gm.request("tree", &[fen]),
+            Src::Am => self.tree.am.be.request("tree", &[fen]),
+        };
+        match id { Some(i) => { self.tree.waiting.insert((src, i), fen.to_string()); None } None => Some(None) }
     }
 
     /// The tree: a line with the source, the table of moves, and the moves of the opening book
@@ -1731,16 +1781,23 @@ impl RsApp {
         let pal = self.pal;
         let ctx = ui.ctx().clone();
         let db_has = self.db.total > 0;
-        let use_db = db_has && (self.tree.use_db || self.tree.gm_failed);
-        if !use_db { self.gm_start(&ctx); }
+        let am = self.am_have().is_some();
+        let wanted = self.tree.src.unwrap_or(if self.store.get(SRC_KEY).as_deref() == Some("am") { Src::Am } else { Src::Gm });
+        let src = match wanted { Src::Am if am => Src::Am, Src::Db if db_has => Src::Db, _ if db_has && self.tree.gm_failed => Src::Db, _ => Src::Gm };
+        match src { Src::Gm => self.gm_start(&ctx), Src::Am => self.am_start(&ctx), Src::Db => {} }
         let fen = self.game.pos().to_fen();
         let pos = *self.game.pos();
         let book = if self.game.start_fen == crate::chess::position::START_FEN { crate::eco::book_moves(&pos) } else { vec![] };
-        let state: Result<Option<(Vec<TreeMove>, u32)>, String> = if use_db {
-            if !self.db.tree_ready { Err(t("Building the tree…")) } else { match self.tree_moves(true, &fen) { Some(v) => Ok(v), None => Err(String::new()) } }
-        } else if self.tree.gm_failed { Err("failed".into()) }
-        else if !self.tree.gm_ready { Err(t("Building the tree from the titled players' games…")) }
-        else { match self.tree_moves(false, &fen) { Some(v) => Ok(v), None => Err(String::new()) } };
+        let state: Result<Option<(Vec<TreeMove>, u32)>, String> = match src {
+            Src::Gm if self.tree.gm_failed => Err("failed".into()),
+            Src::Gm if !self.tree.gm_ready => Err(t("Building the tree from the titled players' games…")),
+            Src::Am if !self.tree.am.error.is_empty() => Err(self.tree.am.error.clone()),
+            Src::Am if !self.tree.am.ready => Err(t("Building the tree…")),
+            Src::Db if !self.db.tree_ready => Err(t("Building the tree…")),
+            _ => self.tree_moves(src, &fen).ok_or_else(String::new),
+        };
+        let name = match src { Src::Db => self.db.title.clone(), Src::Gm => t("Titled players' games"), Src::Am => self.am_title() };
+        let mut menu_at = None;
         let mut play: Option<String> = None;
         let mut act: Option<&'static str> = None;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
@@ -1767,18 +1824,15 @@ impl RsApp {
                 let src_h = 28.0;
                 let sy = y + 8.0;
                 let r1 = gfx::text_in_line(&p, l + 14.0, sy, src_h, &t("Games from"), gfx::font(12.0, 400), pal.muted);
-                let name = if use_db { self.db.title.clone() } else { t("Titled players' games") };
                 let nf = gfx::font(12.5, 500);
-                if db_has && !self.tree.gm_failed {
+                {
                     let nw = gfx::text_width(&p, &name, nf.clone()).min(220.0 - 30.0);
                     let sr = Rect::from_min_size(Pos2::new(r1.right() + 8.0, sy), Vec2::new(nw + 10.0 + 24.0, 28.0));
                     let resp = kit.hit(sr, "tree-src", true);
                     gfx::box_rect(&p, sr, 6.0, if resp.hovered() { pal.panel2 } else { pal.well }, pal.line_soft);
                     gfx::text_in_line(&p, sr.left() + 10.0, sy, 28.0, &gfx::ellipsize(&p, &name, &nf, nw), nf.clone(), pal.text);
                     kit.icon("caret", Pos2::new(sr.right() - 8.0 - 6.0, sr.center().y), 12.0, pal.muted);
-                    if resp.clicked() { act = Some("src"); }
-                } else {
-                    gfx::text_in_line(&p, r1.right() + 8.0, sy, src_h, &name, nf, pal.text);
+                    if resp.clicked() { menu_at = Some(sr.left_bottom() + Vec2::new(0.0, 4.0)); }
                 }
                 let rf = gfx::font(12.5, 500);
                 let rw = gfx::text_width(&p, &t("Report"), rf.clone()) + 20.0 + 2.0;
@@ -1804,7 +1858,7 @@ impl RsApp {
                         let plies = v.as_ref().map(|x| x.1).unwrap_or(0);
                         let ply = (pos.fullmove as u32 - 1) * 2 + if pos.turn == crate::chess::position::Color::B { 1 } else { 0 };
                         let text = if plies > 0 && ply >= plies { tv("The tree holds the first {floor} moves of each game; this position comes later.", &[("floor", &(plies / 2).to_string())]) }
-                            else if use_db { t("This position is not in the database.") } else { t("No game of the titled players reached this position.") };
+                            else { match src { Src::Db => t("This position is not in the database."), Src::Gm => t("No game of the titled players reached this position."), Src::Am => t("No game of these amateurs reached this position.") } };
                         let g = gfx::galley_lines(&p, &text, gfx::font(13.0, 400), pal.muted, w - 28.0, 19.0);
                         let n = g.rows.len() as f32;
                         gfx::paint_lines(&p, l + 14.0, y + 10.0, 19.0, 13.0, g, pal.muted);
@@ -1915,10 +1969,18 @@ impl RsApp {
         });
         self.svg = svg;
         match act {
-            Some("src") => { self.tree.use_db = !use_db; }
-            Some("report") => { let gm = !self.tree.use_db; self.open_opening_report(Some(&ctx), gm); }
+            Some("report") => self.open_opening_report(Some(&ctx), src),
             Some("open") => { self.view = View::Database; self.db_pick_file(&ctx); }
             _ => {}
+        }
+        if let Some(at) = menu_at {
+            let item = |label: String, key: &'static str| Some((label, String::new(), key));
+            let mut items = vec![];
+            if !self.tree.gm_failed { items.push(item(t("Titled players' games"), "gm-src-gm")); }
+            if db_has { items.push(item(self.db.title.clone(), "gm-src-db")); }
+            if am { items.push(item(self.am_title(), "gm-src-am")); }
+            items.extend([None, item(if am { t("Choose other amateur games…") } else { t("Amateur games from Lichess…") }, "gm-src-new")]);
+            self.menu = Some(super::deep::Menu { at, items });
         }
         if let Some(u) = play { if let Some(m) = self.game.pos().move_from_uci(&u) { if self.play_move(m, false) { self.ed.bc_pending = true; } } }
     }

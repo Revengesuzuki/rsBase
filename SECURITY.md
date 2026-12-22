@@ -23,7 +23,8 @@ Only the latest release gets fixes.
   newest version (`api.github.com`). It downloads and installs nothing; a button opens the release page in your browser.
 - The network is used only for: game downloads by user name (`lichess.org`, `api.chess.com`); the list of
   official tournament broadcasts in Live analysis and the one you follow (`lichess.org`); the update of the titled
-  players' games (`lichess.org`, `database.lichess.org`); the Lichess puzzle file when you choose to download it
+  players' games (`lichess.org`, `database.lichess.org`); amateur games for the opening tree
+  when you choose to download them (`database.lichess.org`); the Lichess puzzle file when you choose to download it
   (`database.lichess.org`); the Syzygy tables when you choose to download them (`tablebase.lichess.ovh`, every file
   checked against a SHA-256 list inside the program); the update check when you click it (`api.github.com`); the online
   tablebase when you turn it on (`tablebase.lichess.ovh`). The app builds every address itself and checks user

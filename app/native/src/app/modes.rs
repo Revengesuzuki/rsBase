@@ -443,6 +443,10 @@ impl RsApp {
     /// Runs an item of the game menu (⋯) or of the menu Repertoire….
     pub(super) fn game_menu_action(&mut self, k: &str, at: Pos2) {
         match k {
+            "gm-src-gm" => self.tree_source(super::database::Src::Gm),
+            "gm-src-db" => self.tree_source(super::database::Src::Db),
+            "gm-src-am" => self.tree_source(super::database::Src::Am),
+            "gm-src-new" => self.am_dialog(),
             "gm-tab" => { self.new_tab(); }
             "gm-scratch" => self.open_scratch(),
             "gm-save" => self.save_to_db(),

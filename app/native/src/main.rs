@@ -26,6 +26,7 @@ mod icons;
 mod pattern;
 mod printdoc;
 mod pieces;
+mod amfetch;
 mod pzfetch;
 mod tbfetch;
 mod tdfetch;

@@ -278,6 +278,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 
 - **Opening tree:** move statistics (games, score, results, average Elo) built in the C++ core; without an open
   database it uses the titled players' games.
+- **Amateur games** (the source menu of the opening tree, or the Database start page): what players of a Lichess rating
+  range play, from 20,000 to 100,000 games. The app reads the file of last month's rated games on database.lichess.org
+  (CC0) from its beginning, keeps the games in which both players are in the range, and stops as soon as there are
+  enough, or after 2 GB. The games are therefore from the first days of that month. Bullet, games against bots and
+  games under five moves are left out. One range is kept at a time, in `databases/amateur` of the data folder.
 - **Opening report** (Report button above the opening tree, or Database → Tools → Opening report for the board
   position): for the position on the board, from the open database's list (filters apply) or the titled players' games:
   a short summary on top, the moves played with share, results, score, Elo and years, the main line after each, how the
@@ -436,8 +441,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   are sent. The engine starts without a window and no process is left behind when the app closes.
 - The app goes online only for a game download, the puzzle file ("Download puzzles"), the Syzygy tables ("Download the
   tablebases" in the settings; every file is checked by SHA-256), "Check for updates" (api.github.com), the update of the titled
-  players' games ("Update now"), Live analysis (opening it loads the list of broadcasts) and the online tablebase when
-  it is turned on: only the official Lichess and Chess.com API addresses and the broadcast and puzzle files on
+  players' games ("Update now"), the amateur games ("Download"), Live analysis (opening it loads the list of broadcasts) and the online tablebase when
+  it is turned on: only the official Lichess and Chess.com API addresses and the broadcast, puzzle and rated games files on
   database.lichess.org, with a validated user name, an 8-character Lichess id or a checked year and month; the
   address is built by the app. The request is made with the operating system's own `curl` (bundled
   with Windows 10/11, macOS and Linux; no shell, https only, size and time limited).
@@ -489,7 +494,8 @@ cd native && cargo test
 The Rust tests cover the chess rules (perft), PGN, the engine list, UCI parsing, the commentary, the review and
 accuracy, batch analysis, search patterns, the crash log, the opening report, Live links, training puzzles and the
 error report, training questions, replay grading, tournaments, playing out, time controls, the repertoire, the
-tablebase line and the update of the titled players' games (which months and tournaments to fetch, the addresses). The database core has its own C++ tests in the engine: `tests/test_rsdb.cpp`; Deep Analysis's tree:
+tablebase line, the update of the titled players' games (which months and tournaments to fetch, the addresses) and the
+filter of the amateur games. The database core has its own C++ tests in the engine: `tests/test_rsdb.cpp`; Deep Analysis's tree:
 `tests/test_deep.cpp`; the puzzle set file: `tests/test_puzzles.cpp`; the titled players' database and its update:
 `tests/test_titled.cpp`.
 

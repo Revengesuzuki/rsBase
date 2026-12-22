@@ -171,7 +171,7 @@ impl RsApp {
             let n = ml[i];
             let parent = self.game.node(n).parent.unwrap_or(self.game.root);
             let fen = self.game.node(parent).pos.to_fen();
-            let Some(r) = self.tree_moves(true, &fen) else { self.cb.novelty = Some(i); return };
+            let Some(r) = self.tree_moves(super::database::Src::Db, &fen) else { self.cb.novelty = Some(i); return };
             let Some((moves, _)) = r else { self.cb.novelty = None; return };
             let uci = self.game.node(n).uci.clone();
             if moves.iter().any(|m| m.uci == uci) { i += 1; continue; }
