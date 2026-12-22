@@ -18,7 +18,7 @@ const UNDO_MAX: usize = 60;
 
 /// One undo step: the whole game as it was. Node ids stay valid, so the caches of the engine and the comments still
 /// fit, unless `whole` says that the game on the board was replaced.
-pub struct UndoStep { pub(super) game: Game, pub(super) whole: bool, db_cur: Option<(usize, u32)> }
+pub struct UndoStep { pub(super) game: Game, pub(super) whole: bool, pub(super) db_cur: Option<(usize, u32)> }
 
 #[derive(Clone)]
 enum Item { Sep, Row(Vec<u8>, &'static [u8]), Act(String, &'static str, bool, &'static str) }

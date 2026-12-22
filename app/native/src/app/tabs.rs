@@ -66,6 +66,7 @@ impl RsApp {
     pub(super) fn unlink_games(&mut self) {
         self.db.cur = None;
         for tb in &mut self.tabs.list { tb.db_cur = None; }
+        for u in self.ed.undo.iter_mut().chain(self.tabs.list.iter_mut().flat_map(|tb| &mut tb.undo)) { u.db_cur = None; }
         if let Some(s) = &mut self.md.saved { s.db_cur = None; }
         if let super::modes::Mode::Quiz(q) = &mut self.md.mode { q.db_cur = None; }
     }
@@ -328,7 +329,12 @@ mod tests {
         assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (3, 0));
 
         // other games in the database: no open game may be written back by its old number
+        play(&mut a, "Nf3");
+        a.db.cur = Some((4, 10));
+        a.reset_board();
         a.unlink_games();
+        a.undo();
+        assert_eq!((a.game.mainline().len(), a.db.cur), (1, None));
         a.switch_tab(0);
         assert_eq!(a.db.cur, None);
         std::fs::remove_dir_all(&dir).unwrap();
