@@ -5,6 +5,8 @@
 
 mod a11y;
 mod accounts;
+mod anacache;
+mod patterns;
 mod app;
 mod badges;
 mod board;

@@ -556,7 +556,7 @@ impl RsApp {
             let pv = self.cm.engine.get(&p).map(|e| e.pv.clone()).unwrap_or_default();
             let pp = self.game.node(p).pos;
             recs.push(crate::trainlogic::MoveRec { fen: pp.to_fen(), mover: pp.turn, uci: self.game.node(n).uci.clone(), san: self.game.node(n).san.clone(), loss, best: pv.clone(), move_no: pp.fullmove,
-                ply: i, win_before: if pp.turn == crate::chess::position::Color::W { pe.win() } else { 1.0 - pe.win() }, phase: crate::trainlogic::phase_of(&pp), clock: self.game.node(n).clock.clone() });
+                ply: i, win_before: if pp.turn == crate::chess::position::Color::W { pe.win() } else { 1.0 - pe.win() }, phase: crate::trainlogic::phase_of(&pp), clock: self.game.node(n).clock.clone(), facts: Default::default() });
             let has_move_nag = self.game.node(n).nags.iter().any(|x| MOVE_NAGS.contains(x));
             if pv.first() == Some(&self.game.node(n).uci) {
                 if self.rev.great.contains(&n) && !has_move_nag { self.game.node_mut(n).nags.push(1); }

@@ -254,7 +254,12 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   50 = the database, from 20 games), game lengths and first endgames with results, and the player's wins with a beauty
   mark (click to open at the first sacrifice); Copy as text. Counts without an engine, not a verdict. In the C++ core.
 - **Error report** (Database → Tools, as in ChessBase 18): analyzes a player's games and shows where the points are lost:
-  by phase, when winning or losing, in time trouble, by opening, plus the biggest errors (click to open) and findings.
+  by phase, when winning or losing, by opening, plus the biggest errors (click to open). **Recurring mistakes** are
+  kinds of errors (missed or allowed mates, pieces that could simply be taken, tactics allowed or missed) and groups in
+  which errors are more frequent than on average (a phase, pawn or rook endings, an opening with one colour, time
+  trouble, moves played too fast). Each needs at least five different games and lists them. One click puts a pattern on
+  the study list of the week at the top of Training, with up to ten of its positions. The result of every game is kept
+  in `analysis-cache.txt` in the data folder, so the same games give the same findings and only new ones are searched.
 - **Analyze games** (Database → Tools, as ChessBase's database analysis): the engine goes through the first 10–1,000
   games of the list (current filter and sort) at 0.2–2 s per position, from the last move back, and writes an
   evaluation after every move (`[%eval]`), ?! ? ?? on the mistakes with its own line as a variation, the Annotator tag

@@ -28,6 +28,11 @@
 - A long comment scrolls in its dialog. Before, it ran over the buttons.
 - Games downloaded from Lichess or Chess.com can stay in your list of databases. "Get new games" there adds only the games
   played since. A game you deleted does not come back, and your notes in the others stay.
+- The error report names recurring mistakes, such as pieces that could simply be taken, missed mates, errors in rook
+  endings or in moves played too fast. Each one comes from at least five different games, which open with a click, and goes on
+  the study list of the week, where the positions are solved again at the top of Training.
+- A game is analysed for the error report only once. The next report reuses the result, so the same games give the same
+  findings and only new ones take time.
 
 ## 1.0.0
 

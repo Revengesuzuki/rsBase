@@ -158,7 +158,7 @@ pub fn sides_for(white: &str, black: &str, names: &[String], fallback_both: bool
 
 /// One move by the user in an analysed game
 #[derive(Clone, Debug)]
-pub struct MoveRec { pub fen: String, pub mover: Side, pub uci: String, pub san: String, pub loss: f64, pub best: Vec<String>, pub move_no: u32, pub ply: usize, pub win_before: f64, pub phase: &'static str, pub clock: String }
+pub struct MoveRec { pub fen: String, pub mover: Side, pub uci: String, pub san: String, pub loss: f64, pub best: Vec<String>, pub move_no: u32, pub ply: usize, pub win_before: f64, pub phase: &'static str, pub clock: String, pub facts: crate::patterns::Facts }
 
 /// After the best move the mover keeps at least this win chance (about +2.3), so there is something to win...
 pub const PUZZLE_WIN: f64 = 0.7;
@@ -212,7 +212,7 @@ pub fn needs_check(p: &Puzzle) -> bool { p.kind.is_empty() && p.prompt.is_none()
 
 /// The rule of `worth_a_puzzle`, from the stored loss and the win chance that an engine now gives for the position
 pub fn still_worth(win_before: f64, loss: f64) -> bool {
-    worth_a_puzzle(&MoveRec { fen: String::new(), mover: Side::W, uci: String::new(), san: String::new(), loss, best: vec![], move_no: 0, ply: 0, win_before, phase: "", clock: String::new() })
+    worth_a_puzzle(&MoveRec { fen: String::new(), mover: Side::W, uci: String::new(), san: String::new(), loss, best: vec![], move_no: 0, ply: 0, win_before, phase: "", clock: String::new(), facts: Default::default() })
 }
 
 /// The stored puzzles
@@ -362,7 +362,7 @@ pub fn severity_of(loss: f64) -> Option<&'static str> { if loss >= LOSS_BLUNDER 
 pub struct Counts { pub moves: u32, pub inaccuracy: u32, pub mistake: u32, pub blunder: u32, pub loss: f64 }
 impl Counts {
     pub fn rate(&self) -> f64 { if self.moves > 0 { (self.mistake + self.blunder) as f64 / self.moves as f64 * 100.0 } else { 0.0 } }
-    fn add(&mut self, m: &MoveRec, sev: Option<&str>) {
+    pub fn add(&mut self, m: &MoveRec, sev: Option<&str>) {
         self.moves += 1; self.loss += m.loss.max(0.0);
         match sev { Some("inaccuracy") => self.inaccuracy += 1, Some("mistake") => self.mistake += 1, Some("blunder") => self.blunder += 1, _ => {} }
     }
@@ -372,7 +372,7 @@ impl Counts {
 pub struct OpeningCounts { pub eco: String, pub name: String, pub games: u32, pub c: Counts }
 
 #[derive(Clone, Debug)]
-pub struct Worst { pub rec: MoveRec, pub severity: &'static str, pub white: String, pub black: String, pub gid: u32 }
+pub struct Worst { pub rec: MoveRec, pub severity: &'static str, pub white: String, pub black: String, pub gid: u32, pub groups: Vec<String> }
 
 #[derive(Clone, Debug, Default)]
 pub struct ErrorReport {
@@ -385,7 +385,10 @@ pub struct ErrorReport {
     pub time: BTreeMap<&'static str, Counts>,
     pub color: [Counts; 2],
     pub openings: Vec<OpeningCounts>,
-    pub worst: Vec<Worst>,
+    /// the counts of the groups that patterns.rs knows
+    pub groups: BTreeMap<String, Counts>,
+    /// all mistakes and blunders, the worst first
+    pub errors: Vec<Worst>,
 }
 
 impl ErrorReport {
@@ -404,14 +407,16 @@ impl ErrorReport {
             self.time.entry(if short { "short" } else { "normal" }).or_default().add(m, sev);
             self.color[if m.mover == Side::W { 0 } else { 1 }].add(m, sev);
             self.openings[oi].c.add(m, sev);
+            let groups = crate::patterns::groups(m, &eco, short);
+            crate::patterns::count(&mut self.groups, &groups, m, sev);
             self.moves += 1;
             if matches!(sev, Some("mistake") | Some("blunder")) {
-                self.worst.push(Worst { rec: m.clone(), severity: sev.unwrap(), white: if white.is_empty() { "?".into() } else { white.into() }, black: if black.is_empty() { "?".into() } else { black.into() }, gid });
+                self.errors.push(Worst { rec: m.clone(), severity: sev.unwrap(), white: if white.is_empty() { "?".into() } else { white.into() }, black: if black.is_empty() { "?".into() } else { black.into() }, gid, groups });
             }
         }
-        self.worst.sort_by(|a, b| b.rec.loss.partial_cmp(&a.rec.loss).unwrap_or(std::cmp::Ordering::Equal));
-        self.worst.truncate(12);
+        self.errors.sort_by(|a, b| b.rec.loss.total_cmp(&a.rec.loss).then(a.gid.cmp(&b.gid)).then(a.rec.ply.cmp(&b.rec.ply)));
     }
+    pub fn worst(&self) -> &[Worst] { &self.errors[..self.errors.len().min(12)] }
     pub fn get(&self, map: &str, k: &str) -> Counts {
         let m = match map { "phase" => &self.phase, "situation" => &self.situation, _ => &self.time };
         m.get(k).copied().unwrap_or_default()
@@ -423,39 +428,6 @@ impl ErrorReport {
         v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(b.0.games.cmp(&a.0.games)));
         v.truncate(limit);
         v
-    }
-    pub fn findings(&self) -> Vec<String> {
-        let mut out = vec![];
-        let tot = self.total.rate();
-        if self.moves == 0 { return out; }
-        if self.total.mistake + self.total.blunder == 0 { return vec![t("No mistakes or blunders found in these games.")]; }
-        let mut ph: Vec<(&&str, &Counts)> = self.phase.iter().filter(|(_, c)| c.moves >= 20).collect();
-        ph.sort_by(|a, b| b.1.rate().partial_cmp(&a.1.rate()).unwrap_or(std::cmp::Ordering::Equal));
-        if ph.len() >= 2 && ph[0].1.rate() > tot * 1.3 {
-            let r = format!("{:.1}", ph[0].1.rate());
-            let a = format!("{tot:.1}");
-            let v = [("rate", r.as_str()), ("avg", a.as_str())];
-            out.push(match *ph[0].0 {
-                "opening" => tv("Most errors happen in the opening ({rate} per 100 moves, average {avg}).", &v),
-                "middlegame" => tv("Most errors happen in the middlegame ({rate} per 100 moves, average {avg}).", &v),
-                _ => tv("Most errors happen in the endgame ({rate} per 100 moves, average {avg}).", &v),
-            });
-        }
-        let (w, l) = (self.get("situation", "winning"), self.get("situation", "losing"));
-        if w.moves >= 20 && w.rate() > tot * 1.2 { out.push(t("Advantages slip away: errors are more frequent in winning positions. Play safe moves when ahead.")); }
-        if l.moves >= 20 && l.rate() > tot * 1.5 { out.push(t("Bad positions get worse quickly: defend with more care when behind.")); }
-        let (s, n) = (self.get("time", "short"), self.get("time", "normal"));
-        if s.moves >= 10 && s.rate() > n.rate() * 1.5 { out.push(tv("Time trouble costs a lot: {short} errors per 100 moves with less than a minute, {normal} otherwise.", &[("short", &format!("{:.1}", s.rate())), ("normal", &format!("{:.1}", n.rate()))])); }
-        let c = &self.color;
-        if c[0].moves >= 30 && c[1].moves >= 30 {
-            let (rw, rb) = (c[0].rate(), c[1].rate());
-            if rw > rb * 1.4 { out.push(t("More errors with White than with Black.")); } else if rb > rw * 1.4 { out.push(t("More errors with Black than with White.")); }
-        }
-        if let Some((o, per)) = self.weak_openings(1).into_iter().next() {
-            if per >= 1.0 { out.push(tv("{eco} {name}: {n} errors per game — worth a look in the repertoire.", &[("eco", &o.eco), ("name", &o.name), ("n", &format!("{per:.1}"))])); }
-        }
-        if out.is_empty() { out.push(t("No clear weak spot: errors are spread evenly.")); }
-        out
     }
 }
 
@@ -985,7 +957,7 @@ mod tests {
         assert_eq!(sides_for("You", "rsengine", &["You".into()], true), vec![Side::W]);
         assert_eq!(sides_for("A", "B", &["You".into()], true), vec![Side::W, Side::B]);
         let rec = MoveRec { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(), mover: Side::W, uci: "g2g4".into(), san: "g4".into(), loss: 0.3, best: vec!["e2e4".into(), "e7e5".into()],
-            move_no: 1, ply: 1, win_before: 0.5, phase: "opening", clock: String::new() };
+            move_no: 1, ply: 1, win_before: 0.5, phase: "opening", clock: String::new(), facts: Default::default() };
         let ps = extract_puzzles(&[rec.clone()], &[("White".into(), "You".into())], &[Side::W], 1000.0);
         assert_eq!(ps.len(), 1);
         let mut st = PuzzleStore::default();
@@ -1004,12 +976,11 @@ mod tests {
     #[test]
     fn report_set_and_endgames() {
         let mut r = ErrorReport::default();
-        let rec = MoveRec { fen: String::new(), mover: Side::W, uci: "a".into(), san: "a3".into(), loss: 0.25, best: vec![], move_no: 20, ply: 39, win_before: 0.5, phase: "middlegame", clock: "0:00:30".into() };
+        let rec = MoveRec { fen: String::new(), mover: Side::W, uci: "a".into(), san: "a3".into(), loss: 0.25, best: vec![], move_no: 20, ply: 39, win_before: 0.5, phase: "middlegame", clock: "0:00:30".into(), facts: Default::default() };
         r.add_game("Me", "You", Some(("B90".into(), "Sicilian".into())), Some(80.0), 1, &[rec]);
         assert_eq!(r.total.blunder, 1);
         assert_eq!(r.get("time", "short").moves, 1);
-        assert_eq!(r.worst.len(), 1);
-        assert!(!r.findings().is_empty());
+        assert_eq!(r.worst().len(), 1);
         let row: Vec<String> = ["item", "00sHx", "q3k1nr/1pp1nQpp/3p4/1P2p3/4P3/B1PP1b2/B5PP/5K2 b k - 0 17", "e8d7 a2e6 d7d8 f7f8", "1760", "mate,mateIn2,middlegame,short", "90", "500"].iter().map(|s| s.to_string()).collect();
         let pr = parse_pick_row(&row).unwrap();
         let p = to_train_puzzle(&pr);
@@ -1035,7 +1006,7 @@ mod tests {
     }
     #[test]
     fn puzzle_worth() {
-        let rec = |wb: f64, loss: f64| MoveRec { fen: String::new(), mover: Side::W, uci: "e2e4".into(), san: "e4".into(), loss, best: vec!["d2d4".into()], move_no: 20, ply: 39, win_before: wb, phase: "middlegame", clock: String::new() };
+        let rec = |wb: f64, loss: f64| MoveRec { fen: String::new(), mover: Side::W, uci: "e2e4".into(), san: "e4".into(), loss, best: vec!["d2d4".into()], move_no: 20, ply: 39, win_before: wb, phase: "middlegame", clock: String::new(), facts: Default::default() };
         assert!(!worth_a_puzzle(&rec(0.5, 0.25)));  // from equal to slightly worse: left out
         assert!(worth_a_puzzle(&rec(0.8, 0.25)));   // a win thrown away
         assert!(worth_a_puzzle(&rec(0.5, 0.35)));   // equal, then lost: there was a saving move

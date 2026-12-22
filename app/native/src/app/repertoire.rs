@@ -356,7 +356,7 @@ impl RsApp {
             }
         }).collect();
         let total = queue.len();
-        self.md.tr.drill = Some(super::training::Drill { queue, total, solved: 0, retry: false });
+        self.md.tr.drill = Some(super::training::Drill { queue, total, solved: 0, retry: false, study: String::new() });
         self.md.tr.puzset = None;
         self.start_training(ctx, None);
     }
