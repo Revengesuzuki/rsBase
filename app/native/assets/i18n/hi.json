@@ -2221,5 +2221,12 @@
  "Repertoire: {name}…": "रेपर्टॉयर: {name}…",
  "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "सफ़ेद और काले को मिलाकर {count} और दोहराने की तारीखें हट जाएँगी. बाद में ज़रूरत पड़ सकती हो तो पहले एक्सपोर्ट करें.",
  "e.g. Tournament, Blitz, Against 1.d4": "जैसे टूर्नामेंट, ब्लिट्ज़, 1.d4 के ख़िलाफ़",
- "{count} repertoires ({n} positions)": "{count} रेपर्टॉयर ({n} पोज़ीशन)"
+ "{count} repertoires ({n} positions)": "{count} रेपर्टॉयर ({n} पोज़ीशन)",
+ "in almost every game": "लगभग हर बाज़ी में",
+ "once in {n} game": ["{n} बाज़ी में एक बार", "{n} बाज़ियों में एक बार"],
+ "The line ends here": "लाइन यहाँ ख़त्म होती है",
+ "Goal: ready for every move that comes up once in this many games": "लक्ष्य: इतनी बाज़ियों में एक बार आने वाली हर चाल के लिए तैयार रहना",
+ "How often a move comes up is worked out as if you always play the moves of your repertoire.": "चाल कितनी बार आती है, यह मानकर निकाला जाता है कि आप हमेशा अपने रेपर्टॉयर की चालें खेलते हैं।",
+ "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "लक्ष्य पूरा: {goal} बाज़ियों में कम से कम एक बार आने वाली हर चाल के लिए आप तैयार हैं।",
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{goal} बाज़ियों में कम से कम एक बार आने वाली हर चीज़ के लिए तैयार होने में {n} चाल बाकी है।", "{goal} बाज़ियों में कम से कम एक बार आने वाली हर चीज़ के लिए तैयार होने में {n} चालें बाकी हैं।"]
 }

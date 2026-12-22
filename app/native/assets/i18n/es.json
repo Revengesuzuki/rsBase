@@ -2366,5 +2366,12 @@
  "Repertoire: {name}…": "Repertorio: {name}…",
  "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Blancas y negras juntas: se eliminan {count} y sus fechas de repaso. Expórtalas antes si quizá las quieras recuperar.",
  "e.g. Tournament, Blitz, Against 1.d4": "p. ej. Torneo, Blitz, Contra 1.d4",
- "{count} repertoires ({n} positions)": "{count} repertorios ({n} posiciones)"
+ "{count} repertoires ({n} positions)": "{count} repertorios ({n} posiciones)",
+ "in almost every game": "en casi todas las partidas",
+ "once in {n} game": ["una vez en {n} partida", "una vez en {n} partidas"],
+ "The line ends here": "La línea termina aquí",
+ "Goal: ready for every move that comes up once in this many games": "Objetivo: estar listo para toda jugada que aparece una vez en este número de partidas",
+ "How often a move comes up is worked out as if you always play the moves of your repertoire.": "La frecuencia se calcula como si siempre jugaras las jugadas de tu repertorio.",
+ "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Objetivo alcanzado: estás listo para toda jugada que aparece al menos una vez en {goal} partidas.",
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Falta {n} jugada para estar listo para todo lo que aparece al menos una vez en {goal} partidas.", "Faltan {n} jugadas para estar listo para todo lo que aparece al menos una vez en {goal} partidas."]
 }

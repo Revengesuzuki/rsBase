@@ -13,6 +13,9 @@
   “Repertoire” opens the list. The repertoire you already have stays as it is and becomes the first one.
 - Export PGN writes the whole repertoire. Before, moves after the first 5,000 were left out, and so were lines that do not
   begin in the start position.
+- "Scan a database" has a goal: be ready for every move that comes up once in 25 to 1,000 games. It lists what is still
+  missing, also after the end of a line, and says how often each move comes up if you play your repertoire. Rare lines of
+  your own count in full. Before, they were at the bottom of the list, because few games of the database play them.
 
 ## 1.0.0
 

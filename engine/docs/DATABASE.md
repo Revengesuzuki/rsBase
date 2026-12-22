@@ -28,7 +28,7 @@ rsdb
 | `openrep` | The opening report for a position: moves with results and years, the line after each, games per year, first endgames, the players who chose it, sample games, the score by rating band |
 | `similar` | For every game, the main-line position closest to a pawn structure, best first |
 | `names`, `rename`, `renameall` | Groups of names that are one player written in different ways, and the correction. `src/db/names.cpp`, `tests/test_names.cpp` |
-| `repscan` | Follows every game through a repertoire and lists the moves it has no answer to, most games first |
+| `repscan` | Follows every game through a repertoire and lists the moves it has no answer to, most games first, or with a goal those met at least once in N games |
 | `medals` | The game's classification, kept as a `[Medals "tactics endgame"]` tag |
 | `delete`, `undelete`, `save`, `backups`, `restore`, `recover` | Changes and how they reach the file, see [Saving](#saving) |
 

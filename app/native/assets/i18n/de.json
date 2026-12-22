@@ -2364,7 +2364,14 @@
  "Rename the repertoire": "Repertoire umbenennen",
  "Rename this repertoire…": "Dieses Repertoire umbenennen…",
  "Repertoire: {name}…": "Repertoire: {name}…",
- "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Weiß und Schwarz zusammen: {count} und die Wiederholungstermine werden gelöscht. Exportiere sie vorher, falls du sie noch brauchst.",
+ "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Weiß und Schwarz zusammen: {count} und die Wiederholungstermine werden gelöscht. Exportieren Sie sie vorher, falls Sie sie noch brauchen.",
  "e.g. Tournament, Blitz, Against 1.d4": "z. B. Turnier, Blitz, Gegen 1.d4",
- "{count} repertoires ({n} positions)": "{count} Repertoires ({n} Stellungen)"
+ "{count} repertoires ({n} positions)": "{count} Repertoires ({n} Stellungen)",
+ "in almost every game": "in fast jeder Partie",
+ "once in {n} game": ["einmal in {n} Partie", "einmal in {n} Partien"],
+ "The line ends here": "Die Variante endet hier",
+ "Goal: ready for every move that comes up once in this many games": "Ziel: bereit für jeden Zug, der einmal in so vielen Partien vorkommt",
+ "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Die Häufigkeit wird so berechnet, als ob Sie immer die Züge Ihres Repertoires spielen.",
+ "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Ziel erreicht: Sie sind auf jeden Zug vorbereitet, der mindestens einmal in {goal} Partien vorkommt.",
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{n} Zug fehlt noch, um auf alles vorbereitet zu sein, was mindestens einmal in {goal} Partien vorkommt.", "{n} Züge fehlen noch, um auf alles vorbereitet zu sein, was mindestens einmal in {goal} Partien vorkommt."]
 }

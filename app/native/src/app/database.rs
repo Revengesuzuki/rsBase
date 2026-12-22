@@ -351,8 +351,7 @@ impl RsApp {
         super::repscan::send_chunks(&mut self.db.be, lines) && self.db_request("renameall", &[], Req::Rename)
     }
     pub(super) fn db_repscan_request(&mut self, c: crate::chess::position::Color, source: String) -> bool {
-        let side = if c == crate::chess::position::Color::W { "w" } else { "b" };
-        self.db_request("repscan", &[side.to_string(), super::repscan::LIMIT.to_string()], Req::RepScan(c, source))
+        self.db_request("repscan", &super::repscan::scan_args(c), Req::RepScan(c, source))
     }
     pub(super) fn db_event_request(&mut self, ev: String) { self.db_request("event", &[ev.clone()], Req::Event(ev)); }
     /// Writes the first `n` games of the list to a file for the puzzle search (training.rs).

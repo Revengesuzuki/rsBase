@@ -2366,5 +2366,12 @@
  "Repertoire: {name}…": "Répertoire : {name}…",
  "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Blancs et Noirs ensemble : {count} et les dates de révision seront supprimées. Exportez-les d'abord si vous risquez d'en avoir besoin.",
  "e.g. Tournament, Blitz, Against 1.d4": "p. ex. Tournoi, Blitz, Contre 1.d4",
- "{count} repertoires ({n} positions)": "{count} répertoires ({n} positions)"
+ "{count} repertoires ({n} positions)": "{count} répertoires ({n} positions)",
+ "in almost every game": "dans presque chaque partie",
+ "once in {n} game": ["une fois sur {n} partie", "une fois sur {n} parties"],
+ "The line ends here": "La variante s’arrête ici",
+ "Goal: ready for every move that comes up once in this many games": "Objectif : être prêt à tout coup qui se présente une fois sur ce nombre de parties",
+ "How often a move comes up is worked out as if you always play the moves of your repertoire.": "La fréquence est calculée comme si vous jouiez toujours les coups de votre répertoire.",
+ "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Objectif atteint : vous êtes prêt à tout coup qui se présente au moins une fois sur {goal} parties.",
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Il manque {n} coup pour être prêt à tout ce qui se présente au moins une fois sur {goal} parties.", "Il manque {n} coups pour être prêt à tout ce qui se présente au moins une fois sur {goal} parties."]
 }

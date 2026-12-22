@@ -2169,5 +2169,12 @@
  "Repertoire: {name}…": "Repertoire: {name}…",
  "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Puti at Itim na magkasama: mabubura ang {count} at ang mga petsa ng pagbabalik-aral. I-export muna kung baka kailanganin mo pa.",
  "e.g. Tournament, Blitz, Against 1.d4": "hal. Torneo, Blitz, Laban sa 1.d4",
- "{count} repertoires ({n} positions)": "{count} repertoire ({n} posisyon)"
+ "{count} repertoires ({n} positions)": "{count} repertoire ({n} posisyon)",
+ "in almost every game": "sa halos bawat laro",
+ "once in {n} game": ["isang beses sa {n} laro"],
+ "The line ends here": "Dito nagtatapos ang linya",
+ "Goal: ready for every move that comes up once in this many games": "Layunin: handa sa bawat tira na lumalabas nang isang beses sa ganito karaming laro",
+ "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Kinukuwenta ang dalas na parang lagi mong nilalaro ang mga tira ng repertoire mo.",
+ "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Naabot ang layunin: handa ka sa bawat tira na lumalabas nang hindi bababa sa isang beses sa {goal} laro.",
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{n} tira pa ang kulang para maging handa sa lahat ng lumalabas nang hindi bababa sa isang beses sa {goal} laro."]
 }

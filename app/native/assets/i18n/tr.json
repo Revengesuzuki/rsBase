@@ -2313,5 +2313,12 @@
  "Repertoire: {name}…": "Repertuvar: {name}…",
  "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Beyaz ve Siyah birlikte {count}, tekrar tarihleriyle beraber silinir. Geri isteyebilirseniz önce dışa aktarın.",
  "e.g. Tournament, Blitz, Against 1.d4": "örn. Turnuva, Yıldırım, 1.d4'e karşı",
- "{count} repertoires ({n} positions)": "{count} repertuvar ({n} konum)"
+ "{count} repertoires ({n} positions)": "{count} repertuvar ({n} konum)",
+ "in almost every game": "neredeyse her oyunda",
+ "once in {n} game": ["{n} oyunda bir"],
+ "The line ends here": "Hat burada bitiyor",
+ "Goal: ready for every move that comes up once in this many games": "Hedef: bu kadar oyunda bir gelen her hamleye hazır olmak",
+ "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Hamlelerin sıklığı, her zaman repertuvarınızdaki hamleleri oynadığınız varsayılarak hesaplanır.",
+ "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Hedefe ulaşıldı: en az {goal} oyunda bir gelen her hamleye hazırsınız.",
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["En az {goal} oyunda bir gelen her şeye hazır olmak için {n} hamle eksik."]
 }

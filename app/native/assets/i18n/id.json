@@ -2169,5 +2169,12 @@
  "Repertoire: {name}…": "Repertoar: {name}…",
  "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Putih dan Hitam bersama-sama: {count} dan tanggal ulangannya dihapus. Ekspor dulu jika mungkin masih diperlukan.",
  "e.g. Tournament, Blitz, Against 1.d4": "mis. Turnamen, Blitz, Melawan 1.d4",
- "{count} repertoires ({n} positions)": "{count} repertoar ({n} posisi)"
+ "{count} repertoires ({n} positions)": "{count} repertoar ({n} posisi)",
+ "in almost every game": "di hampir setiap partai",
+ "once in {n} game": ["sekali dalam {n} partai"],
+ "The line ends here": "Varian berakhir di sini",
+ "Goal: ready for every move that comes up once in this many games": "Target: siap untuk setiap langkah yang muncul sekali dalam sekian partai",
+ "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Seberapa sering sebuah langkah muncul dihitung seolah-olah Anda selalu memainkan langkah repertoar Anda.",
+ "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Target tercapai: Anda siap untuk setiap langkah yang muncul paling sedikit sekali dalam {goal} partai.",
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Kurang {n} langkah untuk siap menghadapi semua yang muncul paling sedikit sekali dalam {goal} partai."]
 }

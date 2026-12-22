@@ -283,7 +283,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   more are on the **Hard positions** list, which you can review on its own.
   **Scan a database** (Repertoire screen) follows every game of the open database (its filtered list; without one, the
   titled players' games) through your repertoire and lists where opponents leave it: a move you have not prepared for, or a
-  prepared move with no answer after it, with games and your score. Click a line to open it on the board.
+  prepared move with no answer after it, with games and your score. Choose a **goal**, such as being ready for every move
+  that comes up once in 100 games: the list then has what is still missing for it, also where a line of yours ends, most
+  frequent first. How often a move comes up is worked out as if you always play your repertoire. Click a line to open it
+  on the board.
 
 </details>
 

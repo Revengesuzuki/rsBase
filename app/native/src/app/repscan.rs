@@ -1,6 +1,8 @@
 //! Repertoire → "Scan a database": the C++ core (rsdb "repscan") follows every game of a database as long as it stays
 //! in the repertoire for one colour, and reports where the opponents leave it. Kind 1 is a move for which nothing is
-//! prepared, kind 2 a prepared move without an answer to it. The titled players' games are scanned unless the user
+//! prepared, kind 2 a prepared move without an answer to it, kind 3 a move after the end of a line. The core also says
+//! how often each one is met by somebody who plays the repertoire, and the dialog lists those that come up at least once
+//! in as many games as the user chose as the goal. The titled players' games are scanned unless the user
 //! chooses the open database (with its filter) in the dialog. A click on a line shows it on the board, where ⋯ →
 //! Repertoire adds the answer.
 
@@ -22,6 +24,8 @@ pub struct Hole {
     pub games: u64,
     pub score2: u64,
     pub known: u64,
+    /// how often it is met: games in a million
+    pub reach: u64,
     /// what the side of the repertoire played next (UCI, games): after the opponent's move (kind 1), or as answers to
     /// the prepared move (kind 2)
     pub answers: Vec<(String, u64)>,
@@ -37,6 +41,7 @@ pub struct RepScan {
     pub entered: u64,
     #[allow(dead_code)] // sent by the core, but the screen shows only the number of games that entered the repertoire
     pub avg10: u64,
+    #[allow(dead_code)]
     pub hole_games: u64,
     pub holes: Vec<Hole>,
 }
@@ -45,7 +50,13 @@ pub struct RepScan {
 #[derive(Clone, Debug)]
 pub enum RepScanJob { WaitGm(Side), Gm(u64, Side) }
 
-pub const LIMIT: usize = 100;
+/// The goals to choose from: ready for every move that comes up at least once in so many games
+pub const GOALS: [u64; 6] = [25, 50, 100, 200, 500, 1000];
+const GOAL_KEY: &str = "rs.repGoal";
+/// The core sends everything down to the last goal, so that another choice needs no new scan
+pub const LIMIT: usize = 2000;
+/// The arguments of the request to the core
+pub fn scan_args(c: Side) -> [String; 3] { [if c == Side::W { "w" } else { "b" }.to_string(), LIMIT.to_string(), GOALS[GOALS.len() - 1].to_string()] }
 
 /// The repertoire of one colour in the form that the core reads: "<FEN>\t<uci> <uci>..." for each position
 pub fn rep_text(rep: &super::repertoire::Repertoire, c: Side) -> String {
@@ -80,6 +91,7 @@ pub fn send_chunks(be: &mut Rsdb, text: &str) -> bool {
 
 pub fn parse_scan(color: Side, source: String, r: &crate::rsdb::Reply) -> RepScan {
     let num = |s: Option<&String>| s.and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
+    let entered = num(r.info.get(1));
     let holes = r.rows.iter().filter(|f| f.len() >= 8 && f[0] == "hole").map(|f| Hole {
         kind: f[1].parse().unwrap_or(1),
         line: f[3].split(' ').filter(|x| !x.is_empty()).map(String::from).collect(),
@@ -87,9 +99,26 @@ pub fn parse_scan(color: Side, source: String, r: &crate::rsdb::Reply) -> RepSca
         games: num(f.get(5)),
         score2: num(f.get(6)),
         known: num(f.get(7)),
+        // an engine from before 1.1 does not send it: then the share of the games
+        reach: f.get(9).map(|x| num(Some(x))).unwrap_or_else(|| num(f.get(5)) * 1_000_000 / entered.max(1)),
         answers: f.get(8).map(|a| a.split(',').filter_map(|x| { let (m, n) = x.split_once(':')?; Some((m.to_string(), n.parse().ok()?)) }).collect()).unwrap_or_default(),
     }).collect();
-    RepScan { color, source, from_open: false, games: num(r.info.first()), entered: num(r.info.get(1)), avg10: num(r.info.get(2)), hole_games: num(r.info.get(3)), holes }
+    RepScan { color, source, from_open: false, games: num(r.info.first()), entered, avg10: num(r.info.get(2)), hole_games: num(r.info.get(3)), holes }
+}
+
+impl RepScan {
+    /// The gaps that come up at least once in `goal` games, most often first. Among many games, a gap that only one or
+    /// two of them show says nothing about how often it comes up.
+    pub fn gaps(&self, goal: u64) -> Vec<&Hole> {
+        let least = if self.entered >= 1000 { 3 } else { 1 };
+        self.holes.iter().filter(|h| h.reach * goal >= 999_999 && h.games >= least).collect()
+    }
+}
+
+/// "once in 37 games"
+fn how_often(reach: u64) -> String {
+    let n = (1_000_000 + reach / 2) / reach.max(1);
+    if n < 2 { t("in almost every game") } else { tn("once in {n} game", "once in {n} games", n as i64, &[]) }
 }
 
 /// The SAN of UCI moves from the start position, with numbers ("1.e4 e5 2.Nf3") and the piece letters of the
@@ -115,13 +144,6 @@ fn san_after(line: &[String], mv: &str) -> String {
     let n = line.len() / 2 + 1;
     let san = local_san(&pos.to_san(&m));
     if line.len() % 2 == 0 { format!("{n}.{san}") } else { format!("{n}...{san}") }
-}
-
-/// one decimal with the decimal separator of the language (2.5 / 2,5)
-#[cfg(test)]
-fn dec1(x10: u64) -> String {
-    let s = format!("{}.{}", x10 / 10, x10 % 10);
-    if lang() == "en" { s } else { s.replace('.', ",") }
 }
 
 impl RsApp {
@@ -173,8 +195,8 @@ impl RsApp {
                 if self.tree.gm_failed() { self.db.rs_job = None; self.db.wait = None; self.show_toast(&t("Open a database first (the titled players' games could not be loaded)."), true); return; }
                 if self.tree.gm_is_open() {
                     let text = rep_text(self.rep(), c);
-                    let side = if c == Side::W { "w" } else { "b" };
-                    let id = if send_chunks(&mut self.tree.gm, &text) { self.tree.gm.request("repscan", &[side, &LIMIT.to_string()]) } else { None };
+                    let args = scan_args(c);
+                    let id = if send_chunks(&mut self.tree.gm, &text) { self.tree.gm.request("repscan", &[&args[0], &args[1], &args[2]]) } else { None };
                     match id {
                         Some(id) => self.db.rs_job = Some(RepScanJob::Gm(id, c)),
                         None => { self.db.rs_job = None; self.db.wait = None; }
@@ -199,7 +221,7 @@ impl RsApp {
         let mut g = Game::default();
         let mut at = g.root;
         let mut moves = h.line.clone();
-        if h.kind == 1 { moves.push(h.mv.clone()); }
+        if h.kind != 2 { moves.push(h.mv.clone()); }
         for u in &moves { match g.play_uci(u, at) { Some(c) => at = c, None => break } }
         if !self.tab_for_open() { return; }
         self.db.repscan = None;
@@ -212,6 +234,8 @@ impl RsApp {
 
     pub(super) fn repscan_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some(d) = self.db.repscan.clone() else { return };
+        let goal = self.store.get(GOAL_KEY).and_then(|x| x.parse::<u64>().ok()).filter(|g| GOALS.contains(g)).unwrap_or(100);
+        let gaps = d.gaps(goal);
         let pal = self.pal;
         let w = 660.0f32.min(full.width() - 40.0);
         let inner = w - 42.0;
@@ -232,9 +256,9 @@ impl RsApp {
         };
         if d.entered > 0 {
             summary.push(' ');
-            summary.push_str(&if d.hole_games > 0 {
-                tn("{n} game leaves it with an opponent move you have not prepared for.", "{n} games leave it with an opponent move you have not prepared for.", d.hole_games as i64, &[])
-            } else { t("No game leaves it with an opponent move you have not prepared for.") });
+            let g = [("goal", &format_int(goal as i64)[..])];
+            summary.push_str(&if gaps.is_empty() { tv("Goal reached: you are ready for every move that comes up at least once in {goal} games.", &g) }
+                else { tn("{n} move is missing to be ready for everything that comes up at least once in {goal} games.", "{n} moves are missing to be ready for everything that comes up at least once in {goal} games.", gaps.len() as i64, &g) });
         }
         let sg = gfx::galley_lines(&p0, &summary, gfx::font(13.5, 400), pal.text, inner, slh);
         let src = format!("{} \u{b7} {}", tv("Source: {name}", &[("name", &d.source)]), tn("{n} game", "{n} games", d.games as i64, &[]));
@@ -244,14 +268,16 @@ impl RsApp {
             else if open_ok { Some(tv("Scan “{name}” instead", &[("name", &self.repscan_open_name())])) } else { None };
         let nlh = 12.5 * 1.45;
         let note = t("Click a line to open it on the board, then add your move with ⋯ → Repertoire.");
+        let note = format!("{note} {}", t("How often a move comes up is worked out as if you always play the moves of your repertoire."));
         let ng = gfx::galley_lines(&p0, &note, gfx::font(12.5, 400), pal.muted, inner, nlh);
         let row_h = 52.0;
-        let content_h = d.holes.len() as f32 * row_h;
-        let list_h = if d.holes.is_empty() { 0.0 } else { content_h.min((full.height() - 360.0).clamp(160.0, 420.0)) };
+        let content_h = gaps.len() as f32 * row_h;
+        let goal_h = if d.entered == 0 { 0.0 } else { 14.0 + 18.0 + 5.0 + super::form::seg_height(1) };
+        let list_h = if gaps.is_empty() { 0.0 } else { content_h.min((full.height() - 360.0 - goal_h).clamp(160.0, 420.0)) };
         let intro_h = ig.rows.len() as f32 * ilh + 8.0;
         let sum_h = sg.rows.len() as f32 * slh;
         let src_h = nlh * if switch.is_some() { 2.0 } else { 1.0 };
-        let body_h = intro_h + sum_h + 4.0 + src_h + if d.holes.is_empty() { 0.0 } else { 14.0 + list_h + 12.0 + ng.rows.len() as f32 * nlh };
+        let body_h = intro_h + sum_h + 4.0 + src_h + goal_h + if gaps.is_empty() { 0.0 } else { 14.0 + list_h + 12.0 + ng.rows.len() as f32 * nlh };
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "repscan", &t("Repertoire scan"), w, body_h, &[t("Close")]);
         let p = ui.painter().clone().with_layer_id(layer);
         gfx::paint_lines(&p, body.left(), body.top(), ilh, 12.5, ig, pal.muted);
@@ -275,9 +301,25 @@ impl RsApp {
             if resp.clicked() { swap = true; }
             y += nlh;
         }
+        if d.entered > 0 {
+            y += 14.0;
+            let opts: Vec<String> = GOALS.iter().map(|g| format_int(*g as i64)).collect();
+            let row: Vec<(usize, f32)> = opts.iter().enumerate().map(|(i, o)| (i, gfx::text_width(&p, o, gfx::font(13.0, 600)) + 20.0)).collect();
+            let sel = GOALS.iter().position(|g| *g == goal).unwrap_or(2);
+            let mut svg = std::mem::take(&mut self.svg);
+            let picked = {
+                let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
+                let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
+                let mut yy = y;
+                super::deep::seg_control(&mut kit, &p, body, &mut yy, &t("Goal: ready for every move that comes up once in this many games"), &opts, &[row], sel, "repscan-goal")
+            };
+            self.svg = svg;
+            if let Some(i) = picked { self.store.set(GOAL_KEY, &GOALS[i].to_string()); }
+            y += goal_h - 14.0;
+        }
         let side_name = if white { t("White") } else { t("Black") };
         let mut open: Option<Hole> = None;
-        if !d.holes.is_empty() {
+        if !gaps.is_empty() {
             let list = Rect::from_min_size(Pos2::new(body.left(), y + 14.0), Vec2::new(body.width(), list_h));
             gfx::hline(&p, list.left(), list.right(), list.top() - 6.0, pal.line_soft);
             gfx::hline(&p, list.left(), list.right(), list.bottom() + 6.0, pal.line_soft);
@@ -292,14 +334,14 @@ impl RsApp {
                     let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
                     let lf = gfx::font(14.0, 400);
                     let mf = gfx::font(14.0, 600);
-                    for (i, h) in d.holes.iter().enumerate() {
+                    for (i, h) in gaps.iter().enumerate() {
                         let r = Rect::from_min_size(Pos2::new(list.left(), top + i as f32 * row_h), Vec2::new(right - list.left(), row_h - 2.0));
                         let resp = kit.hit(r, ("repscan-row", i), true);
                         if resp.hovered() { gfx::fill_rect(&p, r, 6.0, pal.panel2); }
-                        // first line: the moves inside the repertoire, then in bold the move that leaves it (kind 1)
+                        // first line: the moves inside the repertoire, then in bold the move that leaves it (not for kind 2)
                         let mut words = san_line(&h.line);
                         // the move that leaves it continues the line: "1.e4 e6" and not "1.e4 1...e6"
-                        let tail = if h.kind != 1 { String::new() } else {
+                        let tail = if h.kind == 2 { String::new() } else {
                             let s = san_after(&h.line, &h.mv);
                             match s.find("...") { Some(i) if !h.line.is_empty() => s[i + 3..].to_string(), _ => s }
                         };
@@ -314,19 +356,19 @@ impl RsApp {
                         // next
                         let games = tn("{n} game", "{n} games", h.games as i64, &[]);
                         let mut line = h.line.clone();
-                        if h.kind == 1 { line.push(h.mv.clone()); }
+                        if h.kind != 2 { line.push(h.mv.clone()); }
                         let next = h.answers.iter().take(3).map(|(m, n)| format!("{} ({})", san_after(&line, m), format_int(*n as i64))).collect::<Vec<_>>().join(", ");
-                        let mut info = format!("{} \u{b7} {games}", if h.kind == 1 { t("Not prepared") } else { t("No answer prepared") });
+                        let mut info = format!("{} \u{b7} {} \u{b7} {games}", how_often(h.reach), match h.kind { 1 => t("Not prepared"), 2 => t("No answer prepared"), _ => t("The line ends here") });
                         if h.known > 0 {
                             let v = (h.score2 * 50 + h.known / 2) / h.known;
                             let pct = if lang() == "tr" { format!("%{v}") } else { format!("{v}%") };
                             info.push_str(&format!(" \u{b7} {}", tv("{side} scored {pct}", &[("side", &side_name), ("pct", &pct)])));
                         }
                         if !next.is_empty() {
-                            info.push_str(&format!(" \u{b7} {}", if h.kind == 1 { tv("then: {moves}", &[("moves", &next)]) } else { tv("played: {moves}", &[("moves", &next)]) }));
+                            info.push_str(&format!(" \u{b7} {}", if h.kind != 2 { tv("then: {moves}", &[("moves", &next)]) } else { tv("played: {moves}", &[("moves", &next)]) }));
                         }
                         gfx::text_in_line(&p, x0, r.top() + 6.0 + 20.0 + 2.0, 18.0, &gfx::ellipsize(&p, &info, &sf, r.width() - 20.0), sf.clone(), pal.muted);
-                        if resp.clicked() { open = Some(h.clone()); }
+                        if resp.clicked() { open = Some((*h).clone()); }
                     }
                     kit.ui.allocate_rect(Rect::from_min_size(Pos2::new(list.left(), top), Vec2::new(list.width(), content_h)), egui::Sense::hover());
                 });
@@ -365,6 +407,8 @@ mod tests {
         assert_eq!((s.games, s.entered, s.avg10, s.hole_games), (9, 8, 25, 6));
         assert_eq!(s.holes.len(), 2);
         assert_eq!(s.holes[1].answers, vec![("f3e5".to_string(), 2)]);
-        assert_eq!(dec1(13), if lang() == "en" { "1.3" } else { "1,3" });
+        // without the last field, the share of the 8 games
+        assert_eq!((s.holes[0].reach, s.gaps(3).len(), s.gaps(2).len()), (375_000, 1, 0));
+        assert_eq!(s.gaps(4).len(), 2);
     }
 }

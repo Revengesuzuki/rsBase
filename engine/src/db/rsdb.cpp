@@ -58,7 +58,8 @@
 //                              (exact names; the changed games become overlays, written to disk with "save"); end ok <games>
 //   renameall                  the same for many players in one pass over the games. The groups were sent with putchunk as
 //                              lines "<to>\t<from>\t<from>..."; end ok <games>
-//   repscan <w|b> [limit]      repertoire scan. The repertoire of one colour was sent with putchunk as lines
+//   repscan <w|b> [limit] [goal]
+//                              repertoire scan. The repertoire of one colour was sent with putchunk as lines
 //                              "<FEN>\t<uci> <uci>..." (the moves prepared in that position; in the opponent's positions the
 //                              replies prepared for). Every game of the filtered list is followed from the start while it
 //                              stays in the repertoire. Rows, most games first:
@@ -69,6 +70,11 @@
 //                              score2 = 2 per win and 1 per draw of the repertoire side.
 //                              end ok <games> <entered> <average plies in the repertoire x10> <hole games> <line
 //                              ends> <own side left>
+//                              With a goal of N the rows are the gaps that the user meets at least once in N games, most
+//                              often first, and a last field gives how often, in millionths. It is the product of the
+//                              shares of the opponent's moves on the way: the user's own moves are taken as played
+//                              (several prepared ones equally often), so a rare line of the user still counts in full.
+//                              kind 3, only with a goal: the line ends here, and the opponent goes on with <move>.
 //   save <path> [backup <n>]   write the whole database (may be the same file) and reopen it. The file is written
 //                              beside the database, flushed to the disk and then renamed over it (safefile.hpp), so
 //                              a crash leaves the old file or the new one. With "backup <n>" the file that is
@@ -3159,9 +3165,10 @@ void Database::rename_groups(long id, const std::vector<NameGroup>& groups, cons
 void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
     std::string text;
     text.swap(chunk_);
-    if (a.empty() || (a[0] != "w" && a[0] != "b")) { end_err(id, "usage: repscan <w|b> [limit]"); return; }
+    if (a.empty() || (a[0] != "w" && a[0] != "b")) { end_err(id, "usage: repscan <w|b> [limit] [goal]"); return; }
     const Color me = a[0] == "w" ? WHITE : BLACK;
     const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1], 100), 1, 2000) : 100);
+    const int goal = a.size() > 2 ? std::clamp(to_int(a[2], 0), 0, 10000) : 0;
     // the repertoire: position key -> the prepared moves (UCI), and the FEN to show
     struct Node { std::vector<std::string> moves; std::string fen; };
     std::unordered_map<Key, Node> rep;
@@ -3199,13 +3206,18 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
     struct Hole {
         uint8_t kind = 0;
         Key pos = 0;
-        uint16_t move = 0;          // kind 1: the opponent's unprepared move
+        uint16_t move = 0;          // kinds 1 and 3: the opponent's unprepared move
         uint32_t games = 0, score2 = 0, known = 0;
         uint32_t game = 0;          // one game that reached it, used to show the line
         int ply = 0;
         std::map<uint16_t, uint32_t> answers;   // kind 2: the answers that were played
+        double reach = 0;           // with a goal: the share of the user's games that come here
+    };
+    auto hole_key = [](uint8_t kind, Key k, uint16_t mv) {
+        return k ^ (uint64_t(kind == 2 ? 0 : mv) * 0x9E3779B97F4A7C15ULL) ^ (uint64_t(kind) << 61);
     };
     struct Part {
+        std::unordered_map<Key, std::map<uint16_t, uint32_t>> replies;   // with a goal: what the opponents played
         std::unordered_map<uint64_t, Hole> holes;
         uint64_t games = 0, entered = 0, plies = 0, hole_games = 0, line_ends = 0, own = 0;
     };
@@ -3252,13 +3264,12 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
                 auto mv_at = [&](size_t j) -> uint16_t { return cache ? cache->mv[base + j] : moves[j]; };
                 const int sc = g.result == R_DRAW ? 1 : g.result == R_NONE ? -1 : ((g.result == R_WHITE) == (me == WHITE)) ? 2 : 0;
                 auto add = [&](uint8_t kind, Key k, uint16_t mv, size_t ply, uint16_t answer) {
-                    const uint64_t hk = k ^ (uint64_t(kind == 1 ? mv : 0) * 0x9E3779B97F4A7C15ULL) ^ (uint64_t(kind) << 61);
-                    Hole& h = out.holes[hk];
-                    if (!h.games) { h.kind = kind; h.pos = k; h.move = kind == 1 ? mv : 0; h.game = gi; h.ply = int(ply); }
+                    Hole& h = out.holes[hole_key(kind, k, mv)];
+                    if (!h.games) { h.kind = kind; h.pos = k; h.move = kind == 2 ? 0 : mv; h.game = gi; h.ply = int(ply); }
                     ++h.games;
                     if (sc >= 0) { ++h.known; h.score2 += uint32_t(sc); }
                     if (answer) ++h.answers[answer];
-                    ++out.hole_games;
+                    if (kind != 3) ++out.hole_games;
                 };
                 states.clear();
                 size_t k = 0;
@@ -3269,10 +3280,14 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
                     const bool has = it != rep.end() && !it->second.moves.empty();
                     if (k >= nm) break;   // the game ends inside the repertoire
                     const Move m(mv_at(k));
+                    if (goal && !my_turn) ++out.replies[pos.key()][m.raw()];
                     if (!has) {
                         // the opponent's move was prepared, but there is no answer to it
                         if (my_turn && last_was_prepared_reply) add(2, pos.key(), 0, k, m.raw());
-                        else ++out.line_ends;
+                        else {
+                            ++out.line_ends;
+                            if (goal && !my_turn) add(3, pos.key(), m.raw(), k, k + 1 < nm ? mv_at(k + 1) : 0);
+                        }
                         break;
                     }
                     const std::string u = move_to_uci(m, false);
@@ -3301,6 +3316,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
     for (Part& pt : parts) {
         all.games += pt.games; all.entered += pt.entered; all.plies += pt.plies;
         all.hole_games += pt.hole_games; all.line_ends += pt.line_ends; all.own += pt.own;
+        for (auto& [k, by] : pt.replies) for (auto [mv, n] : by) all.replies[k][mv] += n;
         for (auto& [k, h] : pt.holes) {
             auto [it, fresh] = all.holes.try_emplace(k, h);
             if (fresh) continue;
@@ -3310,9 +3326,53 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
             for (auto [mv, n] : h.answers) d.answers[mv] += n;
         }
     }
+    if (goal) {
+        // walks the repertoire from the start and multiplies the shares of the opponent's moves. Lines that are met
+        // less than once in 100,000 games are not followed, which also ends lines that repeat a position.
+        auto walk = [&](auto&& self, const Position& at, double share, int ply) -> void {
+            if (share < 1e-5 || ply > 80) return;
+            const Key key = at.key();
+            const auto it = rep.find(key);
+            const bool has = it != rep.end() && !it->second.moves.empty();
+            auto on = [&](Move m, double q) {
+                Position p2 = at;
+                StateInfo st;
+                p2.do_move(m, st);
+                self(self, p2, q, ply + 1);
+            };
+            auto gap = [&](uint8_t kind, uint16_t mv, double q) {
+                auto h = all.holes.find(hole_key(kind, key, mv));
+                if (h != all.holes.end()) h->second.reach += q;
+            };
+            if (at.side_to_move() == me) {
+                if (!has) { gap(2, 0, share); return; }
+                std::vector<Move> mine;
+                MoveList legal;
+                Position p2 = at;
+                MoveGen::generate_legal(p2, legal);
+                for (Move m : legal) if (std::find(it->second.moves.begin(), it->second.moves.end(), move_to_uci(m, false)) != it->second.moves.end()) mine.push_back(m);
+                for (Move m : mine) on(m, share / double(mine.size()));
+                return;
+            }
+            const auto by = all.replies.find(key);
+            if (by == all.replies.end()) return;   // no game came here
+            double total = 0;
+            for (auto [mv, n] : by->second) total += n;
+            for (auto [mv, n] : by->second) {
+                const Move m(mv);
+                const double q = share * n / total;
+                if (has && std::find(it->second.moves.begin(), it->second.moves.end(), move_to_uci(m, false)) != it->second.moves.end()) on(m, q);
+                else gap(has ? 1 : 3, mv, q);
+            }
+        };
+        Position start;
+        start.set_fen(Position::START_FEN);
+        walk(walk, start, 1.0, 0);
+    }
     std::vector<const Hole*> order;
-    for (auto& [k, h] : all.holes) order.push_back(&h);
+    for (auto& [k, h] : all.holes) if (!goal || h.reach * goal >= 1 - 1e-9) order.push_back(&h);
     std::sort(order.begin(), order.end(), [](const Hole* x, const Hole* y) {
+        if (x->reach != y->reach) return x->reach > y->reach;   // 0 for all without a goal
         if (x->games != y->games) return x->games > y->games;
         if (x->ply != y->ply) return x->ply < y->ply;
         return x->game < y->game;
@@ -3362,8 +3422,10 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
                 answers += move_to_uci(Move(by[j].second), false) + ':' + std::to_string(by[j].first);
             }
         }
-        reply(id, "hole", {std::to_string(h.kind), p.to_fen(), line, shown ? move_to_uci(Move(shown), false) : std::string("-"),
-                           std::to_string(h.games), std::to_string(h.score2), std::to_string(h.known), answers});
+        const std::string kind = std::to_string(h.kind), move = shown ? move_to_uci(Move(shown), false) : std::string("-");
+        const std::string games = std::to_string(h.games), score2 = std::to_string(h.score2), known = std::to_string(h.known);
+        if (goal) reply(id, "hole", {kind, p.to_fen(), line, move, games, score2, known, answers, std::to_string(std::llround(h.reach * 1e6))});
+        else reply(id, "hole", {kind, p.to_fen(), line, move, games, score2, known, answers});
     }
     const uint64_t avg10 = all.entered ? (all.plies * 10 + all.entered / 2) / all.entered : 0;
     end_ok(id, std::to_string(all.games) + '\t' + std::to_string(all.entered) + '\t' + std::to_string(avg10) + '\t' +

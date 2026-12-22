@@ -2419,5 +2419,12 @@
  "Repertoire: {name}…": "Репертуар: {name}…",
  "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Будет удалено за белых и чёрных вместе: {count}, а также даты повторения. Сначала экспортируйте репертуар, если он может ещё понадобиться.",
  "e.g. Tournament, Blitz, Against 1.d4": "например, Турнир, Блиц, Против 1.d4",
- "{count} repertoires ({n} positions)": "репертуары: {count} (позиций: {n})"
+ "{count} repertoires ({n} positions)": "репертуары: {count} (позиций: {n})",
+ "in almost every game": "почти в каждой партии",
+ "once in {n} game": ["раз в {n} партию", "раз в {n} партии", "раз в {n} партий"],
+ "The line ends here": "Вариант здесь заканчивается",
+ "Goal: ready for every move that comes up once in this many games": "Цель: быть готовым к каждому ходу, который встречается раз в столько партий",
+ "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Частота считается так, как будто вы всегда играете ходы своего репертуара.",
+ "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Цель достигнута: вы готовы к каждому ходу, который встречается хотя бы раз на {goal} партий.",
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Не хватает {n} хода, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий.", "Не хватает {n} ходов, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий.", "Не хватает {n} ходов, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий."]
 }
