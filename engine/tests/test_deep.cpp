@@ -110,7 +110,7 @@ int main() {
         const char* fen = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4";
         DeepConfig cfg;
         cfg.max_rounds = 2;
-        cfg.start_depth = 7;
+        cfg.start_depth = 8;   // at depth 7 the second move, Ba4, is right at the margin for a root line
         cfg.max_size = 25;
         Run r = run(eng, fen, cfg, no_abort);
         check(r.best.is_ok(), "Ruy Lopez: a best move");

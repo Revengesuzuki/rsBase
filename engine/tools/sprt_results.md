@@ -59,3 +59,10 @@ Both nets came out with threat rows on all 512 neurons (bug in `gpu export`, fix
 | K_buckets: `run_buckets/best.rsnnue` (val 0.005775) | B (`rs_selfplay_heads_qat.rsnnue`) | -58.9 +- 29.6 | 387 | stopped, clearly worse |
 | K_buckets | threats128 (its start net) | -23.3 +- 29.4 | 373 | stopped, no gain |
 | K_full: `run_full/best.rsnnue` (val 0.005924) | threats128 (its start net) | +4.7 +- 29.5 | 372 | stopped, no gain |
+
+## 22 December 2026: no best move in the TT after a fail-low (cloud, 1+0.01, SPRT [0, 5])
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| faillow_tt | FailLowTt=1 | 1076 | +44.8 +/- 16.8 | H1 (gain), LLR +2.96; default since 22 Dec. Bench 46630 -> 37345. Not checked at 10+0.1 | 2026-12-22 00:23 |
+
+The commentary plans and `UCI_LimitStrength` (`SearchOptions::independent_lines`) still search without it.

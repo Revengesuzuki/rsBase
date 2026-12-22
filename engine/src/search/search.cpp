@@ -207,6 +207,7 @@ void Engine::Worker::reset_for_search() {
     root_lines.clear();
     root_line_pvs.clear();
     root_hint = MOVE_NONE;
+    nmp_verify_ply = -1;
     limits = nullptr;
     nodes = 0;
     tb_hits = 0;
@@ -546,7 +547,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     // Tune::TtPv.
     if (!excluded.is_ok()) st_cur->tt_pv = pv_node || (tt_hit && tte->is_pv());
 
-    if (!pv_node && tt_hit && !excluded.is_ok() && tt_depth >= depth) {
+    if (!pv_node && tt_hit && !excluded.is_ok() && tt_depth >= depth
+        && (!Tune::TtRule50 || pos.rule50_count() < 90)) {
         if ((tt_bound == BOUND_EXACT)
             || (tt_bound == BOUND_LOWER && tt_val >= beta)
             || (tt_bound == BOUND_UPPER && tt_val <= alpha)) {
@@ -639,7 +641,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     // 6. Null move pruning
     if (!pv_node && !in_chk && !excluded.is_ok() && depth >= Tune::NmpMinDepth
         && eval >= beta && pos.has_non_pawn_material(pos.side_to_move())
-        && (ply == 0 || ss[ply - 1].current_move != MOVE_NULL)) {
+        && (ply == 0 || ss[ply - 1].current_move != MOVE_NULL) && ply != nmp_verify_ply) {
         int R = Tune::NmpBase + depth / Tune::NmpDepthDiv + std::min((eval - beta) / Tune::NmpEvalDiv, 3);
         StateInfo null_st;
         st_cur->current_move = MOVE_NULL;
@@ -659,7 +661,10 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             // at high depths a verification search guards against zugzwang
             if (depth >= 10) {
                 PVLine ver_pv;
+                const int outer = nmp_verify_ply;
+                if (Tune::NmpGuard) nmp_verify_ply = ply;
                 Value ver_val = alphabeta(depth - R, beta - 1, beta, ply, false, ver_pv);
+                nmp_verify_ply = outer;
                 if (ver_val >= beta) return null_val;
             } else {
                 return null_val;
@@ -977,6 +982,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         update_cont_history(ply - 1, ss[ply - 1].moved_piece, pm.to_sq(), bonus);
     }
 
+    if (Tune::FailLowTt && !independent && best_val <= orig_alpha) best_move = MOVE_NONE;
+
     // 12. Save to the transposition table. MultiPV searches for further lines are skipped, because their best move
     //     comes from a restricted list and would overwrite the real root entry.
     if (!excluded.is_ok() && tte && !(root_node && !root_excluded.empty())) {
@@ -1001,6 +1008,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
 }
 
 void Engine::Worker::iterative_deepening(const SearchLimits& limits, const SearchOptions& opts, bool silent) {
+    independent = opts.independent_lines;
     this->limits = &limits;
     use_nnue_acc = Eval::needs_nnue_accumulator();
     if (use_nnue_acc)
