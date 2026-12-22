@@ -11,6 +11,7 @@ extern int FailLowTt;                       // 1: a node that fails low stores n
                                             // scores are only upper bounds
 extern int TtRule50;                        // 1: no TT cutoff from 90 half-moves without a capture or pawn move on,
                                             // where a stored win can hide the draw
+extern int CutFirst;                        // 1: the first move of a node expected to fail low leads to a cut node
 extern int NmpGuard;                        // 1: the verification search after a null move does not try one itself
 
 struct Param {

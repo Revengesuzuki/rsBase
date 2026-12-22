@@ -124,5 +124,6 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          ls target/debug/deps/rsbase-*.exe
-          if grep -aqi 'vcruntime140' target/debug/deps/rsbase-*.exe; then echo "::error::rsbase.exe needs VCRUNTIME140.dll"; exit 1; fi
+          exe=$(find target/debug -name 'rsbase*.exe')   # where cargo puts it depends on its version
+          [ -n "$exe" ] || { echo "::error::rsbase.exe was not found"; exit 1; }
+          if grep -aqi 'vcruntime140' $exe; then echo "::error::rsbase.exe needs VCRUNTIME140.dll"; exit 1; fi

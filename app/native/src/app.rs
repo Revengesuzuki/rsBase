@@ -686,7 +686,7 @@ impl eframe::App for RsApp {
         self.ctx = Some(ctx.clone());
         self.follow_system_theme(ctx);
         if let Some(m) = crate::settings::take_notice() { self.show_toast(&m, true); }
-        if let Some(p) = self.open_arg.take() { self.open_path(ctx, &p); }
+        if let Some(p) = self.open_arg.take().or_else(crate::onewindow::asked_file) { self.open_path(ctx, &p); }
         self.poll_engine();
         self.engine2_tick();
         self.mode_tick(ctx);

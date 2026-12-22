@@ -5,6 +5,7 @@
 #include "../core/tt.hpp"
 #include "../core/timeman.hpp"
 #include "../eval/nnue.hpp"
+#include "../tb/syzygy.hpp"
 #include "tune.hpp"
 #include <atomic>
 #include <thread>
@@ -199,6 +200,11 @@ private:
     std::atomic<bool> stop_asked_{false};
     std::atomic<bool> hit_asked_{false};
     std::vector<std::unique_ptr<Worker>> workers_;
+    // The root moves with their tablebase result. Empty when the root is not in the tablebases.
+    std::vector<Syzygy::RootMoveRank> tb_ranks_;
+    int rule50_at_root_ = 0;
+    int   tb_rank(Move m) const;
+    Value tb_shown_score(Move m, Value searched) const;
     bool clear_histories_ = true;   // the workers and their histories are kept between moves
 
     static int lmr_table_[MAX_PLY][MAX_MOVES];

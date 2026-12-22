@@ -17,6 +17,7 @@ mod engine;
 mod gfx;
 mod i18n;
 mod online;
+mod onewindow;
 mod overflow;
 mod icons;
 mod pattern;
@@ -47,6 +48,11 @@ fn main() -> eframe::Result<()> {
         eprintln!("{} games, {} errors", games.len(), errs.len());
         return Ok(());
     }
+    let file = std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file());
+    if !onewindow::claim(&settings::data_dir(), file.as_deref()) {
+        eprintln!("rsBase is already open");
+        return Ok(());
+    }
     crashlog::install_panic_hook();
     let fixed = std::env::var("RSBASE_SIZE").ok().and_then(|s| { let (w, h) = s.split_once('x')?; Some([w.parse().ok()?, h.parse().ok()?]) });
     let icon = app::decode_png(include_bytes!("../assets/img/logo.png")).map(|img| egui::IconData { rgba: img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect(), width: img.size()[0] as u32, height: img.size()[1] as u32 });
@@ -56,7 +62,10 @@ fn main() -> eframe::Result<()> {
     if fixed.is_none() { vp = vp.with_maximized(true); }
     if let Some(i) = icon { vp = vp.with_icon(std::sync::Arc::new(i)); }
     let opts = eframe::NativeOptions { viewport: vp, centered: true, multisampling: 0, ..Default::default() };
-    let done = eframe::run_native("rsBase", opts, Box::new(|cc| Ok(Box::new(app::RsApp::new(cc)))));
+    let done = eframe::run_native("rsBase", opts, Box::new(|cc| {
+        onewindow::listen(settings::data_dir(), cc.egui_ctx.clone());
+        Ok(Box::new(app::RsApp::new(cc)))
+    }));
     if let Err(e) = &done { no_window(&e.to_string()); }
     done
 }

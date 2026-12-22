@@ -14,6 +14,9 @@
 - Settings → Engine has a depth limit for the live analysis, so the engine can rest when it is deep enough. The default
   is no limit.
 - The game menu can copy the engine lines as text: one line each, with the evaluation and the moves.
+- With the Syzygy tables, every line you ask for is shown in endings of up to five pieces, best result first. Before,
+  moves that gave the result away were missing, and a drawn ending could show +3. A draw is now 0.00, and a win or a
+  loss from the tables is `+TB` or `−TB`.
 
 **Your games are safer**
 
@@ -28,7 +31,8 @@
 
 **Starting**
 
-- `rsbase game.pgn` and "Open with" open the file.
+- `rsbase game.pgn` and "Open with" open the file, in the window that is already open if there is one. Two open windows
+  could undo each other's changes to the repertoire, the puzzles and the tabs, so rsBase now opens only once.
 - The Windows program no longer needs the Visual C++ runtime.
 - If the window cannot be opened because of the graphics driver, rsBase shows a message on Windows and macOS.
 - The macOS app has an icon, and its disk image has a link to Applications. On Linux, `add-to-menu.sh` puts rsBase into
@@ -57,7 +61,7 @@
 **rsengine (UCI)**
 
 - `go infinite` answers only after `stop`, and `go mate N` ends when it has found the mate.
-- `go searchmoves ...` reads the arguments that follow the moves.
+- `go searchmoves ...` reads the arguments that follow the moves, and is followed in tablebase positions too.
 - Option names are not case-sensitive, and an unknown option is reported.
 - An illegal move in `position ... moves` ends the list with a message. The moves after it used to be played.
 

@@ -850,7 +850,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
 
         // 11. Late move reductions and principal variation search
         if (moves_searched == 0) {
-            val = -alphabeta(new_depth, -beta, -alpha, ply + 1, false, child_pv);
+            const bool first_cut = Tune::CutFirst && !pv_node && !cut_node && !independent;
+            // the first child of a node expected to fail low is expected to fail high, and the other way round
+            val = -alphabeta(new_depth, -beta, -alpha, ply + 1, first_cut, child_pv);
         } else {
             int R = 0;
             if (depth >= 3 && moves_searched >= 2 && !is_cap && !in_chk && !gives_chk) {
@@ -1085,6 +1087,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         // uses them.
         if (id == 0 && (!silent || opts.multi_pv > 1)) {
             auto print_line = [&](int multipv_idx, Value sc, const PVLine& line, Depth line_depth) {
+                if (line.length > 0) sc = engine->tb_shown_score(line.moves[0], sc);
                 std::lock_guard<std::recursive_mutex> io_line_(io_mutex());   // print the whole line in one piece
                 int64_t elapsed = std::max<int64_t>(1, engine->tm_.elapsed_ms());
                 uint64_t tot_nodes = engine->total_nodes();
@@ -1120,7 +1123,9 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                 if (!silent) print_line(1, score, root_pv, depth);
             } else {
                 // MultiPV: each further line excludes the first moves of the earlier ones. All lines are then sorted
-                // by score and reported; line 1 is the best and gives the bestmove.
+                // by score and reported; line 1 is the best and gives the bestmove. In a tablebase position the
+                // lines go by tablebase result first: no line loses a result while a move that keeps it is left.
+                const std::vector<Move> first_allowed = root_allowed;
                 std::vector<std::pair<Value, PVLine>> lines;
                 lines.emplace_back(score, root_pv);
                 root_excluded.clear();
@@ -1129,6 +1134,17 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                     return std::find(root_excluded.begin(), root_excluded.end(), m) != root_excluded.end();
                 };
                 for (int k = 2; k <= opts.multi_pv; ++k) {
+                    if (!engine->tb_ranks_.empty()) {
+                        root_allowed.clear();
+                        int rank = 0;
+                        for (const auto& r : engine->tb_ranks_) {
+                            if (taken(r.move) || (!root_allowed.empty() && r.rank < rank)) continue;
+                            if (r.rank != rank) root_allowed.clear();
+                            rank = r.rank;
+                            root_allowed.push_back(r.move);
+                        }
+                        if (root_allowed.empty()) break;
+                    }
                     // The best move of the previous iteration that has no line yet is the likely answer. It is
                     // searched first, in a window around its previous score.
                     Value lo = -VALUE_INFINITE, hi = VALUE_INFINITE, step = Tune::AspDelta;
@@ -1158,7 +1174,12 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                     root_excluded.push_back(extra.moves[0]);
                 }
                 root_hint = MOVE_NONE;
-                const auto by_score = [](const auto& a, const auto& b) { return a.first > b.first; };
+                root_allowed = first_allowed;
+                const auto by_score = [&](const auto& a, const auto& b) {
+                    const Move ma = a.second.moves[0], mb = b.second.moves[0];
+                    const int ra = engine->tb_rank(ma), rb = engine->tb_rank(mb);
+                    return ra != rb ? ra > rb : engine->tb_shown_score(ma, a.first) > engine->tb_shown_score(mb, b.first);
+                };
                 std::stable_sort(lines.begin(), lines.end(), by_score);
                 const size_t fresh = lines.size();
                 // Stopped in the middle of the iteration: the lines not reached keep their result from the previous
@@ -1172,7 +1193,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                     }
                 }
                 root_excluded.clear();
-                if (lines[0].first > score) {   // a further line turned out better: make it the main line
+                if (lines[0].second.moves[0] != root_pv.moves[0]) {   // a further line turned out better: make it the main line
                     root_pv = lines[0].second;
                     best_move = root_pv.moves[0];
                     ponder_move = (root_pv.length > 1) ? root_pv.moves[1] : MOVE_NONE;
@@ -1250,27 +1271,32 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
         }
     }
 
-    // 2. Syzygy ranking at the root (DTZ): search only the moves that keep the best tablebase result. Probing inside
-    //    the search is then switched off, so the normal search can still find real mates. If it finds none, the win
-    //    is converted by DTZ (see below).
-    std::vector<Syzygy::RootMoveRank> tb_ranks;
+    // 2. Syzygy ranking at the root (DTZ): the best move comes from the moves that keep the best tablebase result, and
+    //    further MultiPV lines follow in the order of their result. Probing inside the search is then switched off, so
+    //    the normal search can still find real mates. If it finds none, the win is converted by DTZ (see below).
+    tb_ranks_.clear();
+    rule50_at_root_ = root_pos.rule50_count();
     std::vector<Move> tb_allowed;
     int tb_best_rank = 0;
-    bool root_in_tb = false;
     if (opts.use_syzygy && root_pos.piece_count() <= Syzygy::global_tb().max_cardinality()) {
         Position probe_pos = root_pos;
-        if (Syzygy::global_tb().rank_root_moves(probe_pos, tb_ranks)) {
-            root_in_tb = true;
-            tb_best_rank = std::max_element(tb_ranks.begin(), tb_ranks.end(),
+        if (Syzygy::global_tb().rank_root_moves(probe_pos, tb_ranks_)) {
+            const auto wanted = [&](const Syzygy::RootMoveRank& r) {
+                return std::find(limits.searchmoves.begin(), limits.searchmoves.end(), r.move) != limits.searchmoves.end();
+            };
+            if (std::any_of(tb_ranks_.begin(), tb_ranks_.end(), wanted))
+                std::erase_if(tb_ranks_, [&](const auto& r) { return !wanted(r); });
+            tb_best_rank = std::max_element(tb_ranks_.begin(), tb_ranks_.end(),
                 [](const auto& a, const auto& b) { return a.rank < b.rank; })->rank;
-            for (const auto& r : tb_ranks)
+            for (const auto& r : tb_ranks_)
                 if (r.rank == tb_best_rank) tb_allowed.push_back(r.move);
             if (!silent)
                 rs::out() << "info string Syzygy: root in tablebases, "
                           << (tb_best_rank > 0 ? "win" : tb_best_rank < 0 ? "loss" : "draw")
-                          << ", " << tb_allowed.size() << " of " << tb_ranks.size() << " moves keep the result" << std::endl;
+                          << ", " << tb_allowed.size() << " of " << tb_ranks_.size() << " moves keep the result" << std::endl;
         }
     }
+    const bool root_in_tb = !tb_ranks_.empty();
 
     MoveList legal;
     MoveGen::generate_legal(root_pos, legal);
@@ -1282,13 +1308,12 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
         return res;
     }
 
-    // UCI "searchmoves" restricts the root further, within the moves the tablebases allow
+    // UCI "searchmoves" restricts the root. In a tablebase position the ranking above has already followed it.
     std::vector<Move> allowed = tb_allowed;
-    if (!limits.searchmoves.empty()) {
+    if (!root_in_tb && !limits.searchmoves.empty()) {
         std::vector<Move> pick;
         for (Move m : limits.searchmoves)
-            if (std::find(legal.begin(), legal.end(), m) != legal.end()
-                && (tb_allowed.empty() || std::find(tb_allowed.begin(), tb_allowed.end(), m) != tb_allowed.end()))
+            if (std::find(legal.begin(), legal.end(), m) != legal.end())
                 pick.push_back(m);
         if (!pick.empty()) allowed = pick;
     }
@@ -1385,12 +1410,13 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
     res.pv          = chosen->root_pv;
     res.lines       = chosen->root_lines;
     res.line_pvs    = chosen->root_line_pvs;
+    for (auto& [sc, m] : res.lines) sc = tb_shown_score(m, sc);
 
     // Tablebase conversion. Unless the search found a forced mate itself, play the winning move with the smallest
     // DTZ, which guarantees progress within the 50-move rule. When losing, play the move that resists longest.
     if (root_in_tb && tb_best_rank != 0 && std::abs(res.score) < VALUE_MATE_IN_MAX_PLY) {
         const Syzygy::RootMoveRank* pick = nullptr;
-        for (const auto& r : tb_ranks) {
+        for (const auto& r : tb_ranks_) {
             if (r.rank != tb_best_rank) continue;
             if (!pick || (tb_best_rank > 0 ? r.dtz < pick->dtz : r.dtz < pick->dtz)) pick = &r;
         }
@@ -1401,14 +1427,33 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
             res.pv.moves[0] = pick->move;
         }
         if (pick) {
-            res.score = tb_best_rank > 0 ? Value(VALUE_TB_WIN - std::abs(pick->dtz))
-                                         : Value(VALUE_TB_LOSS + std::abs(pick->dtz));
+            res.score = tb_shown_score(pick->move, res.score);
             if (!silent)
                 rs::out() << "info string Syzygy: playing " << move_to_uci(pick->move)
                           << " (dtz " << pick->dtz << ")" << std::endl;
         }
     }
+    if (root_in_tb && tb_best_rank == 0) res.score = VALUE_DRAW;
     return res;
+}
+
+int Engine::tb_rank(Move m) const {
+    for (const auto& r : tb_ranks_)
+        if (r.move == m) return r.rank;
+    return 0;
+}
+
+// The score to report for a root move: the tablebase result, or a mate that the search has found. A win that the
+// 50-move rule stops counts as a draw, as it does inside the search.
+Value Engine::tb_shown_score(Move m, Value searched) const {
+    for (const auto& r : tb_ranks_) {
+        if (r.move != m) continue;
+        const int left = std::abs(r.dtz) + rule50_at_root_;
+        if (r.dtz == 0 || left > 100) return VALUE_DRAW;
+        if (std::abs(searched) >= VALUE_MATE_IN_MAX_PLY) return searched;
+        return r.dtz > 0 ? Value(VALUE_TB_WIN - r.dtz) : Value(VALUE_TB_LOSS - r.dtz);
+    }
+    return searched;
 }
 
 } // namespace rs::Search
