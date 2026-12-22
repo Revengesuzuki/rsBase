@@ -2218,5 +2218,8 @@
  "last in {year}": "terakhir {year}",
  "{n} game with Black": ["{n} partai dengan Hitam"],
  "{n} game with White": ["{n} partai dengan Putih"],
- "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Repertoar Anda punya jawaban untuk setiap langkah yang mungkin dimainkan pemain ini sebelum varian Anda berakhir."
+ "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Repertoar Anda punya jawaban untuk setiap langkah yang mungkin dimainkan pemain ini sebelum varian Anda berakhir.",
+ "Get new games": "Ambil partai baru",
+ "Keep these games and update them later": "Simpan partai ini dan perbarui nanti",
+ "Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.": "Partai publik diunduh; tidak perlu login. Database tetap ada di daftar Anda, dan satu klik di sana menambahkan partai yang dimainkan sejak itu."
 }

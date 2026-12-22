@@ -587,7 +587,7 @@
  "Save the database as PGN": "Veritabanını PGN olarak kaydet",
  "Game list": "Oyun listesi",
  "The database core closed; reopen the database": "Veritabanı çekirdeği kapandı; veritabanını yeniden açın",
- "open": "aç",
+ "open": "açık",
  "Export as a PGN file": "PGN dosyası olarak dışa aktar",
  "Remove from the list (the file is not deleted)": "Listeden kaldır (dosya silinmez)",
  "Remove from the list": "Listeden kaldır",
@@ -2362,5 +2362,8 @@
  "last in {year}": "son kez {year}",
  "{n} game with Black": ["Siyahla {n} oyun"],
  "{n} game with White": ["Beyazla {n} oyun"],
- "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Repertuvarınızda, hattınız bitmeden bu oyuncunun oynaması beklenen her hamleye bir cevap var."
+ "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Repertuvarınızda, hattınız bitmeden bu oyuncunun oynaması beklenen her hamleye bir cevap var.",
+ "Get new games": "Yeni oyunları al",
+ "Keep these games and update them later": "Bu oyunları sakla ve sonra güncelle",
+ "Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.": "Herkese açık oyunlar indirilir; giriş gerekmez. Veritabanı listenizde kalır, sonraki oyunlarınız orada bir tıkla eklenir."
 }

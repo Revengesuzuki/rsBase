@@ -31,6 +31,7 @@ const TIMES: [(u64, &str); 4] = [(200, "0.2 s"), (500, "0.5 s"), (1000, "1 s"), 
 #[derive(Default)]
 pub struct Jobs {
     pub online: Option<super::online::OnlineDlg>,
+    pub sync: Option<super::online::Sync>,
     pub batch_ask: Option<BatchAsk>,
     /// A finished broadcast round on its way to "Analyze games": 1 = its games are being opened, 2 = they are open
     /// and the list is still to come. Then the dialog opens.

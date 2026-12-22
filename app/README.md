@@ -188,7 +188,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **PGN from ChessBase:** `[%evp]` gives the main-line moves their evaluations, `[%mdl]` becomes the `[Medals]` tag,
   `[%tqu]` becomes a training question; unknown `[%...]` commands are kept.
 - **Online games:** downloads public games by Lichess or Chess.com user name (last 50–5000 games, by speed class:
-  bullet/blitz/rapid/classical/correspondence). They open as a new database. No login needed. Downloaded, pasted and
+  bullet/blitz/rapid/classical/correspondence). They open as a new database. No login needed. With "Keep these
+  games and update them later" they go to a PGN in rsBase's data folder (`online`), and **Get new games** in the list of
+  databases asks each site only for what was played since the newest game there (Chess.com: from that month on). Games
+  are told apart by their address, so none comes twice, deleted ones stay deleted, and edited ones are left alone.
+  Nothing is downloaded without a click. Downloaded, pasted and
   dropped games are handed to the C++ core as an in-memory database, so every search and index works on them too.
 - **Saving a database** needs no button. Deleting, removing duplicates, correcting names, medals and replaced games are
   noted in a journal at once, and the file is written when the user leaves the database: back to the list of

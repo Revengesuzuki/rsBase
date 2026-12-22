@@ -589,7 +589,7 @@
  "Save the database as PGN": "Datenbank als PGN speichern",
  "Game list": "Partienliste",
  "The database core closed; reopen the database": "Der Datenbankkern wurde beendet; die Datenbank neu öffnen",
- "open": "öffnen",
+ "open": "offen",
  "Export as a PGN file": "Als PGN-Datei exportieren",
  "Remove from the list (the file is not deleted)": "Aus der Liste entfernen (die Datei wird nicht gelöscht)",
  "Remove from the list": "Aus der Liste entfernen",
@@ -612,7 +612,7 @@
  "Blitz": "Blitz",
  "Rapid": "Schnellschach",
  "Correspondence / daily": "Fernschach / täglich",
- "Public games are downloaded; no login needed. They open as a new database that you can save as PGN.": "Öffentliche Partien werden heruntergeladen; keine Anmeldung nötig. Sie öffnen sich als neue Datenbank, die du als PGN speichern kannst.",
+ "Public games are downloaded; no login needed. They open as a new database that you can save as PGN.": "Öffentliche Partien werden heruntergeladen; keine Anmeldung nötig. Sie öffnen sich als neue Datenbank, die sich als PGN speichern lässt.",
  "Number of games": "Anzahl Partien",
  "Download online games": "Online-Partien herunterladen",
  "Download": "Herunterladen",
@@ -2415,5 +2415,8 @@
  "last in {year}": "zuletzt {year}",
  "{n} game with Black": ["{n} Partie mit Schwarz", "{n} Partien mit Schwarz"],
  "{n} game with White": ["{n} Partie mit Weiß", "{n} Partien mit Weiß"],
- "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Ihr Repertoire hat auf jeden Zug, den dieser Spieler wahrscheinlich vor dem Ende Ihrer Variante spielt, eine Antwort."
+ "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Ihr Repertoire hat auf jeden Zug, den dieser Spieler wahrscheinlich vor dem Ende Ihrer Variante spielt, eine Antwort.",
+ "Get new games": "Neue Partien holen",
+ "Keep these games and update them later": "Diese Partien behalten und später aktualisieren",
+ "Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.": "Öffentliche Partien werden heruntergeladen; keine Anmeldung nötig. Die Datenbank bleibt in Ihrer Liste, wo ein Klick die seitdem gespielten Partien hinzufügt."
 }

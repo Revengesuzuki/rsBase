@@ -4,6 +4,7 @@
 #![allow(clippy::too_many_arguments, deprecated)]
 
 mod a11y;
+mod accounts;
 mod app;
 mod badges;
 mod board;

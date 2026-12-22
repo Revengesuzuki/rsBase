@@ -589,7 +589,7 @@
  "Save the database as PGN": "Guardar la base como PGN",
  "Game list": "Lista de partidas",
  "The database core closed; reopen the database": "El núcleo de bases se cerró; vuelve a abrir la base",
- "open": "abrir",
+ "open": "abierta",
  "Export as a PGN file": "Exportar como archivo PGN",
  "Remove from the list (the file is not deleted)": "Quitar de la lista (el archivo no se borra)",
  "Remove from the list": "Quitar de la lista",
@@ -2415,5 +2415,8 @@
  "last in {year}": "última en {year}",
  "{n} game with Black": ["{n} partida con negras", "{n} partidas con negras"],
  "{n} game with White": ["{n} partida con blancas", "{n} partidas con blancas"],
- "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Tu repertorio tiene respuesta a cada jugada probable de este jugador antes de que acabe tu línea."
+ "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Tu repertorio tiene respuesta a cada jugada probable de este jugador antes de que acabe tu línea.",
+ "Get new games": "Traer partidas nuevas",
+ "Keep these games and update them later": "Conservar estas partidas y actualizarlas después",
+ "Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.": "Se descargan las partidas públicas; no hace falta iniciar sesión. La base queda en tu lista, donde un clic añade las partidas que hayas jugado desde entonces."
 }

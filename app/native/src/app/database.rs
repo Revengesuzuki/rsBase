@@ -944,6 +944,8 @@ impl RsApp {
     fn db_home(&mut self, ui: &mut egui::Ui, body: Rect, ctx: &egui::Context) {
         let pal = self.pal;
         let lib = self.library();
+        let accounts: Vec<(String, String)> = self.accounts().iter().map(|a| (a.path.clone(), self.account_detail(a))).collect();
+        let syncing = self.jobs.sync.is_some();
         let gm_games = self.td_games();
         let td_button = self.td_button();
         let w = 860.0f32.min(body.width() - 48.0);
@@ -1096,7 +1098,10 @@ impl RsApp {
             }
             y += 20.0;
             // 2. your databases
-            group_head(&mut kit, &mut y, &t("Your databases"), &[("plus", &t("Import PGN or ChessBase file"), "import"), ("download", &t("Download games"), "online")], &mut act);
+            let (add, down, new) = (t("Import PGN or ChessBase file"), t("Download games"), if syncing { t("Downloading…") } else { t("Get new games") });
+            let mut heads: Vec<(&'static str, &str, &'static str)> = vec![("plus", &add, "import"), ("download", &down, "online")];
+            if accounts.iter().any(|a| lib.contains(&a.0)) { heads.push(("refresh", &new, "sync")); }
+            group_head(&mut kit, &mut y, &t("Your databases"), &heads, &mut act);
             if clip_n > 0 {
                 let open_tag = self.db.total > 0 && self.db.kind == "clip";
                 item(&mut kit, &mut y, "clip", "copy", &t("Clip database"), &t("Games put aside from any database (right-click → Add to the clip database)"), Some(clip_n as i64), open_tag, &[("save", t("Export as a PGN file"), "export-clip")], &mut act, "open-clip");
@@ -1108,7 +1113,10 @@ impl RsApp {
                 for (i, pth) in lib.iter().enumerate() {
                     if i > 0 { gfx::hline(&kit.painter(), inner_l, inner_r, y, pal.line_soft); }
                     let open_tag = self.db.total > 0 && self.db.kind == "user" && self.db.path == *pth;
-                    item(&mut kit, &mut y, pth, "open", &base_name(pth), pth, None, open_tag, &[("save", t("Export as a PGN file"), "export-user"), ("close", t("Remove from the list (the file is not deleted)"), "remove")], &mut act, "open-user");
+                    let account = accounts.iter().find(|a| a.0 == *pth);
+                    let mut acts = vec![("save", t("Export as a PGN file"), "export-user"), ("close", t("Remove from the list (the file is not deleted)"), "remove")];
+                    if account.is_some() { acts.insert(0, ("refresh", t("Get new games"), "sync-one")); }
+                    item(&mut kit, &mut y, pth, if account.is_some() { "user" } else { "open" }, &base_name(pth), account.map_or(pth, |a| &a.1), None, open_tag, &acts, &mut act, "open-user");
                 }
             }
             y += 20.0;
@@ -1123,6 +1131,8 @@ impl RsApp {
         match act {
             Some(("import", _)) => self.db_pick_file(ctx),
             Some(("online", _)) => self.open_online(),
+            Some(("sync", _)) => self.sync_start(None),
+            Some(("sync-one", p)) => self.sync_start(Some(&p)),
             Some(("export-user", p)) => { let name = format!("{} (export)", base_name(&p).trim_end_matches(".pgn").trim_end_matches(".PGN")); self.export_db_file(&p, &name); }
             Some(("export-mine", _)) => { let mp = super::mygames::my_games_path().to_string_lossy().to_string(); self.export_db_file(&mp, &t("My analysed games")); }
             Some(("export-clip", _)) => { let cp = super::rowmenu::clip_path(); self.export_db_file(&cp, &t("Clip database")); }

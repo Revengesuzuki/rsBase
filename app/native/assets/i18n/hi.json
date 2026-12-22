@@ -2270,5 +2270,8 @@
  "last in {year}": "पिछली बार {year}",
  "{n} game with Black": ["काले से {n} बाज़ी", "काले से {n} बाज़ियाँ"],
  "{n} game with White": ["सफ़ेद से {n} बाज़ी", "सफ़ेद से {n} बाज़ियाँ"],
- "Your repertoire has an answer to every move this player is likely to play before your line ends.": "आपकी लाइन ख़त्म होने से पहले इस खिलाड़ी की हर संभावित चाल का जवाब आपके रेपर्टॉयर में है।"
+ "Your repertoire has an answer to every move this player is likely to play before your line ends.": "आपकी लाइन ख़त्म होने से पहले इस खिलाड़ी की हर संभावित चाल का जवाब आपके रेपर्टॉयर में है।",
+ "Get new games": "नई बाज़ियाँ लाएँ",
+ "Keep these games and update them later": "ये बाज़ियाँ रखें और बाद में अपडेट करें",
+ "Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.": "सार्वजनिक बाज़ियाँ डाउनलोड होती हैं; लॉगिन की ज़रूरत नहीं। डेटाबेस आपकी सूची में रहता है, जहाँ एक क्लिक से उसके बाद खेली गई बाज़ियाँ जुड़ जाती हैं।"
 }

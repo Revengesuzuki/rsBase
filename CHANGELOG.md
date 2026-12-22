@@ -26,6 +26,8 @@
 - The mouse wheel scrolls long dialogs, such as the player dossier and the opening report. Before, it scrolled the list
   behind them, and the dialogs moved only with their scroll bar.
 - A long comment scrolls in its dialog. Before, it ran over the buttons.
+- Games downloaded from Lichess or Chess.com can stay in your list of databases. "Get new games" there adds only the games
+  played since. A game you deleted does not come back, and your notes in the others stay.
 
 ## 1.0.0
 

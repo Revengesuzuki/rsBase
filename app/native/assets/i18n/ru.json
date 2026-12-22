@@ -591,7 +591,7 @@
  "Save the database as PGN": "Сохранить базу как PGN",
  "Game list": "Список партий",
  "The database core closed; reopen the database": "Ядро баз закрылось; откройте базу снова",
- "open": "открыть",
+ "open": "открыта",
  "Export as a PGN file": "Экспорт в файл PGN",
  "Remove from the list (the file is not deleted)": "Убрать из списка (файл не удаляется)",
  "Remove from the list": "Убрать из списка",
@@ -2468,5 +2468,8 @@
  "last in {year}": "последний раз в {year}",
  "{n} game with Black": ["{n} партия чёрными", "{n} партии чёрными", "{n} партий чёрными"],
  "{n} game with White": ["{n} партия белыми", "{n} партии белыми", "{n} партий белыми"],
- "Your repertoire has an answer to every move this player is likely to play before your line ends.": "В вашем репертуаре есть ответ на каждый вероятный ход этого игрока до конца вашего варианта."
+ "Your repertoire has an answer to every move this player is likely to play before your line ends.": "В вашем репертуаре есть ответ на каждый вероятный ход этого игрока до конца вашего варианта.",
+ "Get new games": "Загрузить новые партии",
+ "Keep these games and update them later": "Сохранить эти партии и обновлять их позже",
+ "Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.": "Скачиваются публичные партии; входить не нужно. База останется в вашем списке, и там одним нажатием добавляются сыгранные с тех пор партии."
 }

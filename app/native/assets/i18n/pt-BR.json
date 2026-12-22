@@ -589,7 +589,7 @@
  "Save the database as PGN": "Salvar o banco como PGN",
  "Game list": "Lista de partidas",
  "The database core closed; reopen the database": "O núcleo do banco fechou; abra o banco de novo",
- "open": "abrir",
+ "open": "aberto",
  "Export as a PGN file": "Exportar como arquivo PGN",
  "Remove from the list (the file is not deleted)": "Remover da lista (o arquivo não é apagado)",
  "Remove from the list": "Remover da lista",
@@ -2415,5 +2415,8 @@
  "last in {year}": "última em {year}",
  "{n} game with Black": ["{n} partida de pretas", "{n} partidas de pretas"],
  "{n} game with White": ["{n} partida de brancas", "{n} partidas de brancas"],
- "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Seu repertório tem resposta para todo lance provável deste jogador antes do fim da sua linha."
+ "Your repertoire has an answer to every move this player is likely to play before your line ends.": "Seu repertório tem resposta para todo lance provável deste jogador antes do fim da sua linha.",
+ "Get new games": "Buscar partidas novas",
+ "Keep these games and update them later": "Manter estas partidas e atualizá-las depois",
+ "Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.": "As partidas públicas são baixadas; não precisa de login. O banco fica na sua lista, onde um clique adiciona as partidas jogadas desde então."
 }

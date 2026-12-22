@@ -526,7 +526,7 @@
  "Open PGN": "Buksan ang PGN",
  "Online": "Online",
  "The database core closed; reopen the database": "Nagsara ang database core; buksan ulit ang database",
- "open": "buksan",
+ "open": "bukas",
  "Export as a PGN file": "I-export bilang PGN file",
  "Remove from the list (the file is not deleted)": "Alisin sa listahan (hindi buburahin ang file)",
  "No databases yet.": "Wala pang database.",
@@ -2218,5 +2218,8 @@
  "last in {year}": "huli noong {year}",
  "{n} game with Black": ["{n} laro bilang Itim"],
  "{n} game with White": ["{n} laro bilang Puti"],
- "Your repertoire has an answer to every move this player is likely to play before your line ends.": "May sagot ang repertoire mo sa bawat tirang malamang gawin ng manlalarong ito bago matapos ang linya mo."
+ "Your repertoire has an answer to every move this player is likely to play before your line ends.": "May sagot ang repertoire mo sa bawat tirang malamang gawin ng manlalarong ito bago matapos ang linya mo.",
+ "Get new games": "Kunin ang mga bagong laro",
+ "Keep these games and update them later": "Itago ang mga larong ito at i-update mamaya",
+ "Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.": "Mga pampublikong laro ang dina-download; hindi kailangang mag-login. Mananatili ang database sa listahan mo, at isang click doon ang magdadagdag ng mga nilaro mo mula noon."
 }

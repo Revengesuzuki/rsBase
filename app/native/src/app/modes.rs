@@ -183,7 +183,7 @@ fn local_date() -> Option<(i64, u32, u32)> {
 
 #[cfg(not(any(windows, unix)))]
 fn local_date() -> Option<(i64, u32, u32)> { None }
-fn civil(z: i64) -> (i64, u32, u32) {
+pub fn civil(z: i64) -> (i64, u32, u32) {
     let z = z + 719468;
     let era = z.div_euclid(146097);
     let doe = z - era * 146097;
