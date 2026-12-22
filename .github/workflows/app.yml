@@ -86,7 +86,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: msys2 {0}
         working-directory: engine
-        run: for a in ${{ matrix.archs }}; do make -j4 ARCH=$a || exit 1; done
+        run: |
+          for a in ${{ matrix.archs }}; do make -j4 ARCH=$a || exit 1; done
+          # the engine contains the MinGW-w64 runtime, whose licenses ask for their text next to the program
+          mkdir -p licenses/mingw-w64 licenses/winpthreads
+          cp /ucrt64/share/licenses/crt/COPYING* licenses/mingw-w64/ || exit 1
+          cp /ucrt64/share/licenses/winpthreads/COPYING* licenses/winpthreads/ || exit 1
 
       - name: Build rsengine (macOS / Linux)
         if: runner.os != 'Windows'
@@ -127,9 +132,12 @@ jobs:
             [ -d engine/books ] && cp -R engine/books "$1/"
             true
           }
-          copy_licenses() {   # $1 = folder for the license texts of the fonts and the Rust crates
-            mkdir -p "$1"
+          copy_licenses() {   # $1 = folder for the license texts of the fonts, the Rust crates and the libraries
+            mkdir -p "$1/egui-fonts"
             cp app/native/assets/fonts/OFL.txt app/native/assets/fonts/NOTICE-*.txt app/native/LICENSES-crates.txt "$1/"
+            cp "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/epaint_default_fonts-*/fonts/*.txt "$1/egui-fonts/"
+            cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$1/rust-standard-library.html"
+            if [ -d engine/licenses ]; then cp -R engine/licenses/* "$1/"; fi
           }
           case "$RUNNER_OS" in
             Windows|Linux)
@@ -177,7 +185,8 @@ jobs:
           PLIST
               # No paid code signing: a free ad-hoc signature, so macOS offers "Open Anyway"
               # instead of calling a downloaded app damaged
-              codesign --force --deep --sign - pkg/rsBase.app
+              for e in "$app"/Resources/engine/rsengine-*; do codesign --force --sign - "$e"; done
+              codesign --force --sign - pkg/rsBase.app
               codesign --verify --deep --strict pkg/rsBase.app
               mkdir pkg/dmg && mv pkg/rsBase.app pkg/dmg/ && ln -s /Applications pkg/dmg/Applications
               # hdiutil needs room for an uncompressed copy, and now and then it fails with "Resource busy" while the
@@ -221,6 +230,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           hdiutil attach -nobrowse -readonly "dist/rsBase-${{ matrix.name }}.dmg"
+          codesign --verify --deep --strict /Volumes/rsBase/rsBase.app
           export HOME=$(mktemp -d)
           RSBASE_ENGINE_ON=1 RSBASE_SHOTS="$PWD/start.png,$PWD/analysis-wait_5000.png" \
             perl -e 'alarm 180; exec @ARGV' /Volumes/rsBase/rsBase.app/Contents/MacOS/rsbase

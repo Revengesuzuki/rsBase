@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 1.0.0
+
+- rsengine no longer loses on time when a game comes down to king, bishop and knight against king. It built its table for
+  this ending on its own clock, which took more than a second. The table is now built while the engine plays.
+- On macOS, an engine, net or table that comes with rsBase and was picked in the settings is still found after the app
+  was moved to another folder.
+- The README has new steps for the first start on Windows with Smart App Control and on macOS, and the right library names
+  for Ubuntu 24.04. On Linux, `add-to-menu.sh` names libraries that are missing.
+- The packages contain the license texts of the MinGW-w64 runtime, the Rust standard library and egui's fonts.
+
 ## 1.0.0-rc.3
 
 **Analysis**

@@ -141,6 +141,8 @@ def play_game(white, black, referee, opening, args):
         if not args.movetime:
             clock[stm] -= used
             if clock[stm] < -args.margin_ms:
+                print(f"time forfeit ({eng.name}): {used:.0f} ms for the move, {clock[stm] + used:.0f} ms were left; "
+                      f"position startpos moves {' '.join(moves)}", flush=True)
                 return (0.0 if stm == "w" else 1.0), f"time forfeit ({eng.name})"
             clock[stm] += inc_ms
         if mv in ("0000", "(none)"):

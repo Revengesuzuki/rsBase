@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 namespace rs::KBNK {
@@ -20,6 +21,13 @@ std::vector<uint8_t> wtm_;         // strong side to move: plies to mate (odd)
 std::vector<uint8_t> btm_;         // weak side to move: plies to mate (even)
 std::once_flag built_once_;
 std::atomic<bool> ready_{false};
+
+// The thread of prepare(). It is joined when the program ends, before the tables above are freed.
+struct Background {
+    std::once_flag started;
+    std::thread thread;
+    ~Background() { if (thread.joinable()) thread.join(); }
+} background_;
 
 inline bool is_dark(int s) { return ((s & 7) + (s >> 3)) % 2 == 0; }
 inline int dark_index(int s) { return (s >> 3) * 4 + (s & 7) / 2; }
@@ -124,6 +132,15 @@ bool is_kbnk(const Position& pos) {
 
 void ensure_built() {
     std::call_once(built_once_, build);
+}
+
+void prepare(const Position& pos) {
+    if (ready_.load(std::memory_order_acquire) || pos.piece_count() > 6) return;
+    for (Color c : {WHITE, BLACK}) {
+        if (Bitboards::popcount(pos.pieces(c, BISHOP)) != 1 || Bitboards::popcount(pos.pieces(c, KNIGHT)) != 1) continue;
+        std::call_once(background_.started, [] { background_.thread = std::thread(ensure_built); });
+        return;
+    }
 }
 
 bool probe(const Position& pos, int& plies, bool& stm_wins) {

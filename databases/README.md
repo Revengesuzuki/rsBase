@@ -30,6 +30,8 @@ player per game). SHA-256 `4575aae96d4934f3cfee5b6d12f36ba39bccb34ddbc9650016d22
 - **How it was made:** `engine/tools/make_gmdb.cpp` (C++), oldest month first:
   `make_gmdb --titled rsBase_Titled_2020-02_2026-11.pgn lichess_db_broadcast_2020-02.pgn.zst ... lichess_db_broadcast_2026-11.pgn.zst`
   To add newer months, run it again with the new month files at the end, or use the update in the app (below).
+- **Names:** the players' names, titles and ratings are as the public broadcasts gave them. To have a name corrected or
+  taken out of the file that rsBase ships, [open an issue](https://github.com/Revengesuzuki/rsBase/issues).
 - **Size:** 259 MB. The repository holds it compressed (`.pgn.zst`, 50 MB); the release packages hold the PGN.
   `engine/tools/fetch_data.sh games` unpacks it.
 - **Updating:** Database → Titled players' games → "Update from Lichess" in the app appends the games Lichess has

@@ -93,16 +93,26 @@ and start `rsbase`. There is no installer and nothing else to set up.
 | macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | see below |
 | Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase`; `add-to-menu.sh` puts it into the program menu |
 
-The builds are not signed yet ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS ask once for every
-new version.
+The builds are not signed ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS may ask again for every
+new version. `SHA256SUMS-app.txt` on the release page lists the hash of every file.
 
-On macOS, drag rsBase to Applications and open it. In the warning choose *Done*, not *Move to Trash*. Then go to
-*System Settings → Privacy & Security* within the hour and click *Open Anyway*. On Windows 11 with Smart App Control
-switched on, there may be no *Run anyway* button, and rsBase cannot start until it is signed.
+**Windows.** Your browser may hold back the download; in Edge choose *Keep*, then *Show more* and *Keep anyway*. Unpack
+the whole folder before you start `rsbase.exe`. Smart App Control in Windows 11 blocks unknown programs without a *Run
+anyway* button and has no exception for a single program. If it is on, rsBase starts only after you switch it off under
+*Windows Security → App & browser control*. That lowers the protection for all programs, so decide whether you want it.
 
-The Linux build needs Ubuntu 22.04, Debian 12 or a newer system (glibc 2.35). A desktop usually has the libraries it
-loads. If rsBase does not start on Ubuntu or Debian, run
-`sudo apt install libasound2 libegl1 libgl1 libxkbcommon-x11-0`.
+**macOS 15 and later.** Drag rsBase to Applications and open it there. In the warning choose *Done*, not *Move to Trash*.
+Within an hour go to *System Settings → Privacy & Security*, click *Open Anyway* and enter the password of an
+administrator. On macOS 11 to 14, Control-click rsBase and choose *Open* twice. If *Open Anyway* is missing, run
+`xattr -dr com.apple.quarantine /Applications/rsBase.app` in Terminal.
+
+**Linux.** The build needs Ubuntu 22.04, Debian 12 or a newer system (glibc 2.35). A desktop usually has the libraries it
+loads. If rsBase does not start, run `./rsbase` in a terminal to see the reason. On Ubuntu 24.04, Debian 13 and later
+this installs everything (on Ubuntu 22.04 and Debian 12 the first package is called `libasound2`):
+
+```bash
+sudo apt install libasound2t64 libegl1 libgl1 libxkbcommon-x11-0 libxi6 libxcursor1 libx11-xcb1
+```
 
 | | Minimum | Recommended |
 |---|---|---|

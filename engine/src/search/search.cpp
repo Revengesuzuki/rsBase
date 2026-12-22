@@ -1248,7 +1248,10 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
 SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits,
                             const SearchOptions& opts, bool silent) {
     options_ = opts;
-    if (KBNK::is_kbnk(root_pos)) KBNK::ensure_built();   // built once per process, before the clock starts
+    // The bishop and knight table takes over a second to build. Analysis waits for it. In a game the engine's own clock
+    // is running, so the table is built in the background and the search starts at once.
+    if (limits.time_given || limits.movetime > 0) KBNK::prepare(root_pos);
+    else if (KBNK::is_kbnk(root_pos)) KBNK::ensure_built();
     stop_flag_.store(false);   // sequentially consistent, so that it cannot slip behind the check of stop_asked_
     pondering_.store(limits.ponder, std::memory_order_relaxed);
     // a "stop" or "ponderhit" that arrived while the thread was starting

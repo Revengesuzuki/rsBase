@@ -1,5 +1,6 @@
 #include "deep.hpp"
 #include "../core/movegen.hpp"
+#include "../tb/kbnk.hpp"
 #include <algorithm>
 #include <chrono>
 #include <sstream>
@@ -234,6 +235,7 @@ void DeepAnalysis::emit_tree(const Emit& emit, int round, int depth, int64_t ms,
 Move DeepAnalysis::run(Engine& engine, const Position& root, const DeepConfig& cfg, const SearchOptions& opts,
                        const std::atomic<bool>& abort, const Emit& emit) {
     root_ = root;
+    if (KBNK::is_kbnk(root)) KBNK::ensure_built();
     nodes_.assign(1, DeepNode{});
     const auto t0 = Clock::now();
     const int root_lines = std::clamp(cfg.root_lines, 1, 5);

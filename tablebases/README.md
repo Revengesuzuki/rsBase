@@ -16,7 +16,7 @@ against them. A folder chosen in Settings → Engine takes their place.
   tablebases` downloads and checks them, and the release packages contain them.
 - **Made by:** Ronald de Man's generator (<https://github.com/syzygy1/tb>). The tables are computed results of
   exhaustive search, not written work.
-- **License:** the files carry no license text of their own and are shared freely by many sites, Lichess among
-  them. rsBase passes them on unchanged.
+- **License:** their author allows it: the tables "may be freely redistributed"
+  (<https://github.com/syzygy1/tb>). rsBase passes them on unchanged.
 - Checked on 13 December 2026 with rsengine: all 145 tables load (`tbinit`: 145, up to 5 pieces); KBN vs K comes
   out as a win in 56, KQ vs K as a win in 15.

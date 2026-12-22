@@ -28,3 +28,10 @@ StartupWMClass=rsBase
 EOF
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" || true
 echo "rsBase is in the program menu ($entry)"
+# started from the menu, a missing library gives no message
+libs=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true)
+if [ -n "$libs" ]; then
+  for l in libasound.so.2 libEGL.so.1 libGL.so.1 libxkbcommon-x11.so.0 libXi.so.6 libXcursor.so.1 libX11-xcb.so.1; do
+    case "$libs" in *"$l "*) ;; *) echo "Missing library: $l (the README lists the packages)" ;; esac
+  done
+fi

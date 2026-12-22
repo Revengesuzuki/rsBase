@@ -13,6 +13,9 @@ licenses that allow use in a GPL-3.0 program.
 - **Noto Sans Devanagari** subsets for the Hindi interface (`noto-devanagari-*.ttf`), The Noto Project Authors,
   SIL Open Font License 1.1.
 
+- **egui's built-in fonts**: Hack (MIT and Bitstream Vera), Ubuntu Light (Ubuntu Font License), Noto Emoji (SIL Open Font
+  License 1.1) and emoji-icon-font (MIT). Their texts are in `licenses/egui-fonts` in the packages.
+
 ## Data in the app
 
 - **Opening names** (`app/native/assets/data/openings.tsv`): lichess-org/chess-openings, CC0 1.0.
@@ -33,7 +36,12 @@ techniques also used in Stockfish and other engines (named where they are used i
 The zstd library is not built in: rsengine loads the system's
 libzstd at run time when it is present (zstd is BSD-3-Clause / GPL-2.0).
 
+The Windows builds contain the MinGW-w64 runtime, winpthreads and the GCC runtime libraries (GPL-3.0 with the GCC Runtime
+Library Exception). The notices of the first two are in the `licenses` folder of the Windows packages.
+
 ## Rust crates (in the app)
+
+The notices of the Rust standard library are in `licenses/rust-standard-library.html` in the packages.
 
 Generated from `app/native/Cargo.lock` (every crate the app can be built with, on all three systems), grouped by the
 license the crate declares. Where a crate offers a choice ("MIT OR Apache-2.0"), rsBase uses it under one of

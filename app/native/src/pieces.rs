@@ -1,4 +1,4 @@
-//! The piece set of rsBase, drawn for this project and free to use like public domain, in a 100×100 box.
+//! The piece set of rsBase, drawn for this project (GPL like the code), in a 100×100 box.
 //! White: light fill and dark outline. Black: dark fill and light inner lines.
 
 const BASE: &str = "M22 88h56a3 3 0 0 0 3-3v-3a5 5 0 0 0-5-5H24a5 5 0 0 0-5 5v3a3 3 0 0 0 3 3z";

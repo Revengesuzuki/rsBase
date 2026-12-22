@@ -74,6 +74,12 @@ jobs:
           cp rsengine-* ../dist/rsengine-${{ matrix.name }}/
           [ -f rsengine.rsnnue ] && cp rsengine.rsnnue ../dist/rsengine-${{ matrix.name }}/ || true
           cp README.md ../LICENSE ../THIRD_PARTY_NOTICES.md ../dist/rsengine-${{ matrix.name }}/
+          if [ "${{ matrix.os }}" = windows-latest ]; then   # the exe contains the MinGW-w64 runtime
+            for l in crt winpthreads; do
+              mkdir -p ../dist/rsengine-${{ matrix.name }}/licenses/$l
+              cp /ucrt64/share/licenses/$l/COPYING* ../dist/rsengine-${{ matrix.name }}/licenses/$l/ || exit 1
+            done
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
         with:

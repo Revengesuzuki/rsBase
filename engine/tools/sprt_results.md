@@ -82,4 +82,4 @@ The commentary plans and `UCI_LimitStrength` search without it, as with FailLowT
 ## 22 December 2026: both changes at 10+0.1 (cloud, fixed 400 games)
 | candidate | options | games | Elo | result | date |
 |---|---|---|---|---|---|
-| default | against FailLowTt=0 CutFirst=0 | 400 | +41.0 +/- 24.2 | +124 =199 -77 (two of the losses on time, cause not found), the gain holds at the longer time control | 2026-12-22 |
+| default | against FailLowTt=0 CutFirst=0 | 400 | +41.0 +/- 24.2 | +124 =199 -77 (two of the losses on time; the probable cause, the KBNK table being built on the clock, is fixed in 1.0.0), the gain holds at the longer time control | 2026-12-22 |

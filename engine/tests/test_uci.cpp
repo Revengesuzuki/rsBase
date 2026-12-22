@@ -99,6 +99,17 @@ int main() {
         send(uci, {mate1, "go mate 1"});
         check(wait_for("bestmove a1a8", 10000) && has(printed(), "score mate 1"), "go mate 1 ends with the mate");
 
+        // king, bishop and knight against king: the table must not be built on the engine's own clock
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            send(uci, {"position fen 8/8/8/4k3/8/8/8/2B1K1N1 w - - 0 1", "go wtime 1000 btime 1000 winc 100 binc 100"});
+            check(wait_for("bestmove", 20000), "KBNK with a clock: a move");
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+            check(ms < 1000, "KBNK with a clock: the move comes in time (" + std::to_string(ms) + " ms)");
+            send(uci, {"position fen 8/8/8/4k3/8/8/8/2B1K1N1 w - - 0 1", "go depth 2"});
+            check(wait_for("bestmove", 20000) && has(printed(), "score mate"), "KBNK in analysis waits for the table");
+        }
+
         // the commands after searchmoves are read
         send(uci, {"position startpos", "go searchmoves e2e4 d2d4 depth 3"});
         check(wait_for("bestmove", 20000), "go searchmoves ... depth 3 ends");

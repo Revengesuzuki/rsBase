@@ -298,7 +298,12 @@ impl Store {
 
 const APP_PREFIX: &str = "@app/";
 
-fn app_dir() -> Option<PathBuf> { std::env::current_exe().ok()?.parent().map(|p| p.to_path_buf()) }
+/// The folder with the engine and the data: the one rsbase is in, or Contents/Resources inside the macOS app
+fn app_dir() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    if cfg!(target_os = "macos") && dir.ends_with("Contents/MacOS") { return Some(dir.with_file_name("Resources")); }
+    Some(dir)
+}
 
 fn path_to_stored(p: &str) -> String {
     if p.is_empty() { return String::new(); }

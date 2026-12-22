@@ -2,10 +2,11 @@
 
 # Code signing policy
 
-Windows releases of rsBase are meant to be signed through the SignPath Foundation once the project has been accepted
-(free code signing provided by SignPath.io, certificate by SignPath Foundation). Until then the builds are unsigned
-and Windows shows "Windows protected your PC" on the first start (More info → Run anyway). macOS builds carry a free
-ad-hoc signature only.
+rsBase 1.0 is not signed. Windows may show "Windows protected your PC" on the first start (More info → Run anyway),
+and the macOS builds carry a free ad-hoc signature only. The [README](README.md#install) describes the first start on
+each system. Later Windows releases may be signed through the SignPath Foundation (free code signing provided by
+SignPath.io, certificate by SignPath Foundation) if the project is accepted. The rest of this page says how that will
+work.
 
 ## What gets signed
 
