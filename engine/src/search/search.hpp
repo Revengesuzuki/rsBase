@@ -72,7 +72,7 @@ struct SearchOptions {
     bool show_wdl      = true;
     // The search the commentary and the playing levels were tuned on: every further MultiPV line starts from nothing,
     // with an open window, instead of from its result in the previous iteration (about twice as slow), and
-    // Tune::FailLowTt is off.
+    // Tune::FailLowTt and Tune::CutFirst are off.
     bool independent_lines = false;
 };
 
