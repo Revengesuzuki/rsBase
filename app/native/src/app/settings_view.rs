@@ -109,7 +109,7 @@ fn options(key: &str, list: &[Entry]) -> Vec<(String, String)> {
             for l in crate::i18n::LANGUAGES { v.push((l.code.into(), if l.review { l.name.into() } else { tv("{name} (community review wanted)", &[("name", l.name)]) })); }
             v
         }
-        "theme" => p(&[("dark", "Dark"), ("light", "Light")]),
+        "theme" => p(&[("dark", "Dark"), ("light", "Light"), ("system", "Same as the system")]),
         "pieceStyle" => crate::pieces::STYLES.iter().map(|s| (s.key.to_string(), t(s.label))).collect(),
         "boardTheme" => p(&[("stone", "Stone"), ("tournament", "Tournament (green)"), ("walnut", "Walnut"), ("slate", "Slate"), ("olive", "Olive"), ("marble", "Marble")]),
         "textScale" => vec![("90".into(), "90%".into()), ("100".into(), t("100% (default)")), ("110".into(), "110%".into()), ("120".into(), "120%".into()), ("130".into(), "130%".into())],
@@ -250,7 +250,7 @@ impl RsApp {
         match key {
             "evalMode" => { self.s.eval_mode = v; self.s.save(); self.restart_engine(ctx); }
             "lang" => { self.s.lang = v; self.s.save(); self.show_toast(&t("The language changes when rsBase is restarted."), false); }
-            "theme" => { self.s.theme = v; self.s.save(); self.pal = Palette::for_theme(&self.s.theme); self.apply_style(ctx); }
+            "theme" => { self.s.theme = v; self.s.save(); self.apply_theme(ctx); }
             "pieceStyle" => { self.s.piece_style = v; self.s.save(); }
             "boardTheme" => { self.s.board_theme = v; self.s.save(); }
             "textScale" => { self.s.text_scale = num(&v, 100); self.s.save(); self.apply_style(ctx); }

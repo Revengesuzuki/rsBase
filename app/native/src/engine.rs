@@ -269,6 +269,28 @@ pub fn format_score(cp: Option<i32>, mate: Option<i32>) -> String {
     format!("{}{:.2}", if v > 0.0 { "+" } else if v < 0.0 { "−" } else { "" }, v.abs())
 }
 
+/// The engine's lines as text, one per row: "+0.31  12... Nf6 13. O-O Be7  (depth 22)"
+pub fn lines_text(pos: &crate::chess::position::Position, lines: &[Info]) -> String {
+    let start_ply = (pos.fullmove as usize - 1) * 2 + if pos.turn == crate::chess::position::Color::B { 1 } else { 0 };
+    let mut out = String::new();
+    for l in lines {
+        let mut row = format_score(l.cp, l.mate).replace('−', "-");
+        let mut p = *pos;
+        for (i, u) in l.pv.iter().enumerate() {
+            let Some(m) = p.move_from_uci(u) else { break };
+            let ply = start_ply + i;
+            row += if i == 0 { "  " } else { " " };
+            if ply % 2 == 0 { row += &format!("{}. ", ply / 2 + 1); } else if i == 0 { row += &format!("{}... ", ply / 2 + 1); }
+            row += &p.to_san(&m);
+            p = p.apply(&m);
+        }
+        if let Some(d) = l.depth { row += &format!("  ({})", crate::i18n::tv("depth {n}", &[("n", &d.to_string())])); }
+        out += &row;
+        out.push('\n');
+    }
+    out
+}
+
 /// Win probability (0..1), used for the evaluation bar and for judging moves
 pub fn win_chance(cp: Option<i32>, mate: Option<i32>) -> f64 {
     if let Some(m) = mate { return if m > 0 { 1.0 } else { 0.0 }; }
@@ -555,6 +577,16 @@ fn answer_text<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lines_as_text() {
+        let line = |cp, mate, pv: &str| Info { cp, mate, depth: Some(9), pv: pv.split(' ').map(String::from).collect(), ..Default::default() };
+        let pos = crate::chess::position::Position::start();
+        assert_eq!(lines_text(&pos, &[line(Some(31), None, "e2e4 e7e5 g1f3"), line(Some(-20), None, "f2f3 e7e5 g2g4 d8h4")]),
+            "+0.31  1. e4 e5 2. Nf3  (depth 9)\n-0.20  1. f3 e5 2. g4 Qh4#  (depth 9)\n");
+        let black = pos.apply(&pos.move_from_uci("e2e4").unwrap());
+        assert_eq!(lines_text(&black, &[line(None, Some(-3), "c7c5 g1f3 b8c6")]), "#-3  1... c5 2. Nf3 Nc6  (depth 9)\n");
+    }
+
     #[test]
     fn move_difficulty_from_lines() {
         let l = |cp: i32, depth: u32| Info { cp: Some(cp), depth: Some(depth), ..Default::default() };

@@ -1190,6 +1190,9 @@
  ],
  "The import failed": "A importação falhou",
  "Could not read the puzzle set": "Não deu para ler a coleção de problemas",
+ "Copy the engine lines": "Copiar as linhas do motor",
+ "Engine lines copied": "Linhas do motor copiadas",
+ "Same as the system": "Igual ao sistema",
  "Depth limit of the live analysis": "Limite de profundidade da análise ao vivo",
  "No limit": "Sem limite",
  "Right answer: {list}.": [
