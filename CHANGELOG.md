@@ -13,6 +13,7 @@
 - A position with a single legal move gets an evaluation in game analysis.
 - Settings → Engine has a depth limit for the live analysis, so the engine can rest when it is deep enough. The default
   is no limit.
+- The game menu can copy the engine lines as text: one line each, with the evaluation and the moves.
 
 **Reading games**
 
@@ -22,6 +23,10 @@
   repertoire.
 - An impossible en passant square in a FEN is ignored. It could let a pawn capture a king.
 - Games downloaded from Lichess come with their clock times.
+
+**Appearance**
+
+- The theme can follow the system. The app changes between dark and light while it runs.
 
 **rsengine (UCI)**
 

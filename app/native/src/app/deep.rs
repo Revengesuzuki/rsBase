@@ -332,6 +332,7 @@ impl RsApp {
             Some((t("Chess960: random start position"), String::new(), "960r")), Some((t("Chess960: start position number…"), String::new(), "960n")), None,
             Some((t("Save to database"), "Ctrl+S".to_string(), "gm-save")),
             Some((t("Copy FEN"), String::new(), "fen")), Some((t("Copy PGN"), String::new(), "pgn")), Some((t("Copy PGN (no comments or variations)"), String::new(), "pgn-plain")),
+            Some((t("Copy the engine lines"), String::new(), if self.live_lines().is_empty() { "" } else { "gm-lines" })),
         ];
         items.push(Some((t("Print, PDF or HTML…"), "Ctrl+P".to_string(), "print")));
         items.push(None);
@@ -403,6 +404,7 @@ impl RsApp {
                 "fen" => { let s = self.game.pos().to_fen(); ui.ctx().copy_text(s); self.show_toast(&t("FEN copied"), false); }
                 "pgn" => { ui.ctx().copy_text(crate::chess::pgn::write_pgn(&self.game, true, true)); self.show_toast(&t("PGN copied"), false); }
                 "pgn-plain" => { ui.ctx().copy_text(crate::chess::pgn::write_pgn(&self.game, false, false)); self.show_toast(&t("PGN copied"), false); }
+                "gm-lines" => { let s = engine::lines_text(self.game.pos(), &self.live_lines()); ui.ctx().copy_text(s); self.show_toast(&t("Engine lines copied"), false); }
                 "deep" => self.deep_click(),
                 "print" => self.print_game(),
                 "960r" => { let n = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as u64 ^ d.as_secs()).unwrap_or(518) % 960) as u32; self.new_chess960(n); }

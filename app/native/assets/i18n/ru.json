@@ -1208,6 +1208,9 @@
  ],
  "The import failed": "Импорт не удался",
  "Could not read the puzzle set": "Не удалось прочитать сборник задач",
+ "Copy the engine lines": "Копировать линии движка",
+ "Engine lines copied": "Линии движка скопированы",
+ "Same as the system": "Как в системе",
  "Depth limit of the live analysis": "Предел глубины текущего анализа",
  "No limit": "Без ограничения",
  "Right answer: {list}.": [

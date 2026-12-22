@@ -189,9 +189,25 @@ impl RsApp {
         app
     }
 
+    /// Takes the colours of the chosen theme. "system" follows the operating system, also when it changes while rsBase
+    /// is open; where the system does not tell (many Linux desktops), it is the dark theme.
+    fn apply_theme(&mut self, ctx: &Context) {
+        self.pal = match self.s.theme.as_str() {
+            "system" if ctx.system_theme() == Some(egui::Theme::Light) => Palette::light(),
+            "system" => Palette::dark(),
+            name => Palette::for_theme(name),
+        };
+        self.apply_style(ctx);
+    }
+
+    fn follow_system_theme(&mut self, ctx: &Context) {
+        if self.s.theme == "system" && self.pal.dark == (ctx.system_theme() == Some(egui::Theme::Light)) { self.apply_theme(ctx); }
+    }
+
     fn apply_style(&self, ctx: &Context) {
         let dark = self.pal.dark;
-        ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+        // a fixed theme also sets the title bar, and the system's own setting could then no longer be read
+        ctx.set_theme(if self.s.theme == "system" { egui::ThemePreference::System } else if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         let mut st = (*ctx.style_of(if dark { egui::Theme::Dark } else { egui::Theme::Light })).clone();
         st.visuals = if self.pal.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
         st.visuals.panel_fill = self.pal.bg;
@@ -445,6 +461,11 @@ impl RsApp {
         }
     }
 
+    /// The lines the engine shows for the position on the board
+    fn live_lines(&self) -> Vec<Info> {
+        if self.search_node == Some(self.game.current) { self.lines.iter().flatten().cloned().collect() } else { vec![] }
+    }
+
     fn set_multipv(&mut self, n: u32) {
         let n = n.clamp(1, 5);
         if n == self.s.multipv { return; }
@@ -647,6 +668,7 @@ impl eframe::App for RsApp {
         // on.
         if !self.engine_started_once { self.engine_started_once = true; if !self.engine.running() && !self.ensure_engine(ctx) { self.engine_error = None; } }
         self.ctx = Some(ctx.clone());
+        self.follow_system_theme(ctx);
         self.poll_engine();
         self.engine2_tick();
         self.mode_tick(ctx);

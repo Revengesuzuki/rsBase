@@ -30,7 +30,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 <br>
 
 - **Analysis board:** drag and drop or click-click moves, promotion choice, last-move and check highlights,
-  right-click arrows and circles (Shift red, Alt blue, Ctrl yellow), board flip, board colors, dark (default) and light theme.
+  right-click arrows and circles (Shift red, Alt blue, Ctrl yellow), board flip, board colors, dark (default) and
+  light theme, or the theme of the system.
   Settings → Appearance turns off the last-move highlight, the squares a picked-up piece can go to, and the red glow
   under a king in check, each on its own.
 - **Engine analysis (rsengine or any UCI engine):** infinite analysis, 1–5 lines (MultiPV), eval bar, win/draw/loss bar,
@@ -90,7 +91,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   whole game. The reset button (first under the moves) returns to the starting position; Ctrl+Z brings the game back.
 - **Chess960:** “⋯” menu in the side panel header (random or numbered start position), full castling rules (king takes rook, or drop the king
   on its castling square), Shredder-FEN, `[Variant "Chess960"]` in PGN; the engine is switched to Chess960 automatically.
-- **Clipboard:** paste FEN or PGN directly (Ctrl+V); copy FEN/PGN.
+- **Clipboard:** paste FEN or PGN directly (Ctrl+V); copy FEN/PGN, or the engine lines as text.
 - **Print, PDF and HTML** (Ctrl+P, or ⋯ menu → Print, PDF or HTML…): the game as a printed page: players,
   event and opening at the top, the main line in bold, variations indented, comments, and a diagram after every move
   marked for one (light grey squares, so it prints clearly). Variations, comments, diagrams and clock times can each

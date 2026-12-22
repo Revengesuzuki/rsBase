@@ -1172,6 +1172,9 @@
  ],
  "The import failed": "İçe aktarma başarısız oldu",
  "Could not read the puzzle set": "Bulmaca seti okunamadı",
+ "Copy the engine lines": "Motorun hatlarını kopyala",
+ "Engine lines copied": "Motorun hatları kopyalandı",
+ "Same as the system": "Sistemle aynı",
  "Depth limit of the live analysis": "Canlı analizin derinlik sınırı",
  "No limit": "Sınır yok",
  "Right answer: {list}.": [
