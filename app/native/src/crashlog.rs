@@ -146,16 +146,21 @@ pub fn describe_backup(keys: &BTreeMap<String, String>) -> String {
     let count = |k: &str| -> usize { match keys.get(k).and_then(|v| serde_json::from_str::<Value>(v).ok()) { Some(Value::Array(a)) => a.len(), Some(Value::Object(o)) => o.len(), _ => 0 } };
     let mut parts = vec![];
     if keys.contains_key("rs.settings.v1") { parts.push(t("settings")); }
-    if let Some(r) = keys.get("rsbase.repertoire") {
-        let n = serde_json::from_str::<Value>(r).ok().map(|v| v.get("w").and_then(|x| x.as_object()).map_or(0, |o| o.len()) + v.get("b").and_then(|x| x.as_object()).map_or(0, |o| o.len())).unwrap_or(0);
-        parts.push(if n > 0 { tv("repertoire ({n} positions)", &[("n", &n.to_string())]) } else { t("repertoire") });
+    // the first repertoire, and the others with a number behind the key
+    let reps: Vec<&String> = keys.iter().filter(|(k, _)| *k == "rsbase.repertoire" || k.starts_with("rsbase.repertoire.")).map(|(_, v)| v).collect();
+    if !reps.is_empty() {
+        let n: usize = reps.iter().filter_map(|r| serde_json::from_str::<Value>(r).ok()).map(|v| ["w", "b"].iter().map(|s| v.get(*s).and_then(|x| x.as_object()).map_or(0, |o| o.len())).sum::<usize>()).sum();
+        let count = ("n", &n.to_string()[..]);
+        parts.push(if reps.len() > 1 { tv("{count} repertoires ({n} positions)", &[("count", &reps.len().to_string()), count]) } else if n > 0 { tv("repertoire ({n} positions)", &[count]) } else { t("repertoire") });
     }
     if keys.contains_key("rsbase.puzzles") { let n = count("rsbase.puzzles"); parts.push(if n > 0 { tv("training puzzles ({n})", &[("n", &n.to_string())]) } else { t("training puzzles") }); }
     if keys.contains_key("rs.engines.v1") { parts.push(t("engine list")); }
     if keys.contains_key("rs.endgames.v1") { parts.push(t("endgame progress")); }
     if keys.contains_key("rs.puzzleSet.v1") { parts.push(t("puzzle set progress")); }
     if keys.contains_key("rsbase.library") || keys.contains_key("rsbase.recent") { parts.push(t("database list")); }
-    let other = keys.len() as i64 - parts.len() as i64;
+    // the extra repertoires and the list of their names are counted above
+    let named = keys.contains_key("rsbase.repertoires") as i64 + reps.len().saturating_sub(1) as i64;
+    let other = keys.len() as i64 - parts.len() as i64 - named;
     if other > 0 { parts.push(tn("{n} other item", "{n} other items", other, &[])); }
     parts.join(", ")
 }
@@ -176,5 +181,7 @@ mod tests {
         assert_eq!(p.keys.len(), 2);
         assert!(parse_backup(r#"{"format":"rsbase-backup","version":9,"keys":{"rs.a":"1"}}"#).is_err());
         assert!(describe_backup(&p.keys).contains("(2)"));
+        let text = r#"{"format":"rsbase-backup","version":1,"keys":{"rsbase.repertoire":"{\"w\":{\"a\":1},\"b\":{}}","rsbase.repertoire.2":"{\"w\":{},\"b\":{\"a\":1,\"b\":1}}","rsbase.repertoires":"{}"}}"#;
+        assert_eq!(describe_backup(&parse_backup(text).unwrap().keys), "2 repertoires (3 positions)");
     }
 }

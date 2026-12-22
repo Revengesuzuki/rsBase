@@ -2296,5 +2296,22 @@
  "{done} of about {all} games, about {n} minute left": ["Yaklaşık {all} oyundan {done} tanesi indi, yaklaşık {n} dakika kaldı"],
  "Lichess sends about ten games a second. You can go on working meanwhile. After “Stop”, the tournaments that are complete are still added.": "Lichess saniyede yaklaşık on oyun gönderiyor. Bu sırada çalışmaya devam edebilirsiniz. “Durdur” derseniz inmesi biten turnuvalar yine eklenir.",
  "Continue in the background": "Arka planda devam et",
- "{n} tournament with few titled players was left out. Its games come with the file of the month.": ["Unvanlı oyuncusu az olan {n} turnuva atlandı. Oyunları aylık dosyayla gelir."]
+ "{n} tournament with few titled players was left out. Its games come with the file of the month.": ["Unvanlı oyuncusu az olan {n} turnuva atlandı. Oyunları aylık dosyayla gelir."],
+ "Another repertoire has this name.": "Bu ad başka bir repertuvarda var.",
+ "Choose, add, rename or delete a repertoire": "Repertuvar seçin, ekleyin, yeniden adlandırın veya silin",
+ "Copy the repertoire": "Repertuvarı kopyala",
+ "Copy this repertoire…": "Bu repertuvarı kopyala…",
+ "Create": "Oluştur",
+ "Delete this repertoire…": "Bu repertuvarı sil…",
+ "Delete “{name}”?": "“{name}” silinsin mi?",
+ "My repertoire": "Repertuvarım",
+ "Name of the repertoire": "Repertuvarın adı",
+ "New repertoire": "Yeni repertuvar",
+ "New repertoire…": "Yeni repertuvar…",
+ "Rename the repertoire": "Repertuvarı yeniden adlandır",
+ "Rename this repertoire…": "Bu repertuvarı yeniden adlandır…",
+ "Repertoire: {name}…": "Repertuvar: {name}…",
+ "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Beyaz ve Siyah birlikte {count}, tekrar tarihleriyle beraber silinir. Geri isteyebilirseniz önce dışa aktarın.",
+ "e.g. Tournament, Blitz, Against 1.d4": "örn. Turnuva, Yıldırım, 1.d4'e karşı",
+ "{count} repertoires ({n} positions)": "{count} repertuvar ({n} konum)"
 }

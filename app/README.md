@@ -274,6 +274,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   Transpositions count. Computed in the C++ core.
 - **Repertoire** (“⋯” menu in the side panel header → Repertoire…): add the current line to your White or Black repertoire; the commentary box says when a game
   leaves your preparation or meets a reply you have not prepared.
+  **Several repertoires**: the name next to “Repertoire” on the Repertoire screen opens the list, to choose, add, copy,
+  rename or delete one (up to 20). The chosen one is used everywhere: the commentary, the review, the scan and printing.
   **Repertoire review** (⋯ menu → Repertoire… → Review my White/Black repertoire, or Review on the Repertoire screen):
   every position where it is your move is a card with spaced repetition (1, 3, 7, 16, 35, 80 days). A session takes
   the positions that are due, then up to ten you have not been asked yet; the moves that lead to the position are

@@ -2152,5 +2152,22 @@
  "Scan the titled players' games instead": "Suriin na lang ang mga laro ng may titulo",
  "Scan “{name}” instead": "Suriin na lang ang “{name}”",
  "{side} scored {pct}": "{side}: {pct} ng mga puntos",
- "then: {moves}": "saka: {moves}"
+ "then: {moves}": "saka: {moves}",
+ "Another repertoire has this name.": "May ibang repertoire na may ganitong pangalan.",
+ "Choose, add, rename or delete a repertoire": "Pumili, magdagdag, magpalit ng pangalan o magbura ng repertoire",
+ "Copy the repertoire": "Kopyahin ang repertoire",
+ "Copy this repertoire…": "Kopyahin ang repertoire na ito…",
+ "Create": "Gumawa",
+ "Delete this repertoire…": "Burahin ang repertoire na ito…",
+ "Delete “{name}”?": "Burahin ang “{name}”?",
+ "My repertoire": "Aking repertoire",
+ "Name of the repertoire": "Pangalan ng repertoire",
+ "New repertoire": "Bagong repertoire",
+ "New repertoire…": "Bagong repertoire…",
+ "Rename the repertoire": "Palitan ang pangalan ng repertoire",
+ "Rename this repertoire…": "Palitan ang pangalan ng repertoire na ito…",
+ "Repertoire: {name}…": "Repertoire: {name}…",
+ "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Puti at Itim na magkasama: mabubura ang {count} at ang mga petsa ng pagbabalik-aral. I-export muna kung baka kailanganin mo pa.",
+ "e.g. Tournament, Blitz, Against 1.d4": "hal. Torneo, Blitz, Laban sa 1.d4",
+ "{count} repertoires ({n} positions)": "{count} repertoire ({n} posisyon)"
 }

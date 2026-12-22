@@ -28,7 +28,7 @@ const STOPS: &[&str] = &[
     "traincycle-go_keep-act_train+set+change-act_train+cycle-wait_2500", "trainsight-act_training-act_train+sight-wait_300", "trainendgame-act_training-act_train+eg+play-wait_2000",
     "endgamehint-go_keep-act_train+hint-wait_800", "dashdlg-act_training-act_train+set+history-wait_300",
         "live-go_live", "broadcasts-go_live-go_sample",
-    "repempty-repertoire", "repfilled-repadd-gm_rep+addw-repertoire-wait_500", "repmenu-go_repmenu", "repclear-repertoire-go_repclear", "repprint-repertoire-go_repprint", "repdrill-gm_rep+drillw-wait_800",
+    "repempty-repertoire", "repfilled-repadd-gm_rep+addw-repertoire-wait_500", "repmenu-go_repmenu", "replist-repertoire-go_replist", "repnew-repertoire-go_repnew", "repdelete-repertoire-go_repdelete", "repclear-repertoire-go_repclear", "repprint-repertoire-go_repprint", "repdrill-gm_rep+drillw-wait_800",
     "dbhome-database-dbhome-wait_400", "dblist-database-dbgm-wait_4000", "dbplayers-database-players-wait_1500", "dbevents-database-events-wait_1500", "dbgames-database-go_list-wait_300",
     "maskgame-database-masktab0-maskfill", "maskmaterial-database-masktab1-maskfill", "maskpawns-database-masktab2-maskfill", "maskpieces-database-masktab3-maskfill", "maskmoves-database-masktab4-maskfill",
     "cbreportdlg-database-dbhome-cbreport-wait_200", "rowmenu-database-rowmenu-wait_200", "medalsdlg-database-rowmedals-wait_200", "toolsmenu-database-tools-wait_200", "duplicates-database-dups-wait_4000", "nameslist-database-names-wait_3000",
@@ -151,6 +151,9 @@ impl RsApp {
             "live" => self.view = View::Live,
             "sample" => self.shot_broadcasts(BROADCASTS),
             "repmenu" => self.open_rep_menu(at),
+            "replist" => self.open_rep_list(at),
+            "repnew" => self.rep_list_action("gm-rep-new"),
+            "repdelete" => self.rep_list_action("gm-rep-delete"),
             "repclear" => self.md.rep.ask_clear(),
             "repprint" => self.md.rep.print_ask = true,
             "list" => { self.db.index = None; self.db.at_home = false; }

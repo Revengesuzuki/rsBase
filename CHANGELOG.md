@@ -9,6 +9,10 @@
 - "Check for updates" in Settings → Your data asks GitHub for the newest version number. rsBase still never checks by itself.
 - Every package also comes in a small version without the puzzles and the endgame tables. The tables for 3 to 5 pieces
   can be downloaded in Settings → Engine; each file is checked, and a stopped download goes on where it was.
+- Several repertoires with names, up to 20, each with its own White and Black lines and review dates. The name next to
+  “Repertoire” opens the list. The repertoire you already have stays as it is and becomes the first one.
+- Export PGN writes the whole repertoire. Before, moves after the first 5,000 were left out, and so were lines that do not
+  begin in the start position.
 
 ## 1.0.0
 

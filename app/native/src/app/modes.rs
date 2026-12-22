@@ -459,6 +459,8 @@ impl RsApp {
             "gm-rep-hardw" => { if let Some(c) = self.ctx.clone() { self.start_rep_review(&c, Side::W, true); } }
             "gm-rep-hardb" => { if let Some(c) = self.ctx.clone() { self.start_rep_review(&c, Side::B, true); } }
             "gm-rep-remove" => self.rep_remove_current(),
+            "gm-rep-list" => self.open_rep_list(at),
+            k if k.starts_with("gm-rep-") => self.rep_list_action(k),
             _ => {}
         }
     }

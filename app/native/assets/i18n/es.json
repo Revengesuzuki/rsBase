@@ -2349,5 +2349,22 @@
  "{done} of about {all} games, about {n} minute left": ["{done} de unas {all} partidas, queda {n} minuto aproximadamente", "{done} de unas {all} partidas, quedan unos {n} minutos"],
  "Lichess sends about ten games a second. You can go on working meanwhile. After “Stop”, the tournaments that are complete are still added.": "Lichess envía unas diez partidas por segundo. Mientras tanto puedes seguir trabajando. Tras «Detener», los torneos completos se añaden igualmente.",
  "Continue in the background": "Continuar en segundo plano",
- "{n} tournament with few titled players was left out. Its games come with the file of the month.": ["Se omitió {n} torneo con pocos jugadores titulados. Sus partidas llegan con el archivo del mes.", "Se omitieron {n} torneos con pocos jugadores titulados. Sus partidas llegan con el archivo del mes."]
+ "{n} tournament with few titled players was left out. Its games come with the file of the month.": ["Se omitió {n} torneo con pocos jugadores titulados. Sus partidas llegan con el archivo del mes.", "Se omitieron {n} torneos con pocos jugadores titulados. Sus partidas llegan con el archivo del mes."],
+ "Another repertoire has this name.": "Otro repertorio ya tiene este nombre.",
+ "Choose, add, rename or delete a repertoire": "Elegir, añadir, renombrar o eliminar un repertorio",
+ "Copy the repertoire": "Copiar el repertorio",
+ "Copy this repertoire…": "Copiar este repertorio…",
+ "Create": "Crear",
+ "Delete this repertoire…": "Eliminar este repertorio…",
+ "Delete “{name}”?": "¿Eliminar «{name}»?",
+ "My repertoire": "Mi repertorio",
+ "Name of the repertoire": "Nombre del repertorio",
+ "New repertoire": "Nuevo repertorio",
+ "New repertoire…": "Nuevo repertorio…",
+ "Rename the repertoire": "Renombrar el repertorio",
+ "Rename this repertoire…": "Renombrar este repertorio…",
+ "Repertoire: {name}…": "Repertorio: {name}…",
+ "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Blancas y negras juntas: se eliminan {count} y sus fechas de repaso. Expórtalas antes si quizá las quieras recuperar.",
+ "e.g. Tournament, Blitz, Against 1.d4": "p. ej. Torneo, Blitz, Contra 1.d4",
+ "{count} repertoires ({n} positions)": "{count} repertorios ({n} posiciones)"
 }

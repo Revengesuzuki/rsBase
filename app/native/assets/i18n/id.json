@@ -2152,5 +2152,22 @@
  "Scan the titled players' games instead": "Pindai partai pemain bergelar saja",
  "Scan “{name}” instead": "Pindai “{name}” saja",
  "{side} scored {pct}": "{side} meraih {pct}",
- "then: {moves}": "lalu: {moves}"
+ "then: {moves}": "lalu: {moves}",
+ "Another repertoire has this name.": "Repertoar lain sudah memakai nama ini.",
+ "Choose, add, rename or delete a repertoire": "Pilih, tambah, ganti nama, atau hapus repertoar",
+ "Copy the repertoire": "Salin repertoar",
+ "Copy this repertoire…": "Salin repertoar ini…",
+ "Create": "Buat",
+ "Delete this repertoire…": "Hapus repertoar ini…",
+ "Delete “{name}”?": "Hapus “{name}”?",
+ "My repertoire": "Repertoar saya",
+ "Name of the repertoire": "Nama repertoar",
+ "New repertoire": "Repertoar baru",
+ "New repertoire…": "Repertoar baru…",
+ "Rename the repertoire": "Ganti nama repertoar",
+ "Rename this repertoire…": "Ganti nama repertoar ini…",
+ "Repertoire: {name}…": "Repertoar: {name}…",
+ "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "Putih dan Hitam bersama-sama: {count} dan tanggal ulangannya dihapus. Ekspor dulu jika mungkin masih diperlukan.",
+ "e.g. Tournament, Blitz, Against 1.d4": "mis. Turnamen, Blitz, Melawan 1.d4",
+ "{count} repertoires ({n} positions)": "{count} repertoar ({n} posisi)"
 }

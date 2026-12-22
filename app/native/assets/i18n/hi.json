@@ -2204,5 +2204,22 @@
  "Scan the titled players' games instead": "इसके बजाय ख़िताबधारी खिलाड़ियों की बाज़ियाँ जाँचें",
  "Scan “{name}” instead": "इसके बजाय “{name}” जाँचें",
  "{side} scored {pct}": "{side} का स्कोर {pct}",
- "then: {moves}": "आगे: {moves}"
+ "then: {moves}": "आगे: {moves}",
+ "Another repertoire has this name.": "इस नाम का रेपर्टॉयर पहले से है.",
+ "Choose, add, rename or delete a repertoire": "रेपर्टॉयर चुनें, जोड़ें, नाम बदलें या हटाएँ",
+ "Copy the repertoire": "रेपर्टॉयर की कॉपी बनाएँ",
+ "Copy this repertoire…": "इस रेपर्टॉयर की कॉपी बनाएँ…",
+ "Create": "बनाएँ",
+ "Delete this repertoire…": "यह रेपर्टॉयर हटाएँ…",
+ "Delete “{name}”?": "“{name}” हटाएँ?",
+ "My repertoire": "मेरा रेपर्टॉयर",
+ "Name of the repertoire": "रेपर्टॉयर का नाम",
+ "New repertoire": "नया रेपर्टॉयर",
+ "New repertoire…": "नया रेपर्टॉयर…",
+ "Rename the repertoire": "रेपर्टॉयर का नाम बदलें",
+ "Rename this repertoire…": "इस रेपर्टॉयर का नाम बदलें…",
+ "Repertoire: {name}…": "रेपर्टॉयर: {name}…",
+ "White and Black together, {count} and their review dates are deleted. Export them first if you may want them back.": "सफ़ेद और काले को मिलाकर {count} और दोहराने की तारीखें हट जाएँगी. बाद में ज़रूरत पड़ सकती हो तो पहले एक्सपोर्ट करें.",
+ "e.g. Tournament, Blitz, Against 1.d4": "जैसे टूर्नामेंट, ब्लिट्ज़, 1.d4 के ख़िलाफ़",
+ "{count} repertoires ({n} positions)": "{count} रेपर्टॉयर ({n} पोज़ीशन)"
 }

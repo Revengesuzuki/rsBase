@@ -42,6 +42,7 @@ mod replay;
 mod quiz;
 mod playout;
 mod repertoire;
+mod replist;
 mod broadcasts;
 mod welcome;
 mod live;
