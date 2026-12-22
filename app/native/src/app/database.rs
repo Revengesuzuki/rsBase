@@ -77,7 +77,7 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize), Save, SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), GameAt(i64), Similar(i32, bool), OpenRep(String, String), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
+enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), Save, SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
 
 /// Requests made by the jobs of the Tools menu (batch analysis, engine conformity)
 #[derive(Clone, Copy, Debug)]
@@ -127,6 +127,8 @@ pub struct DbState {
     reqs: HashMap<u64, Req>,
     /// the game on the board came from this list: (index in the view, game id)
     pub cur: Option<(usize, u32)>,
+    /// the game sent to the database, until the core has answered
+    put_text: Option<String>,
     /// number of games in "My analysed games", read when the start page is first drawn
     pub mine_count: Option<usize>,
     /// "My analysed games" is open and has changed, so it must be read again
@@ -363,7 +365,7 @@ impl RsApp {
         self.db_request("similar", &[fen, min.to_string(), if mat { "1" } else { "0" }.to_string(), super::similar::MAX_ROWS.to_string()], Req::Similar(min, mat))
     }
     pub(super) fn db_openrep_request(&mut self, fen: String, sub: String) -> bool { self.db_request("openrep", &[fen.clone()], Req::OpenRep(fen, sub)) }
-    pub(super) fn db_open_gid(&mut self, gid: u32, ply: i64) { self.db_request("game", &[gid.to_string()], Req::GameAt(ply)); }
+    pub(super) fn db_open_gid(&mut self, gid: u32, ply: i64) { self.db_request("game", &[gid.to_string()], Req::GameAt(ply, gid)); }
 
     /// Opens a database file (kind: user, gm, mine).
     pub(super) fn db_open(&mut self, ctx: &egui::Context, path: &str, kind: &'static str) {
@@ -476,7 +478,7 @@ impl RsApp {
         self.db.tree_ready = false;
         self.db.last_deleted.clear();
         // the game on the board keeps its link to the list only while the game numbers are the same
-        if !same_numbers { self.db.cur = None; }
+        if !same_numbers { self.unlink_games(); }
         self.db_apply_filter();
     }
     pub(super) fn db_medals_request(&mut self, row: usize, gid: u32, keys: String) { self.db_request("medals", &[gid.to_string(), keys], Req::Medals(row)); }
@@ -530,9 +532,8 @@ impl RsApp {
 
     fn db_open_at(&mut self, i: usize) {
         let Some(r) = self.db.rows.get(&i) else { return };
-        self.db.cur = Some((i, r.gid));
-        let gid = r.gid.to_string();
-        self.db_request("game", &[gid], Req::Game(i));
+        let gid = r.gid;
+        self.db_request("game", &[gid.to_string()], Req::Game(i, gid));
     }
 
     /// Opens the game at an index of the view. Its rows are fetched first if necessary.
@@ -556,6 +557,7 @@ impl RsApp {
             if self.db.be.request("putchunk", &[&chunk]).is_none() { return false; }
             i += n;
         }
+        self.db.put_text = Some(text.to_string());
         let g = gid.map(|x| x.to_string()).unwrap_or_else(|| "-1".into());
         self.db_request("putend", &[g], Req::Put(gid.is_none()))
     }
@@ -785,6 +787,7 @@ impl RsApp {
                 (Req::Rows(page, _), Err(_)) => { self.db.pages.remove(&page); }
                 (Req::Put(new), Ok(r)) => {
                     self.db.tree_ready = false;
+                    if let Some(text) = self.db.put_text.take() { self.mark_clean_as(text); }
                     if new {
                         let gid: u32 = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                         self.db.total += 1;
@@ -800,14 +803,14 @@ impl RsApp {
                 (Req::Similar(min, mat), r) => self.similar_answer(min, mat, r),
                 (Req::OpenRep(fen, sub), r) => self.openrep_answer(fen, sub, false, r),
                 (Req::Style(q), r) => self.style_answer(q, r),
-                (req @ (Req::Game(_) | Req::GameAt(_)), Ok(r)) => {
+                (req @ (Req::Game(..) | Req::GameAt(..)), Ok(r)) => {
                     let text = r.rows.iter().map(|f| f.get(1).cloned().unwrap_or_default()).collect::<Vec<_>>().join("\n");
-                    let ply: i64 = if let Req::GameAt(k) = req { k } else { r.info.first().and_then(|x| x.parse().ok()).unwrap_or(-1) };
+                    let found_at = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(-1);
+                    let (ply, cur) = match req { Req::GameAt(k, gid) => (k, (usize::MAX, gid)), Req::Game(i, gid) => (found_at, (i, gid)), _ => unreachable!() };
                     match pgn::parse_game(&text) {
                         Ok(_) => {
-                            let cur = self.db.cur;
                             if self.tab_for_open() && self.load_pgn_text(&text) {
-                                self.db.cur = cur;
+                                self.db.cur = Some(cur);
                                 self.mark_clean();
                                 if ply > 0 { let mut n = self.game.root; for _ in 0..ply { match self.game.node(n).children.first() { Some(&c) => n = c, None => break } } self.game.go_to(n); self.changed(false); }
                                 self.view = View::Analysis;
@@ -816,7 +819,7 @@ impl RsApp {
                         Err(e) => self.show_toast(&tv("Could not open the game: {message}", &[("message", &e.to_string())]), true),
                     }
                 }
-                (Req::Game(_) | Req::GameAt(_), Err(e)) => self.show_toast(&tv("Could not open the game: {message}", &[("message", &e)]), true),
+                (Req::Game(..) | Req::GameAt(..), Err(e)) => self.show_toast(&tv("Could not open the game: {message}", &[("message", &e)]), true),
                 (Req::Players, Ok(r)) => {
                     let n = |f: &Vec<String>, k: usize| f.get(k).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
                     self.db.players = r.rows.iter().filter(|f| f.len() >= 10).map(|f| PRow { name: f[1].clone(), n: n(f, 2), w: n(f, 3), b: n(f, 4), score: n(f, 5) as f64 / 2.0, known: n(f, 6), elo: n(f, 7), first: n(f, 8), last: n(f, 9) }).collect();
@@ -907,7 +910,7 @@ impl RsApp {
         self.db.title = title;
         self.db.total = total;
         self.db.tree_ready = false;
-        self.db.cur = None;
+        self.unlink_games();
         self.tree.cache.retain(|k, _| !k.0);
         self.db.selected = None;
         self.db.marked.clear();

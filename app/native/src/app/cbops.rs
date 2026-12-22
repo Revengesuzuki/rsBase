@@ -93,6 +93,7 @@ impl RsApp {
 
     pub(super) fn replace_in_db(&mut self) {
         let Some((_, gid)) = self.db.cur.filter(|_| !self.db.at_home) else { self.show_toast(&t("This game was not opened from a database; save it as a new game with Ctrl+S"), false); return };
+        if self.game.warnings > 0 { self.show_toast(&t("This game was not read completely, so it cannot replace the one in the database. Ctrl+S saves it as a new game."), true); return; }
         let text = pgn::write_pgn(&self.game, true, true);
         if !self.db_put_game(&text, Some(gid)) { self.show_toast(&tv("Could not update: {message}", &[("message", &t("The database core closed; reopen the database"))]), true); }
     }

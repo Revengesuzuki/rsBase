@@ -56,5 +56,18 @@ fn main() -> eframe::Result<()> {
     if fixed.is_none() { vp = vp.with_maximized(true); }
     if let Some(i) = icon { vp = vp.with_icon(std::sync::Arc::new(i)); }
     let opts = eframe::NativeOptions { viewport: vp, centered: true, multisampling: 0, ..Default::default() };
-    eframe::run_native("rsBase", opts, Box::new(|cc| Ok(Box::new(app::RsApp::new(cc)))))
+    let done = eframe::run_native("rsBase", opts, Box::new(|cc| Ok(Box::new(app::RsApp::new(cc)))));
+    if let Err(e) = &done { no_window(&e.to_string()); }
+    done
+}
+
+/// The window could not be opened. A release build on Windows has no console, so without a message box rsBase would
+/// close without a word.
+fn no_window(error: &str) {
+    let mut store = settings::Store::load();
+    crashlog::record(&mut store, "app", error, "");
+    if cfg!(target_os = "linux") { return; }   // the error is on the terminal, and a dialog needs a running portal
+    i18n::init(&i18n::pick_language(&settings::Settings::load().lang, &i18n::system_language()));
+    let text = i18n::t("rsBase could not open its window. It draws with OpenGL, and a newer graphics driver usually helps.");
+    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("rsBase").set_description(format!("{text}\n\n{error}")).show();
 }

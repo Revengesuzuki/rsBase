@@ -149,6 +149,8 @@ pub struct RsApp {
     e2: engine2::E2,
     /// the window's context, for code that starts engines outside the drawing of a frame
     pub ctx: Option<egui::Context>,
+    /// the file named on the command line ("Open with rsBase")
+    open_arg: Option<std::path::PathBuf>,
     /// show the page for the first start instead of the board (welcome.rs)
     welcome: bool,
     /// The frame in which the board was last drawn. A move made later in the same frame (by a click on the board, the
@@ -178,7 +180,7 @@ impl RsApp {
             engine: Engine::new(), engine_on: false, engine_error: None, lines: vec![], bar_score: None, search_tag: 0, search_node: None, open_lines: HashSet::new(),
             last_sound_node: None, toast: None, scroll_to_current: true, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
             cm: Commentary::default(), explain: None, dialog: None, shot_explain: false,
-            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), pv_preview: None, board_drawn: 0, welcome: false,
+            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false,
         };
         if std::env::var("RSBASE_SHOTS").is_err() || std::env::var("RSBASE_WELCOME").is_ok() { app.welcome_check(first_run); }
         app.migrate_engines();
@@ -305,12 +307,16 @@ impl RsApp {
                 if matches!(self.md.mode, modes::Mode::Match(_)) { self.show_toast(&t("An engine match is running; stop it first"), false); return false; }
                 self.leave_modes();
                 self.md.saved = None;
+                self.db.cur = None;
+                self.undo_for_new_game();
                 self.abort_run();
                 self.rev = Default::default();
                 self.blunders.clear();
                 self.bc = None;
                 self.report = None;
-                self.game = g; self.cm.reset(); self.board.cancel_anim(); self.last_sound_node = None; self.lines.clear(); self.changed(true); true
+                self.game = g; self.cm.reset(); self.board.cancel_anim(); self.last_sound_node = None; self.lines.clear(); self.changed(true);
+                if self.game.warnings > 0 { self.show_toast(&t("Some moves of this game could not be read and are missing here"), true); }
+                true
             }
             _ => { self.show_toast(&t("Could not read the PGN"), true); false }
         }
@@ -321,7 +327,17 @@ impl RsApp {
         if matches!(&self.md.mode, modes::Mode::Play(p) if !p.over) { self.show_toast(&t("Finish or stop the game first"), false); return; }
         self.leave_modes();
         self.md.saved = None;
-        if let Ok(g) = Game::new(fen, false) { self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.game = g; self.cm.reset(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true); }
+        if let Ok(g) = Game::new(fen, false) { self.db.cur = None; self.undo_for_new_game(); self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.game = g; self.cm.reset(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true); }
+    }
+
+    /// A new game from a position. The game on the board moves to a tab of its own if it has unsaved work.
+    fn open_new_game(&mut self, fen: &str) -> bool { let ok = self.tab_for_open(); if ok { self.new_game(fen); } ok }
+    /// The same with a game as PGN text. `done` is shown when all its moves were read.
+    pub(crate) fn open_pgn_text(&mut self, txt: &str, done: &str) -> bool {
+        if pgn::parse_game(txt).is_err() { self.show_toast(&t("Could not read the PGN"), true); return false; }
+        let ok = self.tab_for_open() && self.load_pgn_text(txt);
+        if ok && self.game.warnings == 0 && !done.is_empty() { self.show_toast(done, false); }
+        ok
     }
 
     fn show_toast(&mut self, msg: &str, error: bool) { self.toast = Some((msg.to_string(), Instant::now(), error)); }
@@ -332,7 +348,7 @@ impl RsApp {
                 Ok(b) if b.len() <= 64 * 1024 * 1024 => {
                     let txt = mygames::decode(b);
                     let first = pgn::index_pgn(&txt).into_iter().next();
-                    if let Some(g) = first { if self.tab_for_open() && self.load_pgn_text(&txt[g.start..g.end]) { self.db.cur = None; self.mark_clean(); } } else { self.show_toast(&t("Could not read the PGN"), true); }
+                    if let Some(g) = first { if self.tab_for_open() && self.load_pgn_text(&txt[g.start..g.end]) { self.mark_clean(); } } else { self.show_toast(&t("Could not read the PGN"), true); }
                 }
                 _ => self.show_toast(&t("Could not read the PGN"), true),
             }
@@ -344,7 +360,7 @@ impl RsApp {
             .chars().map(|c| if c.is_alphanumeric() || " .-_,".contains(c) { c } else { '_' }).collect::<String>();
         if let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(&name).save_file() {
             let txt = pgn::write_pgn(&self.game, true, true);
-            match std::fs::write(&p, txt) { Ok(_) => self.show_toast(&t("Saved"), false), Err(e) => self.show_toast(&e.to_string(), true) }
+            match crate::settings::write_atomic(&p, &txt) { Ok(_) => { self.mark_clean_as(txt); self.show_toast(&t("Saved"), false) } Err(e) => self.show_toast(&e.to_string(), true) }
         }
     }
 
@@ -550,7 +566,7 @@ impl RsApp {
                 (Key::F2, false, false, true) => { let c = ctx.clone(); self.toggle_engine(&c, None); }
                 (Key::O, true, false, false) => self.open_pgn_file(),
                 (Key::S, true, true, false) => self.save_game(),
-                (Key::N, true, false, false) => self.new_game(START_FEN),
+                (Key::N, true, false, false) => { self.open_new_game(START_FEN); }
                 (Key::Escape, _, _, _) => self.board.clear_selection(),
                 (Key::E, false, false, false) => self.explain_current(ctx),
                 _ => {}
@@ -578,7 +594,7 @@ impl RsApp {
         if let Some(txt) = pasted {
             let txt = txt.trim().to_string();
             if txt.is_empty() || txt.len() > 20_000_000 {}
-            else if crate::chess::position::Position::from_fen(&txt, false).is_ok() { self.new_game(&txt); self.show_toast(&t("FEN loaded"), false); }
+            else if crate::chess::position::Position::from_fen(&txt, false).is_ok() { if self.open_new_game(&txt) { self.show_toast(&t("FEN loaded"), false); } }
             else {
                 // several games open as a database, a single game on the board
                 let (games, _) = pgn::parse_pgn(&txt);
@@ -588,7 +604,7 @@ impl RsApp {
                     self.db_open_text(ctx, t("Pasted games"), txt);
                     self.show_toast(&crate::i18n::tn("{n} game pasted", "{n} games pasted", n, &[]), false);
                 } else if games.len() == 1 && !games[0].mainline().is_empty() {
-                    if self.load_pgn_text(&txt) { self.show_toast(&t("PGN loaded"), false); }
+                    self.open_pgn_text(&txt, &t("PGN loaded"));
                 } else { self.show_toast(&t("The clipboard text is neither FEN nor PGN"), true); }
             }
         }
@@ -669,6 +685,8 @@ impl eframe::App for RsApp {
         if !self.engine_started_once { self.engine_started_once = true; if !self.engine.running() && !self.ensure_engine(ctx) { self.engine_error = None; } }
         self.ctx = Some(ctx.clone());
         self.follow_system_theme(ctx);
+        if let Some(m) = crate::settings::take_notice() { self.show_toast(&m, true); }
+        if let Some(p) = self.open_arg.take() { self.open_path(ctx, &p); }
         self.poll_engine();
         self.engine2_tick();
         self.mode_tick(ctx);

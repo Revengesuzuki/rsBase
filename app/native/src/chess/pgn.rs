@@ -10,6 +10,17 @@ fn symbol_nag(s: &str) -> Option<u8> {
     Some(match s { "!" => 1, "?" => 2, "!!" => 3, "??" => 4, "!?" => 5, "?!" => 6, _ => return None })
 }
 
+/// Words that some programs and older files write between the moves
+enum Extra { Nag(u8), Nothing }
+fn extra_word(s: &str) -> Option<Extra> {
+    Some(match s {
+        "=" | "==" => Extra::Nag(10), "∞" => Extra::Nag(13), "+=" | "⩲" => Extra::Nag(14), "=+" | "⩱" => Extra::Nag(15),
+        "+/-" | "±" => Extra::Nag(16), "-/+" | "∓" => Extra::Nag(17), "+-" | "+−" => Extra::Nag(18), "-+" | "−+" => Extra::Nag(19), "N" => Extra::Nag(146),
+        "ep" | "e.p." | "e.p" | "+" | "#" | "++" | "D" => Extra::Nothing,
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct GameIndex {
     pub start: usize,
@@ -158,6 +169,8 @@ fn tokenize(s: &str) -> Vec<Tok> {
                     toks.push(Tok::Nag(symbol_nag(sym).unwrap_or(0) as u32));
                 } else if let Some(nag) = symbol_nag(rest) {
                     toks.push(Tok::Nag(nag as u32));
+                } else if let Some(x) = extra_word(rest) {
+                    if let Extra::Nag(nag) = x { toks.push(Tok::Nag(nag as u32)); }
                 } else if rest == "--" || rest == "Z0" {
                     toks.push(Tok::Null);
                 } else if sym_len > 2 && sym_len < rest.len() {
@@ -530,6 +543,17 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn words_between_the_moves_do_not_end_the_game() {
+        let g = parse_game("1. e4 e5 2. Nf3 +- Nc6 3. Bb5 = a6 (3... Nf6 N 4. O-O) 4. Ba4 N Nf6 5. O-O ± D Be7 6. d4 b5 7. Bb3 d6 *").unwrap();
+        assert_eq!((g.mainline().len(), g.warnings), (14, 0));
+        let nags = |k: usize| g.node(g.mainline()[k]).nags.clone();
+        assert_eq!((nags(2), nags(4), nags(6), nags(8)), (vec![18], vec![10], vec![146], vec![16]));
+        let g = parse_game("1. e4 a6 2. e5 d5 3. exd6 e.p. cxd6 4. Nf3 *").unwrap();
+        assert_eq!((g.mainline().len(), g.warnings), (7, 0));
+        assert_eq!(parse_game("1. e4 e5 2. Nf3 +- Nc6 3. Ke4 a6 *").unwrap().warnings, 1);
+    }
+
     #[test]
     fn null_moves_stay_in_the_game() {
         // an annotator's threat line: "--" in a variation and on the main line, and "Z0"

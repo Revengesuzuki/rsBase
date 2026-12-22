@@ -120,3 +120,9 @@ jobs:
           sudo apt-get install -y pkg-config libasound2-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libgl1-mesa-dev libwayland-dev
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked
+      - name: The program needs no Visual C++ runtime
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          ls target/debug/deps/rsbase-*.exe
+          if grep -aqi 'vcruntime140' target/debug/deps/rsbase-*.exe; then echo "::error::rsbase.exe needs VCRUNTIME140.dll"; exit 1; fi

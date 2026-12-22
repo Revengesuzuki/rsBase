@@ -58,11 +58,22 @@ impl RsApp {
         is_empty(&self.game) || self.tabs.list[self.tabs.i].clean.as_deref() == Some(pgn::write_pgn(&self.game, true, true).as_str())
     }
     pub(super) fn tabs_index(&self) -> usize { self.tabs.i }
-    pub(super) fn mark_clean(&mut self) { let s = pgn::write_pgn(&self.game, true, true); let i = self.tabs.i; self.tabs.list[i].clean = Some(s); }
+    pub(super) fn mark_clean(&mut self) { let s = pgn::write_pgn(&self.game, true, true); self.mark_clean_as(s); }
+    /// `text` is the game as it was saved
+    pub(super) fn mark_clean_as(&mut self, text: String) { let i = self.tabs.i; self.tabs.list[i].clean = Some(text); }
 
-    /// Called before a game from a database or a file replaces the one on the board. Opens a new tab if that game has
-    /// work in it.
+    /// The numbers of the database games are no longer valid, so no open game may be written back by its number.
+    pub(super) fn unlink_games(&mut self) {
+        self.db.cur = None;
+        for tb in &mut self.tabs.list { tb.db_cur = None; }
+        if let Some(s) = &mut self.md.saved { s.db_cur = None; }
+        if let super::modes::Mode::Quiz(q) = &mut self.md.mode { q.db_cur = None; }
+    }
+
+    /// Called before another game replaces the one on the board. Opens a new tab if that game has work in it.
     pub(super) fn tab_for_open(&mut self) -> bool {
+        // training ends first, and its saved game comes back to the board
+        if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); }
         if self.busy_reason().is_some() || self.reusable() { return true; }
         if self.tabs.list.len() >= MAX_TABS { self.show_toast(&tv("{MAX_TABS} games are open; close one (Ctrl+W) or open the game in this tab after saving it", &[("MAX_TABS", &MAX_TABS.to_string())]), false); return false; }
         self.store_tab();
@@ -75,6 +86,8 @@ impl RsApp {
         self.tabs.list[i].game = Some(self.game.clone());
         self.tabs.list[i].undo = std::mem::take(&mut self.ed.undo);
         self.tabs.i = self.tabs.list.len() - 1;
+        self.db.cur = None;
+        self.save_tabs(); // a crash must not lose the game that has just left the board
         true
     }
 
@@ -264,6 +277,62 @@ impl RsApp {
 #[cfg(test)]
 mod tests {
     use super::surname;
+    use crate::app::RsApp;
+    use crate::chess::position::START_FEN;
+
+    /// The app without a window, with an empty data folder
+    fn app() -> (RsApp, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("rsbase-tabs-test-{}", std::process::id()));
+        for k in ["APPDATA", "XDG_DATA_HOME", "HOME"] { std::env::set_var(k, &dir); }
+        (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir)
+    }
+
+    fn play(a: &mut RsApp, san: &str) { let at = a.game.current; let n = a.game.play_san(san, at).unwrap(); a.game.go_to(n); a.changed(true); }
+
+    /// A game written back with Ctrl+R has to land on the game it came from.
+    #[test]
+    fn a_game_keeps_its_own_place_in_the_database() {
+        let (mut a, dir) = app();
+        assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 *"));
+        a.db.cur = Some((0, 7));
+        a.mark_clean();
+        a.game.to_end();
+        play(&mut a, "e5");
+        // a second game: the first one has a new move, so it moves to a tab of its own, and at once into the store
+        assert!(a.tab_for_open() && a.load_pgn_text("[White \"B\"]\n\n1. d4 *"));
+        a.db.cur = Some((1, 8));
+        a.mark_clean();
+        assert!(a.store.get("rs.tabs").unwrap().contains("1. e4 e5"));
+        a.switch_tab(0);
+        assert_eq!((a.game.header("White"), a.db.cur), (Some("A"), Some((0, 7))));
+        a.switch_tab(1);
+        assert_eq!((a.game.header("White"), a.db.cur), (Some("B"), Some((1, 8))));
+
+        // a pasted game belongs to no database, and Ctrl+Z does not bring back a game that was not kept
+        a.game.to_end();
+        play(&mut a, "d5");
+        a.snapshot();
+        a.mark_clean();
+        assert!(a.open_pgn_text("1. c4 *", ""));
+        assert_eq!((a.tabs.list.len(), a.db.cur, a.ed.undo.len()), (2, None, 0));
+
+        // the reset button keeps the game as a step, with its place
+        a.db.cur = Some((3, 9));
+        a.reset_board();
+        assert_eq!(a.db.cur, None);
+        a.undo();
+        assert_eq!((a.game.mainline().len(), a.db.cur), (1, Some((3, 9))));
+
+        // a new game does not replace unsaved work
+        assert!(a.open_new_game(START_FEN));
+        assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (3, 0));
+
+        // other games in the database: no open game may be written back by its old number
+        a.unlink_games();
+        a.switch_tab(0);
+        assert_eq!(a.db.cur, None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn short_names_of_players_and_engines() {
