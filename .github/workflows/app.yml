@@ -226,9 +226,6 @@ jobs:
             perl -e 'alarm 180; exec @ARGV' /Volumes/rsBase/rsBase.app/Contents/MacOS/rsbase
           ls -la *.png
           [ "$(stat -f %z analysis-wait_5000.png)" -gt 20000 ] || { echo "ERROR: no picture of the window"; exit 1; }
-          # a small copy in the log, so that the window can be looked at without downloading the artifact
-          sips -Z 900 -s format jpeg -s formatOptions 50 analysis-wait_5000.png --out small.jpg >/dev/null
-          echo "::group::The picture as base64"; base64 -b 1000 -i small.jpg; echo "::endgroup::"
           hdiutil detach /Volumes/rsBase || true
 
       - name: Pictures of the window
