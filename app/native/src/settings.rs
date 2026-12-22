@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +54,8 @@ pub struct Settings {
     pub search_mode: String,
     pub eval_mode: String,
     pub multipv: u32,
+    /// the analysis beside the board stops at this depth (0 = no limit)
+    pub live_depth: u32,
     pub analysis_ms: u32,
     pub analysis_engine: String,
     pub analysis_verify: bool,
@@ -115,6 +119,7 @@ impl Default for Settings {
             search_mode: "AlphaBeta".into(),
             eval_mode: "Hybrid".into(),
             multipv: 3,
+            live_depth: 0,
             analysis_ms: 1500,
             analysis_engine: "main".into(),
             analysis_verify: true,
@@ -165,16 +170,44 @@ impl Default for Settings {
 
 impl Settings {
     fn path() -> PathBuf { data_dir().join("settings.json") }
+    /// The search of the analysis beside the board
+    pub fn live_go(&self) -> crate::engine::Go {
+        use crate::engine::Go;
+        if self.live_depth == 0 { Go::Infinite } else { Go::Limits(vec![("depth", self.live_depth as u64)]) }
+    }
     pub fn marks(&self) -> crate::board::Marks { crate::board::Marks { last_move: self.last_move, legal_moves: self.legal_moves, check: self.check_glow } }
     /// A new installation has neither settings nor a stored game.
     pub fn first_run() -> bool { !Self::path().exists() && !Store::path().exists() }
     pub fn load() -> Settings {
-        let mut s: Settings = std::fs::read_to_string(Self::path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut s = match std::fs::read(Self::path()) {
+            Err(_) => Settings::default(),
+            Ok(b) => {
+                let (s, whole) = Self::parse(&String::from_utf8_lossy(&b));
+                // the next save writes over the file, so a damaged one is kept
+                if !whole {
+                    let _ = std::fs::copy(Self::path(), Self::path().with_extension("json.broken"));
+                    UNREADABLE.store(true, Ordering::Relaxed);
+                }
+                s
+            }
+        };
         for p in s.paths_mut() { *p = path_from_stored(p); }
         // the app always analyses with alpha-beta search, whatever an old settings file says
         s.search_mode = "AlphaBeta".into();
         s.multipv = s.multipv.clamp(1, 5);
         s
+    }
+    /// The settings in `text`, and whether all of them could be read. A value of the wrong kind costs only its own
+    /// setting.
+    fn parse(text: &str) -> (Settings, bool) {
+        if let Ok(s) = serde_json::from_str(text) { return (s, true); }
+        let Ok(serde_json::Value::Object(all)) = serde_json::from_str(text) else { return (Settings::default(), false) };
+        let mut good = serde_json::Map::new();
+        for (k, v) in all {
+            let one = serde_json::Map::from_iter([(k.clone(), v.clone())]);
+            if serde_json::from_value::<Settings>(serde_json::Value::Object(one)).is_ok() { good.insert(k, v); }
+        }
+        (serde_json::from_value(serde_json::Value::Object(good)).unwrap_or_default(), false)
     }
     fn paths_mut(&mut self) -> [&mut String; 5] { [&mut self.engine_path, &mut self.eval_file, &mut self.syzygy_path, &mut self.book_file, &mut self.engine2_path] }
 
@@ -182,17 +215,38 @@ impl Settings {
         let mut stored = self.clone();
         for p in stored.paths_mut() { *p = path_to_stored(p); }
         if let Ok(t) = serde_json::to_string_pretty(&stored) {
-            write_atomic(&Self::path(), &t);
+            save_own(&Self::path(), &t);
         }
     }
 }
 
 /// Writes a file through a temporary one that is on the disk before it takes the place of the old file.
-fn write_atomic(p: &std::path::Path, text: &str) {
+pub fn write_atomic(p: &std::path::Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let tmp = p.with_extension(format!("json.{}.tmp", std::process::id()));
-    let ok = std::fs::File::create(&tmp).and_then(|mut f| { f.write_all(text.as_bytes())?; f.sync_all() }).is_ok();
-    if !ok || std::fs::rename(&tmp, p).is_err() { let _ = std::fs::remove_file(&tmp); }
+    let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
+    let done = std::fs::File::create(&tmp).and_then(|mut f| { f.write_all(text.as_bytes())?; f.sync_all() }).and_then(|_| std::fs::rename(&tmp, p));
+    if done.is_err() { let _ = std::fs::remove_file(&tmp); }
+    done
+}
+
+static UNREADABLE: AtomicBool = AtomicBool::new(false);
+static SAVE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+/// The user has been told about the save error. A save that works again takes this back.
+static SAVE_ERROR_TOLD: AtomicBool = AtomicBool::new(false);
+
+/// Writes a file of rsBase itself. An error reaches the user through `take_notice`.
+fn save_own(p: &std::path::Path, text: &str) {
+    let r = write_atomic(p, text);
+    if r.is_ok() { SAVE_ERROR_TOLD.store(false, Ordering::Relaxed); }
+    if let Ok(mut e) = SAVE_ERROR.lock() { *e = r.err().map(|x| x.to_string()); }
+}
+
+/// Something the user has to know about the files of rsBase, once
+pub fn take_notice() -> Option<String> {
+    if UNREADABLE.swap(false, Ordering::Relaxed) { return Some(crate::i18n::t("Some settings could not be read and have their default value. The old file is kept as settings.json.broken.")); }
+    let e = SAVE_ERROR.lock().ok()?.take()?;
+    if SAVE_ERROR_TOLD.swap(true, Ordering::Relaxed) { return None; }
+    Some(crate::i18n::tv("rsBase cannot save its data in {folder}: {message}", &[("folder", &data_dir().to_string_lossy()), ("message", &e)]))
 }
 
 type Map = BTreeMap<String, String>;
@@ -230,7 +284,7 @@ impl Store {
     fn write(&self, change: impl FnOnce(&mut Map)) {
         let mut m = Self::read().unwrap_or_else(|| self.map.clone());
         change(&mut m);
-        if let Ok(t) = serde_json::to_string(&m) { write_atomic(&Self::path(), &t); }
+        if let Ok(t) = serde_json::to_string(&m) { save_own(&Self::path(), &t); }
     }
 }
 
@@ -290,6 +344,28 @@ mod path_tests {
         let off = Settings { last_move: false, legal_moves: false, check_glow: false, ..Default::default() };
         let m = serde_json::from_str::<Settings>(&serde_json::to_string(&off).unwrap()).unwrap().marks();
         assert!(!m.last_move && !m.legal_moves && !m.check);
+    }
+
+    #[test]
+    fn a_wrong_value_costs_only_its_own_setting() {
+        let (s, whole) = Settings::parse(r#"{"theme": "light", "threads": "many", "coords": false}"#);
+        assert!(!whole && s.theme == "light" && !s.coords && s.threads == Settings::default().threads);
+        assert!(Settings::parse(r#"{"theme": "light"}"#).1);
+        let (s, whole) = Settings::parse("{\"theme\": \"li");
+        assert!(!whole && s.theme == Settings::default().theme);
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_old_file() {
+        let dir = std::env::temp_dir().join(format!("rsbase-save-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("game.pgn");
+        write_atomic(&f, "one").unwrap();
+        write_atomic(&f, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "two");
+        assert!(write_atomic(&dir.join("missing").join("game.pgn"), "x").is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

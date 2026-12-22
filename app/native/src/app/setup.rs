@@ -257,11 +257,11 @@ impl RsApp {
         match clicked {
             Some(1) => {
                 if let Some(text) = d.pgn_text.clone() {
-                    if self.load_pgn_text(&text) { self.game.to_end(); self.changed(false); }
+                    if self.open_pgn_text(&text, "") { self.game.to_end(); self.changed(false); }
                     return;
                 }
                 match Position::from_fen(&d.fen, false) {
-                    Ok(pos) => { let f = pos.to_fen(); self.new_game(&f); }
+                    Ok(pos) => { let f = pos.to_fen(); self.open_new_game(&f); }
                     Err(e) => { d.err = crate::i18n::t_err(&e); self.setup = Some(d); }
                 }
             }

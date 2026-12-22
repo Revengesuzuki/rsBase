@@ -15,20 +15,18 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write        # the build attestation
-  attestations: write
+  contents: read
 
 jobs:
   data:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
       # 1.3 GB of downloads, kept for a month. A tag can read what a run on main has stored, not what another tag has.
       - name: Month
         id: month
         run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6
         with:
           path: |
             databases/Puzzles.rspz
@@ -42,7 +40,7 @@ jobs:
           command -v zstd >/dev/null || { sudo apt-get update; sudo apt-get install -y zstd; }
           bash engine/tools/fetch_data.sh
           ls -la databases
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
         with:
           name: data
           compression-level: 0
@@ -67,9 +65,9 @@ jobs:
       # the engine and the app must run on the minimum macOS (11), not only on the runner's version
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
         with:
           name: data
       - name: The compressed games stay out of the packages
@@ -79,7 +77,7 @@ jobs:
       # ---- engine (C++) ----
       - name: Set up MSYS2 (Windows)
         if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e   # v2
         with:
           msystem: UCRT64
           install: make mingw-w64-ucrt-x86_64-gcc
@@ -143,8 +141,12 @@ jobs:
               cp README.md LICENSE THIRD_PARTY_NOTICES.md "$root/"
               copy_licenses "$root/licenses"
               if [ "$RUNNER_OS" = "Windows" ]; then
+                # rsbase.exe has to start on a Windows without the Visual C++ runtime (app/native/.cargo/config.toml)
+                if grep -aqi 'vcruntime140' "$root/rsbase.exe"; then echo "ERROR: rsbase.exe needs VCRUNTIME140.dll"; exit 1; fi
                 (cd pkg && 7z a -tzip "../dist/rsBase-${{ matrix.name }}.zip" rsBase >/dev/null)
               else
+                cp app/native/packaging/add-to-menu.sh "$root/"; chmod +x "$root/add-to-menu.sh"
+                python3 app/native/packaging/icons.py app/native/assets/img/icon.ico "$root/rsbase.png"
                 tar -C pkg -czf "dist/rsBase-${{ matrix.name }}.tar.gz" rsBase
               fi
               ;;
@@ -156,6 +158,8 @@ jobs:
               mv databases tablebases "$app/Resources/"   # 1.6 GB, not copied to save room
               cp README.md LICENSE THIRD_PARTY_NOTICES.md "$app/Resources/"
               copy_licenses "$app/Resources/licenses"
+              python3 app/native/packaging/icons.py app/native/assets/img/icon.ico "$app/Resources/rsbase.icns"
+              version=$(sed -n 's/^version = "\([0-9.]*\).*/\1/p' app/native/Cargo.toml | head -1)   # numbers only, as macOS wants it
               cat > "$app/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -164,7 +168,9 @@ jobs:
             <key>CFBundleIdentifier</key><string>dev.rsengine.rsbase</string>
             <key>CFBundleExecutable</key><string>rsbase</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>${GITHUB_REF_NAME#v}</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>CFBundleIconFile</key><string>rsbase</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
@@ -172,12 +178,14 @@ jobs:
               # No paid code signing: a free ad-hoc signature, so macOS offers "Open Anyway"
               # instead of calling a downloaded app damaged
               codesign --force --deep --sign - pkg/rsBase.app
+              codesign --verify --deep --strict pkg/rsBase.app
+              mkdir pkg/dmg && mv pkg/rsBase.app pkg/dmg/ && ln -s /Applications pkg/dmg/Applications
               # hdiutil needs room for an uncompressed copy, and now and then it fails with "Resource busy" while the
               # system still scans the new files. So: free the build folder, then try a few times.
               rm -rf app/native/target
               df -h .
               for n in 1 2 3 4 5 6; do
-                hdiutil create -volname rsBase -srcfolder pkg/rsBase.app -ov -format UDZO "dist/rsBase-${{ matrix.name }}.dmg" && break
+                hdiutil create -volname rsBase -srcfolder pkg/dmg -ov -format UDZO "dist/rsBase-${{ matrix.name }}.dmg" && break
                 [ "$n" = 6 ] && { echo "ERROR: no .dmg after 6 tries"; exit 1; }
                 echo "hdiutil failed, try $n"; sleep 20
               done
@@ -191,7 +199,7 @@ jobs:
         run: |
           set -e
           ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
-          case "$RUNNER_OS" in macOS) dir=pkg/rsBase.app/Contents/Resources ;; *) dir=pkg/rsBase ;; esac
+          case "$RUNNER_OS" in macOS) dir=pkg/dmg/rsBase.app/Contents/Resources ;; *) dir=pkg/rsBase ;; esac
           a=$(echo ${{ matrix.archs }} | cut -d' ' -f1)
           e="$dir/engine/rsengine-$a$ext"
           printf 'position startpos\nperft 4\nquit\n' | "$e" | grep "Total: 197281" || { echo "ERROR: the packed engine does not run"; exit 1; }
@@ -199,7 +207,35 @@ jobs:
           ls "$dir"/databases/*.pgn "$dir"/databases/Puzzles.rspz
           [ "$(ls "$dir"/tablebases/syzygy | wc -l | tr -d ' ')" = 290 ] || { echo "ERROR: tablebase files are missing"; exit 1; }
 
-      - uses: actions/upload-artifact@v7
+      # opens the packed program on a virtual screen, analyses for a few seconds and saves a picture of the window
+      - name: Start the packed app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb libxkbcommon-x11-0 libgl1-mesa-dri libegl1
+          export HOME=$(mktemp -d)
+          RSBASE_ENGINE_ON=1 RSBASE_SHOTS="$PWD/start.png" timeout 120 xvfb-run -a -s "-screen 0 1400x900x24" pkg/rsBase/rsbase
+          [ "$(stat -c %s start.png)" -gt 20000 ] || { echo "ERROR: no picture of the window"; exit 1; }
+
+      # the same on the Mac, from the .dmg: a first picture, and one after five seconds of analysis
+      - name: Start the packed app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -readonly "dist/rsBase-${{ matrix.name }}.dmg"
+          export HOME=$(mktemp -d)
+          RSBASE_ENGINE_ON=1 RSBASE_SHOTS="$PWD/start.png,$PWD/analysis-wait_5000.png" \
+            perl -e 'alarm 180; exec @ARGV' /Volumes/rsBase/rsBase.app/Contents/MacOS/rsbase
+          ls -la *.png
+          [ "$(stat -f %z analysis-wait_5000.png)" -gt 20000 ] || { echo "ERROR: no picture of the window"; exit 1; }
+          hdiutil detach /Volumes/rsBase || true
+
+      - name: Pictures of the window
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        with:
+          name: window-${{ matrix.name }}
+          path: "*.png"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
         with:
           name: rsbase-${{ matrix.name }}
           path: dist/*
@@ -208,11 +244,15 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
+    permissions:             # only this job writes: it publishes the release
+      contents: write
+      id-token: write        # the build attestation
+      attestations: write
     concurrency:   # engine.yml writes to the same release
       group: publish-release-${{ github.ref }}
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
         with:
           path: dist
           pattern: rsbase-*
@@ -220,10 +260,10 @@ jobs:
       - name: Checksums
         run: cd dist && sha256sum * > ../SHA256SUMS-app.txt && mv ../SHA256SUMS-app.txt .
       - name: Attest where the files were built   # check with: gh attestation verify <file> --repo <owner>/<repo>
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8   # v4
         with:
           subject-path: dist/*
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3   # v3
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}   # v1.0.0-rc.1
           files: dist/*

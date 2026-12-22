@@ -90,10 +90,19 @@ and start `rsbase`. There is no installer and nothing else to set up.
 | System | File | First start |
 |---|---|---|
 | Windows 10, 11 | `rsBase-windows-x64.zip` | "Windows protected your PC" → *More info* → *Run anyway* |
-| macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | *System Settings → Privacy & Security → Open Anyway* |
-| Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase` |
+| macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | see below |
+| Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase`; `add-to-menu.sh` puts it into the program menu |
 
-The warnings appear once, because the builds are not signed yet ([why](CODE_SIGNING_POLICY.md)).
+The builds are not signed yet ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS ask once for every
+new version.
+
+On macOS, drag rsBase to Applications and open it. In the warning choose *Done*, not *Move to Trash*. Then go to
+*System Settings → Privacy & Security* within the hour and click *Open Anyway*. On Windows 11 with Smart App Control
+switched on, there may be no *Run anyway* button, and rsBase cannot start until it is signed.
+
+The Linux build needs Ubuntu 22.04, Debian 12 or a newer system (glibc 2.35). A desktop usually has the libraries it
+loads. If rsBase does not start on Ubuntu or Debian, run
+`sudo apt install libasound2 libegl1 libgl1 libxkbcommon-x11-0`.
 
 | | Minimum | Recommended |
 |---|---|---|
@@ -135,7 +144,8 @@ too, and another UCI engine can take its place for most jobs in rsBase.
 
 Bug reports, corrections from native speakers and code are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how. The
 Hindi, Indonesian and Filipino texts have not been read by a native speaker yet, DGT boards have not been tried on a
-real board, and nobody has run the macOS build on a Mac so far. If you can help with one of these, please do.
+real board, and the macOS build has only been started by a script on GitHub's Macs, where the window opens and the
+engine analyses. If you can help with one of these, please do.
 
 Security problems go [here](SECURITY.md), not into a public issue. What changed is in [CHANGELOG.md](CHANGELOG.md).
 

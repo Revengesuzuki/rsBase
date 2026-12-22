@@ -637,7 +637,7 @@ impl RsApp {
     fn rep_import(&mut self, color: Side) {
         let Some(f) = rfd::FileDialog::new().add_filter("PGN", &["pgn", "PGN"]).pick_file() else { return };
         let Ok(bytes) = std::fs::read(&f) else { self.show_toast(&t("Could not read the PGN"), true); return };
-        let text = String::from_utf8_lossy(&bytes).to_string();
+        let text = super::mygames::decode(bytes);
         let (games, _) = pgn::parse_pgn(&text);
         let mut added = 0;
         for g in &games {

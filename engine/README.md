@@ -96,6 +96,9 @@ off by default). CMake / Visual Studio: `-DRS_NATIVE=OFF` builds for the minimum
   move number, so a position traded down early is judged as the endgame it is. Training targets still use the move number.
 - **Hash:** the transposition table uses 32-byte clusters of three entries, aligned so a probe reads one cache line.
 - **MultiPV:** `setoption name MultiPV value 3` shows the best 3 lines at once, in score order.
+  A line starts from its result at the previous depth. When the search is stopped halfway through a depth, the lines not
+  yet reached are shown with their result from the depth before.
+- **Mate search:** `go mate N` ends as soon as the search has found a mate in N moves or fewer.
 - **Chess960:** `setoption name UCI_Chess960 value true`. X-FEN and Shredder-FEN are read
   (`KQkq` or rook file letters, e.g. `HFhf`). In 960 mode castling is written as "king takes its own rook"
   (e.g. `g1h1`); in standard mode in the usual form (`e1g1`). Both are accepted.

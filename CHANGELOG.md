@@ -2,6 +2,76 @@
 
 # Changelog
 
+## 1.0.0-rc.3
+
+**Analysis**
+
+- Two or more engine lines reach the same depth in about half the time (45–50% of the nodes on ten test positions, 3 and
+  5 lines). Each further line now starts from its result at the previous depth. Play with one line, the commentary and
+  the playing levels are unchanged.
+- A search that is stopped halfway keeps all its lines. Before, the lines not yet reached disappeared.
+- A position with a single legal move gets an evaluation in game analysis.
+- Settings → Engine has a depth limit for the live analysis, so the engine can rest when it is deep enough. The default
+  is no limit.
+- The game menu can copy the engine lines as text: one line each, with the evaluation and the moves.
+- With the Syzygy tables, every line you ask for is shown in endings of up to five pieces, best result first. Before,
+  moves that gave the result away were missing, and a drawn ending could show +3. A draw is now 0.00, and a win or a
+  loss from the tables is `+TB` or `−TB`.
+
+**Your games are safer**
+
+- Ctrl+R could write a game over a different one in the database: after switching between tabs, after a paste, and after
+  opening another database. A game now keeps its own place, or none.
+- A new game, a paste, a dropped file and the position editor no longer replace unsaved moves. The game on the board
+  moves to a tab of its own, and that tab survives a crash.
+- A game with moves that cannot be read says so. It is not written over the complete game in the database.
+- A saved game no longer counts as unsaved, and "Save as PGN" keeps the old file when the disk is full.
+- rsBase says when it cannot save its settings or training data. One damaged value in `settings.json` costs only that
+  setting, and the old file is kept.
+
+**Starting**
+
+- `rsbase game.pgn`, and "Open with" on Windows and Linux, open the file in the window that is already open, if there is
+  one. Two open windows could undo each other's changes to the repertoire, the puzzles and the tabs, so rsBase now opens
+  only once.
+- The Windows program no longer needs the Visual C++ runtime.
+- If the window cannot be opened because of the graphics driver, rsBase shows a message on Windows and macOS.
+- `rsengine-*.exe` shows its version under Properties, Details.
+- The macOS app has an icon, and its disk image has a link to Applications. On Linux, `add-to-menu.sh` puts rsBase into
+  the program menu.
+- Every macOS package is started once on GitHub's Macs before it is published: the window has to open with the engine
+  running. Nobody has used it by hand on a Mac yet.
+
+**Reading games**
+
+- `+-`, `=`, `N`, `ep` and similar words between the moves no longer end a game.
+- A `]` inside a tag (`[Event "Open [rapid]"]`) no longer makes a game load without its moves, a `{` in a `;` comment no
+  longer joins two games, and lines that start with `%` are skipped.
+- PGN files in Latin-1 keep their accented letters when they are opened, dropped on the window or imported into the
+  repertoire.
+- An impossible en passant square in a FEN is ignored. It could let a pawn capture a king.
+- Games downloaded from Lichess come with their clock times.
+
+**Appearance**
+
+- The theme can follow the system. The app changes between dark and light while it runs.
+
+**Playing strength**
+
+- rsengine no longer remembers a best move for positions where every move fell short, because that move was a guess.
+  In 1,076 games at 1 second + 0.01 the new version scored +44.8 ± 16.8 Elo against the old one.
+- The search spends less time on the first move of a position that it expects to fall short. This added +10.4 ± 7.2 Elo
+  in 5,496 games at the same time control.
+- Both changes together scored +41.0 ± 24.2 Elo in 400 games at 10 seconds + 0.1.
+- The commentary and the levels below full strength search as before.
+
+**rsengine (UCI)**
+
+- `go infinite` answers only after `stop`, and `go mate N` ends when it has found the mate.
+- `go searchmoves ...` reads the arguments that follow the moves, and is followed in tablebase positions too.
+- Option names are not case-sensitive, and an unknown option is reported.
+- An illegal move in `position ... moves` ends the list with a message. The moves after it used to be played.
+
 ## 1.0.0-rc.2
 
 - Settings → Appearance has a switch for each mark on the board: the last move, the squares a picked-up piece can go

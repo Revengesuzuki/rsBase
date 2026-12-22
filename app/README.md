@@ -30,11 +30,13 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 <br>
 
 - **Analysis board:** drag and drop or click-click moves, promotion choice, last-move and check highlights,
-  right-click arrows and circles (Shift red, Alt blue, Ctrl yellow), board flip, board colors, dark (default) and light theme.
+  right-click arrows and circles (Shift red, Alt blue, Ctrl yellow), board flip, board colors, dark (default) and
+  light theme, or the theme of the system.
   Settings → Appearance turns off the last-move highlight, the squares a picked-up piece can go to, and the red glow
   under a king in check, each on its own.
 - **Engine analysis (rsengine or any UCI engine):** infinite analysis, 1–5 lines (MultiPV), eval bar, win/draw/loss bar,
-  best-move arrows (one per engine line by default, up to 5; Settings → Appearance can fix 1–5), threat display. Clicking a move in an engine line adds that continuation as a variation.
+  best-move arrows (one per engine line by default, up to 5; Settings → Appearance can fix 1–5), threat display. Settings →
+  Engine can stop the search at a depth. Clicking a move in an engine line adds that continuation as a variation.
 - **Engine line preview**: hovering a move of an engine line shows the position after it on the board (a thin ring
   around the board; nothing is played). Side lines of the notation from the current position get thin grey arrows.
 - **Second engine:** run two engines side by side on the same position, each with its own lines and arrows. The folder
@@ -89,7 +91,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   whole game. The reset button (first under the moves) returns to the starting position; Ctrl+Z brings the game back.
 - **Chess960:** “⋯” menu in the side panel header (random or numbered start position), full castling rules (king takes rook, or drop the king
   on its castling square), Shredder-FEN, `[Variant "Chess960"]` in PGN; the engine is switched to Chess960 automatically.
-- **Clipboard:** paste FEN or PGN directly (Ctrl+V); copy FEN/PGN.
+- **Clipboard and files:** drop a PGN or FEN file on the window or open it with rsBase; paste FEN or PGN directly (Ctrl+V); copy FEN/PGN, or the engine lines as text.
 - **Print, PDF and HTML** (Ctrl+P, or ⋯ menu → Print, PDF or HTML…): the game as a printed page: players,
   event and opening at the top, the main line in bold, variations indented, comments, and a diagram after every move
   marked for one (light grey squares, so it prints clearly). Variations, comments, diagrams and clock times can each
@@ -448,7 +450,8 @@ x64 (`.zip`), macOS arm64 and x64 (`rsBase.app` in a `.dmg`, free ad-hoc signatu
 `armv8`, macOS x64 AVX2; the app picks the fastest the CPU supports), the net and the book, `databases/` and `tablebases/`. In
 the macOS bundle these are in `Contents/Resources`. The games come from the repository; `engine/tools/fetch_data.sh`
 makes the puzzle set and fetches the tables. After packing, the workflow runs the packed engine: perft, the net it
-loaded, the data files.
+loaded, the data files. On Linux it also starts the packed app and saves a picture of the window. The files for the
+Linux menu and the icons are in `native/packaging/`.
 
 ## Tests
 

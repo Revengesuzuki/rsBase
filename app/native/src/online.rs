@@ -86,7 +86,7 @@ fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> 
 
 pub fn lichess_url(user: &str, max: u32, speed: &str) -> String {
     let mut url = format!(
-        "https://lichess.org/api/games/user/{user}?max={max}&clocks=false&evals=false&opening=true&literate=false"
+        "https://lichess.org/api/games/user/{user}?max={max}&clocks=true&evals=false&opening=true&literate=false"
     );
     if !speed.is_empty() {
         url.push_str("&perfType=");
@@ -291,7 +291,7 @@ mod tests {
     fn names_speeds_and_games() {
         assert!(valid_user("DrNykterstein") && valid_user("a_b-9") && !valid_user("x") && !valid_user("a b") && !valid_user("../x"));
         assert!(valid_speed("") && valid_speed("blitz") && !valid_speed("ultra"));
-        assert_eq!(lichess_url("abc", 50, "rapid"), "https://lichess.org/api/games/user/abc?max=50&clocks=false&evals=false&opening=true&literate=false&perfType=rapid");
+        assert_eq!(lichess_url("abc", 50, "rapid"), "https://lichess.org/api/games/user/abc?max=50&clocks=true&evals=false&opening=true&literate=false&perfType=rapid");
         let pgn = "[Event \"a\"]\n\n1. e4 *\n\n[Event \"b\"]\n[TimeControl \"180+2\"]\n\n1. d4 *\n";
         let g = split_games(pgn);
         assert_eq!(g.len(), 2);

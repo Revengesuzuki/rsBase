@@ -463,6 +463,8 @@ impl RsApp {
             match &mut r.kind { Kind::Batch { failed, .. } | Kind::Conf { failed, .. } | Kind::Mistakes { failed, .. } => *failed += 1 }
             r.gi += 1; r.phase = Phase::Start; return;
         };
+        // a game that was not read to its end must not be written over the whole one
+        if let (true, Kind::Batch { failed, .. }) = (g.warnings > 0, &mut r.kind) { *failed += 1; r.gi += 1; r.phase = Phase::Start; return; }
         let ml = g.mainline();
         let ok = match &mut r.kind {
             Kind::Batch { skip, skipped, .. } => { if ml.is_empty() || (*skip && batch::already_analysed(&g)) { *skipped += 1; false } else { true } }

@@ -59,3 +59,27 @@ Both nets came out with threat rows on all 512 neurons (bug in `gpu export`, fix
 | K_buckets: `run_buckets/best.rsnnue` (val 0.005775) | B (`rs_selfplay_heads_qat.rsnnue`) | -58.9 +- 29.6 | 387 | stopped, clearly worse |
 | K_buckets | threats128 (its start net) | -23.3 +- 29.4 | 373 | stopped, no gain |
 | K_full: `run_full/best.rsnnue` (val 0.005924) | threats128 (its start net) | +4.7 +- 29.5 | 372 | stopped, no gain |
+
+## 22 December 2026: no best move in the TT after a fail-low (cloud, 1+0.01, SPRT [0, 5])
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| faillow_tt | FailLowTt=1 | 1076 | +44.8 +/- 16.8 | H1 (gain), LLR +2.96; default since 22 Dec. Bench 46630 -> 37345 | 2026-12-22 00:23 |
+
+The commentary plans and `UCI_LimitStrength` (`SearchOptions::independent_lines`) still search without it.
+
+## 22 December 2026: soft time limit (cloud, 1+0.01, SPRT [0, 5])
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| tm_sf | TmSf=1 | 189 | 0 wins, 1 draw, 188 losses | H0. It used only about 2 ms per move at this time control | 2026-12-22 |
+
+## 22 December 2026: the first move of an expected fail-low node is a cut node (cloud, 1+0.01, SPRT [0, 5])
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| cutfirst | CutFirst=1 | 5496 | +10.4 +/- 7.2 | H1 (gain), LLR +2.95; default since 22 Dec. Bench 37345 -> 37315, bench 13 3000930 -> 2249814 | 2026-12-22 |
+
+The commentary plans and `UCI_LimitStrength` search without it, as with FailLowTt.
+
+## 22 December 2026: both changes at 10+0.1 (cloud, fixed 400 games)
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| default | against FailLowTt=0 CutFirst=0 | 400 | +41.0 +/- 24.2 | +124 =199 -77 (two of the losses on time, cause not found), the gain holds at the longer time control | 2026-12-22 |

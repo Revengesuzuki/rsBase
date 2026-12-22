@@ -10,6 +10,17 @@ fn symbol_nag(s: &str) -> Option<u8> {
     Some(match s { "!" => 1, "?" => 2, "!!" => 3, "??" => 4, "!?" => 5, "?!" => 6, _ => return None })
 }
 
+/// Words that some programs and older files write between the moves
+enum Extra { Nag(u8), Nothing }
+fn extra_word(s: &str) -> Option<Extra> {
+    Some(match s {
+        "=" | "==" => Extra::Nag(10), "∞" => Extra::Nag(13), "+=" | "⩲" => Extra::Nag(14), "=+" | "⩱" => Extra::Nag(15),
+        "+/-" | "±" => Extra::Nag(16), "-/+" | "∓" => Extra::Nag(17), "+-" | "+−" => Extra::Nag(18), "-+" | "−+" => Extra::Nag(19), "N" => Extra::Nag(146),
+        "ep" | "e.p." | "e.p" | "+" | "#" | "++" | "D" => Extra::Nothing,
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct GameIndex {
     pub start: usize,
@@ -52,6 +63,8 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
     while i < n {
         let j = text[i..].find('\n').map(|x| x + i).unwrap_or(n);
         let line = text[i..j].strip_suffix('\r').unwrap_or(&text[i..j]);
+        // a line that starts with '%' is not part of the game
+        if !depth_brace && line.starts_with('%') { i = j + 1; continue; }
         let t = line.trim_start();
         if !depth_brace && t.starts_with('[') && (in_moves || cur.is_none()) {
             if let Some(mut c) = cur.take() { c.end = i; games.push(c); }
@@ -62,7 +75,14 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
             if !in_moves { if let Some(h) = parse_header_line(t) { cur.as_mut().unwrap().headers.push(h); } }
         } else if !t.is_empty() && cur.is_some() {
             if !depth_brace { in_moves = true; }
-            for ch in line.chars() { if ch == '{' { depth_brace = true; } else if ch == '}' { depth_brace = false; } }
+            for ch in line.chars() {
+                match ch {
+                    '{' => depth_brace = true,
+                    '}' => depth_brace = false,
+                    ';' if !depth_brace => break, // a comment to the end of the line: a "{" inside it does not count
+                    _ => {}
+                }
+            }
         } else if !t.is_empty() && cur.is_none() {
             cur = Some(GameIndex { start: i, end: n, headers: vec![] });
             in_moves = true;
@@ -71,6 +91,23 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
     }
     if let Some(mut c) = cur { c.end = n; games.push(c); }
     games
+}
+
+/// The position of the `]` that ends the tag at the start of `b`: the first one outside the quoted value. A tag with a
+/// missing quote ends at its first `]`.
+fn tag_end(b: &[u8]) -> Option<usize> {
+    let mut quoted = false;
+    let mut k = 0;
+    while k < b.len() && b[k] != b'\n' {
+        match b[k] {
+            b'\\' if quoted => k += 1,
+            b'"' => quoted = !quoted,
+            b']' if !quoted => return Some(k),
+            _ => {}
+        }
+        k += 1;
+    }
+    b.iter().position(|&c| c == b']')
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,7 +138,7 @@ fn tokenize(s: &str) -> Vec<Tok> {
             b'(' => { toks.push(Tok::Open); i += 1; }
             b')' => { toks.push(Tok::Close); i += 1; }
             b'[' => {
-                let end = s[i..].find(']').map(|x| x + i).unwrap_or(n);
+                let end = tag_end(&b[i..]).map(|x| x + i).unwrap_or(n);
                 let slice = &s[i..(end + 1).min(n)];
                 if let Some((k, v)) = parse_header_line(slice) { if slice.ends_with(']') { toks.push(Tok::Header(k, v)); } }
                 i = end + 1;
@@ -132,6 +169,8 @@ fn tokenize(s: &str) -> Vec<Tok> {
                     toks.push(Tok::Nag(symbol_nag(sym).unwrap_or(0) as u32));
                 } else if let Some(nag) = symbol_nag(rest) {
                     toks.push(Tok::Nag(nag as u32));
+                } else if let Some(x) = extra_word(rest) {
+                    if let Extra::Nag(nag) = x { toks.push(Tok::Nag(nag as u32)); }
                 } else if rest == "--" || rest == "Z0" {
                     toks.push(Tok::Null);
                 } else if sym_len > 2 && sym_len < rest.len() {
@@ -505,6 +544,17 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn words_between_the_moves_do_not_end_the_game() {
+        let g = parse_game("1. e4 e5 2. Nf3 +- Nc6 3. Bb5 = a6 (3... Nf6 N 4. O-O) 4. Ba4 N Nf6 5. O-O ± D Be7 6. d4 b5 7. Bb3 d6 *").unwrap();
+        assert_eq!((g.mainline().len(), g.warnings), (14, 0));
+        let nags = |k: usize| g.node(g.mainline()[k]).nags.clone();
+        assert_eq!((nags(2), nags(4), nags(6), nags(8)), (vec![18], vec![10], vec![146], vec![16]));
+        let g = parse_game("1. e4 a6 2. e5 d5 3. exd6 e.p. cxd6 4. Nf3 *").unwrap();
+        assert_eq!((g.mainline().len(), g.warnings), (7, 0));
+        assert_eq!(parse_game("1. e4 e5 2. Nf3 +- Nc6 3. Ke4 a6 *").unwrap().warnings, 1);
+    }
+
+    #[test]
     fn null_moves_stay_in_the_game() {
         // an annotator's threat line: "--" in a variation and on the main line, and "Z0"
         let text = "[Event \"x\"]\n\n1. e4 e5 2. Nf3 (2. Bc4 -- { threat } 3. Qh5) Nc6 3. -- Nf6 4. Z0 d5 *\n";
@@ -551,6 +601,23 @@ mod tests {
 
     /// A game the way ChessBase saves it as PGN: a byte-order mark, the evaluation profile in the first comment,
     /// a medal, a training question in front of its answer, and the time spent on a move.
+    #[test]
+    fn brackets_escapes_and_line_comments() {
+        // brackets inside a tag value, also in what rsBase writes itself
+        let src = "[Event \"Open [rapid] \\\"A\\\"\"]\n[White \"A\"]\n\n1. e4 e5 *\n";
+        let g = parse_game(src).unwrap();
+        assert_eq!((g.header("Event"), g.mainline().len()), (Some("Open [rapid] \"A\""), 2));
+        let again = parse_game(&write_pgn(&g, true, true)).unwrap();
+        assert_eq!((again.header("Event"), again.mainline().len()), (Some("Open [rapid] \"A\""), 2));
+        // a brace in a ";" comment does not open a comment, and "%" lines are skipped
+        let two = "[Event \"a\"]\n\n1. e4 ; good { move\n e5 *\n\n% { [ note\n[Event \"b\"]\n\n1. d4 *\n";
+        let (games, errors) = parse_pgn(two);
+        assert!(errors.is_empty());
+        assert_eq!(games.iter().map(|g| g.mainline().len()).collect::<Vec<_>>(), [2, 1]);
+        // a tag without its closing quote or bracket
+        for bad in ["[Event \"a]\n\n1. e4 *\n", "[Event \"a\n\n1. e4 *\n", "[A \"\\", "["] { let _ = parse_pgn(bad); }
+    }
+
     #[test]
     fn chessbase_dialect() {
         let src = "\u{feff}[Event \"Test\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n{[%evp 0,4,19,31,-25,40,32766]} 1. e4 {[%emt 0:00:12]} e5 {[%eval 0.50]} \

@@ -5,6 +5,7 @@
 #include "../core/tt.hpp"
 #include "../core/timeman.hpp"
 #include "../eval/nnue.hpp"
+#include "../tb/syzygy.hpp"
 #include "tune.hpp"
 #include <atomic>
 #include <thread>
@@ -69,6 +70,10 @@ struct SearchOptions {
     bool use_book      = true;
     bool use_syzygy    = true;
     bool show_wdl      = true;
+    // The search the commentary and the playing levels were tuned on: every further MultiPV line starts from nothing,
+    // with an open window, instead of from its result in the previous iteration (about twice as slow), and
+    // Tune::FailLowTt and Tune::CutFirst are off.
+    bool independent_lines = false;
 };
 
 class Engine {
@@ -146,10 +151,13 @@ private:
         Move ponder_move = MOVE_NONE;
         Value best_score = VALUE_ZERO;
         Depth completed_depth = 0;
+        bool independent = false;          // SearchOptions::independent_lines of this search
+        int  nmp_verify_ply = -1;          // Tune::NmpGuard: the ply of a running verification search
         Depth root_depth = 0;              // depth of the current iteration (for Tune::CheckExt)
         PVLine root_pv;
         std::vector<std::pair<Value, Move>> root_lines;   // MultiPV lines of the last finished iteration
         std::vector<std::vector<Move>> root_line_pvs;     // and their moves
+        Move root_hint = MOVE_NONE;        // MultiPV, lines 2 and up: the root move to try first
         uint64_t root_move_nodes[SQUARE_NB * SQUARE_NB] = {};   // nodes per root move (from*64+to) in this iteration
 
         void clear_heuristics();
@@ -192,6 +200,11 @@ private:
     std::atomic<bool> stop_asked_{false};
     std::atomic<bool> hit_asked_{false};
     std::vector<std::unique_ptr<Worker>> workers_;
+    // The root moves with their tablebase result. Empty when the root is not in the tablebases.
+    std::vector<Syzygy::RootMoveRank> tb_ranks_;
+    int rule50_at_root_ = 0;
+    int   tb_rank(Move m) const;
+    Value tb_shown_score(Move m, Value searched) const;
     bool clear_histories_ = true;   // the workers and their histories are kept between moves
 
     static int lmr_table_[MAX_PLY][MAX_MOVES];

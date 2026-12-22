@@ -83,21 +83,26 @@ impl RsApp {
         let files = ctx.input(|i| i.raw.dropped_files.clone());
         let Some(f) = files.into_iter().next() else { return };
         let path = f.path().to_path_buf();
-        if path.as_os_str().is_empty() { return; }
+        if !path.as_os_str().is_empty() { self.open_path(ctx, &path); }
+    }
+
+    /// Opens a file that was dropped on the window or named when rsBase was started.
+    pub(super) fn open_path(&mut self, ctx: &egui::Context, path: &std::path::Path) {
+        self.welcome = false;
         let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
         if super::cbimport::is_chessbase(&name) { let p = path.to_string_lossy().to_string(); self.cb_import(ctx, &p); return; }
         if !(name.ends_with(".pgn") || name.ends_with(".txt") || name.ends_with(".fen")) { self.show_toast(&t("Drop a .pgn, .cbh or .cbv file (or a text file with a FEN)"), true); return; }
-        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let p = path.to_string_lossy().to_string();
         if size > 64 * 1024 * 1024 { self.view = super::View::Database; self.db_open(ctx, &p, "user"); return; }
-        let Ok(bytes) = std::fs::read(&path) else { return };
-        let text = String::from_utf8_lossy(&bytes).to_string();
+        let Ok(bytes) = std::fs::read(path) else { return };
+        let text = super::mygames::decode(bytes);
         let one = text.trim();
-        if !one.contains('\n') && crate::chess::position::Position::from_fen(one, false).is_ok() { self.new_game(one); self.view = super::View::Analysis; self.show_toast(&t("FEN loaded"), false); return; }
+        if !one.contains('\n') && crate::chess::position::Position::from_fen(one, false).is_ok() { if self.open_new_game(one) { self.view = super::View::Analysis; self.show_toast(&t("FEN loaded"), false); } return; }
         let games = pgn::index_pgn(&text);
         match games.len() {
             0 => self.show_toast(&t("No games found in this file"), true),
-            1 => { if self.load_pgn_text(&text) { self.view = super::View::Analysis; } }
+            1 => { if self.open_pgn_text(&text, "") { self.mark_clean(); self.view = super::View::Analysis; } }
             n => {
                 self.view = super::View::Database;
                 self.db_open(ctx, &p, "user");

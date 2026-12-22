@@ -18,7 +18,7 @@ const UNDO_MAX: usize = 60;
 
 /// One undo step: the whole game as it was. Node ids stay valid, so the caches of the engine and the comments still
 /// fit, unless `whole` says that the game on the board was replaced.
-pub struct UndoStep { pub(super) game: Game, pub(super) whole: bool }
+pub struct UndoStep { pub(super) game: Game, pub(super) whole: bool, pub(super) db_cur: Option<(usize, u32)> }
 
 #[derive(Clone)]
 enum Item { Sep, Row(Vec<u8>, &'static [u8]), Act(String, &'static str, bool, &'static str) }
@@ -69,16 +69,19 @@ impl RsApp {
     pub(super) fn snapshot(&mut self) { self.snapshot_as(false); }
 
     pub(super) fn snapshot_as(&mut self, whole: bool) {
-        self.ed.undo.push(UndoStep { game: self.game.clone(), whole });
+        self.ed.undo.push(UndoStep { game: self.game.clone(), whole, db_cur: self.db.cur });
         if self.ed.undo.len() > UNDO_MAX { self.ed.undo.remove(0); }
     }
+
+    /// Another game comes onto the board. The steps of the old one go, unless it was kept as a step of its own.
+    pub(super) fn undo_for_new_game(&mut self) { if self.ed.undo.last().is_some_and(|u| !u.whole) { self.ed.undo.clear(); } }
 
     pub(super) fn undo(&mut self) {
         let Some(u) = self.ed.undo.pop() else { self.show_toast(&t("Nothing to undo"), false); return };
         let replace = u.whole;
         self.game = u.game;
         self.board.cancel_anim();
-        if replace { self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.last_sound_node = None; self.lines.clear(); }
+        if replace { self.db.cur = u.db_cur; self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.last_sound_node = None; self.lines.clear(); }
         self.changed(true);
     }
 

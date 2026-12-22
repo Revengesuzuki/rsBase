@@ -109,13 +109,14 @@ fn options(key: &str, list: &[Entry]) -> Vec<(String, String)> {
             for l in crate::i18n::LANGUAGES { v.push((l.code.into(), if l.review { l.name.into() } else { tv("{name} (community review wanted)", &[("name", l.name)]) })); }
             v
         }
-        "theme" => p(&[("dark", "Dark"), ("light", "Light")]),
+        "theme" => p(&[("dark", "Dark"), ("light", "Light"), ("system", "Same as the system")]),
         "pieceStyle" => crate::pieces::STYLES.iter().map(|s| (s.key.to_string(), t(s.label))).collect(),
         "boardTheme" => p(&[("stone", "Stone"), ("tournament", "Tournament (green)"), ("walnut", "Walnut"), ("slate", "Slate"), ("olive", "Olive"), ("marble", "Marble")]),
         "textScale" => vec![("90".into(), "90%".into()), ("100".into(), t("100% (default)")), ("110".into(), "110%".into()), ("120".into(), "120%".into()), ("130".into(), "130%".into())],
         "notationStyle" => p(&[("table", "Table (number, White, Black)"), ("text", "Text (ChessBase style)")]),
         "notationZoom" => [80, 90, 100, 110, 120, 135, 150, 170].iter().map(|v| (v.to_string(), if *v == 100 { t("100% (default)") } else { format!("{v}%") })).collect(),
         "hintColors" => p(&[("standard", "Green, yellow, red"), ("colorblind", "For colour blindness: blue dot good, yellow ring so-so, orange square bad")]),
+        "liveDepth" => std::iter::once(("0".to_string(), t("No limit"))).chain([16, 20, 24, 28, 32, 40].map(|n| (n.to_string(), tv("depth {n}", &[("n", &n.to_string())])))).collect(),
         "arrowCount" => vec![("0".into(), t("One per engine line (1–5, − / + in the engine panel)")), ("1".into(), t("Best move only")), ("2".into(), t("2 best moves")), ("3".into(), t("3 best moves")), ("4".into(), t("4 best moves")), ("5".into(), t("5 best moves"))],
         "soundSet" => p(&[("rsbase", "rsBase (default)"), ("files", "Your own files from rsBase/sounds")]),
         "soundVolume" => vec![("25".into(), t("Quiet")), ("50".into(), t("Normal")), ("80".into(), t("Loud"))],
@@ -131,6 +132,7 @@ impl RsApp {
             "evalMode" => s.eval_mode.clone(), "lang" => s.lang.clone(), "theme" => s.theme.clone(), "pieceStyle" => s.piece_style.clone(),
             "boardTheme" => s.board_theme.clone(), "textScale" => s.text_scale.to_string(), "notationStyle" => s.notation_style.clone(),
             "notationZoom" => s.notation_zoom.to_string(), "hintColors" => s.hint_colors.clone(), "arrowCount" => s.arrow_count.to_string(),
+            "liveDepth" => s.live_depth.to_string(),
             "soundSet" => if s.sound_set == "files" { "files" } else { "rsbase" }.into(), "soundVolume" => s.sound_volume.to_string(),
             "dgtPort" => s.dgt_port.clone(),
             k if k.starts_with("job:") => self.engine_jobs().get(&k[4..]).cloned().unwrap_or_default(),
@@ -248,13 +250,14 @@ impl RsApp {
         match key {
             "evalMode" => { self.s.eval_mode = v; self.s.save(); self.restart_engine(ctx); }
             "lang" => { self.s.lang = v; self.s.save(); self.show_toast(&t("The language changes when rsBase is restarted."), false); }
-            "theme" => { self.s.theme = v; self.s.save(); self.pal = Palette::for_theme(&self.s.theme); self.apply_style(ctx); }
+            "theme" => { self.s.theme = v; self.s.save(); self.apply_theme(ctx); }
             "pieceStyle" => { self.s.piece_style = v; self.s.save(); }
             "boardTheme" => { self.s.board_theme = v; self.s.save(); }
             "textScale" => { self.s.text_scale = num(&v, 100); self.s.save(); self.apply_style(ctx); }
             "notationStyle" => { self.s.notation_style = v; self.s.save(); }
             "notationZoom" => { self.s.notation_zoom = num(&v, 100); self.s.save(); }
             "hintColors" => { self.s.hint_colors = v; self.s.save(); }
+            "liveDepth" => { self.s.live_depth = num(&v, 0); self.s.save(); self.start_analysis(); self.start_analysis2(); }
             "arrowCount" => { self.s.arrow_count = num(&v, 0); self.s.save(); }
             "soundSet" => { self.s.sound_set = v; self.s.save(); self.sound.play_later("capture", self.s.sound_volume as f32 / 100.0, &self.s.sound_set, 120); }
             "soundVolume" => { self.s.sound_volume = num(&v, 50); self.s.save(); self.sound.play("move", self.s.sound_volume as f32 / 100.0, &self.s.sound_set); }
@@ -396,7 +399,7 @@ impl RsApp {
                     self.set_ui.dgt.resync();
                 }
                 DgtEvent::Takeback => { if self.game.node(self.game.current).parent.is_some() { self.step(false); } else { self.set_ui.dgt.resync(); } }
-                DgtEvent::NewGame => self.new_game(crate::chess::position::START_FEN),
+                DgtEvent::NewGame => { self.open_new_game(crate::chess::position::START_FEN); }
                 DgtEvent::Connected(port) => self.show_toast(&tv("DGT board connected on {port}", &[("port", &port)]), false),
                 DgtEvent::Failed(e) => self.show_toast(&tv("Not connected: {error}", &[("error", &e)]), true),
                 DgtEvent::Closed(why) => if !why.is_empty() { self.show_toast(&format!("DGT board: {why}"), true) },
@@ -469,7 +472,7 @@ impl RsApp {
             }
         };
         let dgt_ports = self.set_ui.dgt.ports.clone();
-        let vals: HashMap<&'static str, String> = ["evalMode", "lang", "theme", "pieceStyle", "boardTheme", "textScale", "notationStyle", "notationZoom", "hintColors", "arrowCount", "soundSet", "soundVolume"].iter().map(|k| (*k, self.set_value(k))).collect();
+        let vals: HashMap<&'static str, String> = ["evalMode", "liveDepth", "lang", "theme", "pieceStyle", "boardTheme", "textScale", "notationStyle", "notationZoom", "hintColors", "arrowCount", "soundSet", "soundVolume"].iter().map(|k| (*k, self.set_value(k))).collect();
         let mut flags: HashMap<&'static str, bool> = HashMap::new();
         for k in ["playBook", "commentary", "commentaryInNotation", "saveAnalysed", "dbBackups", "onlineTablebase", "autoFlip", "showClocks", "boardNames", "coords", "lastMove", "legalMoves", "checkGlow", "animate", "assisted", "blunderCheck", "moveBadges", "arrows", "newMoveDialog", "sound", "dgtConnect"] { flags.insert(k, *self.set_flag(k)); }
         let paths: HashMap<&'static str, String> = [("enginePath", self.s.engine_path.clone()), ("evalFile", self.s.eval_file.clone()), ("syzygyPath", self.syzygy_dir()), ("bookFile", self.s.book_file.clone())].into_iter().collect();
@@ -598,6 +601,7 @@ impl RsApp {
             number!("threads", t("Threads"), tv("This computer has {cores} logical cores.", &[("cores", &cores.to_string())]));
             number!("hash", t("Hash (MB)"), t("Transposition table memory."));
             select!("evalMode", t("Evaluation"));
+            select!("liveDepth", t("Depth limit of the live analysis"));
             path_field!("evalFile", t("NNUE network (EvalFile)"), t("If empty, the engine uses rsengine.rsnnue from its own folder (or its built-in network)."));
             path_field!("syzygyPath", t("Syzygy tablebase folder"), String::new());
             path_field!("bookFile", t("Polyglot opening book"), t("If empty, the book that ships with rsBase is used (engine\\books\\rsbase_book.bin, built from recent master games)."));

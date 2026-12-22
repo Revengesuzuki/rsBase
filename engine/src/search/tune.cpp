@@ -40,6 +40,9 @@ int TtPv = 0, LowPlyHist = 0, Cont6 = 0, AspDyn = 0, TmSf = 0;
 int FhBlend = 0, PriorBonus = 0, TtCutHist = 0;   // no clear gain in 1500 to 2600 games each (+3.2, +2.0 and -2.8 Elo)
 int ThreatHist = 0, PawnHist = 0, FutHist = 0, FutHistDiv = 160;   // no clear gain in 1600 to 2200 games each (+2.7,
                                                                    // +0.7 and -1.6 Elo)
+int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
+int CutFirst = 1;    // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
+int TtRule50 = 0, NmpGuard = 0;   // not measured yet
 
 const std::vector<Param>& params() {
     static const std::vector<Param> list = {
@@ -88,6 +91,8 @@ const std::vector<Param>& params() {
         {"PawnHist", &PawnHist, 0, 0, 1},
         {"FutHist", &FutHist, 0, 0, 1},
         {"FutHistDiv", &FutHistDiv, 160, 20, 2000},
+        {"FailLowTt", &FailLowTt, 1, 0, 1},       {"TtRule50", &TtRule50, 0, 0, 1},
+        {"NmpGuard", &NmpGuard, 0, 0, 1},         {"CutFirst", &CutFirst, 1, 0, 1},
     };
     return list;
 }
