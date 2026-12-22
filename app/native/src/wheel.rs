@@ -75,7 +75,7 @@ mod tests {
             let mut events = vec![Event::PointerMoved(Pos2::new(200.0, 150.0))];
             if k >= 5 { events.push(Event::MouseWheel { unit: MouseWheelUnit::Point, delta: Vec2::new(0.0, -20.0), phase: TouchPhase::Move, modifiers: Modifiers::NONE, source: egui::MouseWheelSource::Wheel }); }
             let input = RawInput { screen_rect: Some(screen), time: Some(k as f64 / 60.0), events, ..Default::default() };
-            let _ = ctx.run_ui(input, |ui| {
+            let mut out = ctx.run_ui(input, |ui| {
                 begin(ui.ctx());
                 let mut b = ui.new_child(egui::UiBuilder::new().max_rect(screen));
                 back = ScrollArea::vertical().id_salt("back").show(&mut b, |ui| { ui.allocate_space(Vec2::new(300.0, 5000.0)); }).state.offset().y;
@@ -86,6 +86,7 @@ mod tests {
                 c.set_clip_rect(r);
                 front = ScrollArea::vertical().id_salt("front").show_in_dialog(&mut c, |ui| { ui.allocate_space(Vec2::new(200.0, 5000.0)); }).state.offset().y;
             });
+            out.textures_delta.clear();   // nothing is drawn here; egui complains about textures that nobody took
         }
         assert_eq!(back, 0.0);
         assert!(front > 100.0, "{front}");
