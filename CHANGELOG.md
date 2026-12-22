@@ -20,6 +20,11 @@
   when a game reaches the position, and while you practise a line. PGN import and export keep them as comments.
 - Review can ask whole lines from start to end, up to ten at a time, those with the most positions that are due first.
   Another move you have prepared is not counted as a mistake. One line can be practised with the button in its row.
+- Prepare for an opponent (Database → Tools, the Scan button of the Repertoire screen, or the dossier of a player): what a
+  player is likely to play against your colour, where your repertoire has no answer to it, and the positions in which the
+  player scores badly or well. Every number opens its games, a line opens on the board, and the whole can be printed.
+- The mouse wheel scrolls long dialogs, such as the player dossier and the opening report. Before, it scrolled the list
+  behind them, and the dialogs moved only with their scroll bar.
 - A long comment scrolls in its dialog. Before, it ran over the buttons.
 
 ## 1.0.0

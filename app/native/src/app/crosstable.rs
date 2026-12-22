@@ -5,6 +5,7 @@
 use egui::{Pos2, Rect, Vec2};
 
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::gfx;
 use crate::i18n::{t, tv};
 
@@ -108,7 +109,7 @@ impl RsApp {
         let wrap = Rect::from_min_size(body.min, Vec2::new(body.width(), wrap_h.min(body.height() - note_h).max(60.0)));
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(wrap));
-            egui::ScrollArea::both().id_salt("xt-wrap").max_width(wrap.width()).max_height(wrap.height()).auto_shrink([true, true]).show(&mut cui, |ui| {
+            egui::ScrollArea::both().id_salt("xt-wrap").max_width(wrap.width()).max_height(wrap.height()).auto_shrink([true, true]).show_in_dialog(&mut cui, |ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::new(table_w, table_h), egui::Sense::hover());
                 let tp = ui.painter().clone();
                 let mut x = r.left();

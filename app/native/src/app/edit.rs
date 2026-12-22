@@ -5,6 +5,7 @@
 use egui::{Color32, Key, Modifiers, Pos2, Rect, Vec2};
 
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::chess::game::{AddHow, Game, NodeId, MOVE_NAGS, POS_NAGS};
 use crate::chess::position::Move;
 use crate::gfx;
@@ -65,7 +66,7 @@ impl EditState {
 pub(super) fn text_area(ui: &mut egui::Ui, layer: egui::LayerId, r: Rect, id: &'static str, text: &mut String, pal: &crate::theme::Palette) -> egui::Response {
     let inner = Rect::from_min_max(r.min + Vec2::new(10.0, 8.0), r.max - Vec2::new(4.0, 8.0));
     let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(inner));
-    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).max_height(inner.height()).show(&mut cui, |ui| {
+    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).max_height(inner.height()).show_in_dialog(&mut cui, |ui| {
         let te = egui::TextEdit::multiline(text).id(egui::Id::new(id)).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
             .font(gfx::font(13.5, 400)).text_color(pal.text).desired_width(inner.width() - 12.0).desired_rows(5).char_limit(4000).lock_focus(true);
         ui.add_sized(Vec2::new(inner.width() - 12.0, inner.height()), te)

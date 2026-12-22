@@ -75,6 +75,21 @@
 //                              shares of the opponent's moves on the way: the user's own moves are taken as played
 //                              (several prepared ones equally often), so a rare line of the user still counts in full.
 //                              kind 3, only with a goal: the line ends here, and the opponent goes on with <move>.
+//   prep <w|b> <player> [years]
+//                              preparation for one opponent. <w|b> is the user's colour, whose repertoire was sent with
+//                              putchunk as for repscan (it may be missing). Read are the games of the whole database in
+//                              which the player has the other colour, with <years> only those of the last years before the
+//                              player's newest game. One player only: the exact name, or else the matching name with the
+//                              most games. Every <n> <w> <d> <l> counts the games that reach the position in the first 40
+//                              plies by any move order, with the results of the player.
+//                              name\t<name>\t<games>       the names that match, the one that was read first
+//                              line\t<FEN>\t<line uci...>\t<share>\t<n>\t<w>\t<d>\t<l>\t<last year>
+//                                                          up to 8 lines to expect; share in millionths, see repscan
+//                              gap\t<kind>\t<FEN>\t<line>\t<share>\t<n>\t<w>\t<d>\t<l>\t<last year>\t<move>:<games>,...
+//                                                          positions without a prepared answer, kinds as for repscan
+//                              weak|strong\t<FEN>\t<line>\t<n>\t<w>\t<d>\t<l>\t<last year>\t<1: in the repertoire>
+//                              end ok <name> <n> <w> <d> <l> <first year> <last year> <newest Elo> <from year or 0>
+//                              <share of all gaps> <share of positions the player never had>
 //   save <path> [backup <n>]   write the whole database (may be the same file) and reopen it. The file is written
 //                              beside the database, flushed to the disk and then renamed over it (safefile.hpp), so
 //                              a crash leaves the old file or the new one. With "backup <n>" the file that is
@@ -1315,6 +1330,7 @@ private:
     void cmd_renameall(long id);
     void rename_groups(long id, const std::vector<NameGroup>& groups, const std::string& op);
     void cmd_repscan(long id, const std::vector<std::string>& a);
+    void cmd_prep(long id, const std::vector<std::string>& a);
     void cmd_save(long id, const std::vector<std::string>& a, bool view_only);
     void cmd_backups(long id, const std::vector<std::string>& a);
     void cmd_restore(long id, const std::vector<std::string>& a);
@@ -3161,6 +3177,319 @@ void Database::rename_groups(long id, const std::vector<NameGroup>& groups, cons
     end_ok(id, std::to_string(changed));
 }
 
+// The repertoire of one colour as the app sends it, lines "<FEN>\t<uci> <uci>...": position key -> the prepared moves
+// (UCI), and the FEN to show
+struct RepNode { std::vector<std::string> moves; std::string fen; };
+using Repertoire = std::unordered_map<Key, RepNode>;
+Repertoire read_repertoire(const std::string& text) {
+    Repertoire rep;
+    size_t i = 0;
+    Position p;
+    while (i < text.size()) {
+        size_t e = text.find('\n', i);
+        if (e == std::string::npos) e = text.size();
+        std::string_view line(text.data() + i, e - i);
+        i = e + 1;
+        const size_t tab = line.find('\t');
+        const std::string fen(line.substr(0, tab));
+        if (fen.empty() || !set_normalized(p, fen)) continue;
+        RepNode& n = rep[p.key()];
+        n.fen = fen;
+        if (tab == std::string_view::npos) continue;
+        std::string_view mv = line.substr(tab + 1);
+        size_t j = 0;
+        while (j < mv.size()) {
+            while (j < mv.size() && (mv[j] == ' ' || mv[j] == '\r')) ++j;
+            size_t k = j;
+            while (k < mv.size() && mv[k] != ' ' && mv[k] != '\r') ++k;
+            if (k > j) n.moves.emplace_back(mv.substr(j, k - j));
+            j = k;
+        }
+    }
+    return rep;
+}
+
+// Preparation for one opponent: the games in which this player has the other colour, position by position (see the
+// protocol at the top). Every number counts the games that reach a position in any move order, so that the filter
+// "player, colour, position" lists exactly these games.
+void Database::cmd_prep(long id, const std::vector<std::string>& a) {
+    std::string text;
+    text.swap(chunk_);
+    const std::string q = a.size() > 1 ? fold(a[1]) : std::string();
+    if (q.empty() || (a[0] != "w" && a[0] != "b")) { end_err(id, "usage: prep <w|b> <player> [years]"); return; }
+    const Color me = a[0] == "w" ? WHITE : BLACK;
+    const int years = a.size() > 2 ? std::clamp(to_int(a[2], 0), 0, 200) : 0;
+    const Repertoire rep = read_repertoire(text);
+    constexpr size_t MAX_PLY = 40;
+
+    // One player only: the name itself if it occurs, otherwise the matching name with the most games. The others are
+    // listed, because games of a namesake would make every number below wrong.
+    struct Name { uint32_t games = 0, pool = 0; };
+    std::map<std::string, Name> names;
+    {
+        const std::vector<char> mark = match_names(q);
+        std::unordered_map<uint32_t, uint32_t> by;
+        for (const Game& g : games_) {
+            if (g.deleted) continue;
+            if (mark[g.white]) ++by[g.white];
+            if (mark[g.black] && g.black != g.white) ++by[g.black];
+        }
+        std::map<std::string, uint32_t> top;
+        for (auto [nm, n] : by) {
+            if (!nm) continue;
+            const std::string& key = pool_.folded[nm];
+            Name& x = names[key];
+            x.games += n;
+            if (n > top[key] || (n == top[key] && nm < x.pool)) { top[key] = n; x.pool = nm; }
+        }
+    }
+    std::vector<std::pair<std::string, Name>> order(names.begin(), names.end());
+    std::stable_sort(order.begin(), order.end(), [&](const auto& x, const auto& y) {
+        if ((x.first == q) != (y.first == q)) return x.first == q;
+        return x.second.games > y.second.games;
+    });
+    if (order.empty()) { end_ok(id, "\t0\t0\t0\t0\t0\t0\t0\t0\t0"); return; }
+    const std::string& who = order[0].first;
+    auto is_opp = [&](const Game& g) { return pool_.folded[me == WHITE ? g.black : g.white] == who; };
+
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+
+    int first = 0, last = 0, elo = 0;
+    std::string elo_date;
+    for (const Game& g : games_) if (!g.deleted && is_opp(g)) last = std::max<int>(last, g.year);
+    const int since = years && last ? last - years + 1 : 0;
+
+    struct Stat {
+        uint32_t n = 0, w = 0, d = 0, l = 0;    // results of the opponent
+        int year = 0;
+        int ply = 0;
+        Key from = 0;                           // the first way here: the position before, and the move
+        uint16_t by = 0;
+        std::map<uint16_t, uint32_t> moves;
+        uint32_t known() const { return w + d + l; }
+        double pct() const { return known() ? (w + d * 0.5) / known() : 0; }
+    };
+    std::unordered_map<Key, Stat> stats;
+    Stat tot;
+    std::ifstream f;
+    if (!cache && !path_.empty()) f.open(upath(path_), std::ios::binary);
+    std::vector<std::string> sans;
+    std::vector<Key> seen;
+    for (uint32_t gi = 0; gi < games_.size(); ++gi) {
+        const Game& g = games_[gi];
+        if (g.deleted || !is_opp(g) || (since && g.year < since)) continue;
+        const int sc = g.result == R_DRAW ? 1 : g.result == R_NONE ? -1 : ((g.result == R_WHITE) == (me == BLACK)) ? 2 : 0;
+        auto add = [&](Stat& s) { ++s.n; s.w += sc == 2; s.d += sc == 1; s.l += sc == 0; s.year = std::max<int>(s.year, g.year); };
+        add(tot);
+        if (g.year) first = first ? std::min<int>(first, g.year) : g.year;
+        if (const int e = me == WHITE ? g.belo : g.welo; e && pool_.str[g.date] >= elo_date) { elo = e; elo_date = pool_.str[g.date]; }
+        Position pos;
+        if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
+        else pos.set_fen(Position::START_FEN);
+        size_t nm;
+        if (cache) nm = cache->off[gi + 1] - cache->off[gi];
+        else { mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans); nm = sans.size(); }
+        std::deque<StateInfo> states;
+        seen.clear();
+        Key from = 0;
+        uint16_t by = 0;
+        for (size_t k = 0;; ++k) {
+            const Key key = pos.key();
+            Stat& s = stats[key];
+            if (std::find(seen.begin(), seen.end(), key) == seen.end()) {
+                if (!s.n) { s.from = from; s.by = by; s.ply = int(k); }
+                add(s);
+                seen.push_back(key);
+            }
+            if (k >= nm || k >= MAX_PLY) break;
+            const Move m = cache ? Move(cache->mv[cache->off[gi] + k]) : PGN::san_to_move(pos, sans[k]);
+            if (m == MOVE_NONE) break;
+            ++s.moves[m.raw()];
+            from = key;
+            by = m.raw();
+            states.emplace_back();
+            pos.do_move(m, states.back());
+        }
+    }
+
+    auto num = [](auto x) { return std::to_string(x); };
+    auto uci_line = [](const std::vector<uint16_t>& v) {
+        std::string s;
+        for (uint16_t m : v) { if (!s.empty()) s += ' '; s += move_to_uci(Move(m), false); }
+        return s;
+    };
+    auto millionths = [](double x) { return std::to_string(std::lround(x * 1e6)); };
+    auto stat_of = [&](Key k) -> const Stat* { auto it = stats.find(k); return it == stats.end() ? nullptr : &it->second; };
+    // the moves expected in a position, with their shares: the opponent's by how often they were played; the user's
+    // evenly among the prepared ones, or without any by how often the opponent has met them
+    auto expected = [&](const Position& at, bool& prepared) {
+        std::vector<std::pair<uint16_t, double>> out;
+        prepared = false;
+        if (at.side_to_move() == me) {
+            if (auto it = rep.find(at.key()); it != rep.end() && !it->second.moves.empty()) {
+                MoveList legal;
+                Position p2 = at;
+                MoveGen::generate_legal(p2, legal);
+                const auto& pm = it->second.moves;
+                for (Move m : legal) if (std::find(pm.begin(), pm.end(), move_to_uci(m, false)) != pm.end()) out.emplace_back(m.raw(), 1.0);
+                for (auto& x : out) x.second /= double(out.size());
+                prepared = !out.empty();
+                if (prepared) return out;
+            }
+        }
+        if (const Stat* s = stat_of(at.key())) {
+            double total = 0;
+            for (auto [m, n] : s->moves) total += n;
+            for (auto [m, n] : s->moves) out.emplace_back(m, n / total);
+        }
+        return out;
+    };
+    Position start;
+    start.set_fen(Position::START_FEN);
+
+    for (size_t i = 0; i < order.size() && i < 12; ++i) reply(id, "name", {clean_field(pool_.str[order[i].second.pool]), num(order[i].second.games)});
+
+    // ---- the lines to expect: always goes on with the likeliest line, until there are eight that matter
+    struct Line { Position pos; std::vector<uint16_t> path; double share = 1; bool open = true; };
+    const uint32_t least = tot.n < 30 ? 2 : 3;
+    if (tot.n) {
+        std::deque<StateInfo> states;           // a position keeps a pointer to the state of its last move
+        std::vector<Line> lines{Line{start, {}, 1.0, true}};
+        while (true) {
+            size_t shown = 0, best = SIZE_MAX;
+            for (size_t i = 0; i < lines.size(); ++i) {
+                shown += lines[i].share >= 0.04;
+                if (lines[i].open && (best == SIZE_MAX || lines[i].share > lines[best].share)) best = i;
+            }
+            if (best == SIZE_MAX || shown >= 8 || lines[best].share < 0.02) break;
+            const Stat* s = stat_of(lines[best].pos.key());
+            if (!s || s->n < least || lines[best].path.size() >= 20) { lines[best].open = false; continue; }
+            bool prepared;
+            const auto next = expected(lines[best].pos, prepared);
+            if (next.empty()) { lines[best].open = false; continue; }
+            const Line at = lines[best];
+            lines.erase(lines.begin() + std::ptrdiff_t(best));
+            for (auto [m, share] : next) {
+                Line l = at;
+                l.pos.do_move(Move(m), states.emplace_back());
+                l.path.push_back(m);
+                l.share *= share;
+                lines.push_back(std::move(l));
+            }
+        }
+        std::stable_sort(lines.begin(), lines.end(), [](const Line& x, const Line& y) { return x.share > y.share; });
+        for (size_t i = 0; i < lines.size() && i < 8; ++i) {
+            const Stat* s = stat_of(lines[i].pos.key());
+            const Stat none, &r = s ? *s : none;
+            if (lines[i].path.empty() || lines[i].share < 0.02) continue;
+            reply(id, "line", {lines[i].pos.to_fen(), uci_line(lines[i].path), millionths(lines[i].share), num(r.n), num(r.w), num(r.d), num(r.l), num(r.year)});
+        }
+    }
+
+    // ---- where the repertoire has no answer to what the opponent plays
+    struct Gap { int kind = 0; std::string fen; std::vector<uint16_t> path; Key key = 0; double reach = 0, top = 0; };
+    std::map<Key, Gap> gaps;
+    std::unordered_set<Key> mine;               // the positions that the repertoire allows and the opponent reaches
+    double unseen = 0;                          // the share in which the opponent has no game from here on
+    if (!rep.empty() && tot.n) {
+        std::vector<uint16_t> path;
+        auto gap = [&](int kind, const Position& at, double share) {
+            mine.insert(at.key());
+            Gap& x = gaps[at.key()];
+            x.reach += share;
+            if (share > x.top) { x.top = share; x.kind = kind; x.fen = at.to_fen(); x.path = path; x.key = at.key(); }
+        };
+        auto walk = [&](auto&& self, const Position& at, double share, bool known) -> void {
+            if (share < 1e-4 || path.size() >= MAX_PLY) return;
+            const Key key = at.key();
+            const Stat* s = stat_of(key);
+            if (!s) { unseen += share; return; }
+            mine.insert(key);
+            bool prepared;
+            const bool my_turn = at.side_to_move() == me;
+            const auto next = expected(at, prepared);
+            if (my_turn && !prepared) { gap(known ? 2 : 1, at, share); return; }
+            const auto it = rep.find(key);
+            const bool has = it != rep.end() && !it->second.moves.empty();
+            for (auto [m, part] : next) {
+                Position p2 = at;
+                StateInfo st;
+                p2.do_move(Move(m), st);
+                path.push_back(m);
+                bool in_book = true;
+                if (!my_turn && has) { const auto& pm = it->second.moves; in_book = std::find(pm.begin(), pm.end(), move_to_uci(Move(m), false)) != pm.end(); }
+                // a move after the end of a line, or one that is not prepared; an answer that is known from another
+                // move order counts as prepared
+                const auto r2 = rep.find(p2.key());
+                const bool answered = r2 != rep.end() && !r2->second.moves.empty();
+                if (!my_turn && !answered && (!has || !in_book)) gap(has ? 1 : 3, p2, share * part);
+                else self(self, p2, share * part, true);
+                path.pop_back();
+            }
+        };
+        if (auto it = rep.find(start.key()); it != rep.end() && !it->second.moves.empty()) walk(walk, start, 1.0, false);
+    }
+    double all_gaps = 0;
+    {
+        std::vector<const Gap*> v;
+        for (auto& [k, x] : gaps) { all_gaps += x.reach; if (x.reach >= 0.005) v.push_back(&x); }
+        std::sort(v.begin(), v.end(), [](const Gap* x, const Gap* y) { return x->reach != y->reach ? x->reach > y->reach : x->path < y->path; });
+        for (size_t i = 0; i < v.size() && i < 40; ++i) {
+            const Stat& r = stats[v[i]->key];
+            std::vector<std::pair<uint32_t, uint16_t>> by;
+            for (auto [m, n] : r.moves) by.emplace_back(n, m);
+            std::sort(by.begin(), by.end(), [](auto x, auto y) { return x.first != y.first ? x.first > y.first : x.second < y.second; });
+            std::string answers;
+            for (size_t j = 0; j < by.size() && j < 3; ++j) answers += (j ? "," : "") + move_to_uci(Move(by[j].second), false) + ':' + num(by[j].first);
+            reply(id, "gap", {num(v[i]->kind), v[i]->fen, uci_line(v[i]->path), millionths(v[i]->reach), num(r.n), num(r.w), num(r.d), num(r.l), num(r.year), answers});
+        }
+    }
+
+    // ---- positions in which the opponent scores clearly worse or better than usual with this colour: at least five
+    // games, 40% or less (65% or more), and ten points away from the average. Of positions on one line, only the
+    // clearest is listed.
+    for (const bool weak : {true, false}) {
+        struct Spot { Key key; const Stat* s; double gain; std::vector<uint16_t> path; };
+        std::vector<Spot> v;
+        for (auto& [k, s] : stats) {
+            if (s.known() < 5 || s.ply < 1 || s.ply > 16) continue;
+            const double diff = weak ? tot.pct() - s.pct() : s.pct() - tot.pct();
+            if (diff < 0.1 || (weak ? s.pct() > 0.4 : s.pct() < 0.65)) continue;
+            v.push_back({k, &s, diff * s.known(), {}});
+        }
+        for (Spot& x : v) {
+            Key k = x.key;
+            for (int i = x.s->ply; i > 0; --i) { const Stat& s = stats[k]; x.path.push_back(s.by); k = s.from; }
+            std::reverse(x.path.begin(), x.path.end());
+            if (k != start.key()) x.path.clear();   // from another start position
+        }
+        std::sort(v.begin(), v.end(), [](const Spot& x, const Spot& y) {
+            if (x.gain != y.gain) return x.gain > y.gain;
+            return x.path.size() != y.path.size() ? x.path.size() > y.path.size() : x.path < y.path;
+        });
+        std::vector<const Spot*> kept;
+        for (const Spot& x : v) {
+            if (x.path.empty()) continue;
+            bool same = false;
+            for (const Spot* y : kept) {
+                const auto& [s, l] = x.path.size() < y->path.size() ? std::tie(x.path, y->path) : std::tie(y->path, x.path);
+                same |= std::equal(s.begin(), s.end(), l.begin());
+            }
+            if (same) continue;
+            kept.push_back(&x);
+            Position p = start;
+            std::deque<StateInfo> states;
+            for (uint16_t m : x.path) p.do_move(Move(m), states.emplace_back());
+            reply(id, weak ? "weak" : "strong", {p.to_fen(), uci_line(x.path), num(x.s->n), num(x.s->w), num(x.s->d), num(x.s->l), num(x.s->year), mine.count(x.key) ? "1" : "0"});
+            if (kept.size() == 5) break;
+        }
+    }
+    end_ok(id, clean_field(pool_.str[order[0].second.pool]) + '\t' + num(tot.n) + '\t' + num(tot.w) + '\t' + num(tot.d) + '\t' + num(tot.l) + '\t' + num(first) + '\t' + num(last)
+        + '\t' + num(elo) + '\t' + num(since) + '\t' + millionths(all_gaps) + '\t' + millionths(unseen));
+}
+
 // Repertoire scan: where the games of the list leave the repertoire (see the protocol at the top)
 void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
     std::string text;
@@ -3169,34 +3498,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
     const Color me = a[0] == "w" ? WHITE : BLACK;
     const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1], 100), 1, 2000) : 100);
     const int goal = a.size() > 2 ? std::clamp(to_int(a[2], 0), 0, 10000) : 0;
-    // the repertoire: position key -> the prepared moves (UCI), and the FEN to show
-    struct Node { std::vector<std::string> moves; std::string fen; };
-    std::unordered_map<Key, Node> rep;
-    {
-        size_t i = 0;
-        Position p;
-        while (i < text.size()) {
-            size_t e = text.find('\n', i);
-            if (e == std::string::npos) e = text.size();
-            std::string_view line(text.data() + i, e - i);
-            i = e + 1;
-            const size_t tab = line.find('\t');
-            const std::string fen(line.substr(0, tab));
-            if (fen.empty() || !set_normalized(p, fen)) continue;
-            Node& n = rep[p.key()];
-            n.fen = fen;
-            if (tab == std::string_view::npos) continue;
-            std::string_view mv = line.substr(tab + 1);
-            size_t j = 0;
-            while (j < mv.size()) {
-                while (j < mv.size() && (mv[j] == ' ' || mv[j] == '\r')) ++j;
-                size_t k = j;
-                while (k < mv.size() && mv[k] != ' ' && mv[k] != '\r') ++k;
-                if (k > j) n.moves.emplace_back(mv.substr(j, k - j));
-                j = k;
-            }
-        }
-    }
+    const Repertoire rep = read_repertoire(text);
     if (rep.empty()) { end_err(id, "empty repertoire"); return; }
 
     std::shared_ptr<const MoveCache> cache;
@@ -4949,6 +5251,7 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "rename") cmd_rename(id, args);
         else if (cmd == "renameall") cmd_renameall(id);
         else if (cmd == "repscan") cmd_repscan(id, args);
+        else if (cmd == "prep") cmd_prep(id, args);
         else if (cmd == "opentext") cmd_opentext(id);
         else if (cmd == "dump") cmd_dump(id);
         else if (cmd == "save") cmd_save(id, args, false);

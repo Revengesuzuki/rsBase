@@ -6,6 +6,7 @@
 use egui::{Pos2, Rect, Vec2};
 
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::gfx;
 use crate::i18n::{format_int, t, tn, tv};
 use crate::widgets::Kit;
@@ -125,7 +126,7 @@ impl RsApp {
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(list));
             cui.set_clip_rect(list);
-            egui::ScrollArea::vertical().id_salt("names-list").auto_shrink([false, false]).show(&mut cui, |ui| {
+            egui::ScrollArea::vertical().id_salt("names-list").auto_shrink([false, false]).show_in_dialog(&mut cui, |ui| {
                 let top = ui.cursor().min.y;
                 let p = ui.painter().clone();
                 let right = list.right() - 12.0;   // room for the scroll bar

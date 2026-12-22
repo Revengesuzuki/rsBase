@@ -9,6 +9,7 @@
 use egui::{Pos2, Rect, Vec2};
 
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::chess::game::Game;
 use crate::chess::position::{Color as Side, Position};
 use crate::gfx;
@@ -137,7 +138,7 @@ pub fn san_line(moves: &[String]) -> Vec<String> {
 }
 
 /// The SAN of a move after a line, with its number ("3.Nxe5", "5...g6")
-fn san_after(line: &[String], mv: &str) -> String {
+pub fn san_after(line: &[String], mv: &str) -> String {
     let mut pos = Position::start();
     for u in line { match pos.move_from_uci(u) { Some(m) => pos = pos.apply(&m), None => return mv.to_string() } }
     let Some(m) = pos.move_from_uci(mv) else { return mv.to_string() };
@@ -327,7 +328,7 @@ impl RsApp {
             {
                 let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(list));
                 cui.set_clip_rect(list);
-                egui::ScrollArea::vertical().id_salt("repscan-list").auto_shrink([false, false]).show(&mut cui, |ui| {
+                egui::ScrollArea::vertical().id_salt("repscan-list").auto_shrink([false, false]).show_in_dialog(&mut cui, |ui| {
                     let top = ui.cursor().min.y;
                     let p = ui.painter().clone();
                     let right = list.right() - 12.0;

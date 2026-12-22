@@ -213,7 +213,12 @@ html, body, .pd-page { background: #fff !important; color: #111 !important; font
 .pd-rep-lines { flex: 1; min-width: 0; }
 .pd-rep-lines p { margin: 0 0 3px; }
 .pd-rep-trunk { font-weight: 600; margin-bottom: 6px !important; }
-.pd-rep-line { padding-left: 12px; }"#;
+.pd-rep-line { padding-left: 12px; }
+.pd-prep { columns: 2; column-gap: 8mm; font-size: 9pt; margin-top: 8px; }
+.pd-prep .pd-rep-group { break-inside: auto; margin-bottom: 8px; padding-top: 0; }
+.pd-prep h2 { font-size: 10.5pt; margin-bottom: 4px; break-after: avoid; }
+.pd-prep p { break-inside: avoid; margin: 0 0 4px; padding-left: 0; line-height: 1.3; }
+.pd-prep .pd-eco { font-size: 8pt; }"#;
 
 /// The whole HTML file. With print = true the browser opens its print dialog when the page has loaded. This is the
 /// only script, and the page's own security policy allows no other; a saved file has no script at all.

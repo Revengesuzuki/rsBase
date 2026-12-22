@@ -77,7 +77,7 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), Save, SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
+enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), Save, SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
 
 /// Requests made by the jobs of the Tools menu (batch analysis, engine conformity)
 #[derive(Clone, Copy, Debug)]
@@ -115,7 +115,7 @@ pub struct DbState {
     pub marked: BTreeSet<usize>,
     pub search: String,
     last_search: String,
-    result: usize,
+    pub result: usize,
     result_open: bool,
     /// the menu of time controls; the number of games with a medal (the Medals column appears only when there are
     /// some)
@@ -205,6 +205,10 @@ pub struct DbState {
     /// the player dossier: first the question, then the report
     pub dossier_ask: Option<super::dossier::DossierAsk>,
     pub dossier: Option<super::dossier::Dossier>,
+    /// the preparation for an opponent: the question, the report, and the last name and colour (white)
+    pub prep_ask: Option<super::prep::PrepAsk>,
+    pub prep: Option<super::prep::Prep>,
+    pub prep_last: Option<(String, bool)>,
     pub shot_tool: Option<&'static str>,
     /// Tools: similar positions (the question and the result), the opening report with its job on the titled players'
     /// games, and the box "Reading the games…" while the core counts
@@ -358,6 +362,10 @@ impl RsApp {
     pub(super) fn db_export_for_mine(&mut self, path: &str, n: usize) -> bool { self.db_request("export", &[path.to_string(), n.to_string()], Req::MineExport) }
     pub(super) fn db_export_request(&mut self, path: String) { self.db_request("export", &[path], Req::Export); }
     pub(super) fn db_report_request(&mut self, name: String) { if !self.db_request("report", &[name.clone()], Req::Report(name)) { self.show_toast(&t("The database core closed; reopen the database"), true); } }
+    pub(super) fn db_prep_request(&mut self, args: [String; 3], years: u32, empty_rep: bool) -> bool {
+        let req = Req::Prep(args[1].clone(), args[0] == "w", years, empty_rep);
+        self.db_request("prep", &args, req)
+    }
     pub(super) fn db_style_request(&mut self, name: String) { self.db_request("style", &[name.clone()], Req::Style(name)); }
     /// Asks the core for positions similar to `fen`.
     pub(super) fn db_similar_request(&mut self, fen: String, min: i32, mat: bool) -> bool {
@@ -644,6 +652,8 @@ impl RsApp {
                 Some("names") => { self.db_names_request(); }
                 Some("copyto") => { self.db.selected = Some(0); self.db.marked = [0, 1].into_iter().collect(); self.open_copy_to(); if let Some(c) = self.db.copy_to.as_mut() { c.choice = Some(0); } }
                 Some("dossier") => { let n = self.db.rows[&0].white().to_string(); self.dossier_show(&n); }
+                Some("prep") => { let n = self.db.rows[&0].white().to_string(); self.prep_start(&n, false, 0); }
+                Some("prepask") => { self.db.selected = Some(0); self.open_prep_dialog(None, None); }
                 Some("dosask") => { self.db.selected = Some(0); self.open_dossier_dialog(); }
                 Some("merge") => { self.db.selected = Some(0); self.db.marked = [0, 1, 2, 3, 4].into_iter().collect(); self.pick_start("merge-new"); }
                 Some("clip") => { self.db.selected = Some(0); self.db.marked = [0, 1, 2].into_iter().collect(); self.pick_start("clip"); }
@@ -801,6 +811,7 @@ impl RsApp {
                 (Req::Report(q), r) => self.report_answer(q, r),
                 (Req::Similar(min, mat), r) => self.similar_answer(min, mat, r),
                 (Req::OpenRep(fen, sub), r) => self.openrep_answer(fen, sub, false, r),
+                (Req::Prep(q, white, years, empty), r) => self.prep_answer(q, white, years, empty, r),
                 (Req::Style(q), r) => self.style_answer(q, r),
                 (req @ (Req::Game(..) | Req::GameAt(..)), Ok(r)) => {
                     let text = r.rows.iter().map(|f| f.get(1).cloned().unwrap_or_default()).collect::<Vec<_>>().join("\n");

@@ -238,6 +238,12 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   material; from 60% to the same structure only. Best first; a game opens where it comes closest. In the C++ core.
 - **Player dossier** (Database → Tools): every game of a player: results, openings (ECO) and first moves with each
   colour, score bars, weak and strong spots; click an opening to list those games. Computed in the C++ core.
+- **Prepare for an opponent** (Database → Tools, Scan on the Repertoire screen, or the Player dossier): type a name and
+  choose your colour. It shows the lines this player is likely to play against you, where your repertoire has no answer to
+  them, and the positions in which the player scores badly or well, from all games or the last years. “Games” lists the
+  games behind a number, a click on a line opens it on the board, and Print makes a page of it. With fewer than 20 games
+  it says that the numbers are only a hint. For an opponent from Lichess or Chess.com, download their games first
+  (Database → Online games).
 - **Style report** (in the Player dossier): how the player's games tend to go next to the whole open database:
   decisive games, short draws, games decided in 30 moves, sacrifices made and faced, attacks on the king, kings on
   opposite wings, queens off by move 20, endgames reached and the score in them, average lengths; a risk index (0–100,

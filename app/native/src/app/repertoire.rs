@@ -676,7 +676,14 @@ impl RsApp {
             Some("drill") => self.open_rep_review(review_at.unwrap_or(page.min), color),
             Some("note") => self.edit_rep_note(&tree, show_node.unwrap_or(tree.root)),
             Some("line") => { if let Some(l) = practise { self.start_rep_lines(&ctx, color, Some(l)); } }
-            Some("scan") => self.start_repscan(&ctx, color),
+            Some("scan") => match review_at {
+                // the button opens a menu; the walk through the screens scans at once
+                Some(at) => {
+                    let item = |label: String, key: &'static str| Some((label, String::new(), key));
+                    self.menu = Some(super::deep::Menu { at, items: vec![item(t("Scan a database for gaps"), "gm-rep-scan"), item(t("Prepare for an opponent…"), "gm-rep-prep")] });
+                }
+                None => self.start_repscan(&ctx, color),
+            },
             Some("import") => self.rep_import(color),
             Some("add") => {
                 // from the selected position, or else from the start
@@ -814,21 +821,29 @@ impl RsApp {
                 let tree = self.rep().tree(color);
                 let doc = crate::printdoc::repertoire_doc(&tree, color == Side::W, &super::modes::today().replace('.', "-"), &self.s.piece_style);
                 let title = tv("Repertoire {side}", &[("side", &name)]);
-                if i == 1 {
-                    if let Some(path) = rfd::FileDialog::new().add_filter("HTML", &["html", "htm"]).set_file_name(format!("{title}.html")).save_file() {
-                        match std::fs::write(&path, crate::printdoc::html_file(&title, &doc, crate::i18n::lang(), false)) { Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &path.to_string_lossy())]), false), Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &e.to_string())]), true) }
-                    }
-                } else {
-                    let dir = std::env::temp_dir().join("rsBase print");
-                    let _ = std::fs::create_dir_all(&dir);
-                    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_millis()).unwrap_or(0);
-                    let path = dir.join(format!("print-{stamp}.html"));
-                    let res = std::fs::write(&path, crate::printdoc::html_file(&title, &doc, crate::i18n::lang(), true)).and_then(|_| super::print::open_with_system(&path));
-                    if res.is_err() { self.show_toast(&t("Printing is not available here; use Save as HTML and print the file from a browser"), true); }
-                }
+                self.doc_out(&title, &doc, i == 2);
             }
             if close || clicked.is_some() { self.md.rep.print_ask = false; }
         }
+    }
+}
+
+impl RsApp {
+    /// Prints a page (it opens in the browser, which shows its print dialog), or asks for a file name and saves it
+    pub(super) fn doc_out(&mut self, title: &str, doc: &str, print: bool) {
+        if !print {
+            let name: String = title.chars().map(|c| if "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
+            if let Some(path) = rfd::FileDialog::new().add_filter("HTML", &["html", "htm"]).set_file_name(format!("{name}.html")).save_file() {
+                match std::fs::write(&path, crate::printdoc::html_file(title, doc, crate::i18n::lang(), false)) { Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &path.to_string_lossy())]), false), Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &e.to_string())]), true) }
+            }
+            return;
+        }
+        let dir = std::env::temp_dir().join("rsBase print");
+        let _ = std::fs::create_dir_all(&dir);
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_millis()).unwrap_or(0);
+        let path = dir.join(format!("print-{stamp}.html"));
+        let res = std::fs::write(&path, crate::printdoc::html_file(title, doc, crate::i18n::lang(), true)).and_then(|_| super::print::open_with_system(&path));
+        if res.is_err() { self.show_toast(&t("Printing is not available here; use Save as HTML and print the file from a browser"), true); }
     }
 }
 

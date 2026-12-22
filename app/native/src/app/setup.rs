@@ -6,6 +6,7 @@ use egui::{Color32, Pos2, Rect, Vec2};
 
 use super::mask::{piece, Ctx};
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::chess::position::{sq_name, Color as Side, Position, START_FEN};
 use crate::chess::pgn;
 use crate::gfx;
@@ -228,7 +229,7 @@ impl RsApp {
                 let er = pr.shrink2(Vec2::new(11.0, 7.0));
                 let mut iu = c.kit.ui.new_child(egui::UiBuilder::new().max_rect(er));
                 let mut tx = d.pgn.clone();
-                let r = egui::ScrollArea::vertical().id_salt("setup-pgn-sc").max_height(er.height()).show(&mut iu, |su| su.add_sized(Vec2::new(er.width(), er.height()), egui::TextEdit::multiline(&mut tx).id(egui::Id::new("setup-pgn")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(gfx::mono(11.5)).text_color(pal.text)
+                let r = egui::ScrollArea::vertical().id_salt("setup-pgn-sc").max_height(er.height()).show_in_dialog(&mut iu, |su| su.add_sized(Vec2::new(er.width(), er.height()), egui::TextEdit::multiline(&mut tx).id(egui::Id::new("setup-pgn")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(gfx::mono(11.5)).text_color(pal.text)
                     .hint_text(egui::RichText::new(t("Paste a PGN (moves, optionally with headers) to load a whole game")).color(pal.faint)).desired_width(er.width()))).inner;
                 if r.changed() { d.pgn = tx; d.pgn_changed(); }
             }

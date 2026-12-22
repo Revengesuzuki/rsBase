@@ -6,6 +6,7 @@ use egui::{Pos2, Rect, Vec2};
 
 use super::deep::Menu;
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::gfx;
 use crate::i18n::{format_int, t, tn, tv};
 use crate::widgets::Kit;
@@ -61,6 +62,7 @@ impl RsApp {
         items.push(Some((t("Opening report for the board position…"), String::new(), if has { "tool-openrep" } else { "" })));
         items.push(Some((t("Most interesting games first"), String::new(), if has { "tool-interest" } else { "" })));
         items.push(Some((t("Player dossier…"), String::new(), if self.db.total > 0 { "tool-dossier" } else { "" })));
+        items.push(Some((t("Prepare for an opponent…"), String::new(), if self.db.total > 0 { "tool-prep" } else { "" })));
         items.push(Some((t("Analyze games (evaluations and annotations)…"), String::new(), if has { "tool-batch" } else { "" })));
         items.push(Some((t("Engine conformity of a player…"), String::new(), if has { "tool-conf" } else { "" })));
         items.push(Some((t("Error report…"), String::new(), if self.db.view > 0 { "tool-errors" } else { "" })));
@@ -79,6 +81,7 @@ impl RsApp {
             "tool-interest" => { self.db.sort = ("", 1); self.db_sort_by("Interest"); self.show_toast(&t("Sacrifices, mates, changes of fortune, strong players and upsets come first; the engine is not used"), false); }
             "tool-filtered" => self.save_filtered(),
             "tool-backups" => self.db_backups_request(),
+            "tool-prep" => self.open_prep_dialog(None, None),
             "tool-dossier" => self.open_dossier_dialog(),
             "tool-similar" => self.open_similar(),
             "tool-print" => self.print_db_start(),
@@ -217,7 +220,7 @@ impl RsApp {
             let mut svg = std::mem::take(&mut self.svg);
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(list));
             cui.set_clip_rect(list);
-            egui::ScrollArea::vertical().id_salt("backups-list").auto_shrink([false, false]).show(&mut cui, |ui| {
+            egui::ScrollArea::vertical().id_salt("backups-list").auto_shrink([false, false]).show_in_dialog(&mut cui, |ui| {
                 let top = ui.cursor().min.y;
                 let p = ui.painter().clone();
                 let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
@@ -271,7 +274,7 @@ impl RsApp {
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(list));
             cui.set_clip_rect(list);
-            egui::ScrollArea::vertical().id_salt("copyto-list").auto_shrink([false, false]).show(&mut cui, |ui| {
+            egui::ScrollArea::vertical().id_salt("copyto-list").auto_shrink([false, false]).show_in_dialog(&mut cui, |ui| {
                 let top = ui.cursor().min.y;
                 let p = ui.painter().clone();
                 let mut kit = Kit { ui, pal: &pal, svg: &mut svg };

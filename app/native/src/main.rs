@@ -35,6 +35,7 @@ mod sound;
 mod style;
 mod theme;
 mod trainlogic;
+mod wheel;
 mod widgets;
 
 fn main() -> eframe::Result<()> {

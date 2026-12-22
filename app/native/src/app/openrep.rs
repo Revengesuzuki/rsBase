@@ -9,6 +9,7 @@ use egui::{Color32, Pos2, Rect, Vec2};
 
 use super::dossier::{gold, rep_bar, W4};
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::chess::position::Position;
 use crate::gfx;
 use crate::i18n::{format_int, local_san, t, tn, tv};
@@ -714,7 +715,7 @@ impl RsApp {
         let clip = body.expand2(Vec2::new(20.0, 16.0));
         let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(clip));
         cui.set_clip_rect(clip);
-        let content_h = egui::ScrollArea::vertical().id_salt("openrep-scroll").auto_shrink([false, false]).show(&mut cui, |ui| {
+        let content_h = egui::ScrollArea::vertical().id_salt("openrep-scroll").auto_shrink([false, false]).show_in_dialog(&mut cui, |ui| {
             let top = ui.cursor().min.y + 16.0;
             let p = ui.painter().clone();
             let mut kit = Kit { ui, pal: &pal, svg: &mut svg };

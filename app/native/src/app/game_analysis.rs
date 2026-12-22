@@ -1027,6 +1027,7 @@ impl RsApp {
     /// The frame of a dialog: backdrop, box, head with title and close button, foot with the buttons, of which the
     /// last is the main one. Returns the rectangle for the content, the clicked button and whether to close.
     pub(super) fn modal_frame(&mut self, ui: &mut egui::Ui, full: Rect, key: &str, title: &str, w: f32, body_h: f32, buttons: &[String]) -> (Rect, egui::LayerId, Option<usize>, bool) {
+        crate::wheel::dialog(ui.ctx());
         let pal = self.pal;
         let layer = crate::overflow::layer(egui::LayerId::new(egui::Order::Foreground, egui::Id::new(("modal", key))));
         let p = ui.painter().clone().with_layer_id(layer);

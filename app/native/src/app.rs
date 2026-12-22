@@ -42,6 +42,7 @@ mod replay;
 mod quiz;
 mod playout;
 mod repertoire;
+mod prep;
 mod repline;
 mod replist;
 mod broadcasts;
@@ -680,6 +681,7 @@ fn shipped_book(engine_path: &str) -> String {
 impl eframe::App for RsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         crate::a11y::begin(ui.ctx());
+        crate::wheel::begin(ui.ctx());
         let ctx = &ui.ctx().clone();
         self.frame += 1;
         if self.auto_engine { self.auto_engine = false; self.toggle_engine(ctx, Some(true)); }
@@ -769,6 +771,8 @@ impl eframe::App for RsApp {
             self.repscan_modal(ui, full);
             self.dossier_ask_modal(ui, full);
             self.dossier_modal(ui, full);
+            self.prep_ask_modal(ui, full);
+            self.prep_modal(ui, full);
             self.similar_ask_modal(ui, full);
             self.similar_modal(ui, full);
             self.openrep_modal(ui, full);
@@ -866,7 +870,7 @@ impl RsApp {
         if name.contains("-pickp") { self.db.shot_index = Some("players"); self.db.shot_pick = true; }
         if let Some(i) = name.find("-masktab") { let tab = name[i + 8..].chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0) as usize; self.db.shot_mask = Some((tab, name.contains("-maskfill"))); }
         for k in ["menu", "medals", "del", "undel"] { if name.contains(&format!("-row{k}.")) || name.contains(&format!("-row{k}-")) { self.db.shot_row = Some(k); } }
-        for k in ["tools", "dups", "backups", "unsaved", "savehere", "names", "copyto", "dossier", "dosask", "clip", "merge", "simask", "similar", "openrep", "printdb", "batchask", "batchrun", "confask", "confrun", "mistakesrun", "online"] { if name.contains(&format!("-{k}.")) || name.contains(&format!("-{k}-")) { self.db.shot_tool = Some(k); } }
+        for k in ["tools", "dups", "backups", "unsaved", "savehere", "names", "copyto", "dossier", "dosask", "prep", "prepask", "clip", "merge", "simask", "similar", "openrep", "printdb", "batchask", "batchrun", "confask", "confrun", "mistakesrun", "online"] { if name.contains(&format!("-{k}.")) || name.contains(&format!("-{k}-")) { self.db.shot_tool = Some(k); } }
         if name.contains("-xt") { self.db.shot_index = Some("events"); self.db.shot_xt = true; }
         if name.contains("-repscan") { self.db.shot_repscan = true; }
         if name.contains("-namesapply") { self.db.shot_names_apply = true; }
