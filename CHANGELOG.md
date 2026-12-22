@@ -39,6 +39,8 @@
 - `rsengine-*.exe` shows its version under Properties, Details.
 - The macOS app has an icon, and its disk image has a link to Applications. On Linux, `add-to-menu.sh` puts rsBase into
   the program menu.
+- Every macOS package is started once on GitHub's Macs before it is published: the window has to open with the engine
+  running. Nobody has used it by hand on a Mac yet.
 
 **Reading games**
 

@@ -144,7 +144,8 @@ too, and another UCI engine can take its place for most jobs in rsBase.
 
 Bug reports, corrections from native speakers and code are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how. The
 Hindi, Indonesian and Filipino texts have not been read by a native speaker yet, DGT boards have not been tried on a
-real board, and nobody has run the macOS build on a Mac so far. If you can help with one of these, please do.
+real board, and the macOS build has only been started by a script on GitHub's Macs, where the window opens and the
+engine analyses. If you can help with one of these, please do.
 
 Security problems go [here](SECURITY.md), not into a public issue. What changed is in [CHANGELOG.md](CHANGELOG.md).
 
