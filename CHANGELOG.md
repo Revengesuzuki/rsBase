@@ -31,8 +31,9 @@
 
 **Starting**
 
-- `rsbase game.pgn` and "Open with" open the file, in the window that is already open if there is one. Two open windows
-  could undo each other's changes to the repertoire, the puzzles and the tabs, so rsBase now opens only once.
+- `rsbase game.pgn`, and "Open with" on Windows and Linux, open the file in the window that is already open, if there is
+  one. Two open windows could undo each other's changes to the repertoire, the puzzles and the tabs, so rsBase now opens
+  only once.
 - The Windows program no longer needs the Visual C++ runtime.
 - If the window cannot be opened because of the graphics driver, rsBase shows a message on Windows and macOS.
 - `rsengine-*.exe` shows its version under Properties, Details.
