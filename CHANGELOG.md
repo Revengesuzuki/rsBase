@@ -60,6 +60,7 @@
   In 1,076 games at 1 second + 0.01 the new version scored +44.8 ± 16.8 Elo against the old one.
 - The search spends less time on the first move of a position that it expects to fall short. This added +10.4 ± 7.2 Elo
   in 5,496 games at the same time control.
+- Both changes together scored +41.0 ± 24.2 Elo in 400 games at 10 seconds + 0.1.
 - The commentary and the levels below full strength search as before.
 
 **rsengine (UCI)**

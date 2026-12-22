@@ -63,7 +63,7 @@ Both nets came out with threat rows on all 512 neurons (bug in `gpu export`, fix
 ## 22 December 2026: no best move in the TT after a fail-low (cloud, 1+0.01, SPRT [0, 5])
 | candidate | options | games | Elo | result | date |
 |---|---|---|---|---|---|
-| faillow_tt | FailLowTt=1 | 1076 | +44.8 +/- 16.8 | H1 (gain), LLR +2.96; default since 22 Dec. Bench 46630 -> 37345. Not checked at 10+0.1 | 2026-12-22 00:23 |
+| faillow_tt | FailLowTt=1 | 1076 | +44.8 +/- 16.8 | H1 (gain), LLR +2.96; default since 22 Dec. Bench 46630 -> 37345 | 2026-12-22 00:23 |
 
 The commentary plans and `UCI_LimitStrength` (`SearchOptions::independent_lines`) still search without it.
 
@@ -78,3 +78,8 @@ The commentary plans and `UCI_LimitStrength` (`SearchOptions::independent_lines`
 | cutfirst | CutFirst=1 | 5496 | +10.4 +/- 7.2 | H1 (gain), LLR +2.95; default since 22 Dec. Bench 37345 -> 37315, bench 13 3000930 -> 2249814 | 2026-12-22 |
 
 The commentary plans and `UCI_LimitStrength` search without it, as with FailLowTt.
+
+## 22 December 2026: both changes at 10+0.1 (cloud, fixed 400 games)
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| default | against FailLowTt=0 CutFirst=0 | 400 | +41.0 +/- 24.2 | +124 =199 -77 (two of the losses on time, cause not found), the gain holds at the longer time control | 2026-12-22 |
