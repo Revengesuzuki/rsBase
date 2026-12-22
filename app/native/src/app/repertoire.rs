@@ -34,7 +34,12 @@ pub struct RMove { pub uci: String, pub san: String }
 pub struct REntry { pub fen: String, pub moves: Vec<RMove> }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-pub struct Repertoire { pub w: BTreeMap<String, REntry>, pub b: BTreeMap<String, REntry> }
+pub struct Repertoire {
+    pub w: BTreeMap<String, REntry>, pub b: BTreeMap<String, REntry>,
+    /// notes on positions, by the key of the position
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub n: BTreeMap<String, String>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind { Prepared, Deviation, Covered, New }
@@ -73,11 +78,20 @@ impl Repertoire {
         if e.moves.is_empty() { book.remove(&k); }
         true
     }
-    pub fn clear(&mut self, c: Side) { self.book_mut(c).clear(); }
+    /// Empties one side. The notes belong to both, so they go with the last one.
+    pub fn clear(&mut self, c: Side) { self.book_mut(c).clear(); if self.w.is_empty() && self.b.is_empty() { self.n.clear(); } }
+    /// The note on a position, or an empty text
+    pub fn note(&self, fen: &str) -> &str { self.n.get(&pos_key(fen)).map_or("", |s| s.as_str()) }
+    /// Sets the note on a position; an empty text removes it
+    pub fn set_note(&mut self, key: &str, text: &str) {
+        let s = super::repline::clean_note(text);
+        if s.is_empty() { self.n.remove(key); } else { self.n.insert(key.to_string(), s); }
+    }
     /// Positions where the user is to move, which the practice asks about
     pub fn drill_positions(&self, c: Side) -> Vec<REntry> { self.book(c).values().filter(|e| e.fen.split(' ').nth(1) == Some(&c.ch().to_string()[..]) && !e.moves.is_empty()).cloned().collect() }
 
-    /// Adds every variation of a game and returns how many moves were new
+    /// Adds every variation of a game and returns how many moves were new. Its comments become notes where a position
+    /// has none yet.
     pub fn add_game(&mut self, c: Side, g: &Game) -> usize {
         let mut added = 0;
         for (i, n) in g.nodes.iter().enumerate() {
@@ -88,6 +102,12 @@ impl Repertoire {
             if !ok || x != g.root { continue; }
             let steps: Vec<(String, String, String)> = g.path(i).iter().map(|&m| (g.node(g.node(m).parent.unwrap()).pos.to_fen(), g.node(m).uci.clone(), g.node(m).san.clone())).collect();
             added += self.add_line(c, &steps);
+            for m in std::iter::once(g.root).chain(g.path(i)) {
+                let nd = g.node(m);
+                if nd.comment.is_empty() { continue; }
+                let k = pos_key(&nd.pos.to_fen());
+                if !self.n.contains_key(&k) { self.set_note(&k, &nd.comment); }
+            }
         }
         added
     }
@@ -130,6 +150,7 @@ impl Repertoire {
             self.grow(c, &mut g, root, &mut seen, &mut left);
             if !g.node(root).children.is_empty() { out.push(g); }
         }
+        for g in &mut out { for nd in &mut g.nodes { nd.comment = self.note(&nd.pos.to_fen()).to_string(); } }
         out
     }
 }
@@ -181,6 +202,7 @@ pub struct RepUi {
     pub(super) list: Option<RepList>,
     pub(super) name_ask: Option<NameAsk>,
     pub(super) confirm_delete: bool,
+    pub(super) note: Option<super::repline::NoteDlg>,
     pub color_black: bool,
     /// the selected line (its moves), and the selected move in it
     sel_line: Option<Vec<String>>,
@@ -197,10 +219,10 @@ pub struct RepUi {
 }
 
 impl RepUi {
-    pub fn any_dialog(&self) -> bool { self.confirm_clear || self.print_ask || self.confirm_delete || self.name_ask.is_some() }
+    pub fn any_dialog(&self) -> bool { self.confirm_clear || self.print_ask || self.confirm_delete || self.name_ask.is_some() || self.note.is_some() }
     /// for the walk through the screens (tour.rs)
     pub(super) fn ask_clear(&mut self) { self.confirm_clear = true; }
-    pub(super) fn close_dialogs(&mut self) { self.confirm_clear = false; self.print_ask = false; self.confirm_delete = false; self.name_ask = None; }
+    pub(super) fn close_dialogs(&mut self) { self.confirm_clear = false; self.print_ask = false; self.confirm_delete = false; self.name_ask = None; self.note = None; }
     /// Forgets what belongs to the repertoire on the screen, because another one is shown from now on
     pub(super) fn forget(&mut self) { self.data = None; self.sel_line = None; self.sel = None; self.hover_line = None; self.q.clear(); self.scroll = 0.0; }
 }
@@ -210,7 +232,7 @@ impl RsApp {
         if self.md.rep.data.is_none() { let k = data_key(self.rep_list().active); self.md.rep.data = Some(Repertoire::load(self.store.get(&k))); }
         self.md.rep.data.as_mut().unwrap()
     }
-    fn rep_save(&mut self) { let k = data_key(self.rep_list().active); let j = self.rep().to_json(); self.store.set(&k, &j); }
+    pub(super) fn rep_save(&mut self) { let k = data_key(self.rep_list().active); let j = self.rep().to_json(); self.store.set(&k, &j); }
     pub(super) fn rep_reload(&mut self) { self.md.rep.list = None; self.md.rep.forget(); }
 
     /// Opens the menu Repertoire… of the analysis board.
@@ -233,6 +255,18 @@ impl RsApp {
             item(t("Remove this move from the repertoire"), "gm-rep-remove", can_remove),
         ]);
         self.menu = Some(super::deep::Menu { at, items });
+    }
+
+    /// The menu of the button Review: the positions one by one, or whole lines
+    pub(super) fn open_rep_review(&mut self, at: Pos2, c: Side) {
+        let (due, hard) = self.rep_review_counts(c);
+        let w = c == Side::W;
+        let item = |label: String, key: &'static str, on: bool| Some((label, String::new(), if on { key } else { "" }));
+        self.menu = Some(super::deep::Menu { at, items: vec![
+            item(tv("Positions to review ({count})", &[("count", &due.to_string())]), if w { "gm-rep-drillw" } else { "gm-rep-drillb" }, true),
+            item(tv("Hard positions ({count})", &[("count", &hard.to_string())]), if w { "gm-rep-hardw" } else { "gm-rep-hardb" }, hard > 0),
+            item(t("Lines from start to end"), if w { "gm-rep-linesw" } else { "gm-rep-linesb" }, true),
+        ] });
     }
 
     pub(super) fn add_to_repertoire(&mut self, c: Side) {
@@ -273,6 +307,9 @@ impl RsApp {
                 Kind::Covered => {}
             }
         }
+        let after = self.game.node(n).pos.to_fen();
+        let note = self.rep().note(&after).to_string();
+        if !note.is_empty() { out.push((note, false)); }
         out
     }
 
@@ -359,6 +396,7 @@ impl RsApp {
         let mut head_h = 36.0;
         let picked = self.rep_list().active_label();
         let mut list_at = None;
+        let mut review_at = None;
         if std::mem::take(&mut self.db.shot_repscan) && positions > 0 { act = Some("scan"); }
         {
             let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
@@ -407,7 +445,7 @@ impl RsApp {
                 let w = form::btn_width(&p, label, BtnKind::Ghost, ic) - 4.0;
                 rx -= w;
                 let (r, _) = form::btn(&mut kit, &p, Pos2::new(rx, top), 28.0, &format!("rep-{key}"), label, BtnKind::Ghost, *on, ic);
-                if r.clicked() { act = Some(key); }
+                if r.clicked() { act = Some(key); review_at = Some(Pos2::new(rx, top + 32.0)); }
                 rx -= gap;
                 // "Clear" empties the repertoire, so it stands apart from the harmless buttons
                 if *key == "clear" { rx -= 8.0; p.vline(rx + 12.0, (top + 5.0)..=(top + 23.0), egui::Stroke::new(1.0, pal.line)); rx -= 8.0; }
@@ -444,7 +482,16 @@ impl RsApp {
         let path_text = show_node.map(|n| move_text(&tree, &tree.path(n))).unwrap_or_default();
         let pg = gfx::galley_lines(&p, &path_text, gfx::font(12.5, 400), pal.muted, bs, 18.75);
         // the caption: the opening (24), and the moves below it if there are any
-        let cap_h = 2.0 + 24.0 + if path_text.is_empty() { 0.0 } else { 4.0 + pg.rows.len() as f32 * 18.75 };
+        let mut cap_h = 2.0 + 24.0 + if path_text.is_empty() { 0.0 } else { 4.0 + pg.rows.len() as f32 * 18.75 };
+        // the note on the position, as much of it as the window has room for, and the button to write it
+        let note_top = cap_h;
+        let note = self.rep().note(&tree.node(show_node.unwrap_or(tree.root)).pos.to_fen()).to_string();
+        let note_btn = !lines.is_empty();
+        let ng = gfx::galley_lines(&p, &note, gfx::font(13.0, 400), pal.text, bs - 2.0, 19.5);
+        let room = page.bottom() - 16.0 - left.top() - (1.0 + lp + bs + 12.0 + nav_h + cap_h + 8.0 + 34.0 + lp + 1.0);
+        let note_h = if note.is_empty() { 0.0 } else { (ng.rows.len() as f32).min((room / 19.5).floor().max(1.0)) * 19.5 + 8.0 };
+        if note_btn { cap_h += note_h + 34.0; }
+        let mut practise: Option<Vec<String>> = None;
         let lbox = Rect::from_min_size(left.min, Vec2::new(bs + 2.0 * lp + 2.0, 1.0 + lp + bs + 12.0 + nav_h + cap_h + lp + 1.0));
         gfx::shadow(&p, lbox, 8.0, pal.shadow_a * 0.5);
         gfx::box_rect(&p, lbox, 8.0, pal.panel, pal.line_soft);
@@ -489,6 +536,17 @@ impl RsApp {
         gfx::text_in_line(&p, cx, y + 1.0, 22.0, &name, gfx::font(14.0, 600), pal.text);
         y += 24.0 + 4.0;
         gfx::paint_lines(&p, br.left() + 2.0, y, 18.75, 12.5, pg, pal.muted);
+        if note_btn {
+            let mut ny = y - 28.0 + note_top - 2.0;
+            if !note.is_empty() {
+                let nr = Rect::from_min_size(Pos2::new(br.left(), ny + 8.0), Vec2::new(bs, note_h - 4.0));
+                gfx::paint_lines(&p.with_clip_rect(nr.intersect(p.clip_rect())), nr.left() + 2.0, nr.top(), 19.5, 13.0, ng.clone(), pal.text);
+                if ng.rows.len() as f32 * 19.5 > nr.height() { kit.ui.interact(nr, egui::Id::new("rep-note-all"), egui::Sense::hover()).on_hover_text(note.as_str()); }
+                ny += note_h;
+            }
+            let label = if note.is_empty() { t("Add a note") } else { t("Edit the note") };
+            if form::btn(&mut kit, &p, Pos2::new(br.left() - 6.0, ny + 6.0), 28.0, "rep-note", &label, BtnKind::Ghost, true, Some("edit")).0.clicked() { act = Some("note"); }
+        }
         // ---- right: search and summary, then the list
         let summary = if lines.is_empty() { String::new() } else { format!("{}{} · {} · {}", if q.is_empty() { String::new() } else { format!("{shown} / ") }, tn("{n} line", "{n} lines", lines.len() as i64, &[]), tn("{n} opening", "{n} openings", groups.len() as i64, &[]), tn("{n} position", "{n} positions", positions as i64, &[])) };
         let mut ly = right.top();
@@ -524,7 +582,7 @@ impl RsApp {
             // the places of all rows
             struct Row { group: Option<(Option<String>, String, usize)>, path: Option<Vec<NodeId>>, toks: Vec<(f32, f32, String, Option<usize>)>, h: f32 }
             let mut rows: Vec<Row> = vec![];
-            let mw = clip.width() - 14.0 - 10.0 - 8.0 - 52.0;
+            let mw = clip.width() - 14.0 - 10.0 - 8.0 - 78.0;
             for (_, op, paths) in &groups {
                 rows.push(Row { group: Some((op.as_ref().map(|o| o.eco.clone()), op.as_ref().map(|o| o.name.clone()).unwrap_or_else(|| t("Other lines")), paths.len())), path: None, toks: vec![], h: 10.0 + 16.25 + 8.0 + 1.0 });
                 for path in paths {
@@ -582,19 +640,22 @@ impl RsApp {
                                 let mresp = kit.ui.interact(mr.intersect(clip), egui::Id::new(("rep-mv", ri, *i)), egui::Sense::click()); crate::a11y::named(&mresp);
                                 if selm { gfx::fill_rect(&pc, mr, 4.0, pal.accent); } else if mresp.hovered() { gfx::fill_rect(&pc, mr, 4.0, pal.panel3); }
                                 gfx::text_in_line(&pc, mr.left() + 4.0, top, 21.6, txt, gfx::font(13.5, 500), if selm { pal.accent_ink } else { pal.text });
+                                // a dot marks a move with a note
+                                if self.rep().n.contains_key(&pos_key(&tree.node(path[*i]).pos.to_fen())) { pc.circle_filled(Pos2::new(mr.right() - 2.0, mr.top() + 5.0), 2.0, super::dossier::gold(&pal)); }
                                 if mresp.clicked() { clicked_move = Some(*i); }
                             }
                         }
                     }
-                    // the two buttons of a line, shown when the mouse is over it or it is selected
+                    // the buttons of a line, shown when the mouse is over it or it is selected
                     let mut btn_clicked = None;
                     if on || resp.hovered() {
-                        let bx = rr.right() - 10.0 - 24.0 * 2.0 - 2.0;
-                        for (k, (ic, tip)) in [("next", t("Open this line on the analysis board")), ("close", t("Remove this line from the repertoire"))].iter().enumerate() {
+                        let bx = rr.right() - 10.0 - 24.0 * 3.0 - 4.0;
+                        for (k, (ic, tip)) in [("target", t("Practise this line from start to end")), ("next", t("Open this line on the analysis board")), ("close", t("Remove this line from the repertoire"))].iter().enumerate() {
                             if kit.icon_button(Rect::from_min_size(Pos2::new(bx + k as f32 * 26.0, rr.top() + 7.0), Vec2::splat(24.0)), ("rep-act", ri, k), ic, 14.0, pal.faint, 4.0, tip, true).clicked() { btn_clicked = Some(k); }
                         }
                     }
-                    if let Some(k) = btn_clicked { self.md.rep.sel_line = None; self.md.rep.sel = None; if k == 0 { self.rep_open_line(&tree, path); } else { self.rep_remove_line(color, &tree, path); } return_after(&mut act); }
+                    if btn_clicked == Some(0) { practise = Some(ml); act = Some("line"); }
+                    else if let Some(k) = btn_clicked { self.md.rep.sel_line = None; self.md.rep.sel = None; if k == 1 { self.rep_open_line(&tree, path); } else { self.rep_remove_line(color, &tree, path); } return_after(&mut act); }
                     else if let Some(i) = clicked_move { self.md.rep.sel_line = Some(ml); self.md.rep.sel = Some(i); }
                     else if resp.double_clicked() { self.rep_open_line(&tree, path); return_after(&mut act); }
                     else if resp.clicked() { self.md.rep.sel_line = Some(ml); self.md.rep.sel = Some(path.len() - 1); }
@@ -612,7 +673,9 @@ impl RsApp {
         match act {
             Some("tab-w") => { self.md.rep.color_black = false; self.md.rep.sel_line = None; self.md.rep.sel = None; self.md.rep.q.clear(); self.md.rep.scroll = 0.0; }
             Some("tab-b") => { self.md.rep.color_black = true; self.md.rep.sel_line = None; self.md.rep.sel = None; self.md.rep.q.clear(); self.md.rep.scroll = 0.0; }
-            Some("drill") => self.start_repertoire_drill(&ctx, color),
+            Some("drill") => self.open_rep_review(review_at.unwrap_or(page.min), color),
+            Some("note") => self.edit_rep_note(&tree, show_node.unwrap_or(tree.root)),
+            Some("line") => { if let Some(l) = practise { self.start_rep_lines(&ctx, color, Some(l)); } }
             Some("scan") => self.start_repscan(&ctx, color),
             Some("import") => self.rep_import(color),
             Some("add") => {
@@ -694,8 +757,9 @@ impl RsApp {
         let Ok(bytes) = std::fs::read(&f) else { self.show_toast(&t("Could not read the PGN"), true); return };
         let text = super::mygames::decode(bytes);
         let (games, _) = pgn::parse_pgn(&text);
+        let notes = self.rep().n.len();
         let added: usize = games.iter().map(|g| self.rep().add_game(color, g)).sum();
-        if added > 0 { self.rep_save(); }
+        if added > 0 || self.rep().n.len() > notes { self.rep_save(); }
         if games.is_empty() { self.show_toast(&t("No games in this file"), true); }
         else { self.show_toast(&tv("{count} added from {count2}", &[("count", &tn("{n} move", "{n} moves", added as i64, &[])), ("count2", &tn("{n} game", "{n} games", games.len() as i64, &[]))]), false); }
     }

@@ -2176,5 +2176,15 @@
  "Goal: ready for every move that comes up once in this many games": "Layunin: handa sa bawat tira na lumalabas nang isang beses sa ganito karaming laro",
  "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Kinukuwenta ang dalas na parang lagi mong nilalaro ang mga tira ng repertoire mo.",
  "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Naabot ang layunin: handa ka sa bawat tira na lumalabas nang hindi bababa sa isang beses sa {goal} laro.",
- "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{n} tira pa ang kulang para maging handa sa lahat ng lumalabas nang hindi bababa sa isang beses sa {goal} laro."]
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{n} tira pa ang kulang para maging handa sa lahat ng lumalabas nang hindi bababa sa isang beses sa {goal} laro."],
+ "Add a note": "Magdagdag ng tala",
+ "Edit the note": "I-edit ang tala",
+ "Hard positions ({count})": "Mahihirap na posisyon ({count})",
+ "Lines from start to end": "Mga linya mula simula hanggang dulo",
+ "Note after {san}": "Tala pagkatapos ng {san}",
+ "Note on the starting position": "Tala sa panimulang posisyon",
+ "Positions to review ({count})": "Mga posisyong rerepasuhin ({count})",
+ "Practise this line from start to end": "Sanayin ang linyang ito mula simula hanggang dulo",
+ "{n} move from start to end": ["{n} tira mula simula hanggang dulo"],
+ "{san} is prepared too. This line goes on with another move.": "Nakahanda rin ang {san}. Ibang tira ang kasunod sa linyang ito."
 }

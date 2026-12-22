@@ -2373,5 +2373,15 @@
  "Goal: ready for every move that comes up once in this many games": "Ziel: bereit für jeden Zug, der einmal in so vielen Partien vorkommt",
  "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Die Häufigkeit wird so berechnet, als ob Sie immer die Züge Ihres Repertoires spielen.",
  "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Ziel erreicht: Sie sind auf jeden Zug vorbereitet, der mindestens einmal in {goal} Partien vorkommt.",
- "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{n} Zug fehlt noch, um auf alles vorbereitet zu sein, was mindestens einmal in {goal} Partien vorkommt.", "{n} Züge fehlen noch, um auf alles vorbereitet zu sein, was mindestens einmal in {goal} Partien vorkommt."]
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{n} Zug fehlt noch, um auf alles vorbereitet zu sein, was mindestens einmal in {goal} Partien vorkommt.", "{n} Züge fehlen noch, um auf alles vorbereitet zu sein, was mindestens einmal in {goal} Partien vorkommt."],
+ "Add a note": "Notiz hinzufügen",
+ "Edit the note": "Notiz bearbeiten",
+ "Hard positions ({count})": "Schwierige Stellungen ({count})",
+ "Lines from start to end": "Varianten von Anfang bis Ende",
+ "Note after {san}": "Notiz nach {san}",
+ "Note on the starting position": "Notiz zur Grundstellung",
+ "Positions to review ({count})": "Stellungen zum Wiederholen ({count})",
+ "Practise this line from start to end": "Diese Variante von Anfang bis Ende üben",
+ "{n} move from start to end": ["{n} Zug von Anfang bis Ende", "{n} Züge von Anfang bis Ende"],
+ "{san} is prepared too. This line goes on with another move.": "{san} ist auch vorbereitet. Diese Variante geht mit einem anderen Zug weiter."
 }

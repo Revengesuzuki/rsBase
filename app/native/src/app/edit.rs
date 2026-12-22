@@ -61,6 +61,17 @@ impl EditState {
     pub fn busy(&self) -> bool { self.menu.is_some() || self.comment.is_some() || self.new_move.is_some() || self.num.is_some() || self.typed.is_some() }
 }
 
+/// The text field of the dialogs for comments and notes. A long text scrolls in it.
+pub(super) fn text_area(ui: &mut egui::Ui, layer: egui::LayerId, r: Rect, id: &'static str, text: &mut String, pal: &crate::theme::Palette) -> egui::Response {
+    let inner = Rect::from_min_max(r.min + Vec2::new(10.0, 8.0), r.max - Vec2::new(4.0, 8.0));
+    let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(inner));
+    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).max_height(inner.height()).show(&mut cui, |ui| {
+        let te = egui::TextEdit::multiline(text).id(egui::Id::new(id)).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
+            .font(gfx::font(13.5, 400)).text_color(pal.text).desired_width(inner.width() - 12.0).desired_rows(5).char_limit(4000).lock_focus(true);
+        ui.add_sized(Vec2::new(inner.width() - 12.0, inner.height()), te)
+    }).inner
+}
+
 impl RsApp {
     pub(super) fn can_edit(&self) -> bool { self.run.is_none() && self.deep.is_none() }
 
@@ -211,10 +222,7 @@ impl RsApp {
         gfx::box_rect(&p, r, 6.0, pal.well, pal.line);
         let mut save = clicked == Some(1);
         {
-            let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(r.shrink2(Vec2::new(10.0, 8.0))));
-            let te = egui::TextEdit::multiline(&mut d.text).id(egui::Id::new("comment-text")).frame(egui::Frame::NONE)
-                .font(gfx::font(13.5, 400)).text_color(pal.text).desired_width(r.width() - 20.0).desired_rows(5).char_limit(4000).lock_focus(true);
-            let resp = cui.add_sized(r.shrink2(Vec2::new(10.0, 8.0)).size(), te);
+            let resp = text_area(ui, layer, r, "comment-text", &mut d.text, &pal);
             if d.focus { resp.request_focus(); d.focus = false; }
             if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(Key::Enter) && (i.modifiers.ctrl || i.modifiers.command)) { save = true; }
         }

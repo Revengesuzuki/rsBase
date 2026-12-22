@@ -16,6 +16,11 @@
 - "Scan a database" has a goal: be ready for every move that comes up once in 25 to 1,000 games. It lists what is still
   missing, also after the end of a line, and says how often each move comes up if you play your repertoire. Rare lines of
   your own count in full. Before, they were at the bottom of the list, because few games of the database play them.
+- Notes on the positions of the repertoire. They are shown below the board on the Repertoire screen, in the commentary
+  when a game reaches the position, and while you practise a line. PGN import and export keep them as comments.
+- Review can ask whole lines from start to end, up to ten at a time, those with the most positions that are due first.
+  Another move you have prepared is not counted as a mistake. One line can be practised with the button in its row.
+- A long comment scrolls in its dialog. Before, it ran over the buttons.
 
 ## 1.0.0
 

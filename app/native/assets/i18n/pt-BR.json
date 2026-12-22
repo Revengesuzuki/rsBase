@@ -2373,5 +2373,15 @@
  "Goal: ready for every move that comes up once in this many games": "Meta: estar pronto para todo lance que aparece uma vez neste número de partidas",
  "How often a move comes up is worked out as if you always play the moves of your repertoire.": "A frequência é calculada como se você sempre jogasse os lances do seu repertório.",
  "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Meta alcançada: você está pronto para todo lance que aparece pelo menos uma vez em {goal} partidas.",
- "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Falta {n} lance para estar pronto para tudo o que aparece pelo menos uma vez em {goal} partidas.", "Faltam {n} lances para estar pronto para tudo o que aparece pelo menos uma vez em {goal} partidas."]
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Falta {n} lance para estar pronto para tudo o que aparece pelo menos uma vez em {goal} partidas.", "Faltam {n} lances para estar pronto para tudo o que aparece pelo menos uma vez em {goal} partidas."],
+ "Add a note": "Adicionar uma nota",
+ "Edit the note": "Editar a nota",
+ "Hard positions ({count})": "Posições difíceis ({count})",
+ "Lines from start to end": "Linhas do início ao fim",
+ "Note after {san}": "Nota depois de {san}",
+ "Note on the starting position": "Nota sobre a posição inicial",
+ "Positions to review ({count})": "Posições para revisar ({count})",
+ "Practise this line from start to end": "Praticar esta linha do início ao fim",
+ "{n} move from start to end": ["{n} lance do início ao fim", "{n} lances do início ao fim"],
+ "{san} is prepared too. This line goes on with another move.": "{san} também está preparado. Esta linha segue com outro lance."
 }

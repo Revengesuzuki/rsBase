@@ -91,7 +91,14 @@ pub struct Puzzle {
     /// for the repertoire practice: every prepared move is accepted
     #[serde(skip)]
     pub accept: Vec<String>,
+    /// for a line of the repertoire from start to end: what belongs to each move of the user
+    #[serde(skip)]
+    pub steps: Vec<LineStep>,
 }
+/// A move of the user in a line of the repertoire: its review card, the other moves prepared in the same position, and
+/// the note on the position after it
+#[derive(Clone, Debug, Default)]
+pub struct LineStep { pub card: String, pub others: Vec<String>, pub note: String }
 fn is_zero(v: &u32) -> bool { *v == 0 }
 fn is_false(v: &bool) -> bool { !*v }
 

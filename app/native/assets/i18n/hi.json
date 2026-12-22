@@ -2228,5 +2228,15 @@
  "Goal: ready for every move that comes up once in this many games": "लक्ष्य: इतनी बाज़ियों में एक बार आने वाली हर चाल के लिए तैयार रहना",
  "How often a move comes up is worked out as if you always play the moves of your repertoire.": "चाल कितनी बार आती है, यह मानकर निकाला जाता है कि आप हमेशा अपने रेपर्टॉयर की चालें खेलते हैं।",
  "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "लक्ष्य पूरा: {goal} बाज़ियों में कम से कम एक बार आने वाली हर चाल के लिए आप तैयार हैं।",
- "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{goal} बाज़ियों में कम से कम एक बार आने वाली हर चीज़ के लिए तैयार होने में {n} चाल बाकी है।", "{goal} बाज़ियों में कम से कम एक बार आने वाली हर चीज़ के लिए तैयार होने में {n} चालें बाकी हैं।"]
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["{goal} बाज़ियों में कम से कम एक बार आने वाली हर चीज़ के लिए तैयार होने में {n} चाल बाकी है।", "{goal} बाज़ियों में कम से कम एक बार आने वाली हर चीज़ के लिए तैयार होने में {n} चालें बाकी हैं।"],
+ "Add a note": "नोट जोड़ें",
+ "Edit the note": "नोट बदलें",
+ "Hard positions ({count})": "कठिन स्थितियाँ ({count})",
+ "Lines from start to end": "शुरू से अंत तक लाइनें",
+ "Note after {san}": "{san} के बाद नोट",
+ "Note on the starting position": "शुरुआती स्थिति पर नोट",
+ "Positions to review ({count})": "दोहराने की स्थितियाँ ({count})",
+ "Practise this line from start to end": "इस लाइन का शुरू से अंत तक अभ्यास करें",
+ "{n} move from start to end": ["शुरू से अंत तक {n} चाल", "शुरू से अंत तक {n} चालें"],
+ "{san} is prepared too. This line goes on with another move.": "{san} भी तैयार है। यह लाइन दूसरी चाल से आगे बढ़ती है।"
 }

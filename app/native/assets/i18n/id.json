@@ -2176,5 +2176,15 @@
  "Goal: ready for every move that comes up once in this many games": "Target: siap untuk setiap langkah yang muncul sekali dalam sekian partai",
  "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Seberapa sering sebuah langkah muncul dihitung seolah-olah Anda selalu memainkan langkah repertoar Anda.",
  "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Target tercapai: Anda siap untuk setiap langkah yang muncul paling sedikit sekali dalam {goal} partai.",
- "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Kurang {n} langkah untuk siap menghadapi semua yang muncul paling sedikit sekali dalam {goal} partai."]
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Kurang {n} langkah untuk siap menghadapi semua yang muncul paling sedikit sekali dalam {goal} partai."],
+ "Add a note": "Tambah catatan",
+ "Edit the note": "Ubah catatan",
+ "Hard positions ({count})": "Posisi sulit ({count})",
+ "Lines from start to end": "Varian dari awal sampai akhir",
+ "Note after {san}": "Catatan setelah {san}",
+ "Note on the starting position": "Catatan untuk posisi awal",
+ "Positions to review ({count})": "Posisi untuk diulang ({count})",
+ "Practise this line from start to end": "Latih varian ini dari awal sampai akhir",
+ "{n} move from start to end": ["{n} langkah dari awal sampai akhir"],
+ "{san} is prepared too. This line goes on with another move.": "{san} juga sudah disiapkan. Varian ini berlanjut dengan langkah lain."
 }

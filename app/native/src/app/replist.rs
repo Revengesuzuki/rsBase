@@ -193,6 +193,7 @@ impl RsApp {
 
     /// The dialog for a name, and the question before a repertoire is deleted
     pub(super) fn rep_list_modals(&mut self, ui: &mut egui::Ui, full: Rect) {
+        self.rep_note_modal(ui, full);
         let pal = self.pal;
         if let Some(mut d) = self.md.rep.name_ask.take() {
             let id = self.rep_list().active;

@@ -281,6 +281,12 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   the positions that are due, then up to ten you have not been asked yet; the moves that lead to the position are
   shown above it, and any prepared move counts. A miss comes back after ten minutes. Positions you missed twice or
   more are on the **Hard positions** list, which you can review on its own.
+  **Lines from start to end** (Review on the Repertoire screen, or the target button in the row of a line): you play your
+  moves of the line and the opponent answers with its moves. A session has up to ten lines, those with the most moves in
+  due or new positions first. Each position is graded on its review card; a right answer counts only when the card is due
+  or new. Another move you have prepared is taken back without a miss.
+  **Notes**: “Add a note” below the board writes a note on the position shown; a dot marks moves that have one. The
+  commentary box and the line practice show it, and PGN files carry it as a comment.
   **Scan a database** (Repertoire screen) follows every game of the open database (its filtered list; without one, the
   titled players' games) through your repertoire and lists where opponents leave it: a move you have not prepared for, or a
   prepared move with no answer after it, with games and your score. Choose a **goal**, such as being ready for every move

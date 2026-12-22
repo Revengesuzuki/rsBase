@@ -2426,5 +2426,15 @@
  "Goal: ready for every move that comes up once in this many games": "Цель: быть готовым к каждому ходу, который встречается раз в столько партий",
  "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Частота считается так, как будто вы всегда играете ходы своего репертуара.",
  "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Цель достигнута: вы готовы к каждому ходу, который встречается хотя бы раз на {goal} партий.",
- "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Не хватает {n} хода, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий.", "Не хватает {n} ходов, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий.", "Не хватает {n} ходов, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий."]
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["Не хватает {n} хода, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий.", "Не хватает {n} ходов, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий.", "Не хватает {n} ходов, чтобы быть готовым ко всему, что встречается хотя бы раз на {goal} партий."],
+ "Add a note": "Добавить заметку",
+ "Edit the note": "Изменить заметку",
+ "Hard positions ({count})": "Трудные позиции ({count})",
+ "Lines from start to end": "Варианты от начала до конца",
+ "Note after {san}": "Заметка после {san}",
+ "Note on the starting position": "Заметка к начальной позиции",
+ "Positions to review ({count})": "Позиции для повторения ({count})",
+ "Practise this line from start to end": "Разучить этот вариант от начала до конца",
+ "{n} move from start to end": ["{n} ход от начала до конца", "{n} хода от начала до конца", "{n} ходов от начала до конца"],
+ "{san} is prepared too. This line goes on with another move.": "{san} тоже подготовлен. Этот вариант продолжается другим ходом."
 }

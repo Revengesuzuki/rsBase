@@ -2320,5 +2320,15 @@
  "Goal: ready for every move that comes up once in this many games": "Hedef: bu kadar oyunda bir gelen her hamleye hazır olmak",
  "How often a move comes up is worked out as if you always play the moves of your repertoire.": "Hamlelerin sıklığı, her zaman repertuvarınızdaki hamleleri oynadığınız varsayılarak hesaplanır.",
  "Goal reached: you are ready for every move that comes up at least once in {goal} games.": "Hedefe ulaşıldı: en az {goal} oyunda bir gelen her hamleye hazırsınız.",
- "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["En az {goal} oyunda bir gelen her şeye hazır olmak için {n} hamle eksik."]
+ "{n} move is missing to be ready for everything that comes up at least once in {goal} games.": ["En az {goal} oyunda bir gelen her şeye hazır olmak için {n} hamle eksik."],
+ "Add a note": "Not ekle",
+ "Edit the note": "Notu düzenle",
+ "Hard positions ({count})": "Zor pozisyonlar ({count})",
+ "Lines from start to end": "Baştan sona hatlar",
+ "Note after {san}": "{san} hamlesinden sonraki not",
+ "Note on the starting position": "Başlangıç pozisyonunun notu",
+ "Positions to review ({count})": "Tekrar edilecek pozisyonlar ({count})",
+ "Practise this line from start to end": "Bu hattı baştan sona çalış",
+ "{n} move from start to end": ["Baştan sona {n} hamle"],
+ "{san} is prepared too. This line goes on with another move.": "{san} da hazırladığınız bir hamle. Bu hat başka bir hamleyle sürüyor."
 }

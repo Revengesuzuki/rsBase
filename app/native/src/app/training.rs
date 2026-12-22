@@ -46,6 +46,12 @@ pub struct TrainState {
     pub done: bool,
     pub busy: bool,
     pub msg: String,
+    /// the note on the last position of a repertoire line
+    note: String,
+    /// the step of a repertoire line that is already graded as missed
+    missed: Option<usize>,
+    /// the message is only information, not a mistake
+    mild: bool,
     shown: bool,
     delta: Option<i32>,
     timer: Option<(Instant, TStep)>,
@@ -57,7 +63,7 @@ pub struct TrainState {
 }
 
 impl TrainState {
-    fn idle() -> Self { TrainState { p: Puzzle::default(), idle: true, step: 0, failed: false, done: false, busy: false, msg: String::new(), shown: false, delta: None, timer: None, alt: None, eg: None, started: None } }
+    fn idle() -> Self { TrainState { p: Puzzle::default(), idle: true, step: 0, failed: false, done: false, busy: false, msg: String::new(), note: String::new(), missed: None, mild: false, shown: false, delta: None, timer: None, alt: None, eg: None, started: None } }
 }
 
 /// A fixed list of puzzles: repertoire practice, or with `retry` the missed puzzles of the set once more, without a
@@ -426,6 +432,7 @@ impl RsApp {
         if tr.eg.is_some() { self.after_endgame_move(node, before); return; }
         let uci = self.game.node(node).uci.clone();
         let expected = tr.p.line.get(tr.step).cloned().unwrap_or_default();
+        if !tr.p.steps.is_empty() { self.after_line_move(node, before, uci == expected); return; }
         let mut ok = if !tr.p.accept.is_empty() { tr.p.accept.contains(&uci) } else { uci == expected || self.game.node(node).pos.is_checkmate() };
         if !ok && tr.p.accept.is_empty() && !tr.p.strict {
             tr.busy = true;
@@ -442,6 +449,33 @@ impl RsApp {
         }
         if ok && !tr.p.accept.is_empty() { ok = true; }
         self.train_judged(node, before, ok, false);
+    }
+
+    /// A move in a line of the repertoire. Another prepared move is no mistake, but this line goes on differently.
+    fn after_line_move(&mut self, node: NodeId, before: NodeId, ok: bool) {
+        let uci = self.game.node(node).uci.clone();
+        let san = local_san(&self.game.node(node).san);
+        let Mode::Train(tr) = &mut self.md.mode else { return };
+        let Some(st) = tr.p.steps.get(tr.step / 2).cloned() else { return };
+        tr.mild = !ok && st.others.contains(&uci);
+        if tr.mild {
+            tr.msg = tv("{san} is prepared too. This line goes on with another move.", &[("san", &san)]);
+            tr.busy = true;
+            tr.timer = Some((Instant::now() + Duration::from_millis(700), TStep::Undo(node, before)));
+            return;
+        }
+        if ok { tr.note = st.note.clone(); }
+        self.line_grade(ok);
+        self.train_judged(node, before, ok, false);
+    }
+    /// Grades the present step of a repertoire line. Only the first answer to it counts.
+    fn line_grade(&mut self, ok: bool) {
+        let Mode::Train(tr) = &mut self.md.mode else { return };
+        let Some(st) = tr.p.steps.get(tr.step / 2) else { return };
+        if tr.missed == Some(tr.step) { return; }
+        if !ok { tr.missed = Some(tr.step); }
+        let card = st.card.clone();
+        self.rep_line_grade(&card, ok);
     }
 
     fn train_judged(&mut self, node: NodeId, before: NodeId, ok: bool, alternative: bool) {
@@ -561,8 +595,8 @@ impl RsApp {
         tr.busy = false;
         tr.msg.clear();
         let won = ok && !tr.failed;
-        // solved: the next puzzle comes by itself, after a moment to look at the final position
-        if won && tr.eg.is_none() { tr.timer = Some((Instant::now() + Duration::from_millis(AUTO_NEXT_MS), TStep::Next)); }
+        // solved: the next puzzle comes by itself, after a moment to look at the final position. A note takes longer to read.
+        if won && tr.eg.is_none() && (tr.p.steps.is_empty() || tr.note.is_empty()) { tr.timer = Some((Instant::now() + Duration::from_millis(AUTO_NEXT_MS), TStep::Next)); }
         let secs = tr.started.map(|s| (s.elapsed().as_secs_f32() * 10.0).round() / 10.0).unwrap_or(0.0);
         let p = tr.p.clone();
         if p.kind == "set" && self.special_mode().is_some() { self.special_finish(won); return; }
@@ -583,9 +617,10 @@ impl RsApp {
             if let Some(id) = self.md.tr.core.request("pzmark", &[&p.lc_id]) { self.md.tr.core.forget(id); }
             // a missed puzzle returns later among the user's own puzzles, with spaced repetition
             if !won { if let Some(f) = fen_after_first { self.add_puzzles(vec![tl::to_own_puzzle(&p, &f, tl::now_ms())]); } }
-        } else if !p.accept.is_empty() {
+        } else if !p.accept.is_empty() || !p.steps.is_empty() {
             if won { if let Some(d) = self.md.tr.drill.as_mut() { d.solved += 1; } }
-            self.rep_review_grade(&p.id, won);
+            // the positions of a line are graded one by one, as they are played
+            if p.steps.is_empty() { self.rep_review_grade(&p.id, won); }
         } else {
             let now = tl::now_ms();
             self.puzzles().grade(&p.id, won, now);
@@ -1362,12 +1397,15 @@ impl RsApp {
                 tr.failed = true;
                 tr.msg = t("The piece to move is marked");
                 if let Some(f) = sq_from_name(&u[0..2]) { self.md.shapes = vec![AutoShape { from: f, to: f, color: ArrowColor::Green, width: 0.0, opacity: 1.0 }]; }
+                self.line_grade(false);
             }
             "solution" => {
                 let Mode::Train(tr) = &mut self.md.mode else { return };
                 if tr.done || tr.busy { return; }
                 tr.failed = true;
                 tr.shown = true;
+                self.line_grade(false);
+                let Mode::Train(tr) = &self.md.mode else { return };
                 let line: Vec<String> = tr.p.line.iter().skip(tr.step).take(2 * tr.p.user_plies()).cloned().collect();
                 let mut at = self.last_mainline();
                 for u in line { match self.game.play_uci(&u, at) { Some(c) => at = c, None => break } }
@@ -1571,7 +1609,7 @@ impl RsApp {
         if let Some(eg) = &tr.eg { return self.endgame_items(tr, eg); }
         let p = &tr.p;
         let done_text = if tr.shown { t("Solution shown") } else if tr.failed { t("Solved, but not on the first try") } else { t("Solved") };
-        let tone = if tr.done && !tr.failed { Tone::Good } else if !tr.msg.is_empty() && !tr.done { Tone::Bad } else { Tone::Normal };
+        let tone = if tr.done && !tr.failed { Tone::Good } else if !tr.msg.is_empty() && !tr.done && !tr.mild { Tone::Bad } else { Tone::Normal };
         if p.kind == "set" { if let Some(m) = self.special_mode() { return self.special_items(tr, &m, tone); } }
         if p.kind == "set" {
             let ss = self.md.tr.set_state.clone().unwrap_or_default();
@@ -1620,10 +1658,11 @@ impl RsApp {
             minor.push(pbtn("train-skip", t("Skip"), BtnKind::Ghost).off(tr.busy));
         }
         if self.md.tr.last_game.is_some() { minor.push(pbtn("train-analyze-last", t("Analyze the previous puzzle"), BtnKind::Ghost)); }
-        if p.accept.is_empty() { minor.push(pbtn("train-delete", t("Delete puzzle"), BtnKind::Ghost)); }
+        if p.accept.is_empty() && p.steps.is_empty() { minor.push(pbtn("train-delete", t("Delete puzzle"), BtnKind::Ghost)); }
         minor.push(pbtn("train-set-change", t("Back to the puzzle menu"), BtnKind::Ghost));
         let _ = stats;
         let mut out = vec![PItem::Status(status, tone), PItem::Para(sub, false)];
+        if !tr.note.is_empty() { out.push(PItem::Para(tr.note.clone(), false)); }
         if !main.is_empty() { out.push(PItem::Buttons(main)); }
         out.push(PItem::Minor(minor));
         out
