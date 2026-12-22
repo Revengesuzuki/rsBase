@@ -251,7 +251,11 @@ jobs:
       - name: Start the packed app (macOS)
         if: runner.os == 'macOS'
         run: |
-          hdiutil attach -nobrowse -readonly "dist/rsBase-${{ matrix.name }}.dmg"
+          # like hdiutil create above, it fails now and then with "Resource temporarily unavailable"
+          for n in 1 2 3 4 5 6; do
+            hdiutil attach -nobrowse -readonly "dist/rsBase-${{ matrix.name }}.dmg" && break
+            echo "hdiutil failed, try $n"; sleep 20
+          done
           codesign --verify --deep --strict /Volumes/rsBase/rsBase.app
           export HOME=$(mktemp -d)
           RSBASE_ENGINE_ON=1 RSBASE_SHOTS="$PWD/start.png,$PWD/analysis-wait_5000.png" \
