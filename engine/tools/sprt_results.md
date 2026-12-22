@@ -71,3 +71,10 @@ The commentary plans and `UCI_LimitStrength` (`SearchOptions::independent_lines`
 | candidate | options | games | Elo | result | date |
 |---|---|---|---|---|---|
 | tm_sf | TmSf=1 | 189 | 0 wins, 1 draw, 188 losses | H0. It used only about 2 ms per move at this time control | 2026-12-22 |
+
+## 22 December 2026: the first move of an expected fail-low node is a cut node (cloud, 1+0.01, SPRT [0, 5])
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| cutfirst | CutFirst=1 | 5496 | +10.4 +/- 7.2 | H1 (gain), LLR +2.95; default since 22 Dec. Bench 37345 -> 37315, bench 13 3000930 -> 2249814 | 2026-12-22 |
+
+The commentary plans and `UCI_LimitStrength` search without it, as with FailLowTt.

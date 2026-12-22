@@ -57,8 +57,10 @@
 **Playing strength**
 
 - rsengine no longer remembers a best move for positions where every move fell short, because that move was a guess.
-  In 1,076 games at 1 second + 0.01 the new version scored +44.8 ± 16.8 Elo against the old one. Longer time controls
-  have not been measured. The commentary and the levels below full strength search as before.
+  In 1,076 games at 1 second + 0.01 the new version scored +44.8 ± 16.8 Elo against the old one.
+- The search spends less time on the first move of a position that it expects to fall short. This added +10.4 ± 7.2 Elo
+  in 5,496 games at the same time control.
+- The commentary and the levels below full strength search as before.
 
 **rsengine (UCI)**
 
