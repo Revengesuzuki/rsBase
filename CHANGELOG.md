@@ -28,6 +28,12 @@
 
 - The theme can follow the system. The app changes between dark and light while it runs.
 
+**Playing strength**
+
+- rsengine no longer remembers a best move for positions where every move fell short, because that move was a guess.
+  In 1,076 games at 1 second + 0.01 the new version scored +44.8 ± 16.8 Elo against the old one. Longer time controls
+  have not been measured. The commentary and the levels below full strength search as before.
+
 **rsengine (UCI)**
 
 - `go infinite` answers only after `stop`, and `go mate N` ends when it has found the mate.

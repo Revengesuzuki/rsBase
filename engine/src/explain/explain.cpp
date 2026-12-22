@@ -2004,7 +2004,7 @@ Search::SearchResult gate_run(const Position& p, int depth) {
     lim.depth = depth;
     lim.nodes = 40000;   // a cap for sharp positions; with one thread the result is still the same on every run
     Search::SearchOptions o;
-    o.threads = 1; o.hash_mb = 2; o.multi_pv = 1; o.use_book = false; o.use_syzygy = false; o.show_wdl = false;
+    o.threads = 1; o.hash_mb = 2; o.multi_pv = 1; o.use_book = false; o.independent_lines = true; o.use_syzygy = false; o.show_wdl = false;
     return memo[k] = eng->search(p, lim, o, true);
 }
 int gate_search(const Position& p, int depth) { return std::clamp(int(gate_run(p, depth).score), -3000, 3000); }

@@ -7,6 +7,12 @@
 
 namespace rs::Tune {
 
+extern int FailLowTt;                       // 1: a node that fails low stores no best move in the TT, because all its
+                                            // scores are only upper bounds
+extern int TtRule50;                        // 1: no TT cutoff from 90 half-moves without a capture or pawn move on,
+                                            // where a stored win can hide the draw
+extern int NmpGuard;                        // 1: the verification search after a null move does not try one itself
+
 struct Param {
     const char* name;
     int*        value;

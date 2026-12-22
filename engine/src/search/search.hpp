@@ -69,9 +69,9 @@ struct SearchOptions {
     bool use_book      = true;
     bool use_syzygy    = true;
     bool show_wdl      = true;
-    // MultiPV: search every further line from nothing, with an open window, instead of starting from its result in the
-    // previous iteration. About twice as slow, and used only where thresholds were set on such lines: the plans in the
-    // commentary and the playing levels.
+    // The search the commentary and the playing levels were tuned on: every further MultiPV line starts from nothing,
+    // with an open window, instead of from its result in the previous iteration (about twice as slow), and
+    // Tune::FailLowTt is off.
     bool independent_lines = false;
 };
 
@@ -150,6 +150,8 @@ private:
         Move ponder_move = MOVE_NONE;
         Value best_score = VALUE_ZERO;
         Depth completed_depth = 0;
+        bool independent = false;          // SearchOptions::independent_lines of this search
+        int  nmp_verify_ply = -1;          // Tune::NmpGuard: the ply of a running verification search
         Depth root_depth = 0;              // depth of the current iteration (for Tune::CheckExt)
         PVLine root_pv;
         std::vector<std::pair<Value, Move>> root_lines;   // MultiPV lines of the last finished iteration
