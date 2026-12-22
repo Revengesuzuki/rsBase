@@ -102,6 +102,11 @@ SRCS := src/main.cpp $(sort $(wildcard src/*/*.cpp))
 
 OBJS     := $(SRCS:%.cpp=%.$(OBJTAG).o)
 LIB_OBJS := $(filter-out src/main.$(OBJTAG).o,$(OBJS))
+# The exe details that Windows shows (version, product name)
+ifeq ($(PLATFORM),windows)
+    RES := src/version.res.o
+endif
+WINDRES ?= windres
 DEPS     := $(OBJS:.o=.d) tools/datagen.$(OBJTAG).d
 
 all: $(TARGET)
@@ -113,7 +118,7 @@ all: $(TARGET)
 # new engine up the next time it starts the engine; old copies are removed once nothing uses them.
 TMPOUT := $(patsubst %$(EXE),%,$(TARGET)).tmp$(EXE)
 
-$(TARGET): $(OBJS)
+$(TARGET): $(OBJS) $(RES)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $(TMPOUT) $^ $(LDLIBS)
 	@rm -f $@.old-* 2>/dev/null || true
 	@if [ -f $@ ] && ! rm -f $@ 2>/dev/null; then mv -f $@ $@.old-$$$$ && echo "$@ was in use (rsBase app running?): the running copy was renamed, the new build is $@"; fi
@@ -121,6 +126,9 @@ $(TARGET): $(OBJS)
 
 %.$(OBJTAG).o: %.cpp
 	$(CXX) $(CXXFLAGS) -Isrc -c -o $@ $<
+
+src/version.res.o: src/version.rc src/version.h
+	$(WINDRES) -Isrc -o $@ $<
 
 # Offline NNUE training-data generator:  make datagen
 datagen: $(DATAGEN)

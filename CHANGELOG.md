@@ -35,6 +35,7 @@
   could undo each other's changes to the repertoire, the puzzles and the tabs, so rsBase now opens only once.
 - The Windows program no longer needs the Visual C++ runtime.
 - If the window cannot be opened because of the graphics driver, rsBase shows a message on Windows and macOS.
+- `rsengine-*.exe` shows its version under Properties, Details.
 - The macOS app has an icon, and its disk image has a link to Applications. On Linux, `add-to-menu.sh` puts rsBase into
   the program menu.
 

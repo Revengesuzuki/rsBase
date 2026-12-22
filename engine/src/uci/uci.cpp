@@ -1,3 +1,4 @@
+#include "../version.h"
 #include "../core/io.hpp"
 #include "db/rsdb.hpp"
 #include "board/dgt.hpp"
@@ -56,10 +57,6 @@ static bool same_text(const std::string& a, const std::string& b) {
         return std::tolower(x) == std::tolower(y);
     });
 }
-
-#ifndef RS_VERSION
-#define RS_VERSION "1.0.0-rc.2"  // must match the version in app/native/Cargo.toml
-#endif
 
 void Interface::cmd_uci() {
     std::lock_guard<std::recursive_mutex> io_uci_(io_mutex());
