@@ -169,6 +169,8 @@ impl RsApp {
         crate::overflow::init();
         gfx::install_fonts(&cc.egui_ctx);
         let store = Store::load();
+        let ctx = cc.egui_ctx.clone();
+        Store::on_save_error(move || ctx.request_repaint());
         let mut game = Game::default();
         // restore the last game
         if let Some(txt) = store.get("rs.current") { if let Ok(g) = pgn::parse_game(txt) { game = g; } }
@@ -687,6 +689,7 @@ impl eframe::App for RsApp {
         self.follow_system_theme(ctx);
         if let Some(m) = crate::settings::take_notice() { self.show_toast(&m, true); }
         if let Some(p) = self.open_arg.take().or_else(crate::onewindow::asked_file) { self.open_path(ctx, &p); }
+        self.poll_settings_jobs(ctx);
         self.poll_engine();
         self.engine2_tick();
         self.mode_tick(ctx);
@@ -824,7 +827,7 @@ impl eframe::App for RsApp {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.db_leave(); self.quit_mode_engines(); self.e2.e.quit(); self.engine.quit(); self.s.save(); self.save_tabs(); self.set_ui.dgt.disconnect(); }
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.db_leave(); self.quit_mode_engines(); self.e2.e.quit(); self.engine.quit(); self.s.save(); self.save_tabs(); Store::flush(); self.set_ui.dgt.disconnect(); }
 }
 
 impl RsApp {

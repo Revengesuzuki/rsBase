@@ -105,6 +105,7 @@ pub fn install_panic_hook() {
         let at = info.location().map(|l| format!("at {}:{}", l.file(), l.line())).unwrap_or_default();
         let mut store = Store::load();
         record(&mut store, "app", &msg, &at);
+        Store::flush();
         prev(info);
     }));
 }

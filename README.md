@@ -93,6 +93,9 @@ and start `rsbase`. There is no installer and nothing else to set up.
 | macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | see below |
 | Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase`; `add-to-menu.sh` puts it into the program menu |
 
+Each file also comes as `-small`, about a tenth of the size: without the puzzles and the endgame tables. You can download
+both later from inside rsBase, under *Training* and *Settings → Engine*.
+
 The builds are not signed ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS may ask again for every
 new version. `SHA256SUMS-app.txt` on the release page lists the hash of every file.
 

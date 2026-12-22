@@ -81,7 +81,9 @@ pub fn bundled_syzygy_dir() -> Option<String> {
         }
         if !dir.pop() { break; }
     }
-    None
+    // the ones downloaded in the settings
+    let p = crate::tbfetch::dir(&crate::settings::data_dir());
+    p.is_dir().then(|| p.to_string_lossy().to_string())
 }
 
 fn validate_engine_path(path: &str) -> Result<PathBuf, String> {

@@ -390,8 +390,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   of their own and are not in the backup.
 - **Error log** (Settings → Your data): errors of the app, and rsengine or the database core closing by themselves,
   are kept on this computer (file paths cut to the file name, no games). After such an error the next start offers to
-  show the log or copy a ready issue text for GitHub. rsBase never checks for updates by itself: new versions are on
-  GitHub Releases (the link is in the same section).
+  show the log or copy a ready issue text for GitHub.
+- **Updates:** rsBase never checks for updates by itself. "Check for updates" (Settings → Your data) asks GitHub for the
+  newest version number, and a button then opens the download page. Nothing is installed.
 - **Settings:** engine file, Threads, Hash, evaluation mode (the app always searches with alpha-beta), NNUE net, Syzygy folder, Polyglot book.
 - The last game is saved on exit and restored on start.
 - **Extras:** recent databases, drag and drop a PGN or FEN file, board diagram (SVG file or image copied to the clipboard),
@@ -407,7 +408,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - Engine commands cannot contain control characters (no line injection), very long engine output is cut. Saved engine
   options are checked against the engine's own option list (type, range, allowed values, printable text) before they
   are sent. The engine starts without a window and no process is left behind when the app closes.
-- The app goes online only for a game download, the puzzle file ("Download puzzles"), the update of the titled
+- The app goes online only for a game download, the puzzle file ("Download puzzles"), the Syzygy tables ("Download the
+  tablebases" in the settings; every file is checked by SHA-256), "Check for updates" (api.github.com), the update of the titled
   players' games ("Update now"), Live analysis (opening it loads the list of broadcasts) and the online tablebase when
   it is turned on: only the official Lichess and Chess.com API addresses and the broadcast and puzzle files on
   database.lichess.org, with a validated user name, an 8-character Lichess id or a checked year and month; the

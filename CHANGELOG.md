@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 1.1.0 (in development)
+
+- Moves, the repertoire and training results are saved in the background. Before, the window waited for the disk after
+  every move. If a save fails, rsBase tries again and keeps the change until it works.
+- "Check for updates" in Settings → Your data asks GitHub for the newest version number. rsBase still never checks by itself.
+- Every package also comes in a small version without the puzzles and the endgame tables. The tables for 3 to 5 pieces
+  can be downloaded in Settings → Engine; each file is checked, and a stopped download goes on where it was.
+
 ## 1.0.0
 
 - rsengine no longer loses on time when a game comes down to king, bishop and knight against king. It built its table for

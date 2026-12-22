@@ -24,6 +24,7 @@ mod pattern;
 mod printdoc;
 mod pieces;
 mod pzfetch;
+mod tbfetch;
 mod tdfetch;
 mod pzcheck;
 mod review;
@@ -75,6 +76,7 @@ fn main() -> eframe::Result<()> {
 fn no_window(error: &str) {
     let mut store = settings::Store::load();
     crashlog::record(&mut store, "app", error, "");
+    settings::Store::flush();
     if cfg!(target_os = "linux") { return; }   // the error is on the terminal, and a dialog needs a running portal
     i18n::init(&i18n::pick_language(&settings::Settings::load().lang, &i18n::system_language()));
     let text = i18n::t("rsBase could not open its window. It draws with OpenGL, and a newer graphics driver usually helps.");

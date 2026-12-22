@@ -2,6 +2,8 @@
 # to a GitHub release when a version tag (v0.2, v1.0 ...) is pushed. Can also be started by hand.
 #   Windows: rsBase-windows-x64.zip       macOS: rsBase.app in a .dmg (Apple Silicon and Intel)
 #   Linux:   rsBase-linux-x64.tar.gz
+# Each of them also comes as rsBase-<system>-small, without the puzzles and the tablebases. The app downloads both when
+# the user asks for them.
 # Each package has the same layout as the portable folder: the app, engine/ (rsengine builds, net, opening book),
 # databases/ (the titled players' games and the puzzle set) and tablebases/ (Syzygy 3-4-5). The app finds them next to
 # itself (macOS: Contents/Resources).
@@ -152,10 +154,12 @@ jobs:
                 # rsbase.exe has to start on a Windows without the Visual C++ runtime (app/native/.cargo/config.toml)
                 if grep -aqi 'vcruntime140' "$root/rsbase.exe"; then echo "ERROR: rsbase.exe needs VCRUNTIME140.dll"; exit 1; fi
                 (cd pkg && 7z a -tzip "../dist/rsBase-${{ matrix.name }}.zip" rsBase >/dev/null)
+                (cd pkg && 7z a -tzip "../dist/rsBase-${{ matrix.name }}-small.zip" rsBase '-xr!syzygy' '-xr!Puzzles.rspz' >/dev/null)
               else
                 cp app/native/packaging/add-to-menu.sh "$root/"; chmod +x "$root/add-to-menu.sh"
                 python3 app/native/packaging/icons.py app/native/assets/img/icon.ico "$root/rsbase.png"
                 tar -C pkg -czf "dist/rsBase-${{ matrix.name }}.tar.gz" rsBase
+                tar -C pkg --exclude=syzygy --exclude=Puzzles.rspz -czf "dist/rsBase-${{ matrix.name }}-small.tar.gz" rsBase
               fi
               ;;
             macOS)
@@ -163,7 +167,9 @@ jobs:
               mkdir -p "$app/MacOS" "$app/Resources"
               cp app/native/target/release/rsbase "$app/MacOS/rsbase"
               fill_engine "$app/Resources/engine"
-              mv databases tablebases "$app/Resources/"   # 1.6 GB, not copied to save room
+              # the small package first: puzzles and tables wait in data/
+              mkdir data && mv databases/Puzzles.rspz tablebases/syzygy data/
+              mv databases tablebases "$app/Resources/"
               cp README.md LICENSE THIRD_PARTY_NOTICES.md "$app/Resources/"
               copy_licenses "$app/Resources/licenses"
               python3 app/native/packaging/icons.py app/native/assets/img/icon.ico "$app/Resources/rsbase.icns"
@@ -186,18 +192,25 @@ jobs:
               # No paid code signing: a free ad-hoc signature, so macOS offers "Open Anyway"
               # instead of calling a downloaded app damaged
               for e in "$app"/Resources/engine/rsengine-*; do codesign --force --sign - "$e"; done
-              codesign --force --sign - pkg/rsBase.app
-              codesign --verify --deep --strict pkg/rsBase.app
               mkdir pkg/dmg && mv pkg/rsBase.app pkg/dmg/ && ln -s /Applications pkg/dmg/Applications
+              app=pkg/dmg/rsBase.app/Contents
               # hdiutil needs room for an uncompressed copy, and now and then it fails with "Resource busy" while the
               # system still scans the new files. So: free the build folder, then try a few times.
               rm -rf app/native/target
               df -h .
-              for n in 1 2 3 4 5 6; do
-                hdiutil create -volname rsBase -srcfolder pkg/dmg -ov -format UDZO "dist/rsBase-${{ matrix.name }}.dmg" && break
-                [ "$n" = 6 ] && { echo "ERROR: no .dmg after 6 tries"; exit 1; }
-                echo "hdiutil failed, try $n"; sleep 20
-              done
+              make_dmg() {   # $1 = name of the file
+                codesign --force --sign - pkg/dmg/rsBase.app
+                codesign --verify --deep --strict pkg/dmg/rsBase.app
+                for n in 1 2 3 4 5 6; do
+                  hdiutil create -volname rsBase -srcfolder pkg/dmg -ov -format UDZO "dist/$1.dmg" && return 0
+                  echo "hdiutil failed, try $n"; sleep 20
+                done
+                echo "ERROR: no .dmg after 6 tries"; exit 1
+              }
+              make_dmg "rsBase-${{ matrix.name }}-small"
+              mv data/Puzzles.rspz "$app/Resources/databases/"   # moved, not copied, to save room
+              mv data/syzygy "$app/Resources/tablebases/"
+              make_dmg "rsBase-${{ matrix.name }}"
               ;;
           esac
           ls -la dist
@@ -215,6 +228,15 @@ jobs:
           if [ -f engine/rsengine.rsnnue ]; then printf 'uci\nquit\n' | "$e" | grep "option name EvalFile" | grep "rsengine.rsnnue" || { echo "ERROR: the packed engine did not find its net"; exit 1; }; fi
           ls "$dir"/databases/*.pgn "$dir"/databases/Puzzles.rspz
           [ "$(ls "$dir"/tablebases/syzygy | wc -l | tr -d ' ')" = 290 ] || { echo "ERROR: tablebase files are missing"; exit 1; }
+
+      - name: Check the small package
+        shell: bash
+        run: |
+          set -e
+          small=$(ls dist/rsBase-${{ matrix.name }}-small.*)
+          size=$(wc -c < "$small" | tr -d ' ')
+          echo "$small: $((size / 1000000)) MB"
+          [ "$size" -lt 250000000 ] || { echo "ERROR: the small package holds more than it should"; exit 1; }
 
       # opens the packed program on a virtual screen, analyses for a few seconds and saves a picture of the window
       - name: Start the packed app (Linux)
