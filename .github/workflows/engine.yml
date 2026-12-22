@@ -57,6 +57,17 @@ jobs:
           echo "$out" | grep "Total: 4865609"
           printf 'position startpos\ngo depth 10\nquit\n' | $exe | grep bestmove
 
+      - name: The exe carries the version of the app (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $want = (Select-String -Path ../app/native/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          foreach ($exe in Get-Item rsengine-*.exe) {
+            $v = $exe.VersionInfo
+            "$($exe.Name): $($v.ProductName) $($v.ProductVersion)"
+            if ($v.ProductVersion -ne $want -or $v.ProductName -ne 'rsBase') { throw "expected rsBase $want" }
+          }
+
       - name: Package
         run: |
           mkdir -p ../dist/rsengine-${{ matrix.name }}

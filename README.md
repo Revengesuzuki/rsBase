@@ -100,6 +100,10 @@ On macOS, drag rsBase to Applications and open it. In the warning choose *Done*,
 *System Settings → Privacy & Security* within the hour and click *Open Anyway*. On Windows 11 with Smart App Control
 switched on, there may be no *Run anyway* button, and rsBase cannot start until it is signed.
 
+The Linux build needs Ubuntu 22.04, Debian 12 or a newer system (glibc 2.35). A desktop usually has the libraries it
+loads. If rsBase does not start on Ubuntu or Debian, run
+`sudo apt install libasound2 libegl1 libgl1 libxkbcommon-x11-0`.
+
 | | Minimum | Recommended |
 |---|---|---|
 | Processor | 4 threads with **AVX2** (Intel from 2013, AMD Ryzen) or Apple Silicon | 8 threads |
