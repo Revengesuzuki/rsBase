@@ -66,3 +66,8 @@ Both nets came out with threat rows on all 512 neurons (bug in `gpu export`, fix
 | faillow_tt | FailLowTt=1 | 1076 | +44.8 +/- 16.8 | H1 (gain), LLR +2.96; default since 22 Dec. Bench 46630 -> 37345. Not checked at 10+0.1 | 2026-12-22 00:23 |
 
 The commentary plans and `UCI_LimitStrength` (`SearchOptions::independent_lines`) still search without it.
+
+## 22 December 2026: soft time limit (cloud, 1+0.01, SPRT [0, 5])
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| tm_sf | TmSf=1 | 189 | 0 wins, 1 draw, 188 losses | H0. It used only about 2 ms per move at this time control | 2026-12-22 |

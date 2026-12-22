@@ -262,9 +262,13 @@ pub fn white_pov(info: &Info, white_to_move: bool) -> Info {
     o
 }
 
+/// From here on, a score that is not a mate is a result from the endgame tables (rsengine: 31000 minus the distance)
+const TB_SCORE: i32 = 30744;
+
 pub fn format_score(cp: Option<i32>, mate: Option<i32>) -> String {
     if let Some(m) = mate { return if m > 0 { format!("#{m}") } else { format!("#-{}", -m) }; }
     let Some(c) = cp else { return String::new() };
+    if c.abs() >= TB_SCORE { return if c > 0 { "+TB".into() } else { "−TB".into() }; }
     let v = c as f64 / 100.0;
     format!("{}{:.2}", if v > 0.0 { "+" } else if v < 0.0 { "−" } else { "" }, v.abs())
 }
@@ -615,6 +619,7 @@ mod tests {
         assert_eq!(format_score(Some(35), None), "+0.35");
         assert_eq!(format_score(Some(-120), None), "−1.20");
         assert_eq!(format_score(None, Some(-3)), "#-3");
+        assert_eq!(format_score(Some(30947), None) + &format_score(Some(-30996), None), "+TB−TB");
     }
 
     #[test]

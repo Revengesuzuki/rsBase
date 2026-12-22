@@ -88,6 +88,7 @@ impl RsApp {
 
     /// Opens a file that was dropped on the window or named when rsBase was started.
     pub(super) fn open_path(&mut self, ctx: &egui::Context, path: &std::path::Path) {
+        self.welcome = false;
         let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
         if super::cbimport::is_chessbase(&name) { let p = path.to_string_lossy().to_string(); self.cb_import(ctx, &p); return; }
         if !(name.ends_with(".pgn") || name.ends_with(".txt") || name.ends_with(".fen")) { self.show_toast(&t("Drop a .pgn, .cbh or .cbv file (or a text file with a FEN)"), true); return; }
