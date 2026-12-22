@@ -101,7 +101,7 @@ impl RsApp {
             "comment" => { let n = self.game.current; self.edit_comment(n, false); }
             "diagram" => { let n = self.game.current; self.toggle_diagram(n); }
             "undo" => self.undo(),
-            "newGame" => self.new_game(START_FEN),
+            "newGame" => { self.open_new_game(START_FEN); }
             "open" => self.open_pgn_file(),
             "savePgn" => self.save_game(),
             "copyPgn" => { ctx.copy_text(pgn::write_pgn(&self.game, true, true)); self.show_toast(&t("PGN copied"), false); }

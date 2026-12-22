@@ -15,8 +15,28 @@
   is no limit.
 - The game menu can copy the engine lines as text: one line each, with the evaluation and the moves.
 
+**Your games are safer**
+
+- Ctrl+R could write a game over a different one in the database: after switching between tabs, after a paste, and after
+  opening another database. A game now keeps its own place, or none.
+- A new game, a paste, a dropped file and the position editor no longer replace unsaved moves. The game on the board
+  moves to a tab of its own, and that tab survives a crash.
+- A game with moves that cannot be read says so. It is not written over the complete game in the database.
+- A saved game no longer counts as unsaved, and "Save as PGN" keeps the old file when the disk is full.
+- rsBase says when it cannot save its settings or training data. One damaged value in `settings.json` costs only that
+  setting, and the old file is kept.
+
+**Starting**
+
+- `rsbase game.pgn` and "Open with" open the file.
+- The Windows program no longer needs the Visual C++ runtime.
+- If the window cannot be opened because of the graphics driver, rsBase shows a message on Windows and macOS.
+- The macOS app has an icon, and its disk image has a link to Applications. On Linux, `add-to-menu.sh` puts rsBase into
+  the program menu.
+
 **Reading games**
 
+- `+-`, `=`, `N`, `ep` and similar words between the moves no longer end a game.
 - A `]` inside a tag (`[Event "Open [rapid]"]`) no longer makes a game load without its moves, a `{` in a `;` comment no
   longer joins two games, and lines that start with `%` are skipped.
 - PGN files in Latin-1 keep their accented letters when they are opened, dropped on the window or imported into the

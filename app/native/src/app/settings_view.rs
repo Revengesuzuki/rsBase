@@ -399,7 +399,7 @@ impl RsApp {
                     self.set_ui.dgt.resync();
                 }
                 DgtEvent::Takeback => { if self.game.node(self.game.current).parent.is_some() { self.step(false); } else { self.set_ui.dgt.resync(); } }
-                DgtEvent::NewGame => self.new_game(crate::chess::position::START_FEN),
+                DgtEvent::NewGame => { self.open_new_game(crate::chess::position::START_FEN); }
                 DgtEvent::Connected(port) => self.show_toast(&tv("DGT board connected on {port}", &[("port", &port)]), false),
                 DgtEvent::Failed(e) => self.show_toast(&tv("Not connected: {error}", &[("error", &e)]), true),
                 DgtEvent::Closed(why) => if !why.is_empty() { self.show_toast(&format!("DGT board: {why}"), true) },

@@ -65,7 +65,7 @@ pub enum Phase { Ask, Answered, Done }
 
 pub struct QuizState {
     src: Game,
-    db_cur: Option<(usize, u32)>,
+    pub(super) db_cur: Option<(usize, u32)>,
     list: Vec<NodeId>,
     i: usize,
     at: NodeId,

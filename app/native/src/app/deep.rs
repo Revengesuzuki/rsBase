@@ -400,7 +400,7 @@ impl RsApp {
             close = false;
             self.menu = None;
             match a {
-                "new" => self.new_game(START_FEN),
+                "new" => { self.open_new_game(START_FEN); }
                 "fen" => { let s = self.game.pos().to_fen(); ui.ctx().copy_text(s); self.show_toast(&t("FEN copied"), false); }
                 "pgn" => { ui.ctx().copy_text(crate::chess::pgn::write_pgn(&self.game, true, true)); self.show_toast(&t("PGN copied"), false); }
                 "pgn-plain" => { ui.ctx().copy_text(crate::chess::pgn::write_pgn(&self.game, false, false)); self.show_toast(&t("PGN copied"), false); }

@@ -141,8 +141,12 @@ jobs:
               cp README.md LICENSE THIRD_PARTY_NOTICES.md "$root/"
               copy_licenses "$root/licenses"
               if [ "$RUNNER_OS" = "Windows" ]; then
+                # rsbase.exe has to start on a Windows without the Visual C++ runtime (app/native/.cargo/config.toml)
+                if grep -aqi 'vcruntime140' "$root/rsbase.exe"; then echo "ERROR: rsbase.exe needs VCRUNTIME140.dll"; exit 1; fi
                 (cd pkg && 7z a -tzip "../dist/rsBase-${{ matrix.name }}.zip" rsBase >/dev/null)
               else
+                cp app/native/packaging/add-to-menu.sh "$root/"; chmod +x "$root/add-to-menu.sh"
+                python3 app/native/packaging/icons.py app/native/assets/img/icon.ico "$root/rsbase.png"
                 tar -C pkg -czf "dist/rsBase-${{ matrix.name }}.tar.gz" rsBase
               fi
               ;;
@@ -154,6 +158,8 @@ jobs:
               mv databases tablebases "$app/Resources/"   # 1.6 GB, not copied to save room
               cp README.md LICENSE THIRD_PARTY_NOTICES.md "$app/Resources/"
               copy_licenses "$app/Resources/licenses"
+              python3 app/native/packaging/icons.py app/native/assets/img/icon.ico "$app/Resources/rsbase.icns"
+              version=$(sed -n 's/^version = "\([0-9.]*\).*/\1/p' app/native/Cargo.toml | head -1)   # numbers only, as macOS wants it
               cat > "$app/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -162,7 +168,9 @@ jobs:
             <key>CFBundleIdentifier</key><string>dev.rsengine.rsbase</string>
             <key>CFBundleExecutable</key><string>rsbase</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>${GITHUB_REF_NAME#v}</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>CFBundleIconFile</key><string>rsbase</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
@@ -170,12 +178,14 @@ jobs:
               # No paid code signing: a free ad-hoc signature, so macOS offers "Open Anyway"
               # instead of calling a downloaded app damaged
               codesign --force --deep --sign - pkg/rsBase.app
+              codesign --verify --deep --strict pkg/rsBase.app
+              mkdir pkg/dmg && mv pkg/rsBase.app pkg/dmg/ && ln -s /Applications pkg/dmg/Applications
               # hdiutil needs room for an uncompressed copy, and now and then it fails with "Resource busy" while the
               # system still scans the new files. So: free the build folder, then try a few times.
               rm -rf app/native/target
               df -h .
               for n in 1 2 3 4 5 6; do
-                hdiutil create -volname rsBase -srcfolder pkg/rsBase.app -ov -format UDZO "dist/rsBase-${{ matrix.name }}.dmg" && break
+                hdiutil create -volname rsBase -srcfolder pkg/dmg -ov -format UDZO "dist/rsBase-${{ matrix.name }}.dmg" && break
                 [ "$n" = 6 ] && { echo "ERROR: no .dmg after 6 tries"; exit 1; }
                 echo "hdiutil failed, try $n"; sleep 20
               done
@@ -189,13 +199,22 @@ jobs:
         run: |
           set -e
           ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
-          case "$RUNNER_OS" in macOS) dir=pkg/rsBase.app/Contents/Resources ;; *) dir=pkg/rsBase ;; esac
+          case "$RUNNER_OS" in macOS) dir=pkg/dmg/rsBase.app/Contents/Resources ;; *) dir=pkg/rsBase ;; esac
           a=$(echo ${{ matrix.archs }} | cut -d' ' -f1)
           e="$dir/engine/rsengine-$a$ext"
           printf 'position startpos\nperft 4\nquit\n' | "$e" | grep "Total: 197281" || { echo "ERROR: the packed engine does not run"; exit 1; }
           if [ -f engine/rsengine.rsnnue ]; then printf 'uci\nquit\n' | "$e" | grep "option name EvalFile" | grep "rsengine.rsnnue" || { echo "ERROR: the packed engine did not find its net"; exit 1; }; fi
           ls "$dir"/databases/*.pgn "$dir"/databases/Puzzles.rspz
           [ "$(ls "$dir"/tablebases/syzygy | wc -l | tr -d ' ')" = 290 ] || { echo "ERROR: tablebase files are missing"; exit 1; }
+
+      # opens the packed program on a virtual screen, analyses for a few seconds and saves a picture of the window
+      - name: Start the packed app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb libxkbcommon-x11-0 libgl1-mesa-dri libegl1
+          export HOME=$(mktemp -d)
+          RSBASE_ENGINE_ON=1 RSBASE_SHOTS="$PWD/start.png" timeout 120 xvfb-run -a -s "-screen 0 1400x900x24" pkg/rsBase/rsbase
+          [ "$(stat -c %s start.png)" -gt 20000 ] || { echo "ERROR: no picture of the window"; exit 1; }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
         with:

@@ -628,7 +628,8 @@ impl RsApp {
                     match r {
                         Ok(r) => {
                             let text = r.rows.iter().map(|f| f.get(1).cloned().unwrap_or_default()).collect::<Vec<_>>().join("\n");
-                            if self.load_pgn_text(&text) {
+                            if self.open_pgn_text(&text, "") {
+                                self.mark_clean();
                                 if ply > 0 { let mut n = self.game.root; for _ in 0..ply { match self.game.node(n).children.first() { Some(&c) => n = c, None => break } } self.game.go_to(n); self.changed_pub(); }
                                 self.view = super::View::Analysis;
                             }

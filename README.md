@@ -90,10 +90,15 @@ and start `rsbase`. There is no installer and nothing else to set up.
 | System | File | First start |
 |---|---|---|
 | Windows 10, 11 | `rsBase-windows-x64.zip` | "Windows protected your PC" → *More info* → *Run anyway* |
-| macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | *System Settings → Privacy & Security → Open Anyway* |
-| Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase` |
+| macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | see below |
+| Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase`; `add-to-menu.sh` puts it into the program menu |
 
-The warnings appear once, because the builds are not signed yet ([why](CODE_SIGNING_POLICY.md)).
+The builds are not signed yet ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS ask once for every
+new version.
+
+On macOS, drag rsBase to Applications and open it. In the warning choose *Done*, not *Move to Trash*. Then go to
+*System Settings → Privacy & Security* within the hour and click *Open Anyway*. On Windows 11 with Smart App Control
+switched on, there may be no *Run anyway* button, and rsBase cannot start until it is signed.
 
 | | Minimum | Recommended |
 |---|---|---|
