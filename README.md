@@ -89,9 +89,9 @@ and start `rsbase`. There is no installer and nothing else to set up.
 
 | System | File | First start |
 |---|---|---|
-| Windows 10, 11 | `rsBase-windows-x64.zip` | "Windows protected your PC" → *More info* → *Run anyway* |
-| macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | see below |
-| Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase`; `add-to-menu.sh` puts it into the program menu |
+| Windows 10, 11 | [`rsBase-windows-x64.zip`](https://github.com/Revengesuzuki/rsBase/releases/latest/download/rsBase-windows-x64.zip) | "Windows protected your PC" → *More info* → *Run anyway* |
+| macOS 11 and later | [`rsBase-macos-arm64.dmg`](https://github.com/Revengesuzuki/rsBase/releases/latest/download/rsBase-macos-arm64.dmg) (Apple Silicon), [`rsBase-macos-x64.dmg`](https://github.com/Revengesuzuki/rsBase/releases/latest/download/rsBase-macos-x64.dmg) (Intel) | see below |
+| Linux, 64-bit | [`rsBase-linux-x64.tar.gz`](https://github.com/Revengesuzuki/rsBase/releases/latest/download/rsBase-linux-x64.tar.gz) | start `rsBase/rsbase`; `add-to-menu.sh` puts it into the program menu |
 
 Each file also comes as `-small`, about a tenth of the size: without the puzzles and the endgame tables. You can download
 both later from inside rsBase, under *Training* and *Settings → Engine*.
