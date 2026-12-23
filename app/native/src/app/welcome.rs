@@ -15,6 +15,7 @@ impl RsApp {
     /// Called once at the start.
     pub(super) fn welcome_check(&mut self, first_run: bool) {
         self.welcome = first_run && self.store.get(KEY).is_none();
+        self.puzzles_here = self.welcome && super::training::puzzle_file().is_some();
     }
 
     pub(super) fn welcome_done(&mut self) {
@@ -39,7 +40,7 @@ impl RsApp {
                 ("online", "download", t("Import my games"), t("Your finished games from Lichess or Chess.com, by user name")),
                 ("chessbase", "open", t("Bring my ChessBase databases"), t("Open a .cbh, .2cbh or .cbv file; your ChessBase files are only read")),
                 ("gm", "trophy", t("Look through the titled players' games"), t("Over-the-board games from 2020 on, with the opening tree")),
-                ("train", "target", t("Solve puzzles"), t("The puzzle set is already on your computer")),
+                ("train", "target", t("Solve puzzles"), if self.puzzles_here { t("The puzzle set is already on your computer") } else { t("Rated puzzles from Lichess, after one download") }),
                 ("live", "live", t("Follow a tournament"), t("Broadcasts on Lichess, with analysis as the moves come in")),
             ];
             for (key, icon, title, sub) in &rows {
@@ -87,7 +88,7 @@ impl RsApp {
                     "gm" => { self.view = View::Database; self.db_open_gm(&ctx); }
                     "train" => self.open_training_menu(&ctx),
                     "live" => self.view = View::Live,
-                    "settings" => self.view = View::Settings,
+                    "settings" => self.settings_at(3),
                     _ => self.view = View::Analysis,
                 }
             }

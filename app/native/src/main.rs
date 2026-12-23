@@ -7,6 +7,7 @@ mod a11y;
 mod accounts;
 mod anacache;
 mod patterns;
+mod progress;
 mod app;
 mod badges;
 mod board;

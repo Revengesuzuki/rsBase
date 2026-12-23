@@ -673,6 +673,11 @@ impl RsApp {
                     let last = nodes[(nodes.len() - 1).min(30)];
                     let op = crate::eco::classify_node(g, last).map(|o| (o.eco, o.name));
                     rep.add_game(g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"), op, own, gid, &recs);
+                    if let [side] = sides[..] {
+                        let h = |k: &str| g.header(k).unwrap_or("");
+                        let date = if crate::progress::full_date(h("Date")).is_empty() { h("UTCDate") } else { h("Date") };
+                        rep.add_played(side == Side::W, date, h("UTCTime"), h("Result"));
+                    }
                 }
                 let pz: Vec<tl::MoveRec> = recs.into_iter().filter(|x| x.ply > 10).collect();
                 let list = if *puzzles { tl::extract_puzzles(&pz, &g.headers, sides, tl::now_ms()) } else { vec![] };

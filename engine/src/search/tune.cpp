@@ -4,23 +4,23 @@
 
 namespace rs::Tune {
 
-int RfpMargin = 85, RfpDepth = 7;
-int RazorBase = 220, RazorMult = 140, RazorDepth = 3;
-int NmpBase = 3, NmpDepthDiv = 4, NmpEvalDiv = 200, NmpMinDepth = 3;
-int FutBase = 100, FutMult = 120, FutDepth = 4;
+int RfpMargin = 79, RfpDepth = 7;
+int RazorBase = 200, RazorMult = 127, RazorDepth = 3;
+int NmpBase = 3, NmpDepthDiv = 4, NmpEvalDiv = 196, NmpMinDepth = 3;
+int FutBase = 91, FutMult = 113, FutDepth = 4;
 int LmpBase = 3, LmpDepth = 5;
-int SeeCapMargin = 50, SeeCapDepth = 4;
-int LmrBase = 75, LmrDiv = 225, LmrHistDiv = 8192;
+int SeeCapMargin = 51, SeeCapDepth = 4;
+int LmrBase = 89, LmrDiv = 199, LmrHistDiv = 8734;
 int IirDepth = 4;
 int SingDepth = 7, SingMargin = 2;
 int HistBonusMult = 16;
-int AspDelta = 25;
-int QsDeltaMargin = 200;
+int AspDelta = 19;
+int QsDeltaMargin = 222;
 int TmEffortBase = 50, TmEffortMult = 160;
-int ProbCut = 1, ProbCutMargin = 200;
+int ProbCut = 1, ProbCutMargin = 210;
 int HistPrune = 0, HistPruneMult = 3000;
 int CapLmr = 1;                        // SPRT: +6.6 Elo
-int QuietSee = 1, QuietSeeMult = 25;   // SPRT: +4.6 Elo
+int QuietSee = 1, QuietSeeMult = 23;   // SPRT: +4.6 Elo
 int SingExt2 = 1;
 int SmpVote = 1;
 int CorrHist = 1, CorrHistMax = 64;   // SPRT: +19.1 Elo, and another +14.1 with a maximum of 64 instead of 32
@@ -44,35 +44,43 @@ int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int CutFirst = 1;    // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int TtRule50 = 0;   // +0.5 +/- 4.3 Elo in 12000 games, no gain
 int NmpGuard = 0;   // +2.8 +/- 4.2 Elo in 12000 games, not clear
-int LdPrune = 1, LdFutBase = 100, LdFutMult = 120;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
+int LdPrune = 1, LdFutBase = 107, LdFutMult = 106;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
 int LmrChecks = 1;                                   // +16.7 +/- 4.8 Elo in 12000 games
 int ChkOrder = 0, ChkOrderBonus = 12000;
 int AlphaRed = 0, QsBlend = 0, LmrDrop = 0, CutCnt = 0;
 int SingTriple = 0, SingTripleMargin = 80;
+int Hindsight = 0, HindsightMargin = 50;
+int CorrLmr = 0, CorrLmrMin = 32;
+
+Margins margins(bool independent) {
+    if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120};
+    return {RfpMargin, RazorBase, RazorMult, NmpEvalDiv, FutBase, FutMult, SeeCapMargin,
+            LmrHistDiv, AspDelta, QsDeltaMargin, ProbCutMargin, QuietSeeMult, LdFutBase, LdFutMult};
+}
 
 const std::vector<Param>& params() {
     static const std::vector<Param> list = {
-        {"RfpMargin", &RfpMargin, 85, 20, 300},       {"RfpDepth", &RfpDepth, 7, 1, 16},
-        {"RazorBase", &RazorBase, 220, 0, 1000},      {"RazorMult", &RazorMult, 140, 0, 600},
+        {"RfpMargin", &RfpMargin, 79, 20, 300},       {"RfpDepth", &RfpDepth, 7, 1, 16},
+        {"RazorBase", &RazorBase, 200, 0, 1000},      {"RazorMult", &RazorMult, 127, 0, 600},
         {"RazorDepth", &RazorDepth, 3, 0, 10},
         {"NmpBase", &NmpBase, 3, 1, 8},               {"NmpDepthDiv", &NmpDepthDiv, 4, 1, 16},
-        {"NmpEvalDiv", &NmpEvalDiv, 200, 50, 1000},   {"NmpMinDepth", &NmpMinDepth, 3, 1, 10},
-        {"FutBase", &FutBase, 100, 0, 600},           {"FutMult", &FutMult, 120, 20, 600},
+        {"NmpEvalDiv", &NmpEvalDiv, 196, 50, 1000},   {"NmpMinDepth", &NmpMinDepth, 3, 1, 10},
+        {"FutBase", &FutBase, 91, 0, 600},           {"FutMult", &FutMult, 113, 20, 600},
         {"FutDepth", &FutDepth, 4, 0, 16},
         {"LmpBase", &LmpBase, 3, 0, 20},              {"LmpDepth", &LmpDepth, 5, 0, 16},
-        {"SeeCapMargin", &SeeCapMargin, 50, 0, 300},  {"SeeCapDepth", &SeeCapDepth, 4, 0, 16},
-        {"LmrBase", &LmrBase, 75, 0, 300},            {"LmrDiv", &LmrDiv, 225, 100, 600},
-        {"LmrHistDiv", &LmrHistDiv, 8192, 1000, 50000},
+        {"SeeCapMargin", &SeeCapMargin, 51, 0, 300},  {"SeeCapDepth", &SeeCapDepth, 4, 0, 16},
+        {"LmrBase", &LmrBase, 89, 0, 300},            {"LmrDiv", &LmrDiv, 199, 100, 600},
+        {"LmrHistDiv", &LmrHistDiv, 8734, 1000, 50000},
         {"IirDepth", &IirDepth, 4, 2, 16},
         {"SingDepth", &SingDepth, 7, 4, 16},          {"SingMargin", &SingMargin, 2, 1, 8},
         {"HistBonusMult", &HistBonusMult, 16, 1, 64},
-        {"AspDelta", &AspDelta, 25, 5, 200},
-        {"QsDeltaMargin", &QsDeltaMargin, 200, 0, 1000},
+        {"AspDelta", &AspDelta, 19, 5, 200},
+        {"QsDeltaMargin", &QsDeltaMargin, 222, 0, 1000},
         {"TmEffortBase", &TmEffortBase, 50, 0, 200},  {"TmEffortMult", &TmEffortMult, 160, 0, 400},
-        {"ProbCut", &ProbCut, 1, 0, 1},               {"ProbCutMargin", &ProbCutMargin, 200, 50, 600},
+        {"ProbCut", &ProbCut, 1, 0, 1},               {"ProbCutMargin", &ProbCutMargin, 210, 50, 600},
         {"HistPrune", &HistPrune, 0, 0, 1},           {"HistPruneMult", &HistPruneMult, 3000, 500, 20000},
         {"CapLmr", &CapLmr, 1, 0, 1},
-        {"QuietSee", &QuietSee, 1, 0, 1},             {"QuietSeeMult", &QuietSeeMult, 25, 5, 200},
+        {"QuietSee", &QuietSee, 1, 0, 1},             {"QuietSeeMult", &QuietSeeMult, 23, 5, 200},
         {"SingExt2", &SingExt2, 1, 0, 1},
         {"SmpVote", &SmpVote, 1, 0, 1},
         {"CorrHist", &CorrHist, 1, 0, 1},             {"CorrHistMax", &CorrHistMax, 64, 8, 128},
@@ -100,13 +108,15 @@ const std::vector<Param>& params() {
         {"FailLowTt", &FailLowTt, 1, 0, 1},       {"TtRule50", &TtRule50, 0, 0, 1},
         {"NmpGuard", &NmpGuard, 0, 0, 1},         {"CutFirst", &CutFirst, 1, 0, 1},
         {"LdPrune", &LdPrune, 1, 0, 1},
-        {"LdFutBase", &LdFutBase, 100, 0, 600},       {"LdFutMult", &LdFutMult, 120, 20, 600},
+        {"LdFutBase", &LdFutBase, 107, 0, 600},       {"LdFutMult", &LdFutMult, 106, 20, 600},
         {"LmrChecks", &LmrChecks, 1, 0, 1},
         {"ChkOrder", &ChkOrder, 0, 0, 1},         {"ChkOrderBonus", &ChkOrderBonus, 12000, 0, 60000},
         {"AlphaRed", &AlphaRed, 0, 0, 2},         {"QsBlend", &QsBlend, 0, 0, 2},
         {"LmrDrop", &LmrDrop, 0, 0, 1},
         {"SingTriple", &SingTriple, 0, 0, 1},     {"SingTripleMargin", &SingTripleMargin, 80, 20, 400},
         {"CutCnt", &CutCnt, 0, 0, 2},
+        {"Hindsight", &Hindsight, 0, 0, 1},       {"HindsightMargin", &HindsightMargin, 50, 0, 400},
+        {"CorrLmr", &CorrLmr, 0, 0, 1},           {"CorrLmrMin", &CorrLmrMin, 32, 1, 128},
     };
     return list;
 }

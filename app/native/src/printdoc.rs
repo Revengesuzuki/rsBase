@@ -4,7 +4,7 @@
 use crate::chess::game::{nag_symbol, Game, NodeId};
 use crate::chess::pgn::clock_text;
 use crate::chess::position::{Color, Position, START_FEN};
-use crate::i18n::{t, tv};
+use crate::i18n::{local_san, t, tn, tv};
 
 /// Square colours on paper: light greys print clearly on any printer, and the pieces stay readable
 const PAPER_LIGHT: &str = "#f2f2f2";
@@ -67,7 +67,7 @@ struct Doc<'a> { g: &'a Game, o: Opts, start_ply: usize, style: &'a str }
 impl Doc<'_> {
     fn ply(&self, n: NodeId) -> usize { self.start_ply + self.g.ply(n) - 1 }
     /// "After 23.Rxf7" / "After 23...Rxf7"
-    fn after(&self, n: NodeId) -> String { let p = self.ply(n); tv("After {x}{san}", &[("x", &format!("{}{}", p / 2 + 1, if p % 2 == 0 { "." } else { "..." })), ("san", &self.g.node(n).san)]) }
+    fn after(&self, n: NodeId) -> String { let p = self.ply(n); tv("After {x}{san}", &[("x", &format!("{}{}", p / 2 + 1, if p % 2 == 0 { "." } else { "..." })), ("san", &local_san(&self.g.node(n).san))]) }
 
     fn figure(&self, pos: &Position, last: Option<(u8, u8)>, caption: &str) -> String {
         let to_move = if pos.turn == Color::W { t("White to move") } else { t("Black to move") };
@@ -89,7 +89,7 @@ impl Doc<'_> {
         let pre = if p % 2 == 0 { format!("{}.", p / 2 + 1) } else if force { format!("{}...", p / 2 + 1) } else { String::new() };
         let nags: String = nd.nags.iter().filter_map(|&v| nag_symbol(v)).collect();
         let clk = if self.o.clocks && !nd.clock.is_empty() { clock_text(&nd.clock) } else { String::new() };
-        format!("<span class=\"{cls}\">{}{}</span>", span("", &format!("{pre}{}{nags}", nd.san)), if clk.is_empty() { String::new() } else { span("pd-clk", &format!(" {clk}")) })
+        format!("<span class=\"{cls}\">{}{}</span>", span("", &format!("{pre}{}{nags}", local_san(&nd.san))), if clk.is_empty() { String::new() } else { span("pd-clk", &format!(" {clk}")) })
     }
 
     /// a variation written inline, with deeper variations in parentheses
@@ -193,6 +193,7 @@ html, body { height: auto !important; overflow: visible !important; zoom: 1 !imp
 html, body, .pd-page { background: #fff !important; color: #111 !important; font: 10.5pt/1.5 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .pd-page { max-width: 760px; margin: 32px auto; padding: 0 20px; }
 .pd-game + .pd-game { break-before: page; }
+@media screen { .pd-game + .pd-game { margin-top: 36px; } }
 .pd-head { margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid #999; }
 .pd-players { font-size: 15pt; font-weight: 600; margin: 0 0 3px; line-height: 1.3; }
 .pd-elo { font-weight: 400; color: #555; font-size: 11pt; }
@@ -221,6 +222,7 @@ html, body, .pd-page { background: #fff !important; color: #111 !important; font
 .pd-rep-lines p { margin: 0 0 3px; }
 .pd-rep-trunk { font-weight: 600; margin-bottom: 6px !important; }
 .pd-rep-line { padding-left: 12px; }
+.pd-rep .pd-c { font-weight: 400; white-space: pre-line; }
 .pd-prep { columns: 2; column-gap: 8mm; font-size: 9pt; margin-top: 8px; }
 .pd-prep .pd-rep-group { break-inside: auto; margin-bottom: 8px; padding-top: 0; }
 .pd-prep h2 { font-size: 10.5pt; margin-bottom: 4px; break-after: avoid; }
@@ -236,15 +238,14 @@ pub fn html_file(title: &str, doc: &str, lang: &str, print: bool) -> String {
         esc(lang), esc(title))
 }
 
-const MAX_REP_LINES: usize = 300;
 const MAX_GROUP_LINES: usize = 40;
 
 /// The repertoire of one side as a printable document. The lines are grouped by opening. Each group shows the moves
-/// that its lines share once, with a diagram of the position they lead to.
+/// that its lines share once, with a diagram of the position they lead to. The comments of the tree are the notes on
+/// the positions; each stands once, after its move.
 pub fn repertoire_doc(tree: &Game, white: bool, date: &str, piece_style: &str) -> String {
     let mut lines: Vec<Vec<NodeId>> = vec![];
     fn walk(g: &Game, n: NodeId, path: &mut Vec<NodeId>, out: &mut Vec<Vec<NodeId>>) {
-        if out.len() >= MAX_REP_LINES { return; }
         if g.node(n).children.is_empty() { if !path.is_empty() { out.push(path.clone()); } return; }
         for &c in &g.node(n).children { path.push(c); walk(g, c, path, out); path.pop(); }
     }
@@ -260,9 +261,14 @@ pub fn repertoire_doc(tree: &Game, white: bool, date: &str, piece_style: &str) -
     }
     let eco_of = |e: &[String]| { let mut e = e.to_vec(); e.sort(); match e.len() { 0 => String::new(), 1 => e[0].clone(), n => format!("{}–{}", e[0], e[n - 1]) } };
     groups.sort_by(|a, b| a.0.is_empty().cmp(&b.0.is_empty()).then(eco_of(&a.1).cmp(&eco_of(&b.1))).then(a.0.cmp(&b.0)));
-    let moves = |path: &[NodeId], from: usize, to: usize| -> String {
-        (from..to).map(|i| { let n = path[i]; let p = &tree.node(tree.node(n).parent.unwrap()).pos;
-            if p.turn == Color::W { format!("{}.{}", p.fullmove, tree.node(n).san) } else if i == from { format!("{}...{}", p.fullmove, tree.node(n).san) } else { tree.node(n).san.clone() } }).collect::<Vec<_>>().join(" ")
+    let mut noted: std::collections::HashSet<NodeId> = Default::default();
+    let mut moves = |path: &[NodeId], from: usize, to: usize| -> String {
+        let mut force = true;
+        (from..to).map(|i| { let n = path[i]; let nd = tree.node(n); let p = &tree.node(nd.parent.unwrap()).pos;
+            let san = local_san(&nd.san);
+            let mv = esc(&if p.turn == Color::W { format!("{}.{san}", p.fullmove) } else if force { format!("{}...{san}", p.fullmove) } else { san });
+            force = !nd.comment.is_empty() && noted.insert(n);
+            if force { format!("{mv} {}", span("pd-c", &nd.comment)) } else { mv } }).collect::<Vec<_>>().join(" ")
     };
     let mut sections = vec![];
     for (name, ecos, paths) in &groups {
@@ -275,20 +281,22 @@ pub fn repertoire_doc(tree: &Game, white: bool, date: &str, piece_style: &str) -
             let nd = tree.node(at);
             let p = &tree.node(nd.parent.unwrap()).pos;
             let to_move = if nd.pos.turn == Color::W { t("White to move") } else { t("Black to move") };
-            let cap = format!("{} · {to_move}", tv("After {x}{san}", &[("x", &format!("{}{}", p.fullmove, if p.turn == Color::W { "." } else { "..." })), ("san", &nd.san)]));
+            let cap = format!("{} · {to_move}", tv("After {x}{san}", &[("x", &format!("{}{}", p.fullmove, if p.turn == Color::W { "." } else { "..." })), ("san", &local_san(&nd.san))]));
             lead.push_str(&format!("<figure class=\"pd-fig\"><div class=\"pd-board\">{}</div><figcaption>{}</figcaption></figure>", diagram_svg(&nd.pos, nd.mv.map(|m| (m.from, m.to)), !white, piece_style), esc(&cap)));
         }
         let mut list = String::new();
-        if common > 0 { list.push_str(&format!("<p class=\"pd-rep-trunk\">{}</p>", esc(&moves(&paths[0], 0, common)))); }
-        for p in paths.iter().take(MAX_GROUP_LINES) { if p.len() > common { list.push_str(&format!("<p class=\"pd-rep-line\">{}</p>", esc(&moves(p, common, p.len())))); } }
+        if common > 0 { list.push_str(&format!("<p class=\"pd-rep-trunk\">{}</p>", moves(&paths[0], 0, common))); }
+        for p in paths.iter().take(MAX_GROUP_LINES) { if p.len() > common { list.push_str(&format!("<p class=\"pd-rep-line\">{}</p>", moves(p, common, p.len()))); } }
         if paths.len() > MAX_GROUP_LINES { list.push_str(&format!("<p class=\"pd-meta\">{}</p>", esc(&tv("{n} more lines are not printed.", &[("n", &(paths.len() - MAX_GROUP_LINES).to_string())])))); }
         sections.push(format!("<section class=\"pd-rep-group\"><h2>{h2}</h2><div class=\"pd-rep-lead\">{lead}<div class=\"pd-rep-lines\">{list}</div></div></section>"));
     }
-    let side = if white { "White" } else { "Black" };
-    let count = format!("{} {} · {} {}", lines.len(), if lines.len() == 1 { "line" } else { "lines" }, groups.len(), if groups.len() == 1 { "opening" } else { "openings" });
+    let title = t(if white { "White repertoire" } else { "Black repertoire" });
+    let count = format!("{} · {}", tn("{n} line", "{n} lines", lines.len() as i64, &[]), tn("{n} opening", "{n} openings", groups.len() as i64, &[]));
     let meta = [count, date.to_string()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+    let root_note = &tree.node(tree.root).comment;
+    let start = if root_note.is_empty() { String::new() } else { format!("<p class=\"pd-c pd-block\">{}</p>", esc(root_note)) };
     let body = if sections.is_empty() { format!("<p class=\"pd-c\">{}</p>", esc(&t("The repertoire is empty."))) } else { sections.join("") };
-    format!("<div class=\"pd-doc pd-rep\"><header class=\"pd-head\"><h1 class=\"pd-players\">{side} repertoire</h1><p class=\"pd-meta\">{}</p></header>{body}</div>", esc(&meta))
+    format!("<div class=\"pd-doc pd-rep\"><header class=\"pd-head\"><h1 class=\"pd-players\">{}</h1><p class=\"pd-meta\">{}</p></header>{start}{body}</div>", esc(&title), esc(&meta))
 }
 
 /// The file name for a game: "Carlsen - Nepomniachtchi, Dubai 2021"

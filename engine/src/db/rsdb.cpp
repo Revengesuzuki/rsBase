@@ -4350,7 +4350,7 @@ void Database::cmd_puzzles(long id, const std::string& cmd, const std::vector<st
             reply(id, "puzzle", {z.id, z.fen, mv, std::to_string(z.rating), z.themes, clean_field(z.white), clean_field(z.black), clean_field(z.event), clean_field(z.date), std::to_string(z.move_no)});
         }, [&](uint64_t games) { emit("0\tprogress\tmine\t" + std::to_string(games) + '\t' + std::to_string(opt.max_games)); }, st, err);
         if (!ok) { end_err(id, err); return; }
-        end_ok(id, std::to_string(st.games) + '\t' + std::to_string(st.puzzles));
+        end_ok(id, std::to_string(st.games) + '\t' + std::to_string(st.puzzles) + '\t' + std::to_string(st.too_short));
     } else if (cmd == "pzopen") {
         if (a.empty()) { end_err(id, "usage: pzopen <path>"); return; }
         if (!puzzles_.open(a[0], err)) { end_err(id, err); return; }

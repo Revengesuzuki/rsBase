@@ -563,6 +563,43 @@ int main() {
         rs::Explain::set_language("en");
     }
 
+    // What a line wins is named by the pieces, since a knight for a pawn is worth about as much as two pawns
+    {
+        const std::string n = ex("fen r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3 played f3e5 before cp 30 after cp -250 best f1b5 a7a6 reply c6e5 d2d4");
+        CHECK(has(n, "Black wins a piece for a pawn") && !has(n, "two pawns"), "a knight for a pawn: " + n);
+        CHECK(has(ex("fen r1bqk1nr/ppppbppp/2n5/8/2BpP3/5N2/PPP2PPP/RNBQK2R w KQkq - 0 5 played c1h6 before cp 59 after cp -378 best e1g1 g8f6 reply g8h6 e1g1 e8g8"),
+                  "Black wins a piece."), "a bishop for nothing");
+        CHECK(has(ex("fen rn1qkb1r/pbpp1ppp/1p2pn2/8/2PP4/P4N2/1PQ1PPPP/RNB1KB1R w KQkq - 3 6 played c2h7 before cp 63 after cp -732 best b1c3 d7d5 reply h8h7 b1c3"),
+                  "Black wins the queen for a pawn."), "the queen for a pawn");
+        CHECK(has(ex("fen 2r3k1/p4pb1/1n4pp/8/qQpp4/5PP1/P1RB2KP/2R5 b - - 1 29 played a4c2 before cp 402 after cp -265 best a4b4 d2b4 reply c1c2 b6d5"),
+                  "White wins the queen for a rook."), "the queen for a rook");
+        CHECK(has(ex("fen 8/pp3q1k/3Q2n1/3b1p2/P2Pp2P/6R1/5PP1/6K1 b - - 3 33 played a7a6 before cp -27 after cp -341 best f5f4 g3g5 reply g3g6 f7g6 d6d5 g6g4"),
+                  "White wins two pieces for a rook."), "two pieces for a rook");
+        rs::Explain::set_language("de");
+        const std::string g = ex("fen r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3 played f3e5 before cp 30 after cp -250 best f1b5 a7a6 reply c6e5 d2d4");
+        CHECK(has(g, "gewinnt eine Figur für einen Bauern"), "German, a piece for a pawn: " + g);
+        rs::Explain::set_language("en");
+    }
+    // Compensation needs something to compensate with, and a lead that could be used
+    {
+        auto de = [](const std::string& a) { return rs::Explain::handle_command("describe", "fen " + a + " full 1"); };
+        for (const char* f : {"8/8/4k3/8/3b4/8/8/4K3 w - - 0 1 eval cp 0",            // a bare king against a bishop
+                              "8/8/4k3/8/3bn3/8/8/4K3 w - - 0 1 eval cp 0",           // a bare king against bishop and knight
+                              "8/8/4k3/8/3b4/8/4P3/4K3 w - - 0 1 eval cp 0",          // a lone bishop cannot win against a pawn
+                              "8/8/4k3/8/3nn3/8/4P3/4K3 w - - 0 1 eval cp 0",         // nor can two knights
+                              "k7/8/8/P7/8/3B4/8/6K1 b - - 0 1 eval cp 0",            // the wrong bishop
+                              "k7/7p/8/P7/8/3B4/8/6K1 b - - 0 1 eval cp 0",           // the wrong bishop, with a black pawn
+                              "8/8/4k3/4r3/8/3B4/8/4K2R w - - 0 1 eval cp 0",
+                              "8/4r3/4k3/8/8/3B4/4K3/8 b - - 0 1 eval cp 0",          // rook against bishop
+                              "8/5pk1/5np1/4q2p/4P2P/4QPN1/6PK/8 b - - 0 44 eval cp 45",   // only a drawish ending
+                              "8/4r3/4k3/4n3/8/8/4K2R/8 w - - 0 1 eval cp 0",         // rook and knight against rook
+                              "3r2k1/1rbn1pp1/p1q2n1p/1p2pN2/1P6/P2BP3/1B3PPP/R2R2K1 w - - 0 22 eval cp 128"})   // Ne7+ wins the queen back
+            CHECK(!has(de(f), "compensation"), std::string("no compensation in ") + f + ": " + de(f));
+        CHECK(has(de("8/8/4k3/8/3b4/8/8/4K3 w - - 0 1 eval cp 0"), "a lone bishop cannot mate"), "the draw is still named");
+        // with pieces on the board and an attack it stays
+        CHECK(has(de("2q2n2/1r3k1p/1Rp1p1p1/p1PpQp2/P2P3P/6P1/4BP2/6K1 b - - 1 34 eval cp -47"), "White is a pawn down but has compensation: the more exposed black king."), "real compensation");
+    }
+
     std::cout << "Explain tests: " << g_pass << " passed, " << g_fail << " failed.\n";
     return g_fail ? 1 : 0;
 }

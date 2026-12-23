@@ -300,7 +300,11 @@ impl RsApp {
     /// Opens the titled players' games that ship with rsBase.
     pub(super) fn db_open_gm(&mut self, ctx: &egui::Context) {
         self.gm_make_writable();
-        match self.gm_db_path() { Some(p) => self.db_open(ctx, &p, "gm"), None => self.show_toast(&t("The titled players' games need the rsengine database core"), true) }
+        match self.gm_db_path() {
+            Some(p) if !std::path::Path::new(&p).is_file() => self.show_toast(&tv("The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.", &[("path", &p)]), true),
+            Some(p) => self.db_open(ctx, &p, "gm"),
+            None => self.show_toast(&t("The titled players' games need the rsengine database core"), true),
+        }
     }
 
     /// rsBase can run from a place it must not write to: a .dmg, the read-only copy that macOS makes of a downloaded

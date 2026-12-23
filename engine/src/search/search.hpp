@@ -44,6 +44,7 @@ struct SearchStack {
     Piece moved_piece = NO_PIECE;   // piece that made current_move, for the continuation history
     int   double_exts = 0;          // double extensions on the path to this node (capped)
     int   check_exts = 0;           // check extensions on the path to this node (capped by Tune::CheckExtMax)
+    int   reduction = 0;            // plies by which current_move is reduced right now, for Tune::Hindsight
     int   cutoffs = 0;              // nodes at this ply that failed high, for Tune::CutCnt
     bool  tt_pv = false;            // this node is or was on a principal variation (Tune::TtPv)
     Bitboard threats = 0;           // squares attacked by the opponent of the side to move (Tune::ThreatHist, otherwise
@@ -153,6 +154,8 @@ private:
         Value best_score = VALUE_ZERO;
         Depth completed_depth = 0;
         bool independent = false;          // SearchOptions::independent_lines of this search
+        Tune::Margins mg = {};             // the margins and the LMR table that belong to it
+        const int (*lmr_table)[MAX_MOVES] = nullptr;
         int  nmp_verify_ply = -1;          // Tune::NmpGuard: the ply of a running verification search
         Depth root_depth = 0;              // depth of the current iteration (for Tune::CheckExt)
         PVLine root_pv;
@@ -208,7 +211,7 @@ private:
     Value tb_shown_score(Move m, Value searched) const;
     bool clear_histories_ = true;   // the workers and their histories are kept between moves
 
-    static int lmr_table_[MAX_PLY][MAX_MOVES];
+    static int lmr_tables_[2][MAX_PLY][MAX_MOVES];   // [1]: for searches with independent_lines
     static void init_tables();
 public:
     static void rebuild_lmr_table();   // call after LmrBase or LmrDiv changed

@@ -104,6 +104,8 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | low_ply | LowPlyHist=1, against 2.2.0 | 12000 | -1.4 +/- 4.7 | no gain; stays off | 2026-12-23 |
 | cut_cnt | CutCnt=1, against c0b0a41 | 12000 | +3.1 +/- 4.6 | no clear gain; stays off | 2026-12-23 |
 | chk_order | ChkOrder=1, against c0b0a41 | 12000 | -18.2 +/- 4.8 | loss; stays off | 2026-12-23 |
+| alpha_red | AlphaRed=1, against 0ce33dc | 12000 | -0.2 +/- 4.8 | no gain; stays off | 2026-12-23 |
+| tune_2 | the averages of the second tuning run (16 values: margins, LmrBase, LmrDiv, AspDelta), against 0ce33dc | 12000 | +10.4 +/- 4.6 | gain; defaults since 23 Dec, bench 37636 -> 29357, bench 13 1398601 -> 968667. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
 | ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |
 
 Both new defaults together: bench 37315 -> 36710, bench 13 2249814 -> 1852651. The commentary and `UCI_LimitStrength`

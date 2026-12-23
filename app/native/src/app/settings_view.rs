@@ -472,6 +472,12 @@ impl RsApp {
         if name.contains("-recording") { self.set_ui.recording = Some("deep".into()); }
     }
 
+    /// Opens the settings at a section: 0 = Engine, 3 = Appearance with the language
+    pub(super) fn settings_at(&mut self, section: usize) {
+        self.view = super::View::Settings;
+        self.set_ui.jump = Some(section);
+    }
+
     // ------------------------------------------------------------------ the view
 
     pub(super) fn settings_view(&mut self, ui: &mut egui::Ui, body: Rect) {
@@ -491,7 +497,7 @@ impl RsApp {
             let d = ctx.input(|i| i.smooth_scroll_delta.y);
             if d != 0.0 { self.set_ui.scroll -= d; }
         }
-        if let Some(i) = self.set_ui.jump.take() { if let Some(&y) = self.set_ui.tops.get(i) { self.set_ui.scroll = y - 20.0; } }
+        if let Some(&y) = self.set_ui.jump.and_then(|i| self.set_ui.tops.get(i)) { self.set_ui.jump = None; self.set_ui.scroll = y - 20.0; }
         self.set_ui.scroll = self.set_ui.scroll.clamp(0.0, max_scroll);
         let scroll = self.set_ui.scroll;
         let names = sections();

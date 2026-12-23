@@ -389,6 +389,10 @@ pub struct ErrorReport {
     pub groups: BTreeMap<String, Counts>,
     /// all mistakes and blunders, the worst first
     pub errors: Vec<Worst>,
+    /// the games of the named player, for the comparison of two periods (progress.rs)
+    pub played: Vec<crate::progress::Played>,
+    /// the last game that was added
+    last: crate::progress::Played,
 }
 
 impl ErrorReport {
@@ -398,6 +402,7 @@ impl ErrorReport {
         let (eco, name) = opening.unwrap_or_else(|| ("?".into(), t("Unknown opening")));
         let oi = match self.openings.iter().position(|o| o.eco == eco) { Some(i) => i, None => { self.openings.push(OpeningCounts { eco: eco.clone(), name, games: 0, c: Counts::default() }); self.openings.len() - 1 } };
         self.openings[oi].games += 1;
+        let mut one = crate::progress::Played { gid, white: white.into(), black: black.into(), accuracy: accuracy.filter(|a| a.is_finite()), ..Default::default() };
         for m in moves {
             let sev = severity_of(m.loss);
             let short = clock_seconds(&m.clock).is_some_and(|s| s < 60.0);
@@ -410,11 +415,22 @@ impl ErrorReport {
             let groups = crate::patterns::groups(m, &eco, short);
             crate::patterns::count(&mut self.groups, &groups, m, sev);
             self.moves += 1;
-            if matches!(sev, Some("mistake") | Some("blunder")) {
+            let error = matches!(sev, Some("mistake") | Some("blunder"));
+            for k in &groups { *one.groups.entry(k.clone()).or_default() += u32::from(error); }
+            if error {
+                one.errors += 1;
+                if !m.facts.kind.is_empty() { *one.kinds.entry(m.facts.kind.into()).or_default() += 1; }
                 self.errors.push(Worst { rec: m.clone(), severity: sev.unwrap(), white: if white.is_empty() { "?".into() } else { white.into() }, black: if black.is_empty() { "?".into() } else { black.into() }, gid, groups });
             }
         }
         self.errors.sort_by(|a, b| b.rec.loss.total_cmp(&a.rec.loss).then(a.gid.cmp(&b.gid)).then(a.rec.ply.cmp(&b.rec.ply)));
+        self.last = one;
+    }
+    /// After add_game, when only the player's own moves were counted: the game takes part in the comparison of two
+    /// periods. `date`, `time` and `result` are the tags of the game.
+    pub fn add_played(&mut self, white: bool, date: &str, time: &str, result: &str) {
+        let one = std::mem::take(&mut self.last);
+        self.played.push(crate::progress::Played { date: crate::progress::full_date(date), time: time.into(), result: result.into(), score: crate::progress::score_of(result, white), ..one });
     }
     pub fn worst(&self) -> &[Worst] { &self.errors[..self.errors.len().min(12)] }
     pub fn get(&self, map: &str, k: &str) -> Counts {

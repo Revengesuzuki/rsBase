@@ -211,6 +211,7 @@ impl RsApp {
         if close || clicked == Some(1) { self.md.play_ask = None; return; }
         if clicked == Some(0) { self.md.play_ask = None; let c = ui.ctx().clone(); self.start_match_dialog(&c); return; }
         if clicked == Some(2) || enter {
+            if a.from_pos && self.game.outcome(self.game.current).is_some() { self.show_toast(&t("The game is over in this position"), false); self.md.play_ask = Some(a); return; }
             let (mut base, mut inc) = (TIME_CONTROLS[a.tc].1 as f64, TIME_CONTROLS[a.tc].2 as f64);
             if a.tc == CUSTOM_TC {
                 match parse_time_control(&a.custom) {

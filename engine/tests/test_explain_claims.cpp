@@ -898,6 +898,10 @@ void check_endgames(const Position& p, const std::string& s, std::vector<std::st
         ++g_checked["compensation"];
         const Color c = color_of_word(m[1]);
         if (value_of(p, c) >= value_of(p, ~c)) err.push_back("not down material: [" + s + "]");
+        // nothing to compensate with, or a lead that cannot win: a bare king, or a lone minor piece without pawns
+        const int minors = std::popcount(p.pieces(~c, KNIGHT)) + std::popcount(p.pieces(~c, BISHOP));
+        if (std::popcount(p.pieces(c)) == 1 || std::popcount(p.pieces(~c)) == 1 + minors * (minors < 2))
+            err.push_back("no compensation possible: [" + s + "]");
     }
 }
 

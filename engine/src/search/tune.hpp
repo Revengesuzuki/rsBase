@@ -131,6 +131,23 @@ extern int SingTriple, SingTripleMargin;    // 1: a quiet TT move that beats the
 extern int CutCnt;                          // 1: late moves are reduced one ply more when more than two nodes at the next
                                             // ply have failed high since the parent of this node was entered (as in
                                             // Stockfish). 2: only the children of this node count.
+extern int Hindsight, HindsightMargin;      // 1: a node reached by a reduced move is searched one ply deeper when the
+                                            // static evals show that the move cost its side nothing (reduction of 3 or
+                                            // more), and one ply shallower when they show a loss of more than
+                                            // HindsightMargin cp (as in Stockfish)
+extern int CorrLmr, CorrLmrMin;             // 1: late moves are reduced one ply less where the correction history changes
+                                            // the static eval by CorrLmrMin cp or more (as in Stockfish)
+
+// The margins that the second tuning run changed (+10.4 +/- 4.6 Elo in 12000 games, see tools/sprt_results.md). The
+// searches of the commentary and of UCI_LimitStrength keep the values from before: their search is short and has a
+// fixed size, and the playing levels were measured with them.
+struct Margins {
+    int RfpMargin, RazorBase, RazorMult, NmpEvalDiv, FutBase, FutMult, SeeCapMargin,
+        LmrHistDiv, AspDelta, QsDeltaMargin, ProbCutMargin, QuietSeeMult, LdFutBase, LdFutMult;
+};
+Margins margins(bool independent);
+inline constexpr int INDEPENDENT_LMR_BASE = 75, INDEPENDENT_LMR_DIV = 225;
+
 const std::vector<Param>& params();
 // Sets a parameter by name, ignoring case. Returns false if the name is unknown.
 bool set(const std::string& name, const std::string& value);

@@ -28,7 +28,7 @@ pub fn time_text(sec: u32) -> String { if sec == 0 { String::new() } else { form
 /// The text of a question in the notation: its own text or the standard one, with points and time
 pub fn quiz_label(q: &crate::chess::game::Quiz, turn: Side) -> String {
     let ask = if q.text.trim().is_empty() { default_question(Some(turn)) } else { q.text.clone() };
-    let pts = format!("{} {}", q.points, if q.points == 1 { "point" } else { "points" });
+    let pts = tn("{n} point", "{n} points", q.points as i64, &[]);
     let parts: Vec<String> = [pts, time_text(q.seconds)].into_iter().filter(|x| !x.is_empty()).collect();
     format!("{ask} ({})", parts.join(", "))
 }
@@ -242,7 +242,7 @@ impl RsApp {
     pub(super) fn after_quiz_move(&mut self) {
         let mine = self.game.current;
         let mine_uci = self.game.node(mine).uci.clone();
-        let mine_san = self.game.node(mine).san.clone();
+        let mine_san = local_san(&self.game.node(mine).san);
         let Mode::Quiz(q) = &mut self.md.mode else { return };
         if q.phase != Phase::Ask { return; }
         let qn = q.list[q.i];

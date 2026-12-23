@@ -2,6 +2,24 @@
 
 # Changelog
 
+## 2.4.0
+
+- "Am I getting better?" in the error report (Database > Tools > Error report): the newer half of your games is compared
+  with the older half in results, accuracy, errors in each phase and recurring mistakes. A difference counts only when it
+  is larger than chance explains; otherwise the line says "no clear change". A click on a line shows the games behind it.
+- The commentary names what a line really wins: a knight for a pawn is "a piece for a pawn" and no longer "two pawns". It
+  speaks of compensation only when there is something to compensate with, so no more for a bare king, in drawn endings or
+  when the material comes back at once.
+- The printout of the repertoire contains your notes and every opening. Printed moves use the piece letters of your
+  language.
+- "Find puzzles" says how many games were too short to search. A training question at the start position is shown in the
+  notation. A game against the engine can no longer start from a finished position.
+- The first page and Endgame practice say what the small download lacks and how to get it. "Language and engine settings"
+  on the first page opens at the language.
+- rsengine is stronger: 16 pruning and reduction values were tuned in 40,000 games played by the engine against itself,
+  and the new values gave +10 Elo (error margin 5) in 12,000 other fast games. The playing levels and the commentary keep
+  the values they were measured with.
+
 ## 2.3.0
 
 - Play: the Elo levels now fit their numbers. In games against Stockfish's Elo levels the old 800 played like 1480 and the
