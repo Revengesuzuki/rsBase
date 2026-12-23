@@ -84,6 +84,19 @@ change by two pawns more than the piece is worth). In a rook ending it names a *
 and for a winning side a **second front**: one weak, well guarded pawn, and a pawn break of the engine's line at least
 three files away. The bishop pair is not mentioned in a closed position (three or more blocked pawn pairs).
 
+Statements about winning something are checked before they are written:
+- A gain from an engine line does not count when the opponent wins it back with a capture right after the end of the
+  line, or later in the same line. When the score is below 0.40 pawns for the side that would then be ahead in
+  material, or three pawns below the new material balance, "White wins a pawn" is left out.
+- A pawn is called takeable, threatened or saved only when a short search (depth 7, at most 40,000 nodes) agrees. The
+  poisoned pawn on b2 and the pawn on c4 in the Queen's Gambit are therefore not named. "Can be taken" is checked for
+  pieces too.
+- "Recaptures" needs a capture on the move before. "Removes the defender" needs a captured piece that guarded the
+  target, and "protects" after a capture needs a new guard.
+- A queen does not pin or skewer anything against a guarded queen. A move that can be answered by an even trade of the
+  moved piece is no fork. A knight for a guarded bishop is a trade, so nothing is won and the bishop is not trapped.
+- "The idea is ..." names a capture only when the move made it possible or supports it.
+
 Evaluation terms in the move commentary are weighted (king safety and passed pawns first, then the pawn structure,
 activity, placement, and space last, which needs twice the change) and contrasted with the engine's best move (or its
 second choice when the best move was played): a term that the other move changes the same way, by at least half as

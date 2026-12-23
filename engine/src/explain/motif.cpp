@@ -58,15 +58,22 @@ bool touching(Square a, Square b) { return a != b && file_gap(a, b) <= 1 && rank
 LineMaterial line_material(const Position& start, const std::vector<Move>& line, Color side, size_t maxp, bool largest) {
     // The gain is reported at the first capture that is not undone right away, so the line shown to the reader stops
     // where the material is won and not after a long tail of trades. Engine lines are cut off at some depth, so a
-    // capture on the last ply counts only if it cannot be taken back.
+    // capture on the last ply counts only if it cannot be taken back. When the last two plies around `maxp` are both
+    // captures, the line is read up to four plies further, to the end of that exchange: a cut between a capture and
+    // the recapture hid a piece that was won, or counted one that was not.
     LineMaterial r;
+    size_t open = 4;   // plies that may still be added to maxp
+    bool prev_cap = false;
     Position p = start;
     std::deque<StateInfo> st;
     int m0 = material(p, side) - material(p, ~side);
     std::vector<int> d;
     std::vector<bool> cap, retake;
-    for (size_t i = 0; i < line.size() && i < maxp; ++i) {
-        cap.push_back(p.is_capture_or_promo(line[i]));
+    for (size_t i = 0; i < line.size(); ++i) {
+        const bool c = p.is_capture_or_promo(line[i]);
+        if (i >= maxp && !(prev_cap && c && open-- > 0)) break;
+        prev_cap = c;
+        cap.push_back(c);
         Square to = line[i].to_sq();
         st.emplace_back();
         p.do_move(line[i], st.back());
@@ -80,6 +87,29 @@ LineMaterial line_material(const Position& start, const std::vector<Move>& line,
     }
     if (d.empty()) return r;
     int final_d = d.back();
+    // The engine's line ends here, but the game does not: a capture that the opponent wins by exchange in the last
+    // position is taken off the gain ("7.bxc3 wins a pawn" when 7...exd5 takes it back). A small one, such as a pawn
+    // after a piece was won, leaves the gain as it is.
+    if (line.size() > 1 && d.size() == line.size() && p.side_to_move() != side) {
+        int back = 0;
+        MoveList ml;
+        MoveGen::generate_legal(p, ml, true);
+        for (Move x : ml) back = std::max(back, p.see(x));
+        if (2 * back >= final_d) final_d -= back;
+    }
+    // The line goes on after the plies that were read, and the opponent wins the material back there: no gain.
+    if (d.size() < line.size()) {
+        for (size_t i = d.size(); i < line.size(); ++i) { st.emplace_back(); p.do_move(line[i], st.back()); }
+        int end = material(p, side) - material(p, ~side) - m0;
+        if (p.side_to_move() == side) {   // the last capture of the line may be taken back
+            int back = 0;
+            MoveList ml;
+            MoveGen::generate_legal(p, ml, true);
+            for (Move x : ml) if (x.to_sq() == line.back().to_sq()) back = std::max(back, p.see(x));
+            end += back;
+        }
+        if (end < 80) final_d = std::min(final_d, end);
+    }
     for (size_t i = 0; i < d.size(); ++i) {
         bool by_side = (start.side_to_move() == side) == (i % 2 == 0);
         if (!cap[i] || !by_side || d[i] < 80) continue;

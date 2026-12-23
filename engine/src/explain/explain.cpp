@@ -351,11 +351,19 @@ struct Phrases {
     const char* vary(std::initializer_list<const char*> opts) { return *(opts.begin() + choose(opts, 0)); }
 };
 
+// steps from the nearest edge of the board: 0 on the edge, 3 in the center
+int edge_dist(Square s) {
+    const int f = int(file_of(s)), r = int(rank_of(s));
+    return std::min({f, 7 - f, r, 7 - r});
+}
+
 std::string join_list(const std::vector<std::string>& v) {
     if (v.empty()) return "";
     if (v.size() == 1) return v[0];
     std::string s;
     for (size_t i = 0; i < v.size(); ++i) {
+        // "threatens bxc4, winning a pawn, and piles up on ...": the inserted part is closed with a comma
+        if (i && i + 1 == v.size() && v[i - 1].find(", ") != std::string::npos) s += ",";
         if (i) s += (i + 1 == v.size()) ? L(" and ", " ve ", " y ", " und ", " et ", " и ", " e ", " और ", " dan ", " at ") : ", ";
         s += v[i];
     }
@@ -704,6 +712,8 @@ std::vector<Pin> pins_by(const Position& pos, Color c) {
             PieceType mt = type_of(pos.piece_on(mid));
             if (mt == PAWN || mt == KING || (mt == QUEEN && type_of(pos.piece_on(t)) == QUEEN)) continue;
             if (VAL[mt] >= VAL[type_of(pos.piece_on(t))] && type_of(pos.piece_on(t)) != KING) continue;
+            // a queen does not pin anything to a guarded queen: when the piece in between moves, the queens are traded
+            if (pt == QUEEN && type_of(pos.piece_on(t)) == QUEEN && (pos.attackers_to(t) & pos.pieces(~c) & ~square_bb(mid))) continue;
             out.push_back({s, mid, t});
         }
     }
@@ -775,13 +785,19 @@ bool pass_meaningful(const Position& passer) {
 }
 
 // The threat created by the side that just moved: what it could win if it were its turn again
+// A pawn that the exchange count wins may be poisoned (...Qxb2 and the queen is caught) or easily won back (...dxc4 in
+// the Queen's Gambit), so a pawn is called takeable, threatened or saved only when a short search agrees. `p` has the
+// side to move that takes on `s`. With `passed`, the position before the opponent's pass, the capture must gain half
+// a pawn against it; without it, the capture must be about as good as the best move. The threat to take a piece is not
+// checked here, only the claim that a piece can be taken now.
+bool capture_holds(const Position& p, Square s, const Position* passed);
 Move material_threat(const Position& after_move, int* gain) {
     if (after_move.in_check() || !pass_meaningful(after_move)) return Move();
     Position p = after_move;
     StateInfo st;
     p.do_null_move(st);
     const Move t = best_winning_capture(p, gain);
-    return t.is_ok() && threat_holds(p, t) ? t : Move();
+    return t.is_ok() && threat_holds(p, t) && capture_holds(p, t.to_sq(), &after_move) ? t : Move();
 }
 
 // A non-pawn piece of `c` that is attacked by something cheaper, or undefended, and has no safe square to go to
@@ -793,15 +809,16 @@ bool trapped(const Position& pos, Square s) {
     Color c = color_of(pc);
     int la = lowest_attacker(pos, s, ~c);
     bool defended = (pos.attackers_to(s) & pos.pieces(c)) != 0;
-    if (!la || (defended && la >= VAL[pt])) return false;
+    // a knight that attacks a guarded bishop only offers an even trade
+    if (!la || (defended && la + 50 >= VAL[pt])) return false;
     Bitboard to = attacks_of(pos, s, pos.pieces()) & ~pos.pieces(c);
     while (to) {
         Square t = pop_lsb(to);
         Piece cap = pos.piece_on(t);
-        if (cap != NO_PIECE && VAL[type_of(cap)] >= VAL[pt]) return false;   // can trade itself off
+        if (cap != NO_PIECE && VAL[type_of(cap)] + 50 >= VAL[pt]) return false;   // can trade itself off
         int a = lowest_attacker(pos, t, ~c);
         if (!a) return false;
-        if (a >= VAL[pt] && (pos.attackers_to(t) & pos.pieces(c) & ~square_bb(s))) return false;
+        if (a + 50 >= VAL[pt] && (pos.attackers_to(t) & pos.pieces(c) & ~square_bb(s))) return false;
     }
     return true;
 }
@@ -2733,6 +2750,25 @@ auto no_end = [](const Position&) { return false; };
 // "describe ... plangate 0" switches the check off for one answer, for tests and debugging
 thread_local bool g_plan_gate = true;
 
+bool capture_holds(const Position& p, Square s, const Position* passed) {
+    if (!g_plan_gate || p.piece_on(s) == NO_PIECE) return true;
+    const bool pawn = type_of(p.piece_on(s)) == PAWN;
+    if (passed && (!pawn || passed->in_check())) return true;
+    MoveList ml;
+    MoveGen::generate_legal(p, ml, true);
+    int best = -100000;
+    for (Move x : ml) {
+        if (x.to_sq() != s || p.see(x) <= 0) continue;
+        Position a = p;
+        StateInfo st;
+        a.do_move(x, st);
+        best = std::max(best, no_legal_moves(a) ? (a.in_check() ? 3000 : 0) : -gate_search(a, GATE_DEPTH));
+    }
+    if (best == -100000) return true;
+    if (best > 600) return true;   // winning anyway: the size of the gain means little there
+    return passed ? best + gate_search(*passed, GATE_DEPTH) >= 50 : best >= gate_search(p, GATE_DEPTH) - (pawn ? 60 : 150);
+}
+
 bool plan_holds(const Position& pos, Color us, const PlanTest& test) {
     if (!test || !g_plan_gate) return true;
     auto hits = [&](const std::vector<std::vector<Move>>& lines, const std::vector<Move>& pre) {
@@ -3098,7 +3134,10 @@ std::vector<std::string> side_plans(const Position& pos, Color us, bool drawn = 
     if (phase <= 6 && !bare_king(pos, them)) {   // against a bare king the mating plan above already uses the king
         const Square k = pos.king_square(us);
         const int center_dist = std::max(std::abs(int(file_of(k)) * 2 - 7), std::abs(int(rank_of(k)) * 2 - 7)) / 2;
-        if (center_dist >= 2) add(L("bring the king toward the center", "şahı merkeze getirmek", "acercar el rey al centro", "den König zum Zentrum führen", "rapprocher le roi du centre", "привести короля в центр", "levar o rei para o centro", "राजा को केंद्र की ओर लाना", "membawa raja ke pusat", "dalhin ang hari sa gitna"), plan_king_center(us));
+        // a king next to its own passed pawn is where it belongs
+        bool escort = false;
+        for (Bitboard b = passed_pawns(pos, us); b; ) if (Bitboards::distance(k, pop_lsb(b)) <= 2) escort = true;
+        if (center_dist >= 2 && !escort) add(L("bring the king toward the center", "şahı merkeze getirmek", "acercar el rey al centro", "den König zum Zentrum führen", "rapprocher le roi du centre", "привести короля в центр", "levar o rei para o centro", "राजा को केंद्र की ओर लाना", "membawa raja ke pusat", "dalhin ang hari sa gitna"), plan_king_center(us));
     }
     return out;
 }
@@ -3116,6 +3155,7 @@ struct Effects {
     std::vector<Square> good_sq;      // the square each good clause is about (SQ_NONE if none)
     std::vector<std::string> bad;     // clauses about what it gives away
     std::vector<Square> bad_sq;       // the square each bad clause is about (SQ_NONE if none)
+    std::string level;                // the words ", and material is level again" at the end of a recapture clause
     bool mate = false;
     bool capture = false;
     int  see = 0;
@@ -3131,7 +3171,7 @@ struct Effects {
 };
 
 // Effects of move m, played by the side to move in `pos`. `after` is the position after it.
-Effects move_effects(const Position& pos, Move m, const Position& after, Phrases& ph, Square recapture_sq = SQ_NONE) {
+Effects raw_effects(const Position& pos, Move m, const Position& after, Phrases& ph, Square recapture_sq) {
     Effects e;
     e.ph = &ph;
     e.mark = ph.calls;
@@ -3153,13 +3193,15 @@ Effects move_effects(const Position& pos, Move m, const Position& after, Phrases
                         sq(vs) + " का " + piece_name(victim),
                         std::string(piece_name(victim)) + " di " + sq(vs),
                         std::string(piece_name(victim)) + " sa " + sq(vs)) g_tr ? sqc(vs, LOC) + "ki " + pn(victim, ACC) : std::string(piece_name(victim)) + " on " + sq(vs);
-        bool free_piece = !(pos.attackers_to(to) & pos.pieces(them)) || VAL[victim] > VAL[pt];
+        bool free_piece = !(pos.attackers_to(to) & pos.pieces(them)) || VAL[victim] > VAL[pt] + 50;   // a knight for a guarded bishop is a trade
         if (to == recapture_sq) {
             // Name the recaptured piece, and say so when the trade leaves material level: "recaptures the bishop on
             // c5, and material is level again".
             const int bal = material(after, us) - material(after, them);
             const bool level = std::abs(bal) < 50;
             const int v = ph.vary({"0", "1", "2"})[0] - '0';
+            if (level) e.level = L(", and material is level again", ", materyal yeniden eşit", ", y el material vuelve a estar igualado", ", das Material ist wieder ausgeglichen", ", et le matériel est de nouveau égal",
+                                   ", материал снова равный", ", e o material volta a ficar igual", ", और मटीरियल फिर बराबर हो जाता है", ", dan materi kembali seimbang", ", at pantay na ulit ang materyal");
             e.add(K_RECAPTURE, to, X8((v == 2 ? "responde tomando " : v ? "recupera " : "recaptura ") + what + (level ? ", y el material vuelve a estar igualado" : ""),
                                       (v == 2 ? "nimmt im Gegenzug " + what : v ? "holt sich " + what + " zurück" : "schlägt " + what + " zurück") + (level ? ", das Material ist wieder ausgeglichen" : ""),
                                       (v == 2 ? "répond en prenant " : v ? "récupère " : "reprend ") + what + (level ? ", et le matériel est de nouveau égal" : ""),
@@ -3218,6 +3260,12 @@ Effects move_effects(const Position& pos, Move m, const Position& after, Phrases
         while (prev) tg_before.push_back(pop_lsb(prev));
     }
     bool check = after.in_check();
+    // no fork when the forking piece is simply taken: 10.Nxg6 fxg6 is a trade, although g6 attacks f8 and h8
+    if (!check && tg.size() >= 2) {
+        MoveList rl;
+        MoveGen::generate_legal(after, rl, true);
+        for (Move x : rl) if (x.to_sq() == land && after.see(x) >= -20) { tg.clear(); break; }
+    }
     if (tg.size() >= 2 && now != KING) {
         bool king = false;
         std::vector<Square> sqs;
@@ -3388,8 +3436,9 @@ done_disc:
     // removing the defender: the captured piece was protecting something that is now loose
     if (e.capture && m.type_of() != EN_PASSANT) {
         auto loose_b = loose_pieces(pos, them), loose_a = loose_pieces(after, them);
+        const Bitboard guarded = attacks_of(pos, to, pos.pieces());   // what the captured piece protected
         for (Square s2 : loose_a)
-            if (!is_loose(loose_b, s2) && VAL[type_of(after.piece_on(s2))] >= 300) {
+            if (!is_loose(loose_b, s2) && (guarded & square_bb(s2)) && !(after.attackers_to(s2) & after.pieces(them)) && VAL[type_of(after.piece_on(s2))] >= 300) {
                 e.add(K_REMOVE_DEF, s2, X8("elimina al defensor " + piece_on_sq(after, s2, GEN), "beseitigt den Verteidiger " + piece_on_sq(after, s2, GEN), "élimine le défenseur " + piece_on_sq(after, s2, GEN), "уничтожает защитника " + piece_on_sq(after, s2, GEN), "elimina o defensor " + piece_on_sq(after, s2, GEN),
                         piece_on_sq(after, s2, ACC) + " के रक्षक को हटा देता है",
                         "menyingkirkan pelindung " + piece_on_sq(after, s2),
@@ -3455,6 +3504,7 @@ done_disc:
             if (!behind) continue;
             Square b = Bitboards::distance(land, lsb(behind)) < Bitboards::distance(land, msb(behind)) ? lsb(behind) : msb(behind);
             if (!(between_bb(land, b) & square_bb(front))) continue;
+            if (now == QUEEN && type_of(after.piece_on(front)) == QUEEN) continue;   // the queens can be traded
             PieceType bt = type_of(after.piece_on(b));
             if (bt == PAWN || (VAL[bt] >= VAL[type_of(after.piece_on(front))] && type_of(after.piece_on(front)) != KING)) continue;
             e.add(K_SKEWER, b, X8("ensarta " + piece_on_sq(after, front, DAT) + " y " + piece_on_sq(after, b, DAT), "spießt " + piece_on_sq(after, front, ACC) + " und " + piece_on_sq(after, b, ACC) + " auf", "embroche " + piece_on_sq(after, front) + " et " + piece_on_sq(after, b), "наносит линейный удар по " + piece_on_sq(after, front, DAT) + " и " + piece_on_sq(after, b, DAT), "espeta " + piece_on_sq(after, front) + " e " + piece_on_sq(after, b),
@@ -3545,6 +3595,8 @@ done_disc:
         }
         for (Square s : loose_before)
             if (s != from && after.piece_on(s) == pos.piece_on(s) && !is_loose(loose_after, s)) {
+                // a capture that only takes the attacker does not protect the piece: it must gain a guard
+                if (e.capture && popcount(after.attackers_to(s) & after.pieces(us)) <= popcount(pos.attackers_to(s) & pos.pieces(us))) continue;
                 const bool v = ph.vary({"0", "1"})[0] == '1';
                 e.add(K_PROTECT, s, X8((v ? "defiende " : "protege ") + piece_on_sq(after, s, DAT), (v ? "schützt " : "deckt ") + piece_on_sq(after, s, ACC), (v ? "défend " : "protège ") + piece_on_sq(after, s), (v ? "прикрывает " : "защищает ") + piece_on_sq(after, s, ACC), (v ? "defende " : "protege ") + piece_on_sq(after, s),
                         piece_on_sq(after, s, ACC) + (v ? " का बचाव करता है" : " की रक्षा करता है"),
@@ -3670,7 +3722,8 @@ done_disc:
                                       : std::string("puts the ") + piece_name(pt) + " on " + sq(land) + ", where no pawn can chase it away");
         else if (pt == KNIGHT && (square_bb(land) & ext) && !(square_bb(from) & ext))
             e.add(K_QUIET, land, L("centralizes the knight", "atı merkeze getirir", "centraliza el caballo", "zentralisiert den Springer", "centralise le cavalier", "централизует коня", "centraliza o cavalo", "घोड़े को केंद्र में लाता है", "membawa kuda ke pusat", "nagdadala ng kabayo sa gitna"));
-        else if (pt == KING && phase <= 10)
+        // a king that steps back to the edge or into a corner (44...Kh8) is not activated
+        else if (pt == KING && phase <= 10 && (relative_rank(us, land) > relative_rank(us, from) || edge_dist(land) > edge_dist(from)))
             e.add(K_QUIET, land, X8(ph.pick({"activa el rey", "mete al rey en juego"}), ph.pick({"aktiviert den König", "bringt den König ins Spiel"}), ph.pick({"active le roi", "met le roi en jeu"}), ph.pick({"активизирует короля", "вводит короля в игру"}), ph.pick({"ativa o rei", "coloca o rei em jogo"}),
                         ph.pick({"राजा को सक्रिय करता है", "राजा को खेल में लाता है"}),
                         ph.pick({"mengaktifkan raja", "membawa raja masuk ke permainan"}),
@@ -3704,6 +3757,19 @@ done_disc:
                         std::string("nagbibigay sa ") + side_name(them) + " ng passed pawn sa " + sq(lsb(passed_them_new))) g_tr ? side(them, DAT) + " " + sqc(lsb(passed_them_new), LOC) + " geçer piyon verir"
                                     : std::string("gives ") + side_name(them) + " a passed pawn on " + sq(lsb(passed_them_new)));
     }
+    return e;
+}
+
+// With other clauses after it, "and material is level again" would break the list, so it goes into brackets:
+// "recaptures the queen on b7 (material is level again) and protects the bishop on d7".
+Effects move_effects(const Position& pos, Move m, const Position& after, Phrases& ph, Square recapture_sq = SQ_NONE) {
+    Effects e = raw_effects(pos, m, after, ph, recapture_sq);
+    if (e.level.empty() || e.good.size() < 2) return e;
+    std::string& g = e.good[0];
+    if (g.size() < e.level.size() || g.compare(g.size() - e.level.size(), e.level.size(), e.level) != 0) return e;
+    std::string in = e.level.substr(2);
+    for (const std::string a : {"and ", "y ", "et ", "e ", "और ", "dan ", "at "}) if (in.rfind(a, 0) == 0) { in = in.substr(a.size()); break; }
+    g = g.substr(0, g.size() - e.level.size()) + " (" + in + ")";
     return e;
 }
 
@@ -3786,6 +3852,8 @@ std::vector<Change> positional_changes(const Position& pos, const Position& afte
         // file and fit almost any quiet move, so they are dropped. The placement notes, routes and plans give the
         // concrete part.
         if (k == "mobility" || k == "pieces" || k == "space") continue;
+        // before castling the term moves with any developing move, which says nothing about the king
+        if (k == "king" && up && phase >= 16 && !castled_or_safe(after, us)) continue;
         if (k == "king" && up) {
             // the king-safety term covers both kings, so a gain can mean a safer king of ours or more pressure on
             // theirs
@@ -3803,6 +3871,21 @@ std::vector<Change> positional_changes(const Position& pos, const Position& afte
                         std::string("nagdadagdag ng diin sa ") + fk(~us) + "hari") g_tr ? std::string(colour(~us)) + " şaha baskıyı artırır" : std::string("adds pressure on the ") + colour(~us) + " king", false, false, contrast});
                 continue;
             }
+        }
+        // the term covers the passed pawns of both sides, so a blockade of theirs would read as a gain of ours
+        if (k == "passed" && !passed_pawns(after, up ? us : ~us)) continue;
+        if (k == "king") {
+            // the clause is about our king, so something must have changed around it: the king itself, its pawns, or the
+            // number of attacks on the squares next to it (18...Qg5 does not make the black king safer)
+            auto own = [&](const Position& p) {
+                const Square ok = p.king_square(us);
+                const Bitboard zone = king_attacks_bb(ok) | square_bb(ok);
+                int n = 2 * popcount(shield(p, us));
+                for (Bitboard b = p.pieces(~us) & ~p.pieces(KING) & ~p.pieces(PAWN); b; ) n -= popcount(attacks_of(p, pop_lsb(b), p.pieces()) & zone);
+                return n;
+            };
+            const int n0 = own(pos), n1 = own(after);
+            if (pos.king_square(us) == after.king_square(us) && (up ? n1 <= n0 : n1 >= n0)) continue;
         }
         const size_t n0 = out.size();
         if (k == "king") out.push_back({up ? (X8("mejora la seguridad de su rey", "verbessert die Sicherheit des eigenen Königs", "améliore la sécurité de son roi", "укрепляет позицию своего короля", "melhora a segurança do próprio rei",
@@ -4374,6 +4457,13 @@ std::string why_not_was(const Position& pos, Move m, const std::vector<Move>& be
 }
 
 static int purpose_prio(const Effects& e);
+// A material gain in a line that the engine's score does not confirm: the side would be ahead in material after it, but
+// the score is near zero or below, or three pawns below that balance. The material does not stay, or the other side
+// has full compensation.
+static bool hollow_gain(const Position& pos, Color us, const Score& s, int delta) {
+    const int ahead = material(pos, us) - material(pos, ~us) + delta;
+    return delta >= 80 && s.known && !s.mate && ((s.v < 40 && ahead >= 80) || s.v < ahead - 300);
+}
 
 static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms);
 std::string explain_move(const MoveInput& in) { return explain_move_impl(in, nullptr); }
@@ -4422,7 +4512,12 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
     Square recap = SQ_NONE;
     if (!in.prev.empty() && in.prev.size() >= 4) {
         Square ps = str_to_square(in.prev.substr(2, 2));
-        if (pos.is_capture(m) && m.to_sq() == ps) recap = ps;
+        // The last move must have been a capture: a pawn that changed its file, or a piece that set the fifty-move
+        // counter back to zero. 22...Nhf4 23.Bxf4 takes a knight, it does not take it back.
+        const Square pf = str_to_square(in.prev.substr(0, 2));
+        const bool pawn = in.prev.size() > 4 || type_of(pos.piece_on(ps)) == PAWN;
+        const bool took = pawn ? file_of(pf) != file_of(ps) : pos.rule50_count() == 0;
+        if (took && pos.is_capture(m) && m.to_sq() == ps) recap = ps;
     }
     Effects eff = move_effects(pos, m, after, ph, recap);
     // The other wordings of the first clause: run move_effects again with the clause's first phrase call forced to
@@ -4538,7 +4633,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
     bool missed = false;
     if (!in.prev.empty() && inp.prev_best.known && inp.before.known && inp.after.known && !is_best && !best.empty() && !stalemate) {
         const double wp = win_chance(inp.prev_best), wb = win_chance(inp.before), wa = win_chance(inp.after);
-        missed = wp < 0.9 && wb - wp >= 0.10 && wb - wa >= 0.08 && wb - wa >= 0.6 * (wb - wp);
+        missed = wp < 0.9 && wb >= 0.3 && wb - wp >= 0.10 && wb - wa >= 0.08 && wb - wa >= 0.6 * (wb - wp);
     }
 
     // 1) What the move does. When the move costs 5 points or more, a quiet merit such as "brings the knight to the
@@ -4577,6 +4672,13 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
                 bool legal = false;
                 for (int i = 0; i < ml.size(); ++i) if (Move(ml[i]) == t0) legal = true;
                 if (legal && after.is_capture(t0) && after.see(t0) > 0) answered = false;
+            }
+            if (answered && ta.valid && !ta.found && !covered && !mw.empty() && tb.gain < 150 && pos.is_capture(t0)) {
+                // 4...Nf6 in the Ruy Lopez does not stop 5.Bxc6 from winning a pawn: ...Qd4 wins it back
+                Position a = pass_pos;
+                StateInfo sa;
+                a.do_move(t0, sa);
+                if (!no_legal_moves(a) && -gate_search(a, GATE_DEPTH) + gate_search(pos, GATE_DEPTH) < 50) answered = false;
             }
             if (answered && ta.valid && !ta.found && !covered && !mw.empty()) {
                 Position q = pos; StateInfo sq_; q.do_null_move(sq_);
@@ -4705,7 +4807,8 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         bool hangs = false;
         for (size_t i = 0; i < eff.bad.size(); ++i) if (eff.bad_sq[i] == land) hangs = true;
         eff.bad.clear(); eff.bad_sq.clear();
-        if (hangs && mv != PAWN && (lm.delta >= 150 || (inp.after.mate && inp.after.v > 0) || line_mates)) {
+        const bool lost = inp.after.known && !inp.after.mate && win_chance(inp.after) < 0.25;   // giving up more is no sacrifice
+        if (hangs && mv != PAWN && ((lm.delta >= 150 && !lost) || (inp.after.mate && inp.after.v > 0) || line_mates)) {
             if ((inp.after.known && inp.after.mate && inp.after.v > 0) || line_mates) {
                 const int i = int(ph.pick({"0", "1"})[0] - '0');
                 { out.push_back(X8(capitalize(art(mv)) + (i == 0 ? " se entrega para forzar el mate." : " se sacrifica para un ataque de mate."), capitalize(art(mv)) + (i == 0 ? " wird geopfert, um Matt zu erzwingen." : " wird für einen Mattangriff geopfert."), capitalize(art(mv)) + (fem(mv) ? (i == 0 ? " est offerte pour forcer le mat." : " est sacrifiée pour une attaque de mat.") : (i == 0 ? " est offert pour forcer le mat." : " est sacrifié pour une attaque de mat.")), capitalize(art(mv)) + (i == 0 ? " отдаётся ради мата." : " жертвуется ради матовой атаки."), capitalize(art(mv)) + (fem(mv) ? (i == 0 ? " é entregue para forçar o mate." : " é sacrificada para um ataque de mate.") : (i == 0 ? " é entregue para forçar o mate." : " é sacrificado para um ataque de mate.")),
@@ -4851,6 +4954,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         const Move b = best[0];
         const std::string bs = numbered(pos, b, fm, true);
         LineMaterial lm = line_material(pos, best, us, 7);
+        if (!lm.mate && hollow_gain(pos, us, inp.before, lm.delta)) lm = LineMaterial{};
         const std::string mw = lm.delta >= 80 && lm.settle >= 1 ? gain_words(pos, best, us, lm.delta, lm.settle) : std::string();
         const std::string head = L("The opponent's last move was a mistake, and ", "Rakibin son hamlesi bir hataydı ve ",
                                    "La última jugada del rival fue un error, y ", "Der letzte Zug des Gegners war ein Fehler, und ",
@@ -4921,6 +5025,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         Phrases ph3{ph.seed ^ 0xB357};
         Effects be = move_effects(pos, b, pb, ph3);
         LineMaterial lm = line_material(pos, best, us, 7);
+        if (!lm.mate && hollow_gain(pos, us, inp.before, lm.delta)) lm = LineMaterial{};
         std::string bs = numbered(pos, b, fm, true);
         const int pick = int(ph.pick({"0", "1", "2"})[0] - '0');
         std::string s = X8((pick == 0 ? "Era mejor " + bs : pick == 1 ? "Más fuerte era " + bs : "El motor prefiere " + bs), (pick == 0 ? "Besser war " + bs : pick == 1 ? "Stärker war " + bs : "Die Engine bevorzugt " + bs), (pick == 0 ? "Mieux valait " + bs : pick == 1 ? "Plus fort était " + bs : "Le moteur préfère " + bs), (pick == 0 ? "Лучше было " + bs : pick == 1 ? "Сильнее было " + bs : "Движок предпочитает " + bs), (pick == 0 ? "Melhor era " + bs : pick == 1 ? "Mais forte era " + bs : "O motor prefere " + bs),
@@ -5078,8 +5183,16 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
             full.insert(full.end(), reply.begin(), reply.end());
             LineMaterial won = line_material(pos, full, us, 9, true);
             LineMaterial now = line_material(pos, {m}, us, 1);
-            const std::string mw = gain_words(pos, full, us, won.delta, won.settle);
-            if (won.settle >= 3 && won.delta >= now.delta + 80 && !mw.empty()) {
+            std::string mw = gain_words(pos, full, us, won.delta, won.settle);
+            // The capture itself is named already and may only take back what was lost, so the line after it counts
+            // from the position after the move: 18.Nxc5 (the queens are off) wins a pawn, not "the queen and a pawn".
+            if (eff.capture && won.settle >= 2) {
+                const int own = material(after, us) - material(after, them) - material(pos, us) + material(pos, them);
+                const std::string w2 = gain_words(after, reply, us, won.delta - own, won.settle - 1);
+                if (!w2.empty() || recap != SQ_NONE) mw = w2;   // after a recapture and nothing more there is no gain
+            }
+            const bool hollow = hollow_gain(pos, us, inp.after, won.delta);
+            if (won.settle >= 3 && won.delta >= now.delta + 80 && !mw.empty() && !hollow && m.type_of() != PROMOTION) {
                 // the gain comes after the opponent's reply: show the line up to the move that wins it
                 const std::string line = line_san(after, fm_after, reply, won.settle - 1);
                 ph.pick({"wins ", "comes out with "});
@@ -5097,7 +5210,16 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
                 // Taking back what the reply just took is not an idea ("After 13...Bxd2+ comes 14.Qxd2"). Over 30
                 // grandmaster games most of the idea sentences that appeared on two plies in a row were of this kind.
                 const bool takes_back = after.is_capture(reply[0]) && nxt.to_sq() == reply[0].to_sq() && !p2.gives_check(nxt);
-                if (!takes_back && (p2.is_capture(nxt) || p2.gives_check(nxt))) {
+                // The follow-up must come from the move: no capture of a piece that has just moved to its square (the
+                // opponent offered the trade), none that was possible before the move, unless the moved piece now helps
+                // it (15.Ne5 and 16.Bxc6), and no second check in a row.
+                const Square at = m.type_of() == CASTLING ? castling_king_to(m.from_sq(), m.to_sq()) : m.to_sq();
+                const bool quiet_capture = p2.is_capture(nxt) && !p2.gives_check(nxt);
+                const bool offered = quiet_capture && nxt.to_sq() == reply[0].to_sq();
+                const bool old = quiet_capture && nxt.from_sq() != at && !(attacks_of(after, at, after.pieces()) & square_bb(nxt.to_sq())) && pos.piece_on(nxt.to_sq()) == p2.piece_on(nxt.to_sq()) &&
+                                 pos.is_pseudo_legal(nxt) && pos.is_legal(nxt);
+                const bool chase = after.in_check() && p2.gives_check(nxt) && !p2.is_capture(nxt);
+                if (!takes_back && !offered && !old && !chase && (p2.is_capture(nxt) || p2.gives_check(nxt))) {
                     const std::string a = numbered(p2, nxt, fm + 1, true), b = numbered(after, reply[0], fm_after, true);
                     // the first wording is the one written; the app uses the others ("forms 1") so that it does not
                     // say "The idea is ..." on every other move
@@ -5383,6 +5505,12 @@ Move fork_threat(const Position& q, Square& t1, Square& t2) {
         a.do_move(m, st);
         auto tg = real_targets(a, m.to_sq());
         if (tg.size() < 2) continue;
+        // a fork that ends in a trade of the forking piece is no threat
+        bool taken = false;
+        MoveList rl;
+        MoveGen::generate_legal(a, rl, true);
+        for (Move x : rl) if (x.to_sq() == m.to_sq() && a.see(x) >= -20) { taken = true; break; }
+        if (taken) continue;
         auto val = [&](Square s) { const PieceType t = type_of(a.piece_on(s)); return t == KING ? 2000 : VAL[t]; };
         std::sort(tg.begin(), tg.end(), [&](Square x, Square y) { return val(x) > val(y); });
         // The more valuable target must be worth at least a rook. real_targets has already made sure that both are
@@ -6141,6 +6269,11 @@ static std::string describe_impl(const std::string& fen, const Score& eval_white
             std::erase_if(loose_stm, [&](Square s) { return !wins_on(q, s, 100); });
         }
     }
+    std::erase_if(loose_opp, [&](Square s) { return !capture_holds(pos, s, nullptr); });
+    if (!loose_stm.empty() && !pos.in_check() && type_of(pos.piece_on(loose_stm[0])) == PAWN) {   // sorted by value
+        Position q = pos; StateInfo sq_; q.do_null_move(sq_);
+        std::erase_if(loose_stm, [&](Square s) { return !capture_holds(q, s, &pos); });
+    }
     if (!loose_opp.empty()) {
         const bool more = loose_opp.size() > 1;
         out.push_back(X8("Se puede capturar " + piece_on_sq(pos, loose_opp[0]) + (more ? ", y no es la única pieza sin defensa." : "."), capitalize(piece_on_sq(pos, loose_opp[0])) + " kann geschlagen werden" + (more ? ", und es gibt noch weitere ungedeckte Figuren." : "."), "On peut prendre " + piece_on_sq(pos, loose_opp[0]) + (more ? ", et ce n'est pas la seule pièce non protégée." : "."), capitalize(piece_on_sq(pos, loose_opp[0], ACC)) + " можно забрать" + (more ? ", и это не единственная незащищённая фигура." : "."), "É possível capturar " + piece_on_sq(pos, loose_opp[0]) + (more ? ", e não é a única peça desprotegida." : "."),
@@ -6199,7 +6332,7 @@ pins_done:
         Move wt = best_winning_capture(q, &g);
         // the material threat must hold against every defence, and the side to move must be able to pass sensibly
         bool gated = false;
-        if (wt.is_ok() && (!pass_meaningful(pos) || !threat_holds(q, wt))) { wt = Move(); gated = true; }
+        if (wt.is_ok() && (!pass_meaningful(pos) || !threat_holds(q, wt) || !capture_holds(q, wt.to_sq(), &pos))) { wt = Move(); gated = true; }
         if (mt.is_ok()) out.push_back(X8(SIDE(~stm) + " amenazan mate con " + san(q, mt) + ".", SIDE(~stm) + " droht Matt mit " + san(q, mt) + ".", SIDE(~stm) + " menacent de mater par " + san(q, mt) + ".", SIDE(~stm) + " угрожают матом " + san(q, mt) + ".", SIDE(~stm) + " ameaçam mate com " + san(q, mt) + ".",
                         std::string(side_name(~stm)) + " " + san(q, mt) + " से मात की धमकी दे रहा है.",
                         std::string(side_name(~stm)) + " mengancam mat dengan " + san(q, mt) + ".",
@@ -6447,6 +6580,7 @@ pins_done:
                 const int f0 = int(file_of(ks));
                 const bool centre = !castled_or_safe(pos, other) && opening_phase(pos) >= 16 && f0 >= 3 && f0 <= 4;
                 if (!centre && att < 2 && !(att >= 1 && broken)) continue;
+                if (!broken && popcount(sh) >= 3) continue;   // a castled king behind three pawns is not exposed
             }
             s = X8("El rey " + sides(other) + " en " + sq(ks) + " es el más expuesto", std::string("Der ") + (other == WHITE ? "weiße" : "schwarze") + " König auf " + sq(ks) + " steht offener", "Le roi " + sides(other) + " en " + sq(ks) + " est le plus exposé", "Король " + sides(other) + " на " + sq(ks) + " более уязвим", "O rei " + sides(other) + " em " + sq(ks) + " é o mais exposto",
                         sq(ks) + " पर " + hs(other) + " का राजा ज़्यादा असुरक्षित है",
@@ -6457,7 +6591,7 @@ pins_done:
             const int kf = int(file_of(ks));
             king_said[other] = true;
             if (!castled_or_safe(pos, other) && opening_phase(pos) >= 16 && kf >= 3 && kf <= 4) s += L(", still in the center", ", hâlâ merkezde", ", todavía en el centro", ", noch im Zentrum", ", encore au centre", ", всё ещё в центре", ", ainda no centro", ", वह अब भी केंद्र में है", ", masih di tengah", ", nasa gitna pa rin");
-            else if (popcount(sh) <= 1) s += L(", with almost no pawn cover", ", önünde neredeyse hiç piyon yok", ", casi sin protección de peones", ", fast ohne Bauernschutz", ", presque sans couverture de pions", ", почти без пешечного прикрытия", ", quase sem cobertura de peões", ", उसके सामने लगभग कोई प्यादा नहीं है", ", nyaris tanpa perlindungan bidak", ", halos walang takip na pawn");
+            else if (popcount(sh | (king_attacks_bb(ks) & pos.pieces(other, PAWN))) <= 1) s += L(", with almost no pawn cover", ", önünde neredeyse hiç piyon yok", ", casi sin protección de peones", ", fast ohne Bauernschutz", ", presque sans couverture de pions", ", почти без пешечного прикрытия", ", quase sem cobertura de peões", ", उसके सामने लगभग कोई प्यादा नहीं है", ", nyaris tanpa perlindungan bidak", ", halos walang takip na pawn");
         } else if (k == "passed") {
             Bitboard pp = passed_pawns(pos, fav);
             if (!pp) continue;

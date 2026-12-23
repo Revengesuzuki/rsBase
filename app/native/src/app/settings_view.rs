@@ -1293,7 +1293,7 @@ impl RsApp {
                         "combo" => {
                             c.label(x, y, &o.name);
                             let r = Rect::from_min_size(Pos2::new(x, y + 23.0), Vec2::new(colw, 32.0));
-                            if c.select(r, "eo-combo", v, d.open.as_ref().is_some_and(|op| op.0 == o.name)) { open_req = Some((o.name.clone(), r)); }
+                            if c.select(r, &format!("eo-{}", o.name), v, d.open.as_ref().is_some_and(|op| op.0 == o.name)) { open_req = Some((o.name.clone(), r)); }
                             55.0
                         }
                         _ => {

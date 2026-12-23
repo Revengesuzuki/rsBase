@@ -1,5 +1,6 @@
 //! "Why not this move?": the user names a move without playing it, on the board, in the engine lines or in the opening
-//! tree. rsengine explains it in the Explain dialog, next to the scores of the move and of the best move.
+//! tree. rsengine explains it in the Explain dialog, next to the scores of the move and of the best move. The dialog
+//! lies over the side panel, and the board shows the position after the move with the engine's answer as an arrow.
 
 use std::collections::HashMap;
 
@@ -8,7 +9,8 @@ use egui::{Context, Pos2, Rect, Vec2};
 use super::{RsApp, View};
 use crate::chess::game::{Game, NodeId};
 use crate::chess::position::{Color as Side, Position};
-use crate::commentary::{self as cmt, NodeEngine, WhyAsk, WhyKind, WhyRow, WhyView};
+use crate::board::{ArrowColor, AutoShape};
+use crate::commentary::{self as cmt, Ev, NodeEngine, WhyAsk, WhyKind, WhyRow, WhyView};
 use crate::engine;
 use crate::gfx;
 use crate::i18n::{local_san, t, tv};
@@ -33,6 +35,11 @@ fn line_text(pos: &Position, line: &[String]) -> String {
         p = p.apply(&m);
     }
     out.join(" ")
+}
+
+/// The position after a line, None if a move is not legal
+fn after_line(pos: &Position, line: &[String]) -> Option<Position> {
+    line.iter().try_fold(*pos, |p, u| p.move_from_uci(u).map(|m| p.apply(&m)))
 }
 
 /// The copy of the game in which the line is played, and the node after its last move. None if a move is not legal.
@@ -63,6 +70,45 @@ fn rows(g: &Game, node: NodeId, before: Option<&NodeEngine>, after: Option<&Node
         }
     }
     out
+}
+
+/// How much the move costs, in words, from the same two searches as the scores and the label. Empty when the move is
+/// the engine's first choice or when the scores are missing.
+fn verdict(g: &Game, node: NodeId, before: Option<&NodeEngine>, after: Option<&NodeEngine>) -> String {
+    let nd = g.node(node);
+    let (Some(p), Some(b)) = (nd.parent.map(|p| g.node(p).pos), before) else { return String::new() };
+    if nd.pos.is_checkmate() || b.pv.first().is_none_or(|u| *u == nd.uci) || p.move_from_uci(&b.pv[0]).is_none() { return String::new(); }
+    let (ea, wa) = match after {
+        Some(a) => (a.ev, a.wdl),
+        None if g.outcome(node).is_some() => (Ev::cp(0), None),
+        None => return String::new(),
+    };
+    // plain scores are in centipawns up to the tablebase range; beyond it a difference in pawns means nothing
+    let sign = if p.turn == Side::W { 1 } else { -1 };
+    let mate = |e: &Ev| e.mate.map(|m| m * sign);
+    let say = |k: &str, n: String| tv(k, &[("move", &line_text(&p, std::slice::from_ref(&nd.uci))), ("best", &line_text(&p, &b.pv[..1])), ("n", &n)]);
+    match (mate(&b.ev), mate(&ea)) {
+        (Some(m), Some(a)) if m > 0 && a > 0 => return say("{move} is just as good as {best}: it forces mate too.", String::new()),
+        (_, Some(a)) if a > 0 => return say("{move} forces mate in {n}.", a.to_string()),
+        (Some(m), Some(_)) if m < 0 => return say("{move} changes nothing: {best} does not prevent mate either.", String::new()),
+        (Some(m), None) if m > 0 => return say("{best} forces mate in {n}; after {move} the search finds no mate.", m.to_string()),
+        (_, Some(_)) => return say("{move} allows a forced mate.", String::new()),
+        _ => {}
+    }
+    let (Some(cb), Some(ca)) = (b.ev.cp, ea.cp) else { return String::new() };
+    let pawns = (cb - ca) * sign;
+    let loss = cmt::loss_between(b.ev, ea, b.wdl, wa, p.turn);
+    let plain = cb.abs() < engine::TB_SCORE && ca.abs() < engine::TB_SCORE;
+    let n = format!("{:.1}", ((pawns + 5) / 10) as f64 / 10.0);
+    match cmt::classify(loss, false, false, false).1 {
+        "Excellent" if pawns < 30 => say("{move} is just as good as {best}.", n),
+        // a large gap that changes the chances by less than 5 points: the game is decided with both moves
+        l if l == "Excellent" || (l == "Good" && pawns >= 150) => say("{move} scores lower than {best}, but the chances stay about the same.", n),
+        // under 0.05 the text would read "0.0"
+        _ if !plain || pawns < 5 => say("{move} is weaker than {best}.", n),
+        "Good" => say("{move} is playable, but {n} pawns weaker than {best}.", n),
+        _ => say("{move} costs {n} pawns compared with {best}.", n),
+    }
 }
 
 pub(super) fn paint_rows(p: &egui::Painter, pal: &Palette, rows: &[WhyRow], at: Pos2, w: f32) {
@@ -120,7 +166,15 @@ impl RsApp {
         false
     }
 
+    /// Ends the waiting where it is not possible, and drops an answer or a search about a position that is no longer on
+    /// the board
     pub(super) fn why_tick(&mut self) {
+        let here = self.view == View::Analysis && self.in_analysis();
+        let gone = |a: &WhyAsk| !here || a.at != self.game.current;
+        let old = self.dialog.as_ref().and_then(|d| d.why.as_ref()).is_some_and(|v| gone(&v.ask) || after_line(self.game.pos(), &v.ask.line).is_none_or(|p| p.to_fen() != v.board.0.to_fen()));
+        let stop = self.explain.as_ref().and_then(|j| j.ask.as_ref()).is_some_and(gone);
+        if old { self.dialog = None; }
+        if stop { self.explain_stop(); }
         if self.why_pick && (self.view != View::Analysis || !self.in_analysis() || self.run.is_some() || self.deep.is_some()) { self.why_pick = false; }
     }
 
@@ -143,14 +197,28 @@ impl RsApp {
         let label = cmt::label_of(g, &found, node, false, "");
         let title = tv("Why not {move}?", &[("move", &line_text(&g.node(p).pos, std::slice::from_ref(&g.node(node).uci)))]);
         let reply = j.after.as_ref().map(|a| a.pv.iter().take(REPLY_MOVES).cloned().collect()).unwrap_or_default();
+        let verdict = crate::i18n::stops(verdict(g, node, j.before.as_ref(), j.after.as_ref()));
         let text = match (&move_text, &pos_text) {
             (None, None) => t("This engine cannot write commentary; it is an rsengine feature"),
             (Some(m), _) if !m.trim().is_empty() => crate::i18n::stops(m.clone()),
+            _ if !verdict.is_empty() => String::new(),
+            _ if j.before.as_ref().and_then(|b| b.pv.first()) == Some(&g.node(node).uci) => t("This is the engine’s first choice."),
             _ => t("rsengine has no remark on this move. The scores show the difference."),
         };
+        let text = [verdict, text].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
         let pos_text = pos_text.filter(|p| !p.trim().is_empty()).map(|p| cmt::position_text(&p, None));
+        let nd = g.node(node);
+        let board = (nd.pos, nd.mv.map(|m| (m.from, m.to)));
         self.explain_finish();
-        self.dialog = Some(cmt::ExplainDialog { node, title, move_text: Some(text), pos_text, why: Some(WhyView { ask, reply, label, rows }) });
+        self.dialog = Some(cmt::ExplainDialog { node, title, move_text: Some(text), pos_text, why: Some(WhyView { ask, reply, label, rows, board }) });
+    }
+
+    /// While the answer is open the board shows the position after the move, and the engine's answer as an arrow
+    pub(super) fn why_board(&self) -> Option<(Position, Option<(u8, u8)>, Vec<AutoShape>)> {
+        let v = self.dialog.as_ref()?.why.as_ref()?;
+        let reply = v.reply.first().and_then(|u| v.board.0.move_from_uci(u));
+        let arrows = reply.map(|m| AutoShape { from: m.from, to: m.to, color: ArrowColor::Red, width: 14.0, opacity: 0.82 }).into_iter().collect();
+        Some((v.board.0, v.board.1, arrows))
     }
 
     /// Puts the move and the engine's answer into the game and goes to the position after the move
@@ -204,7 +272,6 @@ impl RsApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commentary::Ev;
 
     fn found(cp: i32, pv: &str) -> NodeEngine { NodeEngine { ev: Ev::cp(cp), pv: pv.split(' ').map(String::from).collect(), depth: 12, wdl: None, more: vec![] } }
 
@@ -220,6 +287,9 @@ mod tests {
         assert_eq!((c.nodes.len(), c.node(n).san.as_str()), (count, "Nf3"));
         assert!(scratch(&g, &WhyAsk { at, line: vec!["e1e3".into()] }).is_none());
         assert!(scratch(&g, &WhyAsk { at, line: vec![] }).is_none());
+        // the answer is dropped when the same line no longer gives the same position
+        assert_eq!(after_line(&g.node(at).pos, &["g1f3".into()]).unwrap().to_fen(), c.node(n).pos.to_fen());
+        assert!(after_line(&g.node(at).pos, &["e1e3".into()]).is_none());
         // a later move of an engine line
         let (c, n) = scratch(&g, &WhyAsk { at, line: vec!["f1c4".into(), "g8f6".into()] }).unwrap();
         assert_eq!((c.node(n).san.as_str(), c.node(c.node(n).parent.unwrap()).san.as_str()), ("Nf6", "Bc4"));
@@ -240,6 +310,54 @@ mod tests {
         // the best move itself has one row
         let (c, n) = scratch(&g, &WhyAsk { at, line: vec!["g1f3".into()] }).unwrap();
         assert_eq!(rows(&c, n, Some(&best), Some(&found(30, "b8c6"))).len(), 1);
+    }
+
+    #[test]
+    fn the_verdict_says_what_the_move_costs() {
+        let g = crate::chess::pgn::parse_game("1. e4 e5 *").unwrap();
+        let at = *g.mainline().last().unwrap();
+        let (c, n) = scratch(&g, &WhyAsk { at, line: vec!["d1h5".into()] }).unwrap();
+        let ev = |cp: Option<i32>, mate: Option<i32>| NodeEngine { ev: Ev { cp, mate }, ..found(0, "g1f3 b8c6") };
+        let v = |b: &NodeEngine, a: &NodeEngine| verdict(&c, n, Some(b), Some(a));
+        let best = found(30, "g1f3 b8c6");
+        assert_eq!(v(&best, &found(-340, "b8c6")), "2.Qh5 costs 3.7 pawns compared with 2.Nf3.");
+        assert_eq!(v(&best, &found(25, "b8c6")), "2.Qh5 is just as good as 2.Nf3.");
+        assert_eq!(v(&best, &found(60, "b8c6")), "2.Qh5 is just as good as 2.Nf3.");
+        assert_eq!(v(&best, &found(-5, "b8c6")), "2.Qh5 is playable, but 0.4 pawns weaker than 2.Nf3.");
+        // far ahead with both moves: no price, because the chances are the same
+        assert_eq!(v(&found(1500, "g1f3"), &found(900, "b8c6")), "2.Qh5 scores lower than 2.Nf3, but the chances stay about the same.");
+        assert_eq!(v(&ev(None, Some(3)), &found(200, "b8c6")), "2.Nf3 forces mate in 3; after 2.Qh5 the search finds no mate.");
+        assert_eq!(v(&ev(None, Some(3)), &ev(None, Some(5))), "2.Qh5 is just as good as 2.Nf3: it forces mate too.");
+        assert_eq!(v(&best, &ev(None, Some(4))), "2.Qh5 forces mate in 4.");
+        assert_eq!(v(&best, &ev(None, Some(-2))), "2.Qh5 allows a forced mate.");
+        assert_eq!(v(&ev(None, Some(-4)), &ev(None, Some(-2))), "2.Qh5 changes nothing: 2.Nf3 does not prevent mate either.");
+        // the first choice itself, and a search without a result
+        assert_eq!(v(&found(30, "d1h5 b8c6"), &found(-340, "b8c6")), "");
+        assert_eq!((verdict(&c, n, None, Some(&best)), verdict(&c, n, Some(&best), None)), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn the_verdict_is_read_from_the_side_that_moves() {
+        let g = crate::chess::pgn::parse_game("1. e4 *").unwrap();
+        let at = *g.mainline().last().unwrap();
+        let (c, n) = scratch(&g, &WhyAsk { at, line: vec!["f7f6".into()] }).unwrap();
+        assert_eq!(verdict(&c, n, Some(&found(30, "e7e5 g1f3")), Some(&found(150, "d2d4"))), "1...f6 costs 1.2 pawns compared with 1...e5.");
+        let mate = NodeEngine { ev: Ev { cp: None, mate: Some(2) }, ..found(0, "d2d4") };
+        assert_eq!(verdict(&c, n, Some(&found(30, "e7e5 g1f3")), Some(&mate)), "1...f6 allows a forced mate.");
+        // a promotion, and castling in Chess960 (the king takes its own rook)
+        let g = Game::new("8/1P3k2/8/8/3r4/5K2/5P2/8 w - - 0 1", false).unwrap();
+        let (c, n) = scratch(&g, &WhyAsk { at: g.root, line: vec!["b7b8r".into()] }).unwrap();
+        assert_eq!(verdict(&c, n, Some(&found(900, "b7b8q f7e6")), Some(&found(60, "d4d6"))), "1.b8=R costs 8.4 pawns compared with 1.b8=Q.");
+        let g = Game::new("1k6/8/8/8/8/8/PPP5/1KR5 w C - 0 1", true).unwrap();
+        let (c, n) = scratch(&g, &WhyAsk { at: g.root, line: vec!["b1c1".into()] }).unwrap();
+        assert_eq!(verdict(&c, n, Some(&found(500, "c2c4 b8b7")), Some(&found(499, "b8b7"))), "1.O-O is just as good as 1.c4.");
+    }
+
+    #[test]
+    fn a_stalemate_costs_the_whole_lead() {
+        let g = Game::new("7k/5Q2/8/6K1/8/8/8/8 w - - 0 1", false).unwrap();
+        let (c, n) = scratch(&g, &WhyAsk { at: g.root, line: vec!["g5g6".into()] }).unwrap();
+        assert_eq!(verdict(&c, n, Some(&found(900, "g5h6")), None), "1.Kg6 costs 9.0 pawns compared with 1.Kh6.");
     }
 
     #[test]

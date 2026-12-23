@@ -51,8 +51,17 @@ net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue
 
 # Ideas from Stockfish, Stormphrax, Viridithas, Berserk and Alexandria, in the order they are measured. CutCnt
 # (+3.1 +/- 4.6) showed no clear gain and ChkOrder lost (-18.2 +/- 4.8), both in 12000 games. AlphaRed
-# (-0.2 +/- 4.8) and QsBlend (-1.2 +/- 4.7) showed nothing. LmrDrop won (+9.1 +/- 4.7) and is a default. They are not
-# listed.
-sing_triple: SingTriple=1
-hindsight: Hindsight=1
-corr_lmr: CorrLmr=1
+# (-0.2 +/- 4.8) and QsBlend (-1.2 +/- 4.7) showed nothing. LmrDrop won (+9.1 +/- 4.7) and is a default. SingTriple
+# (-5.4 +/- 4.4), LmpDeep (+0.8 +/- 4.6) and ProbCutGuard (-0.9 +/- 4.5) are not listed either.
+
+# From the logs of Stockfish, Alexandria, Berserk and Reckless, in the order they are measured.
+# QsTtEval (+8.4 +/- 4.5) and LesserOrder (+9.0 +/- 4.6) won and are defaults. QsEvade (+3.6) and NmpTtCap (+4.5) were
+# not clear alone.
+qs_evade_nmp_tt_cap: QsEvade=1 NmpTtCap=1
+
+# From the sources and logs of Stockfish and Reckless, in the order they are measured.
+lmr_cut_no_tt: LmrCutNoTt=1
+fut_best: FutBest=1
+small_pc: SmallPc=1
+razor_tt_quiet: RazorTtQuiet=1
+cap_fut: CapFut=1

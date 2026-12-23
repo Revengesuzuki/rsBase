@@ -265,7 +265,7 @@ pub fn white_pov(info: &Info, white_to_move: bool) -> Info {
 }
 
 /// From here on, a score that is not a mate is a result from the endgame tables (rsengine: 31000 minus the distance)
-const TB_SCORE: i32 = 30744;
+pub const TB_SCORE: i32 = 30744;
 
 pub fn format_score(cp: Option<i32>, mate: Option<i32>) -> String {
     if let Some(m) = mate { return if m > 0 { format!("#{m}") } else { format!("#-{}", -m) }; }

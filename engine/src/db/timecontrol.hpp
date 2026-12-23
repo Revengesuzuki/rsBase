@@ -13,7 +13,7 @@ enum Speed : uint8_t { SPEED_NONE = 0, SPEED_BULLET, SPEED_BLITZ, SPEED_RAPID, S
 
 struct TimeControl {
     uint16_t base = 0;   // seconds of the first period, 0 = unknown
-    uint8_t  inc = 0;    // seconds added per move
+    uint16_t inc = 0;    // hundredths of a second added per move
     uint8_t  speed = SPEED_NONE;
 };
 
@@ -27,7 +27,7 @@ uint8_t speed_in_text(std::string_view text);
 // True for a game played on lichess.org or Chess.com, but not for a tournament relayed there
 bool is_online_game(std::string_view site, std::string_view event);
 
-// "90+30", "3+2", "0:30+1". A base under a minute, or not in whole minutes, is written m:ss. Empty when unknown.
-std::string time_control_str(uint16_t base, uint8_t inc);
+// "90+30", "3+2", "0:30+1", "0:10+0.1"; inc in hundredths of a second. A base under a minute, or not in whole minutes, is written m:ss. Empty when unknown.
+std::string time_control_str(uint16_t base, uint16_t inc);
 
 }  // namespace rs::db

@@ -163,6 +163,14 @@ impl Rsdb {
     /// Forgets a request; its reply is dropped when it comes.
     pub fn forget(&mut self, id: u64) { self.pending.remove(&id); self.done.remove(&id); }
 
+    /// Gives up a request that is waiting or running: the core drops it, and the ones behind it get their turn. An older
+    /// core answers "unknown command" and finishes the request.
+    pub fn cancel(&mut self, id: u64) {
+        if !self.pending.contains_key(&id) { self.forget(id); return; }
+        self.forget(id);
+        if let Some(c) = self.request("cancel", &[&id.to_string()]) { self.forget(c); }
+    }
+
     /// Ends the core without "quit": its input just ends, as after a crash, so the journal with the changes that are
     /// not in the file yet stays and is applied when the database is opened again.
     pub fn abandon(&mut self) { self.proc = None; self.state = State::Off; self.pending.clear(); self.done.clear(); }

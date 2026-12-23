@@ -77,9 +77,13 @@ pub fn book_moves(pos: &Position) -> Vec<BookMove> {
     out
 }
 
+/// Is the move theory? Some lines of the book show a trap, such as 1.f3 e5 2.g4 Qh4#. A move that allows mate in one
+/// is not theory.
 pub fn in_book(pos: &Position, uci: &str) -> bool {
-    data().book.get(&pos.key()).map(|l| l.iter().any(|x| x.uci == uci)).unwrap_or(false)
+    data().book.get(&pos.key()).is_some_and(|l| l.iter().any(|x| x.uci == uci)) && !pos.move_from_uci(uci).is_some_and(|m| mate_in_one(&pos.apply(&m)))
 }
+
+fn mate_in_one(pos: &Position) -> bool { pos.legal_moves().iter().any(|m| pos.apply(m).is_checkmate()) }
 
 /// The deepest known opening in a sequence of positions, starting at the root
 pub fn classify(positions: &[Position]) -> Option<Opening> {
@@ -123,4 +127,22 @@ pub fn name_of(code: &str) -> Option<String> {
 /// The opening lines with at least `min_plies` moves: (eco, name, SAN moves)
 pub fn lines_min(min_plies: usize) -> Vec<(String, String, Vec<String>)> {
     data().lines.iter().filter(|l| l.2.len() >= min_plies).cloned().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trap_in_the_book_is_not_theory() {
+        let after = |moves: &[&str]| { let mut p = Position::start(); for m in moves { let x = p.move_from_san(m).unwrap(); p = p.apply(&x); } p };
+        assert!(in_book(&after(&[]), "f2f3") && in_book(&after(&["f3"]), "e7e5"));
+        assert!(!in_book(&after(&["f3", "e5"]), "g2g4"), "2.g4 allows mate");
+        assert!(book_moves(&after(&["f3", "e5"])).iter().any(|m| m.uci == "g2g4"), "the line itself stays in the book");
+        assert!(in_book(&after(&["e4", "e5", "Nf3"]), "b8c6"));
+        // of all lines of the book, only a few have such a move
+        let n = data().lines.iter().filter(|l| { let mut p = Position::start(); l.2.iter().any(|s| { let m = p.move_from_san(s).unwrap(); let bad = !in_book(&p, &p.to_uci(&m)); p = p.apply(&m); bad }) }).count();
+        println!("{n} of {} lines", data().lines.len());
+        assert!((1..=20).contains(&n), "{n}");
+    }
 }

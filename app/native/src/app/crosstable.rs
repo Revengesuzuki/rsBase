@@ -1,5 +1,5 @@
 //! The crosstable of a tournament. The "Table" button in the list of tournaments asks the C++ core for the games of
-//! the event ("event"). The standings are calculated here, by points, then Sonneborn-Berger, then Elo, and shown in a
+//! the event ("event"). A tournament held every year under one name is split into its editions. The standings are calculated here, by points, then Sonneborn-Berger, then Elo, and shown in a
 //! wide dialog.
 
 use egui::{Pos2, Rect, Vec2};
@@ -13,7 +13,46 @@ use crate::i18n::{t, tv};
 pub struct XtPlayer { pub name: String, pub elo: u32, pub pts: f64, pub n: u32, pub sb: f64, res: Vec<(String, Vec<f64>)> }
 
 #[derive(Clone, Debug)]
-pub struct Crosstable { event: String, games: usize, list: Vec<XtPlayer> }
+pub struct Crosstable { event: String, editions: Vec<Edition>, at: usize }
+
+#[derive(Clone, Debug)]
+struct Edition { dates: String, games: usize, list: Vec<XtPlayer> }
+
+/// Games of one edition of a tournament are at most this many days apart (a league rests over the winter)
+const EDITION_GAP: i64 = 90;
+
+/// Splits the games of a tournament into its editions, oldest first, as indices into `dates` ("2024.01.13"). Games
+/// without a day belong to the edition of their year. Games without a year are left with the only edition, or come first.
+fn editions(dates: &[String]) -> Vec<Vec<usize>> {
+    let part = |s: &str, i: usize| s.split('.').nth(i).and_then(|x| x.parse::<i64>().ok()).filter(|&n| n > 0);
+    // months of 31 days: the gap needs no exact calendar
+    let day = |s: &str| Some(part(s, 0)? * 372 + (part(s, 1)? - 1) * 31 + part(s, 2)?);
+    let mut full: Vec<(i64, usize)> = dates.iter().enumerate().filter_map(|(i, s)| Some((day(s)?, i))).collect();
+    full.sort();
+    let mut out: Vec<(i64, i64, Vec<usize>)> = vec![];   // first and last year, games
+    let mut before = i64::MIN / 2;
+    for (d, i) in full {
+        let y = part(&dates[i], 0).unwrap_or(0);
+        if d - before > EDITION_GAP { out.push((y, y, vec![])); }
+        before = d;
+        if let Some(e) = out.last_mut() { e.1 = y; e.2.push(i); }
+    }
+    let mut undated = vec![];
+    for (i, s) in dates.iter().enumerate().filter(|(_, s)| day(s).is_none()) {
+        let Some(y) = part(s, 0) else { undated.push(i); continue };
+        match out.iter_mut().find(|e| e.0 <= y && y <= e.1) { Some(e) => e.2.push(i), None => out.push((y, y, vec![i])) }
+    }
+    out.sort_by_key(|e| e.0);
+    if out.len() == 1 { out[0].2.append(&mut undated); }
+    if !undated.is_empty() { out.insert(0, (0, 0, undated)); }
+    out.into_iter().map(|mut e| { e.2.sort(); e.2 }).collect()
+}
+
+/// "2024.01.13 – 2024.01.28", or one date if they are the same
+fn date_span(dates: &[&str]) -> String {
+    let known = || dates.iter().filter(|s| s.starts_with(|c: char| c.is_ascii_digit()));
+    match (known().min(), known().max()) { (Some(a), Some(b)) if a != b => format!("{a} – {b}"), (Some(a), _) => a.to_string(), _ => "?".into() }
+}
 
 /// The standings from rows of (White, Black, Result, WhiteElo, BlackElo)
 pub fn standings(rows: &[[String; 5]]) -> Vec<XtPlayer> {
@@ -56,14 +95,23 @@ pub fn fmt_pts(v: f64) -> String {
 }
 
 impl RsApp {
-    pub(super) fn crosstable_open(&mut self, event: String, rows: &[Vec<String>]) {
-        let games: Vec<[String; 5]> = rows.iter().filter(|f| f.len() >= 6).map(|f| [f[1].clone(), f[2].clone(), f[3].clone(), f[4].clone(), f[5].clone()]).collect();
-        let list = standings(&games);
-        self.xt = Some(Crosstable { event, games: games.len(), list });
+    /// Shows the edition with games on `date` (of the selected game), or else the newest one
+    pub(super) fn crosstable_open(&mut self, event: String, date: &str, rows: &[Vec<String>]) {
+        let rows: Vec<&Vec<String>> = rows.iter().filter(|f| f.len() >= 7).collect();
+        let dates: Vec<String> = rows.iter().map(|f| f[6].clone()).collect();
+        let parts = editions(&dates);
+        let at = parts.iter().position(|e| !date.is_empty() && e.iter().any(|&i| dates[i] == date)).unwrap_or(parts.len().saturating_sub(1));
+        let editions = parts.iter().map(|e| {
+            let games: Vec<[String; 5]> = e.iter().map(|&i| std::array::from_fn(|c| rows[i][c + 1].clone())).collect();
+            Edition { dates: date_span(&e.iter().map(|&i| dates[i].as_str()).collect::<Vec<_>>()), games: games.len(), list: standings(&games) }
+        }).collect();
+        self.xt = Some(Crosstable { event, editions, at });
     }
 
     pub(super) fn crosstable_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
-        let Some(xt) = self.xt.clone() else { return };
+        let Some(all) = self.xt.clone() else { return };
+        let count = all.editions.len();
+        let xt = all.editions.get(all.at).cloned().unwrap_or(Edition { dates: String::new(), games: 0, list: vec![] });
         let pal = self.pal;
         let p0 = ui.painter().clone();
         let f = gfx::font(13.0, 400);
@@ -99,12 +147,19 @@ impl RsApp {
         let table_w: f32 = widths.iter().sum();
         let table_h = head_h + xt.list.len() as f32 * row_h;
         let note = tv("{length} games, {length2} players. Ties broken by Sonneborn-Berger (SB), then Elo.", &[("length", &xt.games.to_string()), ("length2", &xt.list.len().to_string())]);
+        let note = if count > 1 { format!("{} {note}", tv("Edition {i} of {n}: {dates}.", &[("i", &(all.at + 1).to_string()), ("n", &count.to_string()), ("dates", &xt.dates)])) } else { note };
         let bw = 860.0f32.min(full.width() - 40.0) - 42.0;
         let ng = gfx::galley_lines(&p0, &note, gfx::font(12.0, 400), pal.muted, bw, 17.4);
         let note_h = 12.0 + ng.rows.len() as f32 * 17.4 + 12.0;
         let wrap_h = table_h.min((full.height() - 220.0).max(120.0)) + if table_w > bw { 10.0 } else { 0.0 };
-        let title = tv("Crosstable: {eventName}", &[("eventName", &xt.event)]);
-        let (body, layer, clicked, close) = self.modal_frame(ui, full, "xt", &title, 860.0, wrap_h + note_h, &[t("Close")]);
+        // the buttons with the edition they lead to
+        let mut go: Vec<(String, Option<usize>)> = vec![];
+        if all.at > 0 { go.push((t("Earlier edition"), Some(all.at - 1))); }
+        if all.at + 1 < count { go.push((t("Later edition"), Some(all.at + 1))); }
+        go.push((t("Close"), None));
+        let buttons: Vec<String> = go.iter().map(|b| b.0.clone()).collect();
+        let title = tv("Crosstable: {eventName}", &[("eventName", &all.event)]);
+        let (body, layer, clicked, close) = self.modal_frame(ui, full, "xt", &title, 860.0, wrap_h + note_h, &buttons);
         let p = ui.painter().clone().with_layer_id(layer);
         let wrap = Rect::from_min_size(body.min, Vec2::new(body.width(), wrap_h.min(body.height() - note_h).max(60.0)));
         {
@@ -131,7 +186,10 @@ impl RsApp {
             });
         }
         gfx::paint_lines(&p, body.left(), wrap.bottom() + 12.0, 17.4, 12.0, ng, pal.muted);
-        if close || clicked.is_some() { self.xt = None; }
+        match clicked.and_then(|i| go[i].1) {
+            Some(at) if !close => if let Some(x) = self.xt.as_mut() { x.at = at; },
+            _ => if close || clicked.is_some() { self.xt = None; }
+        }
     }
 }
 
@@ -139,6 +197,18 @@ impl RsApp {
 mod tests {
     use super::*;
     fn g(w: &str, b: &str, r: &str) -> [String; 5] { [w.into(), b.into(), r.into(), "2700".into(), "2600".into()] }
+
+    #[test]
+    fn a_yearly_tournament_has_editions() {
+        let d = |v: &[&str]| editions(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(d(&["2024.01.13", "2023.01.14", "2024.01.28", "2023.??.??", "????.??.??"]), [vec![4], vec![1, 3], vec![0, 2]]);
+        assert_eq!(d(&["2023.10.01", "2023.12.17", "2024.02.10", "", "2024.??.??"]), [vec![0, 1, 2, 3, 4]], "a league season over the winter");
+        assert_eq!(d(&["1997.??.??", "1998.??.??"]), [vec![0], vec![1]]);
+        assert_eq!(d(&["", ""]), [vec![0, 1]]);
+        assert!(d(&[]).is_empty());
+        assert_eq!(date_span(&["2024.01.28", "????.??.??", "2024.01.13"]), "2024.01.13 – 2024.01.28");
+        assert_eq!((date_span(&["2024.01.28"]), date_span(&[""])), ("2024.01.28".into(), "?".into()));
+    }
 
     #[test]
     fn standings_sb() {

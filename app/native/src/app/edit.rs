@@ -73,6 +73,12 @@ pub(super) fn text_area(ui: &mut egui::Ui, layer: egui::LayerId, r: Rect, id: &'
     }).inner
 }
 
+/// Was Ctrl+Enter pressed? The keys that were held count as they were at the press: after a quick tap Ctrl is up again
+/// when the frame is drawn.
+pub(super) fn ctrl_enter(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if modifiers.ctrl || modifiers.command)))
+}
+
 /// Selects the text of a field that opens with a suggestion, so that typing replaces it.
 fn select_all(ctx: &egui::Context, id: egui::Id, text: &str) {
     use egui::text::{CCursor, CCursorRange};
@@ -114,6 +120,15 @@ impl RsApp {
         self.changed(true);
     }
 
+    /// Adds a text of the app to the comment of a move. What the user wrote there stays in front of it.
+    pub(super) fn add_comment(&mut self, n: NodeId, text: &str) {
+        let c = self.game.node(n).comment.clone();
+        if text.is_empty() || c.contains(text) { return; }
+        self.snapshot();
+        self.game.node_mut(n).comment = if c.is_empty() { text.to_string() } else { format!("{c} {text}") };
+        self.changed(true);
+    }
+
     /// Makes a change that can be undone. `f` returns false when nothing changed.
     pub(super) fn edit(&mut self, f: impl FnOnce(&mut Game) -> bool, msg: Option<&str>) {
         self.snapshot();
@@ -125,6 +140,9 @@ impl RsApp {
 
     /// The reset button starts a new game. Ctrl+Z brings the old one back.
     pub(super) fn reset_board(&mut self) {
+        if matches!(&self.md.mode, super::modes::Mode::Match(_)) || matches!(&self.md.mode, super::modes::Mode::Play(p) if !p.over) { if let Some(w) = self.busy_reason() { self.show_toast(&w, false); } return; }
+        // after an exercise the user's own game is on the board again, and it is the one to bring back
+        self.end_exercise();
         let had = self.game.node(self.game.root).children.len() > 0 || self.game.start_fen != crate::chess::position::START_FEN;
         if had { self.snapshot_as(true); }
         self.new_game(crate::chess::position::START_FEN);
@@ -174,7 +192,7 @@ impl RsApp {
     fn add_move_how(&mut self, m: Move, how: AddHow, dragged: bool) {
         let at = self.game.current;
         let before = self.game.node(at).pos;
-        if how != AddHow::Variation { self.snapshot(); }
+        self.snapshot();
         self.game.add_move(&m, how, at);
         if !dragged && self.s.animate { self.board.animate(&before, &m, false, 160.0); } else { self.board.cancel_anim(); }
         self.changed(true);
@@ -242,7 +260,7 @@ impl RsApp {
         {
             let resp = text_area(ui, layer, r, "comment-text", &mut d.text, &pal);
             if d.focus { resp.request_focus(); d.focus = false; }
-            if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(Key::Enter) && (i.modifiers.ctrl || i.modifiers.command)) { save = true; }
+            if resp.has_focus() && ctrl_enter(ui.ctx()) { save = true; }
         }
         if save {
             let txt: String = d.text.chars().filter(|&c| c != '{' && c != '}').collect::<String>().trim().to_string();
@@ -261,7 +279,8 @@ impl RsApp {
     // ------------------------------------------------------------------ the move menu (right-click)
 
     pub(super) fn open_move_menu(&mut self, n: NodeId, at: Pos2) {
-        if !self.can_edit() { return; }
+        // the moves of a running game or exercise are not edited; a finished game is
+        if !self.can_edit() || !self.in_analysis() && !matches!(&self.md.mode, super::modes::Mode::Play(p) if p.over) { return; }
         let g = &self.game;
         let nd = g.node(n);
         let main = g.is_mainline(n);
@@ -646,6 +665,35 @@ pub fn chess960_fen(n: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Every new move is an undo step of its own, so undoing does not take the moves after an edit with it.
+    #[test]
+    fn undo_takes_back_one_thing_at_a_time() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.reset_board();
+        let mv = |a: &mut crate::app::RsApp, san: &str| { let m = a.game.pos().move_from_san(san).unwrap(); a.play_move(m, false); };
+        mv(&mut a, "e4");
+        let e4 = a.game.current;
+        a.game.node_mut(e4).comment = "mine".into();
+        a.add_comment(e4, "Best by test.");
+        a.add_comment(e4, "Best by test.");
+        assert_eq!(a.game.node(e4).comment, "mine Best by test.");
+        mv(&mut a, "e5");
+        a.step(false);
+        mv(&mut a, "e5"); // the move is there already, so this is no step
+        a.step(false);
+        let m = a.game.pos().move_from_san("c5").unwrap();
+        a.add_move_how(m, super::AddHow::Variation, false);
+        assert_eq!(a.game.node(e4).children.len(), 2);
+        a.undo();
+        assert_eq!(a.game.node(e4).children.len(), 1);
+        a.undo();
+        assert_eq!((a.game.node(e4).children.len(), a.game.node(e4).comment.as_str()), (0, "mine Best by test."));
+        a.undo();
+        assert_eq!(a.game.node(e4).comment, "mine");
+        a.quit_mode_engines();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn chess960_numbers() {
         assert_eq!(super::chess960_fen(518), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1");

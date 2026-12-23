@@ -117,7 +117,7 @@ extern int LdPrune, LdFutBase, LdFutMult;   // 1: futility and SEE pruning of qu
 extern int LmrChecks;                       // 1: quiet moves that give check or leave check are reduced too, one ply
                                             // less than the others
 
-// Off by default, not measured yet. The searches of the commentary and of UCI_LimitStrength go without them.
+// The searches of the commentary and of UCI_LimitStrength go without these. tune.cpp has the defaults and the results.
 extern int ChkOrder, ChkOrderBonus;         // 1: quiet moves that give check and lose at most 75 cp by exchanges get
                                             // ChkOrderBonus in the move order (as in Stormphrax and Stockfish)
 extern int AlphaRed;                        // when a move raises alpha without a cutoff at depth 3 to 13, the moves after
@@ -131,19 +131,46 @@ extern int SingTriple, SingTripleMargin;    // 1: a quiet TT move that beats the
 extern int CutCnt;                          // 1: late moves are reduced one ply more when more than two nodes at the next
                                             // ply have failed high since the parent of this node was entered (as in
                                             // Stockfish). 2: only the children of this node count.
-extern int Hindsight, HindsightMargin;      // 1: a node reached by a reduced move is searched one ply deeper when the
-                                            // static evals show that the move cost its side nothing (reduction of 3 or
-                                            // more), and one ply shallower when they show a loss of more than
-                                            // HindsightMargin cp (as in Stockfish)
 extern int CorrLmr, CorrLmrMin;             // 1: late moves are reduced one ply less where the correction history changes
                                             // the static eval by CorrLmrMin cp or more (as in Stockfish)
+extern int QsTtEval;                        // 1: in the quiescence search a TT score whose bound fits replaces the static
+                                            // eval as the stand pat score (as in Stockfish). The margin for hopeless
+                                            // captures still starts from the static eval.
+extern int LmpDeep;                         // 1: late move pruning at every depth instead of up to LmpDepth (as in
+                                            // Alexandria)
+extern int ProbCutGuard;                    // 1: ProbCut is only tried when the TT score reaches its bound, or without
+                                            // a TT score when the static eval reaches beta (as in Reckless)
+extern int QsEvade;                         // 1: when a move in the quiescence search avoids the mate, the other quiet
+                                            // evasions are skipped (as in Berserk)
+extern int NmpTtCap;                        // 1: no null move when the TT move captures a knight or more and its score
+                                            // is exact or a lower bound (as in Seer and Reckless)
 
-// The margins that the second tuning run changed (+10.4 +/- 4.6 Elo in 12000 games, see tools/sprt_results.md). The
-// searches of the commentary and of UCI_LimitStrength keep the values from before: their search is short and has a
-// fixed size, and the playing levels were measured with them.
+extern int FutBest;                         // 1: a quiet move skipped by futility pruning raises the best score of the
+                                            // node to its futility value, so that a node that fails low does not
+                                            // return a score below what the skipped moves may reach (as in Stockfish,
+                                            // Reckless and Alexandria)
+extern int LesserOrder, LesserOrderMult;    // 1: a quiet move that takes a piece away from the attack of a less
+                                            // valuable one gets LesserOrderMult x the value of the piece in the move
+                                            // order, and a move into such an attack loses as much (as in Stockfish and
+                                            // Reckless)
+extern int RazorTtQuiet;                    // 1: no razoring when the TT move is quiet, because the quiescence search
+                                            // would not try it (as in Reckless)
+extern int LmrCutNoTt;                      // late quiet moves of a node expected to fail high are reduced this many
+                                            // plies more when it has no TT move (as in Stockfish and Reckless)
+extern int CapFut, CapFutBase, CapFutMult;  // 1: a late capture is skipped when the static eval, the captured piece,
+                                            // its capture history and a margin by the depth left after the reduction do
+                                            // not reach alpha (as in Stockfish)
+extern int SmallPc, SmallPcMargin;          // 1: a node returns beta + SmallPcMargin at once when a TT score from at
+                                            // most four plies less depth reaches that as a lower bound, also in check
+                                            // (Stockfish's small ProbCut)
+
+// The margins that the second and third tuning run changed (+10.4 +/- 4.6 and +14.2 +/- 4.6 Elo in 12000 games each, see
+// tools/sprt_results.md). The searches of the commentary and of UCI_LimitStrength keep the values from before: their
+// search is short and has a fixed size, and the playing levels were measured with them.
 struct Margins {
     int RfpMargin, RazorBase, RazorMult, NmpEvalDiv, FutBase, FutMult, SeeCapMargin,
-        LmrHistDiv, AspDelta, QsDeltaMargin, ProbCutMargin, QuietSeeMult, LdFutBase, LdFutMult;
+        LmrHistDiv, AspDelta, QsDeltaMargin, ProbCutMargin, QuietSeeMult, LdFutBase, LdFutMult,
+        HistBonusMult, CorrHistMax;
 };
 Margins margins(bool independent);
 inline constexpr int INDEPENDENT_LMR_BASE = 75, INDEPENDENT_LMR_DIV = 225;

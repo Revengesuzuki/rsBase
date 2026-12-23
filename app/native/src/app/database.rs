@@ -55,6 +55,7 @@ impl Row {
     pub(super) fn black(&self) -> &str { &self.cells[2] }
     pub(super) fn medals(&self) -> &str { &self.cells[8] }
     pub(super) fn event(&self) -> &str { &self.cells[6] }
+    pub(super) fn date(&self) -> &str { &self.cells[7] }
     pub(super) fn set_medals(&mut self, m: String) { self.cells[8] = m; }
     /// The text of a column
     fn cell(&self, key: &str) -> String {
@@ -128,6 +129,8 @@ pub struct DbState {
     shot_filter: bool,
     pub medal_games: usize,
     status: String,
+    /// the status line shows how far a search or a report is, and goes when that has ended
+    status_busy: bool,
     pub tree_ready: bool,
     /// positions and milliseconds of the last tree the core built, and when it was last asked for the tree
     tree_info: (u64, u64),
@@ -229,6 +232,8 @@ pub struct DbState {
 }
 
 impl DbState { pub fn title_text(&self) -> &str { &self.title } }
+
+fn is_report(r: &Req) -> bool { matches!(r, Req::Similar(..) | Req::OpenRep(..) | Req::Prep(..) | Req::RepScan(..)) }
 
 #[derive(Clone, Debug)]
 struct PRow { name: String, n: u64, w: u64, b: u64, score: f64, known: u64, elo: u64, first: u64, last: u64 }
@@ -394,7 +399,7 @@ impl RsApp {
     pub(super) fn db_repscan_request(&mut self, c: crate::chess::position::Color, source: String) -> bool {
         self.db_request("repscan", &super::repscan::scan_args(c), Req::RepScan(c, source))
     }
-    pub(super) fn db_event_request(&mut self, ev: String) { self.db_request("event", &[ev.clone()], Req::Event(ev)); }
+    pub(super) fn db_event_request(&mut self, ev: String, date: String) { self.db_request("event", &[ev], Req::Event(date)); }
     /// Writes the first `n` games of the list to a file for the puzzle search (training.rs).
     pub(super) fn db_export_for_mine(&mut self, path: &str, n: usize) -> bool { self.db_request("export", &[path.to_string(), n.to_string()], Req::MineExport) }
     pub(super) fn db_export_request(&mut self, path: String) { self.db_request("export", &[path], Req::Export); }
@@ -535,10 +540,41 @@ impl RsApp {
         match self.db.be.request(cmd, &refs) { Some(id) => { self.db.reqs.insert(id, req); true } None => false }
     }
 
+    /// Gives up the requests that a new one makes pointless, so that it does not wait behind them
+    fn db_cancel(&mut self, old: impl Fn(&Req) -> bool) -> bool {
+        let ids: Vec<u64> = self.db.reqs.iter().filter(|(_, r)| old(r)).map(|(&id, _)| id).collect();
+        for id in &ids { self.db.reqs.remove(id); self.db.be.cancel(*id); }
+        !ids.is_empty()
+    }
+
+    /// Whether a database is being opened, and giving that up. The core has none open afterwards.
+    fn db_is_opening(&self) -> bool { self.db.want_open.is_some() || self.db.reqs.values().any(|r| matches!(r, Req::Open(..))) }
+    fn db_cancel_open(&mut self) {
+        self.db.want_open = None;
+        if self.db_cancel(|r| matches!(r, Req::Open(..))) { self.db.total = 0; self.db.view = 0; self.db.path.clear(); self.db.kind = ""; self.db.tree_ready = false; }
+        self.db.status.clear();
+    }
+
+    /// The report that the box "Reading the games…" waits for: whether there is one, and giving it up
+    pub(super) fn db_report_waits(&self) -> bool {
+        matches!(self.db.or_job, Some(super::openrep::OrJob::Wait(..) | super::openrep::OrJob::Report(..))) || self.db.reqs.values().any(is_report)
+    }
+    pub(super) fn db_report_cancel(&mut self) {
+        if let Some(super::openrep::OrJob::Report(src, id, _)) = self.db.or_job.take() { self.or_core(src).cancel(id); }
+        self.db_cancel(is_report);
+        self.db.wait = None;
+    }
+    pub(super) fn db_status_text(&self) -> Option<&str> { if self.db.status_busy { Some(&self.db.status) } else { None } }
+
     fn tree_is_ready(&mut self) {
-        let (pos, ms) = self.db.tree_info;
         self.db.tree_ready = true;
         self.tree.forget(Src::Db);
+        self.tree_status();
+    }
+
+    fn tree_status(&mut self) {
+        let (pos, ms) = self.db.tree_info;
+        self.db.status_busy = false;
         self.db.status = tv("{length} games. Opening tree ready ({positions} positions, {n} s).", &[("length", &format_int(self.db.total as i64)), ("positions", &format_int(pos as i64)), ("n", &format!("{:.1}", ms as f64 / 1000.0))]);
     }
 
@@ -563,12 +599,14 @@ impl RsApp {
         let tok = self.db.token;
         let args = self.filter_args();
         self.db.last_search = self.db.search.clone();
+        self.db_cancel(|r| matches!(r, Req::Filter(_) | Req::Rows(..) | Req::Players | Req::Events));
         if !self.db_request("filter", &args, Req::Filter(tok)) { self.show_toast(&t("The database core closed; reopen the database"), true); }
         if self.db.index.is_some() { self.db_request_index(); }
     }
 
     /// Asks the core for the players or tournaments of the filtered list ("players" / "events").
     fn db_request_index(&mut self) {
+        self.db_cancel(|r| matches!(r, Req::Players | Req::Events));
         match self.db.index {
             Some("players") => { let k = self.db.player_sort.to_string(); self.db_request("players", &[if k.is_empty() { "n".into() } else { k }, INDEX_LIMIT.to_string()], Req::Players); }
             Some(_) => { let k = self.db.event_sort.to_string(); self.db_request("events", &[if k.is_empty() { "last".into() } else { k }, INDEX_LIMIT.to_string()], Req::Events); }
@@ -589,6 +627,7 @@ impl RsApp {
         let first = if matches!(key, "Date" | "WhiteElo" | "BlackElo" | "Time" | "Interest") { -1 } else { 1 };
         self.db.sort = (key, if self.db.sort.0 == key { -self.db.sort.1 } else { first });
         let d = self.db.sort.1.to_string();
+        self.db_cancel(|r| matches!(r, Req::Sort | Req::Rows(..)));
         if self.db_request("sort", &[key.to_string(), d], Req::Sort) {
             self.db.rows.clear(); self.db.pages.clear(); self.db.token += 1;
         }
@@ -728,7 +767,7 @@ impl RsApp {
                 Some("openrep") => { self.menu = None; self.db.similar = None; self.db.similar_ask = None; self.open_opening_report(None, Src::Db) }
                 _ => {}
             } }
-            if self.db.shot_xt && !self.db.events.is_empty() { self.db.shot_xt = false; let n = self.db.events[0].name.clone(); self.db_request("event", &[n.clone()], Req::Event(n)); }
+            if self.db.shot_xt && !self.db.events.is_empty() { self.db.shot_xt = false; let n = self.db.events[0].name.clone(); self.db_event_request(n, String::new()); }
             if let Some((tab, fill)) = self.db.shot_mask.take() {
                 self.shot_mask(tab, fill);
                 if std::mem::take(&mut self.db.shot_mask_apply) { if let Some(mut f) = self.db.form.take() { self.shot_mask_apply(&mut f); } }
@@ -788,9 +827,10 @@ impl RsApp {
             match ev {
                 DbEvent::Progress(what, done, total) if what == "cbimport" || what == "cbunpack" => self.cb_progress(what == "cbunpack", done, total),
                 DbEvent::Progress(what, done, total) => {
-                    let w = match what.as_str() { "index" => t("Indexing"), "tree" => t("Building the opening tree"), _ => t("Searching") };
+                    let w = match what.as_str() { "index" => t("Indexing"), "tree" => t("Building the opening tree"), "save" => t("Saving the changes…").trim_end_matches('…').to_string(), "export" => t("Export PGN"), _ => t("Searching") };
                     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).round() as i64 } else { 0 };
                     self.db.status = if crate::i18n::lang() == "tr" { format!("{w}: %{pct}") } else { format!("{w}: {pct}%") };
+                    self.db.status_busy = !matches!(what.as_str(), "index" | "tree");
                 }
                 DbEvent::TreeReady(pos, ms) => { self.db.tree_info = (pos, ms); self.tree_is_ready(); }
                 DbEvent::Changes(n) => self.db.unsaved = n,
@@ -802,7 +842,9 @@ impl RsApp {
                 }
             }
         }
-        let ids: Vec<u64> = self.db.reqs.keys().copied().collect();
+        // in the order they were sent: of two answers to the same question the later one stays
+        let mut ids: Vec<u64> = self.db.reqs.keys().copied().collect();
+        ids.sort_unstable();
         for id in ids {
             let Some(rep) = self.db.be.take(id) else { continue };
             let Some(req) = self.db.reqs.remove(&id) else { continue };
@@ -904,7 +946,7 @@ impl RsApp {
                 (Req::Undelete, Err(e)) => { self.undelete_answer(0); self.show_toast(&e, true); }
                 (Req::Medals(row), Ok(r)) => { let m = r.info.first().cloned().unwrap_or_default(); self.medals_saved(row, m); }
                 (Req::Medals(_), Err(e)) => self.show_toast(&e, true),
-                (Req::Event(name), Ok(r)) => self.crosstable_open(name, &r.rows),
+                (Req::Event(date), Ok(r)) => self.crosstable_open(r.info.first().cloned().unwrap_or_default(), &date, &r.rows),
                 (Req::Event(_), Err(e)) => self.show_toast(&e, true),
                 (Req::Dups(rm), Ok(r)) => { let n = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0); self.dups_answer(rm, n); }
                 (Req::Dups(_), Err(e)) => self.show_toast(&e, true),
@@ -955,6 +997,10 @@ impl RsApp {
                 _ => {}
             }
         }
+        if self.db.status_busy && self.db.reqs.is_empty() {
+            self.db.status_busy = false;
+            if self.db.tree_ready { self.tree_status(); } else { self.db.status = if self.db.total > 0 { t("Building the opening tree") } else { String::new() }; }
+        }
         self.ask_for_tree(ctx);
         if self.db.be.state == State::Starting || !self.db.reqs.is_empty() { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         self.gm_pump(ctx);
@@ -969,7 +1015,8 @@ impl RsApp {
 
     pub(super) fn database_view(&mut self, ui: &mut egui::Ui, body: Rect) {
         let ctx = ui.ctx().clone();
-        if self.db.total == 0 || self.db.at_home { self.db_home(ui, body, &ctx); } else { self.db_list(ui, body, &ctx); }
+        // a list whose games were all deleted stays open, so that Ctrl+Z can bring them back
+        if self.db.at_home || (self.db.total == 0 && self.db.last_deleted.is_empty()) { self.db_home(ui, body, &ctx); } else { self.db_list(ui, body, &ctx); }
     }
 
     /// A database was opened, from a file or, when `path` is empty, from downloaded text. Resets the state of the
@@ -1010,6 +1057,7 @@ impl RsApp {
         let gm_games = self.td_games();
         let td_button = self.td_button();
         let am_button = self.am_button();
+        let opening = if self.db_is_opening() { Some(self.db.status.clone()) } else { None };
         let am = self.am_have().map(|h| (self.am_title(), self.am_detail(&h), h.choice.games as i64));
         let w = 860.0f32.min(body.width() - 48.0);
         let x0 = (body.center().x - w / 2.0).round();
@@ -1031,6 +1079,13 @@ impl RsApp {
             let mine_n = self.db.mine_count.unwrap_or(0);
             let n_db = lib.len() as i64 + gm_games.is_some() as i64 + (clip_n > 0) as i64 + (mine_n > 0) as i64;
             gfx::text_in_line(&p, hr.right() + 12.0, y + 7.0, 18.125, &tn("{n} database", "{n} databases", n_db, &[]), gfx::font(12.5, 400), pal.faint);
+            if let Some(s) = &opening {
+                let bl = t("Cancel");
+                let bw = (10.0 + gfx::text_width(&p, &bl, gfx::font(12.5, 500)) + 10.0).round();
+                if kit.button(Pos2::new(inner_r - bw, y + 1.0), 28.0, "db-open-cancel", None, &bl, None, true, "").0.clicked() { act = Some(("open-cancel", String::new())); }
+                let sf = gfx::font(12.5, 400);
+                gfx::text_in_line(&p, inner_r - bw - 12.0 - gfx::text_width(&p, s, sf.clone()), y + 6.0, 18.125, s, sf, pal.muted);
+            }
             y += 26.4 + 4.0 + 20.0;
             // a group: a line, the title with its buttons, and the content
             let group_head = |kit: &mut Kit, y: &mut f32, title: &str, actions: &[(&'static str, &str, &'static str)], act: &mut Option<(&'static str, String)>| {
@@ -1205,6 +1260,7 @@ impl RsApp {
         self.svg = svg;
         match act {
             Some(("import", _)) => self.db_pick_file(ctx),
+            Some(("open-cancel", _)) => self.db_cancel_open(),
             Some(("online", _)) => self.open_online(),
             Some(("sync", _)) => self.sync_start(None),
             Some(("sync-one", p)) => self.sync_start(Some(&p)),
@@ -1692,7 +1748,7 @@ impl RsApp {
         });
         self.svg = svg;
         if let Some(k) = sort_click { if players { self.db.player_sort = k; } else { self.db.event_sort = k; } self.db_request_index(); }
-        if let Some(name) = table_click { self.db_request("event", &[name.clone()], Req::Event(name)); }
+        if let Some(name) = table_click { self.db_event_request(name, String::new()); }
         if let Some(name) = pick {
             if players { self.mask_pick_player(name); } else { self.mask_pick_event(name); }
             self.db.index = None;

@@ -28,7 +28,8 @@ pub struct GameIndex {
     pub headers: Vec<(String, String)>,
 }
 
-/// Reads `[Key "Value"]` at the start of `t`, after optional spaces. Returns (key, value).
+/// Reads `[Key "Value"]` at the start of `t`, after optional spaces. Returns (key, value). A tag without its closing
+/// quote or bracket, or with a quote inside the value, gives what can be read.
 fn parse_header_line(t: &str) -> Option<(String, String)> {
     let b = t.strip_prefix('[')?.trim_start();
     let kend = b.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))?;
@@ -37,18 +38,35 @@ fn parse_header_line(t: &str) -> Option<(String, String)> {
     let rest = b[kend..].trim_start();
     if rest.len() == b[kend..].len() { return None; } // there must be a space after the key
     let rest = rest.strip_prefix('"')?;
+    let end = value_end(rest);
     let mut val = String::new();
-    let mut chars = rest.chars();
-    loop {
-        match chars.next()? {
-            '\\' => { let c = chars.next()?; if c == '"' || c == '\\' { val.push(c); } else { val.push('\\'); val.push(c); } }
-            '"' => break,
-            c => val.push(c),
-        }
+    let mut chars = rest[..end].chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' { val.push(c); continue; }
+        match chars.next() { Some(c) if c == '"' || c == '\\' => val.push(c), Some(c) => { val.push('\\'); val.push(c); } None => val.push('\\') }
     }
-    let tail: String = chars.collect();
-    if !tail.trim_start().starts_with(']') { return None; }
-    Some((key.to_string(), val))
+    Some((key.to_string(), if rest[end..].starts_with('"') { val } else { val.trim_end().to_string() }))
+}
+
+/// Where the value of a tag ends in `s`, the text after its opening quote: at the quote before a `]`, else at the
+/// `]`, else at the last quote or the end of the line.
+fn value_end(s: &str) -> usize {
+    let line = &s[..s.find('\n').unwrap_or(s.len())];
+    let quotes = |s: &str| -> Vec<usize> {
+        let (mut out, mut esc) = (vec![], false);
+        for (i, c) in s.char_indices() { if esc { esc = false; } else if c == '\\' { esc = true; } else if c == '"' { out.push(i); } }
+        out
+    };
+    let closed = |s: &str, q: &[usize]| q.iter().copied().find(|&i| s[i + 1..].trim_start().starts_with(']'));
+    let q = quotes(line);
+    // `[White "A" [Black "B"]`: the quote that a new tag follows is the last one of this tag
+    if let Some(&i) = q.iter().find(|&&i| line[i + 1..].trim_start().starts_with('[')) { if closed(line, &q).is_none_or(|c| c > i) { return i; } }
+    if let Some(i) = closed(line, &q) { return if line[..i].contains("] [") || line[..i].contains("][") { line.find(']').unwrap_or(i) } else { i }; }
+    if let Some(i) = line.find(']') { return i; }
+    // a value broken over lines, up to the next tag or the empty line before the moves
+    let block = &s[..["\n[", "\n\n", "\n\r\n"].iter().filter_map(|x| s.find(x)).min().unwrap_or(s.len())];
+    if let Some(i) = closed(block, &quotes(block)) { return i; }
+    q.last().copied().unwrap_or(line.len())
 }
 
 /// Splits a large file into games without reading the moves: returns the text range and the headers of each game
@@ -73,6 +91,8 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
         }
         if cur.is_some() && !depth_brace && t.starts_with('[') {
             if !in_moves { if let Some(h) = parse_header_line(t) { cur.as_mut().unwrap().headers.push(h); } }
+        } else if cur.is_some() && !in_moves && !depth_brace && t.trim_end().ends_with("\"]") && !t.contains('{') {
+            // the rest of a tag whose value goes over the end of the line
         } else if !t.is_empty() && cur.is_some() {
             if !depth_brace { in_moves = true; }
             for ch in line.chars() {
@@ -93,25 +113,35 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
     games
 }
 
-/// The position of the `]` that ends the tag at the start of `b`: the first one outside the quoted value. A tag with a
-/// missing quote ends at its first `]`.
-fn tag_end(b: &[u8]) -> Option<usize> {
-    let mut quoted = false;
-    let mut k = 0;
-    while k < b.len() && b[k] != b'\n' {
-        match b[k] {
-            b'\\' if quoted => k += 1,
-            b'"' => quoted = !quoted,
-            b']' if !quoted => return Some(k),
-            _ => {}
-        }
-        k += 1;
-    }
-    b.iter().position(|&c| c == b']')
+/// The length of the tag at the start of `s`. A tag that is not closed ends with its value, so that the moves after it
+/// are still read.
+fn tag_len(s: &str) -> usize {
+    let line = s.find('\n').unwrap_or(s.len());
+    let Some(q) = s[..line].find('"').filter(|&q| !s[..q].contains(']')) else { return s[..line].find(']').map_or(line, |x| x + 1) };
+    let mut at = q + 1 + value_end(&s[q + 1..]);
+    if s[at..].starts_with('"') { at += 1; }
+    let rest = s[at..].trim_start();
+    if rest.starts_with(']') { s.len() - rest.len() + 1 } else { at }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Tok { Comment(String), Open, Close, Header(String, String), Nag(u32), Result(String), Move(String), Null }
+
+/// The piece letters K Q R B N in place of figurines. A pawn has no letter.
+fn from_figurines(w: &str) -> String {
+    w.chars().filter_map(|c| match c {
+        '♔' | '♚' => Some('K'), '♕' | '♛' => Some('Q'), '♖' | '♜' => Some('R'), '♗' | '♝' => Some('B'), '♘' | '♞' => Some('N'),
+        '♙' | '♟' | '\u{fe0e}' | '\u{fe0f}' => None,
+        c => Some(c),
+    }).collect()
+}
+
+/// A move with the German letters K D T L S in English ("Sf3", "exd8=D+"). None when it has an English letter that
+/// German does not use, so the two are never mixed in one game.
+fn from_german(san: &str) -> Option<String> {
+    san.chars().map(|c| match c { 'D' => Some('Q'), 'T' => Some('R'), 'L' => Some('B'), 'S' => Some('N'), 'Q' | 'R' | 'B' | 'N' => None, c => Some(c) }).collect()
+}
+fn has_german(san: &str) -> bool { san.contains(['D', 'T', 'L', 'S']) }
 
 fn collapse_ws(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
 
@@ -138,10 +168,9 @@ fn tokenize(s: &str) -> Vec<Tok> {
             b'(' => { toks.push(Tok::Open); i += 1; }
             b')' => { toks.push(Tok::Close); i += 1; }
             b'[' => {
-                let end = tag_end(&b[i..]).map(|x| x + i).unwrap_or(n);
-                let slice = &s[i..(end + 1).min(n)];
-                if let Some((k, v)) = parse_header_line(slice) { if slice.ends_with(']') { toks.push(Tok::Header(k, v)); } }
-                i = end + 1;
+                let end = i + tag_len(&s[i..]).max(1);
+                if let Some((k, v)) = parse_header_line(&s[i..end]) { toks.push(Tok::Header(k, v)); }
+                i = end;
             }
             b'$' => {
                 let mut j = i + 1;
@@ -157,6 +186,8 @@ fn tokenize(s: &str) -> Vec<Tok> {
                 while j < n && !s.is_char_boundary(j) { j += 1; }
                 let w = &s[i..j];
                 i = j;
+                let figurines;
+                let w = if w.is_ascii() { w } else { figurines = from_figurines(w); figurines.as_str() };
                 if matches!(w, "1-0" | "0-1" | "1/2-1/2" | "*") { toks.push(Tok::Result(w.to_string())); continue; }
                 // "12." "12..." "12.e4"
                 let digits = w.bytes().take_while(|c| c.is_ascii_digit()).count();
@@ -200,6 +231,7 @@ pub fn mainline_sans(text: &str) -> Vec<String> {
             _ => {}
         }
     }
+    if out.iter().any(|m| has_german(m)) { if let Some(g) = out.iter().map(|m| from_german(m)).collect::<Option<Vec<_>>>() { return g; } }
     out
 }
 
@@ -330,14 +362,15 @@ fn extract_commands(game: &mut Game, id: NodeId, text: &str, wide: &mut GameWide
             "mdl" => match args.parse::<u32>() { Ok(v) if v < 65536 => wide.medals |= v, _ => keep(game) },
             "tqu" => match parse_tqu(&args) { Some(q) => { if game.node(id).quiz.is_none() { game.node_mut(id).quiz = Some(q); } }, None => keep(game) },
             "eval" => {
+                // "0.30", "#-3", and with the depth after a comma as python-chess writes it: "0.30,20"
                 let v = args.split_whitespace().next().unwrap_or("");
-                let n = game.node_mut(id);
-                if n.eval.is_some() { continue; }
-                if let Some(m) = v.strip_prefix('#') { if let Ok(x) = m.parse::<i32>() { n.eval = Some((Eval::Mate(x), 0)); } }
-                else if let Ok(x) = v.parse::<f64>() { n.eval = Some((Eval::Cp((x * 100.0).round() as i32), 0)); }
+                let (v, depth) = v.split_once(',').map_or((v, 0), |(a, d)| (a, d.parse().unwrap_or(0)));
+                if game.node(id).eval.is_some() { continue; }
+                let ev = match v.strip_prefix('#') { Some(m) => m.parse().ok().map(Eval::Mate), None => v.parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| Eval::Cp((x * 100.0).round() as i32)) };
+                match ev { Some(e) => game.node_mut(id).eval = Some((e, depth)), None => keep(game) }
             }
             "clk" => {
-                if game.node(id).clock.is_empty() && !args.is_empty() && args.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') { game.node_mut(id).clock = args.clone(); }
+                if game.node(id).clock.is_empty() && !args.is_empty() && args.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') { game.node_mut(id).clock = args.clone(); } else if game.node(id).clock.is_empty() { keep(game); }
             }
             "quiz" => {
                 let mut it = args.splitn(3, char::is_whitespace);
@@ -374,6 +407,14 @@ fn extract_commands(game: &mut Game, id: NodeId, text: &str, wide: &mut GameWide
 pub fn parse_game(text: &str) -> Result<Game, String> {
     if text.len() > MAX_GAME_CHARS { return Err("Game text is too large".into()); }
     let tokens = tokenize(text.strip_prefix('\u{feff}').unwrap_or(text));
+    // German piece letters only when the game cannot be read in English, and only when it then reads from start to end
+    let german = tokens.iter().any(|t| matches!(t, Tok::Move(m) if has_german(m))).then(|| tokens.iter().map(|t| match t { Tok::Move(m) => from_german(m).map(Tok::Move), t => Some(t.clone()) }).collect::<Option<Vec<_>>>()).flatten();
+    let game = read_game(tokens)?;
+    if game.warnings > 0 { if let Some(g) = german.and_then(|t| read_game(t).ok()).filter(|g| g.warnings == 0) { return Ok(g); } }
+    Ok(game)
+}
+
+fn read_game(tokens: Vec<Tok>) -> Result<Game, String> {
     let mut wide = GameWide::default();
     let headers: Vec<(String, String)> = tokens.iter().filter_map(|t| if let Tok::Header(k, v) = t { Some((k.clone(), v.clone())) } else { None }).collect();
     let fen = headers.iter().find(|(k, _)| k == "FEN").map(|(_, v)| v.as_str());
@@ -560,6 +601,41 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_broken_tag_does_not_lose_the_game() {
+        for (tag, want) in [("[Event \"Club night", "Club night"), ("[Event \"Club night]", "Club night"), ("[Event \"Club night\"", "Club night"),
+            ("[Event \"The \"big\" open\"]", "The \"big\" open"), ("[Event \"a [b] c\"]", "a [b] c"), ("[Event \"Club\nnight\"]", "Club\nnight"), ("[Event \"a \\\"b\\\" \\\\\"]", "a \"b\" \\")] {
+            for nl in ["\n", "\r\n"] {
+                let text = format!("{tag}\n[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 2. Nf3 *\n").replace('\n', nl);
+                let (g, e) = parse_pgn(&text);
+                assert!(g.len() == 1 && e.is_empty(), "{text}");
+                assert_eq!((g[0].header("Event").map(|x| x.replace('\r', "")), g[0].header("White"), g[0].header("Black"), g[0].mainline().len()), (Some(want.to_string()), Some("A"), Some("B"), 3), "{text}");
+            }
+        }
+        // the last tag, and all on one line
+        for text in ["[White \"A\"]\n[Black \"B\n\n1. e4 e5 2. Nf3 *", "[White \"A\" [Black \"B\"] 1. e4 e5 2. Nf3 *", "[White \"A] [Black \"B\"] 1. e4 e5 2. Nf3 *", "[White \"A\"]\n[Black \"B\"\n1. e4 e5 2. Nf3 *", "[White \"A\"] [Black \"B\"] 1. e4 {[%clk 1:00:00]} e5 2. Nf3 *"] {
+            let g = parse_game(text).unwrap();
+            assert_eq!((g.header("White"), g.header("Black"), g.mainline().len()), (Some("A"), Some("B"), 3), "{text}");
+        }
+        assert_eq!(parse_game("[Event x]\n[White]\n1. e4 e5 *").unwrap().mainline().len(), 2);
+    }
+
+    #[test]
+    fn german_letters_and_figurines() {
+        let sans = |t: &str| { let g = parse_game(t).unwrap(); (g.mainline().iter().map(|&n| g.node(n).san.clone()).collect::<Vec<_>>().join(" "), g.warnings) };
+        let want = ("e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O Qf6 Re1".to_string(), 0);
+        assert_eq!(sans("1. e4 e5 2. Sf3 Sc6 3. Lb5 (3. Lc4 Dh4) a6 4. Lxc6 dxc6 5. 0-0 Df6 6. Te1 *"), want);
+        assert_eq!(sans("1.e4 e5 2.♘f3 ♞c6 3.♗b5! a6 4.♗xc6 dxc6 5.O-O ♛f6 6.♖e1 *"), want);
+        assert_eq!(sans("1.♙e4 e5 2.♘\u{fe0e}f3 *"), ("e4 e5 Nf3".into(), 0));
+        assert_eq!(sans("[FEN \"4k3/P7/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. a8=D+ Kd7 2. Dd5+ *").0, "a8=Q+ Kd7 Qd5+");
+        assert_eq!(sans("[FEN \"4k3/P7/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. a8♕+ Kd7 *").0, "a8=Q+ Kd7");
+        // English with a wrong move, two notations mixed, and German that does not read to the end: as before, up to the move
+        assert_eq!(sans("1. e4 e5 2. Nf3 Sc6 3. Bb5 *"), ("e4 e5 Nf3".into(), 1));
+        assert_eq!(sans("1. e4 e5 2. Sf3 Sc6 3. Te5 *"), ("e4 e5".into(), 1));
+        assert_eq!(mainline_sans("1. e4 e5 2. Sf3 ♞c6 *"), ["e4", "e5", "Sf3", "Nc6"]);
+        assert_eq!(mainline_sans("1. e4 e5 2. Sf3 Sc6 *"), ["e4", "e5", "Nf3", "Nc6"]);
+    }
+
+    #[test]
     fn words_between_the_moves_do_not_end_the_game() {
         let g = parse_game("1. e4 e5 2. Nf3 +- Nc6 3. Bb5 = a6 (3... Nf6 N 4. O-O) 4. Ba4 N Nf6 5. O-O ± D Be7 6. d4 b5 7. Bb3 d6 *").unwrap();
         assert_eq!((g.mainline().len(), g.warnings), (14, 0));
@@ -671,5 +747,14 @@ mod tests {
         let n = g.node(g.mainline()[0]);
         assert_eq!(n.quiz, None);
         assert_eq!(n.other, vec!["[%mdl many]".to_string(), "[%tqu \"En\",\"Q\",\"\",\"\",\"e7e5\",\"\",10]".to_string(), "[%evp 3,1,5]".to_string()]);
+    }
+
+    #[test]
+    fn evaluations_with_a_depth_are_read() {
+        let g = parse_game("1. e4 {[%eval 0.3,20]} e5 {[%eval #-3,18]} 2. Nf3 {[%eval ?]} *").unwrap();
+        let ml = g.mainline();
+        assert_eq!((g.node(ml[0]).eval, g.node(ml[1]).eval, g.node(ml[2]).eval), (Some((Eval::Cp(30), 20)), Some((Eval::Mate(-3), 18)), None));
+        let text = write_pgn(&g, true, true);
+        assert!(text.contains("[%eval 0.30]") && text.contains("[%eval #-3]") && text.contains("[%eval ?]"), "{text}");
     }
 }

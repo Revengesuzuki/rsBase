@@ -13,7 +13,7 @@ use super::form::{self, BtnKind};
 use super::replist::{card_key, data_key, file_part, NameAsk, RepList};
 use super::{RsApp, View};
 use crate::board::{Board, BoardView};
-use crate::chess::game::{Game, NodeId};
+use crate::chess::game::{Game, NodeId, NULL_UCI};
 use crate::chess::pgn;
 use crate::chess::position::Color as Side;
 use crate::gfx;
@@ -45,7 +45,12 @@ pub struct Repertoire {
 pub enum Kind { Prepared, Deviation, Covered, New }
 
 impl Repertoire {
-    pub fn load(s: Option<&str>) -> Repertoire { s.and_then(|x| serde_json::from_str(x).ok()).unwrap_or_default() }
+    pub fn load(s: Option<&str>) -> Repertoire {
+        let mut r: Repertoire = s.and_then(|x| serde_json::from_str(x).ok()).unwrap_or_default();
+        // versions before 2.5.0 took null moves from imported games
+        for book in [&mut r.w, &mut r.b] { for e in book.values_mut() { e.moves.retain(|m| m.uci != NULL_UCI); } book.retain(|_, e| !e.moves.is_empty()); }
+        r
+    }
     pub fn to_json(&self) -> String { serde_json::to_string(self).unwrap_or_else(|_| "{\"w\":{},\"b\":{}}".into()) }
     fn book(&self, c: Side) -> &BTreeMap<String, REntry> { if c == Side::W { &self.w } else { &self.b } }
     fn book_mut(&mut self, c: Side) -> &mut BTreeMap<String, REntry> { if c == Side::W { &mut self.w } else { &mut self.b } }
@@ -93,21 +98,22 @@ impl Repertoire {
     /// Adds every variation of a game and returns how many moves were new. Its comments become notes where a position
     /// has none yet.
     pub fn add_game(&mut self, c: Side, g: &Game) -> usize {
+        if g.node(g.root).children.is_empty() { return 0; }
         let mut added = 0;
-        for (i, n) in g.nodes.iter().enumerate() {
-            if !n.children.is_empty() || n.parent.is_none() { continue; }
-            // a leaf that is still in the tree
-            let mut x = i; let mut ok = true;
-            while let Some(p) = g.node(x).parent { if !g.node(p).children.contains(&x) { ok = false; break; } x = p; }
-            if !ok || x != g.root { continue; }
-            let steps: Vec<(String, String, String)> = g.path(i).iter().map(|&m| (g.node(g.node(m).parent.unwrap()).pos.to_fen(), g.node(m).uci.clone(), g.node(m).san.clone())).collect();
-            added += self.add_line(c, &steps);
-            for m in std::iter::once(g.root).chain(g.path(i)) {
-                let nd = g.node(m);
-                if nd.comment.is_empty() { continue; }
+        // the main line first, so that its moves stay in front of the variations
+        let mut todo = vec![g.root];
+        while let Some(n) = todo.pop() {
+            let nd = g.node(n);
+            if let Some(p) = nd.parent {
+                // a null move ("--", an annotator's threat) cannot be prepared or practised, so the line ends before it
+                if nd.uci == NULL_UCI { continue; }
+                added += self.add_line(c, &[(g.node(p).pos.to_fen(), nd.uci.clone(), nd.san.clone())]);
+            }
+            if !nd.comment.is_empty() {
                 let k = pos_key(&nd.pos.to_fen());
                 if !self.n.contains_key(&k) { self.set_note(&k, &nd.comment); }
             }
+            todo.extend(nd.children.iter().rev());
         }
         added
     }
@@ -198,6 +204,17 @@ fn line_game(tree: &Game, path: &[NodeId]) -> Game {
     g
 }
 
+/// The moves of a line that no other line uses: from the end back to the first position with a branch. Another line
+/// that reaches a position of this one by other moves goes on with the same moves, so the moves after it stay.
+fn own_moves(tree: &Game, path: &[NodeId]) -> std::ops::Range<usize> {
+    let mut k = path.len() - 1;
+    while k > 0 && tree.node(path[k - 1]).children.len() == 1 { k -= 1; }
+    let key = |n: NodeId| pos_key(&tree.node(n).pos.to_fen());
+    let elsewhere: HashSet<String> = (0..tree.nodes.len()).filter(|n| !path.contains(n)).map(key).collect();
+    let end = (k..path.len()).find(|&i| elsewhere.contains(&key(path[i]))).map_or(path.len(), |i| i + 1);
+    k..end
+}
+
 fn move_text(g: &Game, path: &[NodeId]) -> String {
     path.iter().enumerate().map(|(i, &n)| {
         let p = &g.node(g.node(n).parent.unwrap()).pos;
@@ -224,6 +241,9 @@ pub struct RepUi {
     scroll: f32,
     board: Board,
     confirm_clear: bool,
+    /// the moves before the last line was removed or a side was cleared, for Ctrl+Z on the Repertoire screen. Any other
+    /// change of the repertoire ends it.
+    undo: Option<(u32, Repertoire)>,
     pub print_ask: bool,
     /// "Add a line": lines played on the analysis board go into this repertoire while the bar in the side panel is
     /// shown
@@ -244,8 +264,8 @@ impl RsApp {
         if self.md.rep.data.is_none() { let k = data_key(self.rep_list().active); self.md.rep.data = Some(Repertoire::load(self.store.get(&k))); }
         self.md.rep.data.as_mut().unwrap()
     }
-    pub(super) fn rep_save(&mut self) { let k = data_key(self.rep_list().active); let j = self.rep().to_json(); self.store.set(&k, &j); }
-    pub(super) fn rep_reload(&mut self) { self.md.rep.list = None; self.md.rep.forget(); }
+    pub(super) fn rep_save(&mut self) { let k = data_key(self.rep_list().active); let j = self.rep().to_json(); self.store.set(&k, &j); self.md.rep.undo = None; }
+    pub(super) fn rep_reload(&mut self) { self.md.rep.undo = None; self.md.rep.list = None; self.md.rep.forget(); }
 
     /// Opens the menu Repertoire… of the analysis board.
     pub(super) fn open_rep_menu(&mut self, at: Pos2) {
@@ -783,17 +803,29 @@ impl RsApp {
         self.view = View::Analysis;
     }
 
-    /// Removes only the moves that no other line uses: from the end back to the first position with a branch.
+    /// Removes only the moves that no other line uses.
     fn rep_remove_line(&mut self, color: Side, tree: &Game, path: &[NodeId]) {
-        let mut k = path.len() - 1;
-        while k > 0 && tree.node(path[k - 1]).children.len() == 1 { k -= 1; }
-        for i in (k..path.len()).rev() {
+        let before = (self.rep_list().active, self.rep().clone());
+        for i in own_moves(tree, path).rev() {
             let n = path[i];
             let fen = tree.node(tree.node(n).parent.unwrap()).pos.to_fen();
             let u = tree.node(n).uci.clone();
             self.rep().remove_move(color, &fen, &u);
         }
         self.rep_save();
+        self.md.rep.undo = Some(before);
+        self.cm.schedule();
+        self.show_toast(&t("Line removed. Ctrl+Z brings it back."), false);
+    }
+
+    /// Ctrl+Z on the Repertoire screen: the moves as they were before the last line was removed or a side was cleared
+    pub(super) fn rep_undo(&mut self) {
+        let id = self.rep_list().active;
+        let Some((_, r)) = self.md.rep.undo.take_if(|u| u.0 == id) else { self.show_toast(&t("Nothing to undo"), false); return };
+        *self.rep() = r;
+        self.rep_save();
+        self.cm.schedule();
+        self.show_toast(&t("Undone"), false);
     }
 
     fn rep_import(&mut self, color: Side) {
@@ -840,7 +872,7 @@ impl RsApp {
             let p = ui.painter().clone().with_layer_id(layer);
             let g = gfx::galley_lines(&p, &text, gfx::font(13.5, 400), self.pal.text, body.width(), 19.575);
             gfx::paint_lines(&p, body.left(), body.top(), 19.575, 13.5, g, self.pal.text);
-            if clicked == Some(1) { self.rep().clear(color); self.rep_save(); self.md.rep.sel_line = None; }
+            if clicked == Some(1) { let before = (self.rep_list().active, self.rep().clone()); self.rep().clear(color); self.rep_save(); self.md.rep.undo = Some(before); self.md.rep.sel_line = None; }
             if close || clicked.is_some() { self.md.rep.confirm_clear = false; }
         }
         if self.md.rep.print_ask {
@@ -911,6 +943,44 @@ fn paint_group(p: &egui::Painter, pal: &theme::Palette, r: Rect, eco: Option<&st
 mod tests {
     use super::*;
     use crate::chess::position::START_FEN;
+
+    #[test]
+    fn removing_a_line_keeps_what_a_transposition_needs() {
+        let mut r = Repertoire::default();
+        for l in ["1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 *", "1. c4 Nf6 2. d4 e6 *"] { r.add_game(Side::W, &pgn::parse_game(l).unwrap()); }
+        let texts = |r: &Repertoire| { let g = r.tree(Side::W); lines_of(&g).iter().map(|p| move_text(&g, p)).collect::<Vec<_>>() };
+        assert_eq!(texts(&r), ["1.d4 Nf6 2.c4 e6 3.Nc3 Bb4", "1.c4 Nf6 2.d4"]);
+        let g = r.tree(Side::W);
+        let path = lines_of(&g)[0].clone();
+        assert_eq!(own_moves(&g, &path), 0..3);
+        for &n in &path[own_moves(&g, &path)] { r.remove_move(Side::W, &g.node(g.node(n).parent.unwrap()).pos.to_fen(), &g.node(n).uci); }
+        assert_eq!(texts(&r), ["1.c4 Nf6 2.d4 e6 3.Nc3 Bb4"]);
+        // a line that shares nothing goes from the last branch on
+        r.add_game(Side::W, &pgn::parse_game("1. c4 e5 2. Nc3 *").unwrap());
+        let g = r.tree(Side::W);
+        assert_eq!(own_moves(&g, &lines_of(&g)[1]), 1..3);
+    }
+
+    #[test]
+    fn the_main_line_stays_first() {
+        let mut r = Repertoire::default();
+        r.add_game(Side::W, &pgn::parse_game("1. e4 (1. Nf3 d5) (1. d4 d5 2. c4) 1... e5 (1... c5 2. Nf3) 2. Nf3 *").unwrap());
+        let text = pgn::write_pgn(&r.games(Side::W)[0], true, true);
+        assert!(text.contains("1. e4 (1. Nf3 d5) (1. d4 d5 2. c4) 1... e5 (1... c5 2. Nf3) 2. Nf3"), "{text}");
+        let mut back = Repertoire::default();
+        back.add_game(Side::W, &pgn::parse_game(&text).unwrap());
+        assert_eq!(back, r);
+    }
+
+    #[test]
+    fn null_moves_are_no_lines() {
+        let mut r = Repertoire::default();
+        assert_eq!(r.add_game(Side::B, &pgn::parse_game("1. d4 d5 2. c4 -- {threat} 3. cxd5 *").unwrap()), 3);
+        assert_eq!((r.size(Side::B), r.drill_positions(Side::B).len(), r.n.len()), (3, 1, 0));
+        let old = r#"{"w":{},"b":{"k":{"fen":"k","moves":[{"uci":"0000","san":"--"}]}}}"#;
+        assert_eq!(Repertoire::load(Some(old)).size(Side::B), 0);
+    }
+
     #[test]
     fn repertoire_store() {
         let mut r = Repertoire::default();

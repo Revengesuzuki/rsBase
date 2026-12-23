@@ -2,6 +2,42 @@
 
 # Changelog
 
+## 2.5.0
+
+- Search by the number of moves and by a range of ratings, typed (`moves:<25`, `moves:40-60`, `elo:2400-2600`,
+  `bothelo:<2400`) or in the search dialog. Index files of large databases are rebuilt once.
+- Endgame practice: when you have to hold a draw, the tablebases now set you problems and no longer give the pawn away.
+- Training: "puzzles solved" counts only the solved ones.
+- "Why not this move?" (Shift+E) says what the move costs, or that it is just as good, and shows the position and the
+  reply on the board beside the answer.
+- The commentary names the refutation of more blunders: it reads an exchange to its end before it counts material.
+- The commentary checks gains, threats and loose pawns against the end of the line, the score and a short search, and no
+  longer makes false statements such as "wins a pawn" for one that is won back. Statements about recaptures, defenders,
+  pins, forks, trapped pieces and king safety were corrected as well.
+- Large databases: sorting, tournaments, crosstables and searches after a change take a fraction of the time (measured
+  with 1.6 million games). A new search ends the one before it, and opening a file and long reports can be cancelled.
+- PGN with a broken tag, with figurines or with German piece letters is read when you paste or open a game. German
+  letters also work in "Type a move".
+- Play: the coach holds the opponent's reply until you decide about a mistake. Opening another game no longer ends a
+  running one, and unsaved work keeps its own tab. The clocks stay right while you look at earlier moves. The dialogs
+  scroll in a small window.
+- Repertoire: removing a line keeps the moves that other lines need, and Ctrl+Z brings the line back.
+- The board editor keeps the move number and no longer turns a castled position into a Chess960 one. Evaluations with a
+  depth, such as `[%eval 0.3,20]`, are read.
+- Undo covers every new move and variation. An engine comment no longer replaces yours. Ctrl+S works right after the
+  start, and Ctrl+Z also brings back a database whose games were all deleted.
+- Repertoire import keeps the main line first. Tournament games carry their real round.
+- Lone king: when the time runs out against it in an engine match, the game is a draw.
+- Crosstable: rounds stored as events of their own ("X - Round 3") are joined, and a tournament held every year is split
+  into its editions.
+- A blunder in an opening trap, such as 1. f3 e5 2. g4, and a mistake that titled players have made are no longer
+  labelled "Book move". "Clear filter" also clears the choice of a result.
+- rsengine is stronger. A third tuning run of the search margins gave +14 Elo, trying moves earlier that save a piece
+  from a weaker one gave +9, and using stored scores in the capture search gave +8 (error margin 5 each). Each was
+  measured alone in 12,000 fast games against the version before.
+- The game list shows increments with a fraction, such as 0:10+0.1. Messages about a wrong field are no longer hidden
+  behind the search dialog.
+
 ## 2.4.0
 
 - "Am I getting better?" in the error report (Database > Tools > Error report): the newer half of your games is compared

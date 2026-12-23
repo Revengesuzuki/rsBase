@@ -44,7 +44,7 @@ enum TStep { First, Undo(NodeId, NodeId), Reply, EgReply, Next }
 #[derive(Clone, Debug)]
 pub(super) enum EgWait { Start, AfterUser(NodeId, NodeId), AfterReply }
 
-pub struct Eg { id: String, name: String, goal: String, mistakes: u32, hints: u32, user_moves: u32, probe: Option<Probe>, success: bool, result: String, after: Option<Probe> }
+pub struct Eg { id: String, name: String, goal: String, mistakes: u32, hints: u32, user_moves: u32, probe: Option<Probe>, success: bool, result: String, after: Option<Probe>, /** in a drawn ending: the tables' moves, each with the answer for the position after it */ tries: Vec<(String, Option<Option<Probe>>)> }
 
 pub struct TrainState {
     pub p: Puzzle,
@@ -198,7 +198,7 @@ enum SetStatus { Unknown, Loading, Missing, Ready, Error(String) }
 #[derive(Clone, Debug)]
 /// PzPick says how far the rating window was opened (0..=2 = tl::WINDOWS, 3 = any rating). Glicko has the id of the
 /// puzzle, the weight of the theme, and the attempt that goes into the history when the new rating is known.
-pub(super) enum CoreReq { Book(super::bookview::BookReq), PzOpen, PzInfo, PzPick(usize), PzSpecial(bool), Glicko(String, f64, tl::Attempt), TbInit, Probe(EgWait), Import, Mine }
+pub(super) enum CoreReq { Book(super::bookview::BookReq), PzOpen, PzInfo, PzPick(usize), PzSpecial(bool), Glicko(String, f64, tl::Attempt), TbInit, Probe(EgWait), EgTry(NodeId, usize), Import, Mine }
 
 /// Puzzles from the games of the list: the database core writes the games to `file`, and the training core reads them
 pub struct MineRun { file: std::path::PathBuf, nodes: u64, count: usize, done: usize, sent: bool, written: bool }
@@ -792,7 +792,7 @@ impl RsApp {
         let mut s = TrainState::idle();
         s.idle = false;
         s.p = Puzzle { kind: "endgame".into(), id: id.clone(), fen: fen.clone(), side: side.ch().to_string(), ..Default::default() };
-        s.eg = Some(Eg { id, name, goal: start.result.clone(), mistakes: 0, hints: 0, user_moves: 0, probe: Some(start), success: false, result: String::new(), after: None });
+        s.eg = Some(Eg { id, name, goal: start.result.clone(), mistakes: 0, hints: 0, user_moves: 0, probe: Some(start), success: false, result: String::new(), after: None, tries: vec![] });
         self.md.mode = Mode::Train(Box::new(s));
         self.flipped = side == Side::B;
         self.md.shapes.clear();
@@ -857,8 +857,16 @@ impl RsApp {
                     self.eg_finish(true, t("The pawn has queened; the rest is a basic mate."));
                     return;
                 }
+                let tries: Vec<String> = if eg.goal == "draw" && after.keep.len() > 1 { after.keep.clone() } else { vec![] };
                 eg.after = Some(after);
+                eg.tries = tries.iter().map(|u| (u.clone(), None)).collect();
                 tr.timer = Some((Instant::now() + Duration::from_millis(350), TStep::EgReply));
+                // every move of the tables draws, so the positions after them decide which one is the best try
+                let pos = self.game.node(node).pos;
+                for (i, u) in tries.iter().enumerate() {
+                    let id = pos.move_from_uci(u).and_then(|m| self.md.tr.core.request("tbprobe", &[&pos.apply(&m).to_fen()]));
+                    match id { Some(id) => { self.md.tr.reqs.insert(id, CoreReq::EgTry(node, i)); } None => self.eg_try_answer(node, i, None) }
+                }
             }
             EgWait::AfterReply => {
                 // the win can be lost without a wrong move now, when an earlier one let the 50-move limit be reached
@@ -867,6 +875,29 @@ impl RsApp {
                 if lost { self.eg_finish(false, t("The win is gone: the 50-move rule ends the game before mate.")); }
             }
         }
+    }
+
+    /// The answer for the position after the tables' move `i`. With the last one the best try is known.
+    fn eg_try_answer(&mut self, node: NodeId, i: usize, probe: Option<Probe>) {
+        if self.game.current != node { return; }
+        let from = self.game.node(node).pos;
+        let path: Vec<NodeId> = std::iter::once(self.game.root).chain(self.game.path(node)).collect();
+        let keys: Vec<_> = path.iter().map(|&n| self.game.node(n).pos.key()).collect();
+        let Mode::Train(tr) = &mut self.md.mode else { return };
+        let Some(eg) = tr.eg.as_mut() else { return };
+        if let Some(x) = eg.tries.get_mut(i) { x.1 = Some(probe); }
+        if eg.tries.iter().any(|x| x.1.is_none()) { return; }
+        let ease = |u: &str, p: &Option<Option<Probe>>| {
+            let (Some(m), Some(Some(p))) = (from.move_from_uci(u), p) else { return f64::MAX };
+            let to = from.apply(&m);
+            // the user's answer may bring an old position back too, and the third time is a draw
+            let seen = |q: &crate::chess::position::Position| { let q = q.key(); keys.iter().filter(|k| **k == q).count() };
+            let back = p.keep.iter().filter_map(|u| to.move_from_uci(u)).map(|m| seen(&to.apply(&m))).max().unwrap_or(0);
+            tl::draw_try_ease(&from, &to, &p.keep, seen(&to) + back)
+        };
+        let best = eg.tries.iter().map(|(u, p)| (ease(u, p), u.clone())).min_by(|a, b| a.0.total_cmp(&b.0));
+        if let (Some((e, u)), Some(a)) = (best, eg.after.as_mut()) { if e < f64::MAX { a.best = Some(u); } }
+        eg.tries.clear();
     }
 
     // ------------------------------------------------------------------ every frame
@@ -898,6 +929,8 @@ impl RsApp {
         let Some((at, step)) = timer else { return };
         let now = Instant::now();
         if now < at { ctx.request_repaint_after(at - now); return; }
+        // the tables' moves in a drawn ending are still being compared (three seconds at most)
+        if step == TStep::EgReply && now < at + Duration::from_secs(3) && matches!(&self.md.mode, Mode::Train(tr) if tr.eg.as_ref().is_some_and(|e| !e.tries.is_empty())) { ctx.request_repaint_after(Duration::from_millis(30)); return; }
         if let Mode::Train(tr) = &mut self.md.mode { tr.timer = None; }
         match step {
             TStep::Next => {
@@ -1180,6 +1213,7 @@ impl RsApp {
                 CoreReq::Book(r) => self.book_answer(r, rep),
                 CoreReq::TbInit => { self.md.tr.tb_max = match &rep { Ok(r) => r.info.get(1).and_then(|x| x.parse().ok()).unwrap_or(0), Err(_) => 0 }; }
                 CoreReq::Probe(w) => { let p = rep.ok().and_then(|r| tl::parse_probe(&r.info)); self.eg_probe_answer(w, p); }
+                CoreReq::EgTry(node, i) => { let p = rep.ok().and_then(|r| tl::parse_probe(&r.info)); self.eg_try_answer(node, i, p); }
                 CoreReq::Mine => {
                     self.drop_mine();
                     match rep {
@@ -1856,7 +1890,7 @@ impl RsApp {
                 let theme_label = label_of(&ss.theme, t("All themes"));
                 let theme2_label = label_of(&ss.theme2, t("No second theme"));
                 let level_label = tl::LEVELS.iter().find(|l| l.0 == ss.level).map(|l| t(l.1)).unwrap_or_default();
-                let solved = tn("{n} puzzle solved", "{n} puzzles solved", ss.games as i64, &[]) + &if ss.games > 0 { format!(" · {}%", ((ss.wins as f64 / ss.games as f64) * 100.0).round()) } else { String::new() };
+                let solved = tn("{n} puzzle solved", "{n} puzzles solved", ss.wins as i64, &[]) + &if ss.games > 0 { format!(" · {}%", ((ss.wins as f64 / ss.games as f64) * 100.0).round()) } else { String::new() };
                 let mut out = vec![head,
                     PItem::Stats(vec![tv("Rating {rating}", &[("rating", &tl_rating(&ss))]), solved]),
                     PItem::Selects(vec![("ps-level", t("Difficulty"), level_label), ("ps-theme", t("Theme"), theme_label)])];

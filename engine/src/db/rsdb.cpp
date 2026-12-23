@@ -11,7 +11,9 @@
 //   cachedir <folder>          where index caches go (see "index cache" below); without it none are written
 //   open <path>                index a PGN file and start building the tree in the background
 //   filter k=v ...             end ok <games in the list> <games with a medal in the database>. Keys:
-//                              q, res, white, black, any, exact, event, eventExact, elo, eloBoth, y1, y2, eco1, eco2,
+//                              q, res, white, black, any, exact, event, eventExact, y1, y2, eco1, eco2,
+//                              elo, eloMax (one player with an Elo in this range; eloBoth=1: both players),
+//                              moves1, moves2 (length of the main line in full moves, see count_plies),
 //                              tc (speeds: bullet,blitz,rapid,classical,correspondence,unknown), pos (FEN),
 //                              mat, pawns, pexact, pcs, rev, hold (material, pawn structure and piece placement, see Pattern),
 //                              medal, text, nag, man, sac, theme, tside (annotation and move searches, see MoveQuery),
@@ -25,7 +27,9 @@
 //                              (novelty), the database moves at that point and a sentence about it. If the game itself is
 //                              in the database (same players, same moves), it is not counted.
 //   players <order> <limit>    player index over the filtered list;  events <order> <limit>: tournament index
-//   event <name>               the games of one tournament (for the crosstable)
+//   event <name>               the games of one tournament (for the crosstable): rows White, Black, Result, WhiteElo,
+//                              BlackElo, Date. Events that differ only in a round at the end of the name ("X - Round 3")
+//                              are one tournament. end ok <name>, without the round if several were joined
 //   report <player>            player dossier: results, openings (ECO) and first moves by colour; per year (games, score,
 //                              peak and last Elo, performance) and per tournament (score, average opponent, performance)
 //   style <player>             style report: how the player's games go against the whole database (decisive games,
@@ -102,6 +106,7 @@
 //   restore <stamp>            put a backup of the open database back and reopen it. The present file becomes a
 //                              backup first, and changes that were not saved are dropped. end ok <games>
 //   recover apply|drop         see "change journal" below. end ok <commands carried out again> <games>
+//   (save and export report how far they are: 0\tprogress\tsave|export\t<games done>\t<games>)
 // Changes that are not saved yet:
 //   0\tchanges\t<n>            unsolicited, after every command that changed games and after open, save, restore
 //                              and recover: the number of changes in memory that "save" would write
@@ -157,6 +162,10 @@
 //   tbinit <folder>            load the tables; end ok <tables> <max pieces>
 //   tbprobe <FEN>              end ok <win|draw|loss> <best move> <dtz> <moves keeping the result, comma separated>
 //                              (from the side to move; DTZ ranking with the 50-move rule), or end ok none
+//   cancel <request id>        ends a request that is waiting or running with "end err cancelled". Only the commands that
+//                              go through the games can be cut short (searches, reports); a change of the database runs
+//                              to its end. A cancelled filter leaves the list as it was; after a cancelled open no database
+//                              is open.
 //   quit
 #include "db/rsdb.hpp"
 #include "db/safefile.hpp"
@@ -177,6 +186,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cctype>
 #include <cmath>
 #include <chrono>
@@ -344,6 +354,7 @@ struct Pool {
 
 enum Res : uint8_t { R_NONE = 0, R_WHITE = 1, R_BLACK = 2, R_DRAW = 3 };
 
+constexpr uint16_t NO_PLIES = UINT16_MAX;   // not counted yet
 struct Game {
     uint64_t off = 0;        // start offset in the file
     uint32_t len = 0;        // length in bytes
@@ -356,8 +367,9 @@ struct Game {
     bool     deleted = false;
     uint16_t medals = 0;     // bit i = MEDALS[i]
     uint8_t  speed = 0;      // SPEED_* from the TimeControl tag (or the Event name), 0 = unknown
-    uint8_t  tc_inc = 0;     // increment in seconds per move
+    uint16_t tc_inc = 0;     // increment per move in hundredths of a second
     uint16_t tc_base = 0;    // seconds of the first period from the TimeControl tag, 0 = unknown
+    uint16_t plies = NO_PLIES;   // length of the main line, see count_plies
 };
 
 // What the protocol calls the speed classes of timecontrol.hpp
@@ -578,15 +590,49 @@ private:
 
 // The main line of every game as 16-bit moves, built once in the background together with the opening tree. Searches
 // for positions, material and pawn structures can then replay games with do_move, without reading the file or parsing
-// SAN. It is dropped with the tree whenever the games change.
+// SAN. When a game is added or replaced only that game is read again; deleting games leaves the cache as it is.
 struct MoveCache {
-    std::vector<uint32_t> off;      // games + 1 offsets into mv
+    std::vector<uint32_t> off;      // where the moves of each game start in mv
+    std::vector<uint32_t> len;      // how many there are
     ChunkedMoves mv;
     std::vector<uint8_t> partial;   // 1: the main line contains an unreadable move, and only the part before it is cached
+    size_t size() const { return off.size(); }
+    uint32_t end(size_t k) const { return off[k] + len[k]; }
+    // The moves of game k, a new one when k is size(). They go to the end; those of a replaced game stay unused.
+    void set(size_t k, const std::vector<uint16_t>& m, bool cut) {
+        if (k >= size()) { off.push_back(0); len.push_back(0); partial.push_back(0); }
+        off[k] = uint32_t(mv.size()); len[k] = uint32_t(m.size()); partial[k] = cut;
+        mv.append(m.data(), m.size());
+    }
+    // Drops the moves of the games marked in `gone`; the others move up in the list.
+    template <class F> void remove(F gone) {
+        size_t n = 0, live = 0;
+        for (size_t k = 0; k < size(); ++k) {
+            if (gone(k)) continue;
+            off[n] = off[k]; len[n] = len[k]; partial[n] = partial[k];
+            live += len[n++];
+        }
+        off.resize(n); len.resize(n); partial.resize(n);
+        if (live + live / 3 >= mv.size()) return;
+        ChunkedMoves packed;   // a quarter or more is unused: copy what is left
+        std::vector<uint16_t> one;
+        for (size_t k = 0; k < n; ++k) {
+            one.clear();
+            for (uint32_t i = off[k]; i < end(k); ++i) one.push_back(mv[i]);
+            off[k] = uint32_t(packed.size());
+            packed.append(one.data(), one.size());
+        }
+        mv = std::move(packed);
+    }
 };
+uint16_t cap_plies(size_t n) { return uint16_t(std::min<size_t>(n, NO_PLIES - 1)); }
+void plies_from(const MoveCache& mc, std::vector<Game>& games) {
+    for (size_t k = 0; k < games.size(); ++k)
+        if (games[k].plies == NO_PLIES && !games[k].deleted) games[k].plies = cap_plies(mc.len[k]);
+}
 constexpr size_t MOVE_CACHE_MAX = size_t(256) << 20;
-void save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
-                      // MOVE_CACHE_MAX: 256 M moves (512 MB). Searches in bigger databases read the file instead.
+// MOVE_CACHE_MAX: 256 M moves (512 MB). Searches in bigger databases read the file instead.
+bool save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
                       const std::vector<std::string>& pool, const MoveCache& mc);
 
 unsigned worker_count() {
@@ -1021,6 +1067,7 @@ bool parse_move_query(const std::unordered_map<std::string, std::string>& flt, M
 // Searches the comments and annotations of a game's text. Returns the ply of the first hit (for a variation, the
 // position it branches from), or -1 when the game does not have everything asked for.
 int scan_annotations(std::string_view text, const MoveQuery& q) {
+    if (!q.words.empty() && text.find_first_of("{;") == std::string_view::npos) return -1;   // no comment, no words
     size_t i = 0, n = text.size();
     while (i < n) {
         size_t e = text.find('\n', i);
@@ -1239,6 +1286,32 @@ struct StyleCount {
 // Size and modification time of a file: enough to tell whether it is still the file that was read
 struct FileStamp { uint64_t size = 0; int64_t mtime = 0; };
 
+// Reads the texts of games that follow each other in a file. One read fetches the next 64 KB, where a stream that is
+// moved to every game fetches the same parts again and again. A text is valid until the next call.
+class GameReader {
+public:
+    explicit GameReader(const std::string& path) {
+        if (path.empty()) return;
+        in_.rdbuf()->pubsetbuf(nullptr, 0);
+        in_.open(upath(path), std::ios::binary);
+    }
+    std::string_view get(uint64_t off, uint32_t len) {
+        if (off < at_ || off + len > at_ + block_.size()) {
+            block_.resize(std::max<size_t>(len, size_t(64) << 10));
+            at_ = off;
+            in_.clear();
+            in_.seekg(std::streamoff(off));
+            in_.read(block_.data(), std::streamsize(block_.size()));
+            block_.resize(size_t(std::max<std::streamsize>(in_.gcount(), 0)));
+        }
+        return std::string_view(block_.data(), block_.size()).substr(size_t(off - at_), len);
+    }
+private:
+    std::ifstream in_;
+    std::vector<char> block_;
+    uint64_t at_ = 0;
+};
+
 class Database {
 public:
     explicit Database(std::ostream& out) : out_(out) {}
@@ -1246,13 +1319,21 @@ public:
 
     void handle(const std::string& line);
     bool quit = false;
+    void run(std::istream& in);
 
 private:
     // output
     std::ostream& out_;
     std::mutex out_mx_;
-    bool mute_ = false;   // set while the change journal is replayed: those commands answer nobody
-    void emit(const std::string& s) { if (mute_) return; std::lock_guard<std::mutex> lk(out_mx_); out_ << s << '\n'; out_.flush(); }
+    // Set while the change journal is replayed: those commands answer nobody. Only for the thread of the commands, so that
+    // the news of the tree thread still arrives.
+    static inline thread_local bool mute_ = false;
+    void emit(const std::string& s) {
+        if (mute_) return;
+        std::lock_guard<std::mutex> lk(out_mx_);
+        out_ << s << '\n';
+        out_.flush();
+    }
     void reply(long id, const std::string& type, std::initializer_list<std::string> fields) {
         std::string s = std::to_string(id) + '\t' + type;
         for (const auto& f : fields) { s += '\t'; s += f; }
@@ -1267,10 +1348,11 @@ private:
     std::vector<Game> games_;
     std::vector<std::string> overlays_;
     std::vector<uint32_t> view_;
-    std::unordered_map<uint32_t, int> pos_plies_;   // position filter: game -> first ply that matches
+    static constexpr int NO_HIT = INT32_MIN;
+    std::vector<int32_t> pos_plies_;   // position filter: for each game the first ply that matches, or NO_HIT
     std::string pos_id_;          // the pattern for which pos_plies_ was computed
     bool pos_active_ = false;
-    std::unordered_map<uint32_t, int> move_plies_;  // annotation / move search: game -> ply of the hit
+    std::vector<int32_t> move_plies_;  // annotation / move search: for each game the ply of the hit, or NO_HIT
     std::string move_id_;
     bool move_active_ = false;
     std::string sort_col_ = "n";
@@ -1290,13 +1372,30 @@ private:
     std::atomic<bool> tree_cancel_{false};
     std::atomic<bool> tree_ready_{false};
     int tree_plies_ = 30;
-    std::shared_ptr<const MoveCache> cache_;   // guarded by tree_mx_ and set together with the tree
+    std::shared_ptr<MoveCache> cache_;   // guarded by tree_mx_; it is there before the tree is
+    std::atomic<bool> lines_read_{true};       // the tree thread has read the main lines, or has ended without them
+    std::vector<uint32_t> replaced_;           // games whose moves may differ from the cache
+    std::shared_ptr<const MoveCache> moves(size_t games_to_read);
+    std::vector<uint16_t> read_line(const Game& g, bool& cut) const;
+
+    // Requests that are read but not answered yet, see run() and "cancel"
+    struct Cancelled {};
+    std::mutex queue_mx_;
+    std::condition_variable queue_cv_;
+    std::deque<std::pair<long, std::string>> queue_;
+    size_t queue_bytes_ = 0;
+    std::unordered_set<long> dropped_;         // cancelled before their turn came
+    long current_ = 0;
+    bool input_ended_ = false, can_stop_ = false;
+    std::atomic<bool> stop_{false};            // the current request was cancelled
+    void read_input(std::istream& in);
+    void watch(std::vector<std::thread>& th, const std::atomic<uint32_t>& done, uint32_t n, const char* what);
 
     // Index cache (see "index cache" below): the folder set by "cachedir", the cache file that belongs to the open
-    // PGN, and the main lines read back from it for the next tree build
+    // PGN, and whether that file is up to date
     std::string cache_dir_;
     std::string cache_file_;
-    std::shared_ptr<MoveCache> loaded_moves_;
+    std::atomic<bool> index_written_{false};
     bool load_index_cache(const std::string& path);
 
     // commands
@@ -1360,18 +1459,36 @@ private:
     void cmd_dump(long id);
     bool index_headers(Game& g, std::string_view text);   // true when the game has a [Medals] tag
     std::string game_text(const Game& g, std::ifstream* f = nullptr) const;
+    std::string_view text_of(const Game& g, GameReader& r) const {
+        return g.overlay >= 0 ? std::string_view(overlays_[size_t(g.overlay)]) : r.get(g.off, g.len);
+    }
     void rebuild_view();
     void apply_sort();
+    void score_interest();
     void find_pattern(const Pattern& pat);
     void find_pattern_cached(const Pattern& pat, const MoveCache& cache);
+    void count_plies();
     void find_moves(const MoveQuery& q);
     int ply_of(uint32_t gi) const;
+    static int hit_in(const std::vector<int32_t>& plies, uint32_t gi) { return gi < plies.size() ? plies[gi] : NO_HIT; }
     std::vector<char> match_names(const std::string& folded_query) const;
     void start_tree();
     void stop_tree();
-    void build_tree(std::vector<Game> games, std::vector<std::string> overlays, std::string path, int plies,
-                    std::unordered_map<uint32_t, std::string> fens, std::shared_ptr<MoveCache> preloaded,
-                    std::string save_to, std::vector<std::string> pool_snapshot);
+    // the list is about to hold other games
+    void forget_moves() { interest_.clear(); replaced_.clear(); std::lock_guard<std::mutex> lk(tree_mx_); cache_.reset(); }
+    // What the tree thread works on. Everything is a copy, because the games may change in the meantime; the long
+    // lists are only there when it has to read the file or write the index cache.
+    struct TreeJob {
+        struct Brief { uint16_t welo, belo; uint8_t result; bool skip; };   // skip: deleted, or another start position
+        std::vector<Brief> brief;
+        std::vector<Game> games;
+        std::vector<std::string> overlays, pool;
+        std::unordered_map<uint32_t, std::string> fens;
+        std::shared_ptr<MoveCache> cache;   // the main lines, when they are known
+        std::string path, save_to;
+        int plies = 0;
+    };
+    void build_tree(TreeJob& job);
 
     // Counts the changes of the games; every change goes through start_tree(). The style baseline, counted over the
     // whole database, stays valid for one generation, so the report of a second player reads only that player's
@@ -1388,7 +1505,7 @@ bool Database::index_headers(Game& g, std::string_view text) {
     bool medals_tag = false;
     size_t movetext = std::string_view::npos;
     g.white = g.black = g.event = g.site = g.eco = g.date = g.round = g.fen = 0;
-    g.welo = g.belo = 0; g.year = 0; g.result = R_NONE; g.medals = 0; g.speed = SPEED_NONE; g.tc_base = 0; g.tc_inc = 0;
+    g.welo = g.belo = 0; g.year = 0; g.result = R_NONE; g.medals = 0; g.speed = SPEED_NONE; g.tc_base = 0; g.tc_inc = 0; g.plies = NO_PLIES;
     std::string tc_tag;
     size_t i = 0;
     while (i < text.size()) {
@@ -1507,7 +1624,8 @@ void Database::index_stream(std::istream& f, uint64_t total) {
                 if (!in_game) { in_game = true; game_start = line_off; }
                 in_moves = true;
                 if (line.find("[%mdl") != std::string_view::npos) comment_medals |= medals_in_comments(line);
-                for (size_t k = 0; k < line.size(); ++k) {
+                auto has = [&](char c) { return std::memchr(line.data(), c, line.size()) != nullptr; };
+                if (has('{') || has('}')) for (size_t k = 0; k < line.size(); ++k) {
                     const char c = line[k];
                     if (c == ';' && brace == 0) break;           // end-of-line comment: a "{" inside it does not count
                     if (c == '{') ++brace; else if (c == '}' && brace) --brace;
@@ -1525,6 +1643,7 @@ void Database::index_stream(std::istream& f, uint64_t total) {
             t0 = Clock::now();
             emit("0\tprogress\tindex\t" + std::to_string(pos) + '\t' + std::to_string(total));
         }
+        if (stop_) throw Cancelled{};
         if (eof) break;
     }
     close_game(total);
@@ -1546,14 +1665,99 @@ std::string Database::game_text(const Game& g, std::ifstream* fp) const {
 
 // ---- filtering / sorting ----
 
+// Fills in the length of the main lines that are not counted yet, for the filter by the number of moves. The move cache
+// of the opening tree knows it already, and so does the index cache. Before the tree is ready, and for databases
+// without a move cache, the games are read here. All count the moves up to the first one that cannot be played. A last
+// move by White alone counts as a full move. A changed game is counted again, the others keep their number.
+void Database::count_plies() {
+    std::vector<uint32_t> todo;
+    for (uint32_t k = 0; k < games_.size(); ++k) if (games_[k].plies == NO_PLIES && !games_[k].deleted) todo.push_back(k);
+    if (todo.empty()) return;
+    if (const auto cache = moves(todo.size())) { plies_from(*cache, games_); return; }
+    const uint32_t N = uint32_t(todo.size());
+    std::atomic<uint32_t> next{0}, done{0};
+    auto work = [&]() {
+        GameReader reader(path_);
+        std::vector<std::string> sans;
+        Position pos;
+        std::deque<StateInfo> states;
+        for (uint32_t gi; (gi = next.fetch_add(64)) < N && !stop_; done.fetch_add(64))
+            for (uint32_t i = gi; i < std::min(N, gi + 64); ++i) {
+                Game& g = games_[todo[i]];
+                g.plies = 0;
+                if (!set_normalized(pos, g.fen ? pool_.str[g.fen] : std::string(Position::START_FEN))) continue;
+                mainline_sans(text_of(g, reader), sans);
+                states.clear();
+                for (const auto& s : sans) {
+                    const Move m = PGN::san_to_move(pos, s);
+                    if (m == MOVE_NONE) break;
+                    states.emplace_back();
+                    pos.do_move(m, states.back());
+                }
+                g.plies = cap_plies(states.size());
+            }
+    };
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < std::min(worker_count(), N / 64 + 1); ++t) th.emplace_back(work);
+    watch(th, done, N, "find");
+}
+
+// Stable sort by a whole number, smallest first: counting sort over 16 bits at a time, only for the bits that differ
+template <class T, class F> void stable_by_number(std::vector<T>& v, F number) {
+    struct Item { uint64_t key; T value; };
+    std::vector<Item> a, b;
+    a.reserve(v.size());
+    uint64_t all = 0, common = UINT64_MAX;
+    bool sorted = true;
+    for (const T& x : v) {
+        const uint64_t k = number(x);
+        sorted = sorted && (a.empty() || a.back().key <= k);
+        all |= k; common &= k;
+        a.push_back({k, x});
+    }
+    if (sorted) return;
+    if (a.size() < 20000) std::stable_sort(a.begin(), a.end(), [](const Item& x, const Item& y) { return x.key < y.key; });
+    else {
+        b.resize(a.size());
+        std::vector<uint32_t> at(1 << 16);
+        for (int shift = 0; shift < 64; shift += 16) {
+            if (!((all ^ common) >> shift & 0xFFFF)) continue;
+            std::fill(at.begin(), at.end(), 0);
+            for (const Item& x : a) at[x.key >> shift & 0xFFFF]++;
+            uint32_t sum = 0;
+            for (uint32_t& n : at) { const uint32_t k = n; n = sum; sum += k; }
+            for (const Item& x : a) b[at[x.key >> shift & 0xFFFF]++] = x;
+            a.swap(b);
+        }
+    }
+    for (size_t i = 0; i < v.size(); ++i) v[i] = a[i].value;
+}
+
+// Waits for the threads of a command that takes the games in turn, and shows how far they are. After a "cancel" the
+// threads stop at their next game block, and the command ends here.
+void Database::watch(std::vector<std::thread>& th, const std::atomic<uint32_t>& done, uint32_t n, const char* what) {
+    auto t0 = Clock::now();
+    for (auto pause = std::chrono::milliseconds(1); done.load() < n && !stop_; pause = std::min(pause * 2, std::chrono::milliseconds(20))) {
+        std::this_thread::sleep_for(pause);
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit(std::string("0\tprogress\t") + what + '\t' + std::to_string(std::min(done.load(), n)) + '\t' + std::to_string(n));
+        }
+    }
+    for (auto& x : th) x.join();
+    if (stop_) throw Cancelled{};
+}
+
 void Database::rebuild_view() {
     auto get = [&](const char* k) -> std::string { auto it = filter_.find(k); return it == filter_.end() ? std::string() : it->second; };
     const std::string q = fold(get("q")), white = fold(get("white")), black = fold(get("black")), event = get("event");
     const std::string event_f = fold(event);
     const bool any = get("any") != "0", exact = get("exact") == "1", event_exact = get("eventExact") == "1";
     const uint8_t res = get("res").empty() ? 255 : parse_res(get("res"));
-    const int elo = to_int(get("elo")), y1 = to_int(get("y1")), y2 = to_int(get("y2"));
+    const int elo = to_int(get("elo")), elo_max = to_int(get("eloMax")), y1 = to_int(get("y1")), y2 = to_int(get("y2"));
     const bool elo_both = get("eloBoth") == "1";
+    const int mv1 = to_int(get("moves1")), mv2 = to_int(get("moves2"));
+    if (mv1 || mv2) count_plies();
     std::string eco1 = get("eco1"), eco2 = get("eco2");
     const int medal = get("medal").empty() ? -1 : medal_index(get("medal"));
     const bool any_medal = get("medal") == "any";
@@ -1580,8 +1784,8 @@ void Database::rebuild_view() {
         if (res != 255 && g.result != res) continue;
         if (any_medal ? !g.medals : (medal >= 0 && !(g.medals & (1u << medal)))) continue;
         if (speeds && !(speeds & (1u << g.speed))) continue;
-        if (pos_active_ && !pos_plies_.count(gi)) continue;
-        if (move_active_ && !move_plies_.count(gi)) continue;
+        if (pos_active_ && hit_in(pos_plies_, gi) == NO_HIT) continue;
+        if (move_active_ && hit_in(move_plies_, gi) == NO_HIT) continue;
         if (!white.empty() || !black.empty()) {
             bool direct = (white.empty() || mw[g.white]) && (black.empty() || mb[g.black]);
             bool swapped = any && (white.empty() || mw[g.black]) && (black.empty() || mb[g.white]);
@@ -1590,9 +1794,13 @@ void Database::rebuild_view() {
         if (!event.empty()) {
             if (event_exact ? pool_.str[g.event] != event : !(me[g.event] || me[g.site])) continue;
         }
-        if (elo) {
-            int lo = std::min(g.welo, g.belo), hi = std::max(g.welo, g.belo);
-            if ((elo_both ? lo : hi) < elo) continue;
+        if (elo || elo_max) {   // 0 is an unknown Elo and is in no range
+            auto in = [&](int e) { return e && e >= elo && (!elo_max || e <= elo_max); };
+            if (elo_both ? !(in(g.welo) && in(g.belo)) : !(in(g.welo) || in(g.belo))) continue;
+        }
+        if (mv1 || mv2) {
+            const int n = (g.plies + 1) / 2;
+            if (n < mv1 || (mv2 && n > mv2)) continue;
         }
         if (y1 || y2) {
             if (!g.year || (y1 && g.year < y1) || (y2 && g.year > y2)) continue;
@@ -1607,44 +1815,50 @@ void Database::rebuild_view() {
     apply_sort();
 }
 
+// The points of the column Interest, which take a pass over all games
+void Database::score_interest() {
+    if (interest_.size() == games_.size()) return;
+    interest_.assign(games_.size(), 0);
+    MoveQuery q;
+    q.interest = true;
+    try { find_moves(q); } catch (const Cancelled&) { interest_.clear(); throw; }
+}
+
 void Database::apply_sort() {
-    if (sort_col_ == "Interest" && interest_.size() != games_.size()) {
-        interest_.assign(games_.size(), 0);
-        MoveQuery q;
-        q.interest = true;
-        find_moves(q);
-    }
+    if (sort_col_ == "Interest") score_interest();
     const std::string& c = sort_col_;
-    const int d = sort_dir_;
-    auto str_key = [&](const Game& g) -> const std::string& {
-        uint32_t id = c == "White" ? g.white : c == "Black" ? g.black : c == "ECO" ? g.eco : c == "Event" ? g.event : c == "Date" ? g.date : 0;
-        return pool_.str[id];
-    };
-    std::stable_sort(view_.begin(), view_.end(), [&](uint32_t a, uint32_t b) {
-        const Game& x = games_[a];
-        const Game& y = games_[b];
-        if (c == "n") return d > 0 ? x.n < y.n : x.n > y.n;
-        if (c == "WhiteElo" || c == "BlackElo") {
-            int vx = c == "WhiteElo" ? x.welo : x.belo, vy = c == "WhiteElo" ? y.welo : y.belo;
-            return d > 0 ? vx < vy : vx > vy;
-        }
-        if (c == "Result") return d > 0 ? x.result < y.result : x.result > y.result;
-        if (c == "Interest") return d > 0 ? interest_[a] < interest_[b] : interest_[a] > interest_[b];
-        if (c == "Time") {
-            // Longest or shortest first. Games that have only a speed class come after those with a time control.
-            if ((x.tc_base == 0) != (y.tc_base == 0)) return y.tc_base == 0;
-            if (!x.tc_base) return (x.speed == 0) != (y.speed == 0) ? y.speed == 0 : d > 0 ? x.speed < y.speed : x.speed > y.speed;
-            if (x.tc_base != y.tc_base) return d > 0 ? x.tc_base < y.tc_base : x.tc_base > y.tc_base;
-            return d > 0 ? x.tc_inc < y.tc_inc : x.tc_inc > y.tc_inc;
-        }
-        const std::string& sx = str_key(x);
-        const std::string& sy = str_key(y);
-        if (c == "Date" && sx == sy) return x.welo + x.belo > y.welo + y.belo;
-        return d > 0 ? sx < sy : sx > sy;
+    const bool down = sort_dir_ < 0;
+    // Every column becomes a whole number, smallest first. Texts become their place in the alphabet among the texts
+    // of this list.
+    std::vector<uint32_t> rank;
+    auto field = [&](const Game& g) { return c == "White" ? g.white : c == "Black" ? g.black : c == "ECO" ? g.eco : c == "Event" ? g.event : g.date; };
+    const bool text = c == "White" || c == "Black" || c == "ECO" || c == "Event" || c == "Date";
+    if (text) {
+        rank.assign(pool_.str.size(), 0);
+        std::vector<uint32_t> used;
+        for (uint32_t gi : view_) if (uint32_t& r = rank[field(games_[gi])]; !r) { r = 1; used.push_back(field(games_[gi])); }
+        std::sort(used.begin(), used.end(), [&](uint32_t x, uint32_t y) { return pool_.str[x] < pool_.str[y]; });
+        for (uint32_t i = 0; i < used.size(); ++i) rank[used[i]] = down ? uint32_t(used.size()) - i : i;
+    }
+    auto turn = [&](uint64_t v) { return down ? UINT32_MAX - v : v; };
+    stable_by_number(view_, [&](uint32_t gi) -> uint64_t {
+        const Game& g = games_[gi];
+        if (c == "Date") return uint64_t(rank[g.date]) << 16 | (UINT16_MAX - (uint32_t(g.welo) + g.belo));
+        if (text) return rank[field(g)];
+        if (c == "WhiteElo") return turn(g.welo);
+        if (c == "BlackElo") return turn(g.belo);
+        if (c == "Result") return turn(g.result);
+        if (c == "Interest") return turn(interest_[gi]);
+        // Longest or shortest first. Games that have only a speed class come after those with a time control, and
+        // games with neither come last.
+        if (c == "Time") return g.tc_base ? turn(uint64_t(g.tc_base) << 16 | g.tc_inc) : (g.speed ? uint64_t(1) : 2) << 32 | turn(g.speed);
+        return turn(g.n);
     });
 }
 
 // ---- position search ----
+//
+// The searches also cover deleted games, which rebuild_view leaves out: when one comes back, the hits still hold.
 
 // Tells when a game can no longer reach the searched position. The number of pieces on each side only goes down, and
 // a pawn never returns to its home rank. So the search can stop once a side has fewer pieces than the position, or
@@ -1702,25 +1916,23 @@ struct Reach {
 };
 
 void Database::find_pattern(const Pattern& pat) {
-    std::shared_ptr<const MoveCache> cache;
-    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
-    if (cache && cache->off.size() == games_.size() + 1) { find_pattern_cached(pat, *cache); return; }
+    const std::shared_ptr<const MoveCache> cache = moves(games_.size());
+    if (cache) { find_pattern_cached(pat, *cache); return; }
     const unsigned T = worker_count();
     std::vector<std::vector<std::pair<uint32_t, int>>> hits(T);
     std::atomic<uint32_t> next{0};
     std::atomic<uint32_t> done{0};
     const uint32_t N = uint32_t(games_.size());
     auto work = [&](unsigned t) {
-        std::ifstream f(upath(path_), std::ios::binary);
+        GameReader reader(path_);
         std::vector<std::string> sans;
         Position pos;
         std::deque<StateInfo> states;
         while (true) {
             uint32_t gi = next.fetch_add(64);
-            if (gi >= N) break;
+            if (gi >= N || stop_) break;
             for (uint32_t k = gi; k < std::min(N, gi + 64); ++k) {
                 const Game& g = games_[k];
-                if (g.deleted) continue;
                 std::string start = g.fen ? pool_.str[g.fen] : std::string(Position::START_FEN);
                 if (!set_normalized(pos, start)) continue;
                 int run_start = -1, run = 0;
@@ -1729,7 +1941,7 @@ void Database::find_pattern(const Pattern& pat) {
                     return run >= pat.hold;
                 };
                 if (step(0)) { hits[t].push_back({k, run_start}); continue; }
-                mainline_sans(game_text(g, &f), sans);
+                mainline_sans(text_of(g, reader), sans);
                 states.clear();
                 int ply = 0;
                 for (const auto& s : sans) {
@@ -1745,16 +1957,8 @@ void Database::find_pattern(const Pattern& pat) {
     };
     std::vector<std::thread> th;
     for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
-    auto t0 = Clock::now();
-    while (done.load() < N) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
-            t0 = Clock::now();
-            emit("0\tprogress\tfind\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
-        }
-    }
-    for (auto& x : th) x.join();
-    pos_plies_.clear();
+    watch(th, done, N, "find");
+    pos_plies_.assign(N, NO_HIT);
     for (auto& v : hits) for (auto& [g, p] : v) pos_plies_[g] = p;
     pos_id_ = pat.id;
 }
@@ -1776,10 +1980,9 @@ void Database::find_pattern_cached(const Pattern& pat, const MoveCache& cache) {
         std::string start;
         while (true) {
             uint32_t gi = next.fetch_add(256);
-            if (gi >= N) break;
+            if (gi >= N || stop_) break;
             for (uint32_t k = gi; k < std::min(N, gi + 256); ++k) {
                 const Game& g = games_[k];
-                if (g.deleted) continue;
                 if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
                 else pos.set_fen(Position::START_FEN);
                 int run_start = -1, run = 0;
@@ -1788,7 +1991,7 @@ void Database::find_pattern_cached(const Pattern& pat, const MoveCache& cache) {
                     return run >= pat.hold;
                 };
                 if (step(0)) { hits[t].push_back({k, run_start}); continue; }
-                const uint32_t a = cache.off[k], b = cache.off[k + 1];
+                const uint32_t a = cache.off[k], b = cache.end(k);
                 states.resize(b - a);
                 for (uint32_t i = a; i < b; ++i) {
                     if (!reach.possible(pos)) break;
@@ -1801,16 +2004,8 @@ void Database::find_pattern_cached(const Pattern& pat, const MoveCache& cache) {
     };
     std::vector<std::thread> th;
     for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
-    auto t0 = Clock::now();
-    while (done.load() < N) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
-            t0 = Clock::now();
-            emit("0\tprogress\tfind\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
-        }
-    }
-    for (auto& x : th) x.join();
-    pos_plies_.clear();
+    watch(th, done, N, "find");
+    pos_plies_.assign(N, NO_HIT);
     for (auto& v : hits) for (auto& [g, p] : v) pos_plies_[g] = p;
     pos_id_ = pat.id;
 }
@@ -1818,29 +2013,25 @@ void Database::find_pattern_cached(const Pattern& pat, const MoveCache& cache) {
 // Annotation and move search. Comments and symbols come from the game text; manoeuvres, sacrifices and themes from
 // replaying the main line, out of the move cache when it is ready and otherwise from the file.
 void Database::find_moves(const MoveQuery& q) {
-    std::shared_ptr<const MoveCache> cache;
-    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
-    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const std::shared_ptr<const MoveCache> cache = moves(q.use_moves() ? games_.size() : 0);
     const unsigned T = worker_count();
     std::vector<std::vector<std::pair<uint32_t, int>>> hits(T);
     std::atomic<uint32_t> next{0}, done{0};
     const uint32_t N = uint32_t(games_.size());
     auto work = [&](unsigned t) {
-        std::ifstream f;
-        if (!path_.empty()) f.open(upath(path_), std::ios::binary);
+        GameReader reader(path_);
         std::vector<std::string> sans;
         std::vector<StateInfo> states;
         Position pos;
         while (true) {
             const uint32_t gi = next.fetch_add(64);
-            if (gi >= N) break;
+            if (gi >= N || stop_) break;
             for (uint32_t k = gi; k < std::min(N, gi + 64); ++k) {
                 const Game& g = games_[k];
-                if (g.deleted) continue;
-                std::string text;
+                std::string_view text;
                 int text_ply = -1;
                 const bool need_text = q.use_text() || (q.use_moves() && !cache);
-                if (need_text) text = game_text(g, path_.empty() ? nullptr : &f);
+                if (need_text) text = text_of(g, reader);
                 if (q.use_text()) { text_ply = scan_annotations(text, q); if (text_ply < 0) continue; }
                 if (!q.use_moves()) { hits[t].push_back({k, text_ply}); continue; }
                 if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
@@ -1858,7 +2049,7 @@ void Database::find_moves(const MoveQuery& q) {
                 };
                 states.clear();
                 if (cache) {
-                    const uint32_t a = cache->off[k], b = cache->off[k + 1];
+                    const uint32_t a = cache->off[k], b = cache->end(k);
                     states.reserve(b - a + 1);
                     for (uint32_t i = a; i < b; ++i) { play(Move(cache->mv[i])); if (scan.done()) break; }
                 } else {
@@ -1892,17 +2083,9 @@ void Database::find_moves(const MoveQuery& q) {
     };
     std::vector<std::thread> th;
     for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
-    auto t0 = Clock::now();
-    while (done.load() < N) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
-            t0 = Clock::now();
-            emit("0\tprogress\tfind\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
-        }
-    }
-    for (auto& x : th) x.join();
+    watch(th, done, N, "find");
     if (q.interest) return;   // scoring does not filter, so the list stays as it is
-    move_plies_.clear();
+    move_plies_.assign(N, NO_HIT);
     for (auto& v : hits) for (auto& [g, p] : v) move_plies_[g] = p;
     move_id_ = q.id;
 }
@@ -1910,8 +2093,8 @@ void Database::find_moves(const MoveQuery& q) {
 // The ply at which a game opens: the hit of the position or pattern search, otherwise of the annotation or move
 // search
 int Database::ply_of(uint32_t gi) const {
-    if (pos_active_) { auto it = pos_plies_.find(gi); if (it != pos_plies_.end()) return it->second; }
-    if (move_active_) { auto it = move_plies_.find(gi); if (it != move_plies_.end()) return it->second; }
+    if (pos_active_ && hit_in(pos_plies_, gi) != NO_HIT) return pos_plies_[gi];
+    if (move_active_ && hit_in(move_plies_, gi) != NO_HIT) return move_plies_[gi];
     return -1;
 }
 
@@ -1923,43 +2106,100 @@ void Database::stop_tree() {
     tree_cancel_ = false;
 }
 
+// The moves for a command that is about to replay `games_to_read` games. Without the cache every one of them is read
+// from the file and parsed. For more than a quarter of the database it is quicker to let the tree thread finish
+// reading, which it reports as progress.
+std::shared_ptr<const MoveCache> Database::moves(size_t games_to_read) {
+    if (games_to_read > games_.size() / 4)
+        while (!lines_read_) {
+            if (stop_) throw Cancelled{};
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    std::lock_guard<std::mutex> lk(tree_mx_);
+    return cache_ && cache_->size() == games_.size() ? cache_ : nullptr;
+}
+
+// The main line of one game, read from its text. cut: it has a move that cannot be played, or no usable start.
+std::vector<uint16_t> Database::read_line(const Game& g, bool& cut) const {
+    std::vector<uint16_t> mv;
+    std::vector<std::string> sans;
+    std::deque<StateInfo> states;
+    Position pos;
+    cut = !set_normalized(pos, g.fen ? pool_.str[g.fen] : std::string(Position::START_FEN));
+    if (cut) return mv;
+    mainline_sans(game_text(g), sans);
+    for (const auto& x : sans) {
+        const Move m = PGN::san_to_move(pos, x);
+        if (m == MOVE_NONE) { cut = true; break; }
+        mv.push_back(m.raw());
+        states.emplace_back();
+        pos.do_move(m, states.back());
+    }
+    return mv;
+}
+
+// To be called after every change of the games. Games that were added are found by their number; the replaced ones
+// are in replaced_.
 void Database::start_tree() {
-    interest_.clear();   // the games changed, so they are scored again the next time
     stop_tree();
     tree_ready_ = false;
     ++games_gen_;
-    { std::lock_guard<std::mutex> lk(tree_mx_); tree_.reset(); cache_.reset(); }
+    std::shared_ptr<MoveCache> own;
+    { std::lock_guard<std::mutex> lk(tree_mx_); tree_.reset(); own = std::move(cache_); cache_.reset(); }
+    if (own && own->size() <= games_.size()) {
+        bool cut = false;
+        auto read = [&](uint32_t k) { const auto mv = read_line(games_[k], cut); own->set(k, mv, cut); };
+        for (uint32_t k : replaced_) if (k < own->size()) read(k);
+        for (uint32_t k = uint32_t(own->size()); k < games_.size(); ++k) read(k);
+        // too big to keep; searches then read the file
+        if (own->mv.size() <= MOVE_CACHE_MAX) { std::lock_guard<std::mutex> lk(tree_mx_); cache_ = own; }
+    } else own.reset();
+    replaced_.clear();
+    lines_read_ = own != nullptr;
     // Depth of the tree in plies. Up to 50,000 games the first 40 moves of every game are kept, so the tree still has
     // answers late in the opening and in the early middlegame. Measured: 26,447 games at 80 plies take 0.7 s and peak
     // at 254 MB; 300,000 games at 40 plies peak at 718 MB; 1,000,000 games at 20 plies at 706 MB. One million games
     // at 30 plies would need 1.4 GB, so the largest databases stay at 20.
     tree_plies_ = games_.size() > 300000 ? 20 : games_.size() > 50000 ? 40 : 80;
-    // start positions of games that do not begin from the normal one, copied because the pool may change in the
-    // meantime
-    std::unordered_map<uint32_t, std::string> fens;
-    for (uint32_t i = 0; i < games_.size(); ++i) if (games_[i].fen) fens.emplace(i, pool_.str[games_[i].fen]);
-    // For an unmodified file on disk the main lines may come from the index cache, or be written to it once read
+    // For an unmodified file on disk the main lines are written to the index cache
     const bool plain = !cache_file_.empty() && overlays_.empty() && !path_.empty() &&
                        std::none_of(games_.begin(), games_.end(), [](const Game& g) { return g.deleted || g.overlay >= 0; });
-    std::shared_ptr<MoveCache> pre = plain ? std::move(loaded_moves_) : nullptr;
-    loaded_moves_.reset();
-    std::string save_to = plain && !pre ? cache_file_ : std::string();
-    std::vector<std::string> snapshot = save_to.empty() ? std::vector<std::string>() : pool_.str;
     if (!plain) cache_file_.clear();   // the games were changed, so the cache no longer describes them
-    tree_thread_ = std::thread(&Database::build_tree, this, games_, overlays_, path_, tree_plies_, std::move(fens), std::move(pre),
-                               std::move(save_to), std::move(snapshot));
+    TreeJob job;
+    job.plies = tree_plies_;
+    job.path = path_;
+    if (plain && !index_written_) { job.save_to = cache_file_; job.pool = pool_.str; }
+    if (!own || !job.save_to.empty()) job.games = games_;
+    if (!own) {
+        job.overlays = overlays_;
+        for (uint32_t i = 0; i < games_.size(); ++i) if (games_[i].fen) job.fens.emplace(i, pool_.str[games_[i].fen]);
+    }
+    job.cache = std::move(own);
+    job.brief.reserve(games_.size());
+    for (const Game& g : games_) job.brief.push_back({g.welo, g.belo, g.result, g.deleted || g.fen});
+    tree_thread_ = std::thread([this, j = std::move(job)]() mutable { build_tree(j); lines_read_ = true; });
 }
 
-void Database::build_tree(std::vector<Game> games, std::vector<std::string> overlays, std::string path, int plies,
-                          std::unordered_map<uint32_t, std::string> fens, std::shared_ptr<MoveCache> preloaded,
-                          std::string save_to, std::vector<std::string> pool_snapshot) {
+void Database::build_tree(TreeJob& job) {
     auto t0 = Clock::now();
     const unsigned T = worker_count();
-    const uint32_t N = uint32_t(games.size());
-    std::shared_ptr<MoveCache> cache;
-    // use the main lines from the index cache if it had them; otherwise pass 1 reads them and fills the cache
-    if (preloaded && preloaded->off.size() == size_t(N) + 1) cache = std::move(preloaded);
-    else {
+    const uint32_t N = uint32_t(job.brief.size());
+    const int plies = job.plies;
+    std::shared_ptr<MoveCache> cache = std::move(job.cache);
+    const bool read = !cache;
+    // Reading the lines takes about four times as long as building the tree from them
+    uint64_t steps = 0;
+    const uint64_t all_steps = uint64_t(N) * (read ? 5 : 1);
+    auto tp = t0;
+    auto progress = [&](uint64_t now) {
+        if (Clock::now() - tp < std::chrono::milliseconds(400)) return;
+        tp = Clock::now();
+        emit("0\tprogress\ttree\t" + std::to_string(std::min(now, all_steps)) + '\t' + std::to_string(all_steps));
+    };
+    if (read) {
+    const std::vector<Game>& games = job.games;
+    const std::vector<std::string>& overlays = job.overlays;
+    const auto& fens = job.fens;
 
     // ---- pass 1: read every main line once, with several threads and in blocks of 64 games. A finished block is
     // appended to the move cache as soon as all blocks before it are done, which keeps the game order, and is then
@@ -1970,11 +2210,10 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
     std::atomic<uint32_t> next{0};
     std::atomic<uint32_t> done{0};
     auto read_work = [&]() {
-        std::ifstream f(upath(path), std::ios::binary);
+        GameReader reader(job.path);
         std::vector<std::string> sans;
         std::deque<StateInfo> states;
         Position pos;
-        std::string text;
         while (!tree_cancel_) {
             uint32_t gi = next.fetch_add(64);
             if (gi >= N) break;
@@ -1982,15 +2221,7 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
             for (uint32_t k = gi; k < std::min(N, gi + 64) && !tree_cancel_; ++k) {
                 const Game& g = games[k];
                 const size_t mv0 = blk.mv.size();
-                if (g.deleted) { blk.len.push_back(0); blk.partial.push_back(1); continue; }
-                if (g.overlay >= 0) text = overlays[size_t(g.overlay)];
-                else {
-                    text.assign(g.len, '\0');
-                    f.clear();
-                    f.seekg(std::streamoff(g.off));
-                    f.read(text.data(), std::streamsize(g.len));
-                    text.resize(size_t(std::max<std::streamsize>(f.gcount(), 0)));
-                }
+                const std::string_view text = g.overlay >= 0 ? std::string_view(overlays[size_t(g.overlay)]) : reader.get(g.off, g.len);
                 mainline_sans(text, sans);
                 const auto it = g.fen ? fens.find(k) : fens.end();   // find() only reads, so several threads may call it
                 const bool started = g.fen ? (it != fens.end() && set_normalized(pos, it->second)) : pos.set_fen(Position::START_FEN);
@@ -2012,9 +2243,9 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
         }
     };
     cache = std::make_shared<MoveCache>();
-    cache->off.reserve(size_t(N) + 1);
+    cache->off.reserve(size_t(N));
+    cache->len.reserve(size_t(N));
     cache->partial.reserve(size_t(N));
-    cache->off.push_back(0);
     size_t flushed = 0;
     auto flush = [&]() {
         while (flushed < nblocks && blocks[flushed].ready.load(std::memory_order_acquire)) {
@@ -2022,9 +2253,10 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
             cache->partial.insert(cache->partial.end(), b.partial.begin(), b.partial.end());
             size_t at = 0;
             for (uint32_t L : b.len) {
+                cache->off.push_back(uint32_t(std::min<size_t>(cache->mv.size(), UINT32_MAX)));
+                cache->len.push_back(L);
                 cache->mv.append(b.mv.data() + at, L);
                 at += L;
-                cache->off.push_back(uint32_t(std::min<size_t>(cache->mv.size(), UINT32_MAX)));
             }
             std::vector<uint32_t>().swap(b.len); std::vector<uint16_t>().swap(b.mv); std::vector<uint8_t>().swap(b.partial);
             ++flushed;
@@ -2033,23 +2265,25 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
     {
         std::vector<std::thread> th;
         for (unsigned t = 0; t < T; ++t) th.emplace_back(read_work);
-        auto tp = Clock::now();
-        while (done.load() < N && !tree_cancel_) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        for (auto pause = std::chrono::milliseconds(1); done.load() < N && !tree_cancel_; pause = std::min(pause * 2, std::chrono::milliseconds(20))) {
+            std::this_thread::sleep_for(pause);
             flush();
-            if (Clock::now() - tp > std::chrono::milliseconds(400)) {
-                tp = Clock::now();
-                emit("0\tprogress\ttree\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
-            }
+            progress(uint64_t(std::min(done.load(), N)) * 4);
         }
         for (auto& x : th) x.join();
     }
     if (tree_cancel_) return;
     flush();
     blocks.reset();
-    if (cache->off.size() != size_t(N) + 1) return;   // only possible after a cancel
-    if (!save_to.empty()) save_index_cache(save_to, path, games, pool_snapshot, *cache);
+    if (cache->size() != size_t(N)) return;   // only possible after a cancel
+    steps = uint64_t(N) * 4;
+    if (cache->mv.size() <= MOVE_CACHE_MAX) { std::lock_guard<std::mutex> lk(tree_mx_); cache_ = cache; }
+    lines_read_ = true;   // searches need not wait for the tree
     }
+    if (!job.save_to.empty() && save_index_cache(job.save_to, job.path, job.games, job.pool, *cache)) index_written_ = true;
+    std::vector<Game>().swap(job.games);
+    std::vector<std::string>().swap(job.pool);
+    std::vector<std::string>().swap(job.overlays);
 
     // ---- pass 2: build the opening tree from the cached moves (games from the normal start, first `plies` moves).
     // Games are taken in rounds of at most ROUND positions. In each round the positions are written to one array,
@@ -2063,9 +2297,8 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
     const size_t S = size_t(T) * 8;
     std::vector<BShard> bs(S);
     auto count_of = [&](uint32_t k) -> uint32_t {
-        const Game& g = games[k];
-        if (g.deleted || g.fen) return 0;
-        return std::min<uint32_t>(uint32_t(plies), cache->off[k + 1] - cache->off[k]);
+        if (job.brief[k].skip) return 0;
+        return std::min<uint32_t>(uint32_t(plies), cache->len[k]);
     };
     std::vector<Raw> raw, part;
     std::vector<uint32_t> roff;
@@ -2087,7 +2320,7 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
                 for (uint32_t k = a; k < std::min(g1, a + 256); ++k) {
                     const uint32_t cnt = count_of(k);
                     if (!cnt) continue;
-                    const Game& g = games[k];
+                    const TreeJob::Brief& g = job.brief[k];
                     pos.set_fen(Position::START_FEN);
                     Raw* out = raw.data() + roff[k - g0];
                     const uint32_t m0 = cache->off[k];
@@ -2176,6 +2409,7 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
         }
         std::vector<Raw>().swap(part);
         g0 = g1;
+        progress(steps + g0);
     }
     if (tree_cancel_) return;
     // final form: 20-byte moves with the average rating
@@ -2192,10 +2426,7 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
         b = BShard{};
     }
     const size_t positions = tree->positions();
-    // too big to keep; searches then read the file
-    std::shared_ptr<MoveCache> keep = cache->mv.size() <= MOVE_CACHE_MAX ? cache : nullptr;
-    cache.reset();
-    { std::lock_guard<std::mutex> lk(tree_mx_); tree_ = tree; cache_ = keep; }
+    { std::lock_guard<std::mutex> lk(tree_mx_); tree_ = tree; }
     tree_ready_ = true;
     long ms = long(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count());
     emit("0\ttree\tready\t" + std::to_string(positions) + '\t' + std::to_string(ms));
@@ -2212,7 +2443,7 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '3'};   // 003: medals from [%mdl] comments
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '4'};   // 004: increments in hundredths of a second
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;
@@ -2244,16 +2475,16 @@ std::string cache_name(const std::string& dir, const std::string& path) {
 
 // Written by the tree thread after pass 1, to a temporary file that is renamed when complete, so a crash leaves no
 // half-written cache. A failed write is not an error; the next open reads the PGN again.
-void save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
+bool save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
                       const std::vector<std::string>& pool, const MoveCache& mc) {
     FileStamp st;
-    if (file.empty() || games.size() < 20000 || !stamp_of(path, st)) return;
+    if (file.empty() || games.size() < 20000 || !stamp_of(path, st)) return false;
     std::error_code ec;
     const fs::path target = upath(file), tmp = upath(file + ".tmp");
     fs::create_directories(target.parent_path(), ec);
     {
         std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
-        if (!o) return;
+        if (!o) return false;
         o.write(IDX_MAGIC, 8);
         put(o, uint32_t(sizeof(Game)));
         put(o, st.size); put(o, st.mtime);
@@ -2261,21 +2492,28 @@ void save_index_cache(const std::string& file, const std::string& path, const st
         for (const auto& x : pool) { put(o, uint32_t(x.size())); o.write(x.data(), std::streamsize(x.size())); }
         put(o, uint32_t(games.size()));
         o.write(reinterpret_cast<const char*>(games.data()), std::streamsize(games.size() * sizeof(Game)));
-        o.write(reinterpret_cast<const char*>(mc.off.data()), std::streamsize(mc.off.size() * sizeof(uint32_t)));
+        // in the file the moves of the games follow each other: games + 1 offsets
+        std::vector<uint32_t> at(mc.size() + 1, 0);
+        for (size_t k = 0; k < mc.size(); ++k) at[k + 1] = at[k] + mc.len[k];
+        o.write(reinterpret_cast<const char*>(at.data()), std::streamsize(at.size() * sizeof(uint32_t)));
         o.write(reinterpret_cast<const char*>(mc.partial.data()), std::streamsize(mc.partial.size()));
-        const uint64_t nmv = mc.mv.size();
-        put(o, nmv);
+        put(o, uint64_t(at.back()));
         std::vector<uint16_t> buf;
         buf.reserve(1 << 16);
-        for (uint64_t i = 0; i < nmv; ++i) {
-            buf.push_back(mc.mv[size_t(i)]);
-            if (buf.size() == buf.capacity() || i + 1 == nmv) { o.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(buf.size() * 2)); buf.clear(); }
-        }
+        auto out = [&]() { o.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(buf.size() * 2)); buf.clear(); };
+        for (size_t k = 0; k < mc.size(); ++k)
+            for (uint32_t i = mc.off[k]; i < mc.end(k); ++i) {
+                buf.push_back(mc.mv[i]);
+                if (buf.size() == buf.capacity()) out();
+            }
+        out();
         o.write(IDX_MAGIC, 8);   // the end mark: without it the file was cut off and is not used
-        if (!o) { o.close(); fs::remove(tmp, ec); return; }
+        if (!o) { o.close(); fs::remove(tmp, ec); return false; }
     }
     fs::rename(tmp, target, ec);
-    if (ec) fs::remove(tmp, ec);
+    if (!ec) return true;
+    fs::remove(tmp, ec);
+    return false;
 }
 
 bool Database::load_index_cache(const std::string& path) {
@@ -2311,13 +2549,17 @@ bool Database::load_index_cache(const std::string& path) {
         for (uint32_t s : {g.white, g.black, g.event, g.site, g.eco, g.date, g.round, g.fen})
             if (s >= npool) return false;
     auto mc = std::make_shared<MoveCache>();
-    mc->off.resize(size_t(ngames) + 1);
+    std::vector<uint32_t> at(size_t(ngames) + 1);
     mc->partial.resize(ngames);
     uint64_t nmv = 0;
-    if (!in.read(reinterpret_cast<char*>(mc->off.data()), std::streamsize(mc->off.size() * sizeof(uint32_t))) ||
+    if (!in.read(reinterpret_cast<char*>(at.data()), std::streamsize(at.size() * sizeof(uint32_t))) ||
         !in.read(reinterpret_cast<char*>(mc->partial.data()), std::streamsize(ngames)) || !get(in, nmv) ||
-        nmv != mc->off.back() || nmv > (uint64_t(1) << 32))
+        nmv != at.back() || nmv > (uint64_t(1) << 32) || !std::is_sorted(at.begin(), at.end()))
         return false;
+    mc->len.resize(ngames);
+    for (size_t k = 0; k < ngames; ++k) mc->len[k] = at[k + 1] - at[k];
+    at.pop_back();
+    mc->off = std::move(at);
     std::vector<uint16_t> buf(1 << 16);
     for (uint64_t done = 0; done < nmv; ) {
         const size_t k = size_t(std::min<uint64_t>(buf.size(), nmv - done));
@@ -2326,11 +2568,13 @@ bool Database::load_index_cache(const std::string& path) {
         done += k;
     }
     if (!in.read(magic, 8) || std::memcmp(magic, IDX_MAGIC, 8)) return false;
+    plies_from(*mc, games);
     games_ = std::move(games);
     overlays_.clear();
     pool_ = std::move(pool);
     path_ = path;
-    loaded_moves_ = std::move(mc);
+    cache_ = std::move(mc);
+    index_written_ = true;
     return true;
 }
 
@@ -2342,7 +2586,8 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
     std::string err;
     pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear(); filter_.clear(); sort_col_ = "n"; sort_dir_ = 1;
     cache_file_.clear();
-    loaded_moves_.reset();
+    index_written_ = false;
+    forget_moves();
     // Opening another database means the changes to the last one were given up: its journal goes. What an
     // interrupted save or append left beside the file is cleared before the file is read.
     journal_drop();
@@ -2353,7 +2598,13 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
         fs::remove(tmp, ec);
         append_recover(upath(a[0]));
     }
-    if (!load_index_cache(a[0]) && !index_file(a[0], err)) { end_err(id, err); return; }
+    try {
+        if (!load_index_cache(a[0]) && !index_file(a[0], err)) { end_err(id, err); return; }
+    } catch (const Cancelled&) {   // no database is open then
+        games_.clear(); overlays_.clear(); view_.clear(); pool_ = Pool{}; path_.clear(); cache_file_.clear();
+        no_changes();
+        throw;
+    }
     rebuild_view();
     start_tree();
     journal_look();
@@ -2366,6 +2617,7 @@ void Database::cmd_opentext(long id) {
     stop_tree();
     journal_drop();
     pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear(); filter_.clear(); sort_col_ = "n"; sort_dir_ = 1;
+    forget_moves();
     std::string text;
     text.swap(chunk_);
     index_text(std::move(text));
@@ -2395,26 +2647,31 @@ void Database::cmd_dump(long id) {
 }
 
 void Database::cmd_filter(long id, const std::vector<std::string>& a) {
-    filter_.clear();
+    std::unordered_map<std::string, std::string> wanted;
     for (const auto& kv : a) {
         size_t e = kv.find('=');
         if (e == std::string::npos) continue;
         std::string v = kv.substr(e + 1);
-        if (!v.empty()) filter_[kv.substr(0, e)] = v;
+        if (!v.empty()) wanted[kv.substr(0, e)] = v;
     }
     Pattern pat;
-    std::string err;
-    if (!parse_pattern(filter_, pat, err)) { end_err(id, err); return; }
-    if (pat.active()) {
-        if (!pos_active_ || pos_id_ != pat.id) find_pattern(pat);
-        pos_active_ = true;
-    } else { pos_active_ = false; }
     MoveQuery mq;
-    if (!parse_move_query(filter_, mq, err)) { end_err(id, err); return; }
-    if (mq.active()) {
-        if (!move_active_ || move_id_ != mq.id) find_moves(mq);
-        move_active_ = true;
-    } else { move_active_ = false; }
+    std::string err;
+    if (!parse_pattern(wanted, pat, err) || !parse_move_query(wanted, mq, err)) { filter_ = wanted; end_err(id, err); return; }
+    // A cancelled search leaves the filter and the list of the last one
+    const bool new_pos = pat.active() && (!pos_active_ || pos_id_ != pat.id);
+    const bool new_move = mq.active() && (!move_active_ || move_id_ != mq.id);
+    if (new_pos && new_move) {
+        const auto plies = pos_plies_;
+        const std::string name = pos_id_;
+        find_pattern(pat);
+        try { find_moves(mq); } catch (const Cancelled&) { pos_plies_ = plies; pos_id_ = name; throw; }
+    } else if (new_pos) find_pattern(pat);
+    else if (new_move) find_moves(mq);
+    if (sort_col_ == "Interest") score_interest();
+    filter_ = std::move(wanted);
+    pos_active_ = pat.active();
+    move_active_ = mq.active();
     rebuild_view();
     size_t with_medals = 0;
     for (const Game& g : games_) with_medals += g.medals != 0 && !g.deleted;
@@ -2424,6 +2681,7 @@ void Database::cmd_filter(long id, const std::vector<std::string>& a) {
 void Database::cmd_sort(long id, const std::vector<std::string>& a) {
     static const std::unordered_set<std::string> cols{"n", "White", "WhiteElo", "Black", "BlackElo", "Result", "ECO", "Event", "Date", "Time", "Interest"};
     if (a.size() < 2 || !cols.count(a[0])) { end_err(id, "column"); return; }
+    if (a[0] == "Interest") score_interest();   // a "cancel" ends it here, before anything changed
     sort_col_ = a[0];
     sort_dir_ = to_int(a[1], 1) < 0 ? -1 : 1;
     apply_sort();
@@ -2798,21 +3056,34 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
 void Database::cmd_events(long id, const std::vector<std::string>& a) {
     const std::string sort = a.size() > 0 ? a[0] : "last";
     const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1]), 1, 20000) : 3000);
-    struct E { uint32_t name = 0; uint32_t site = 0, n = 0; int first = 0, last = 0; std::unordered_set<uint32_t> players; };
-    std::unordered_map<uint32_t, E> map;
+    struct E { uint32_t name = 0, site = 0, n = 0, players = 0; int first = 0, last = 0; };
+    std::vector<E> found;
+    std::vector<uint32_t> slot(pool_.str.size(), UINT32_MAX);   // event name -> its place in found
     for (uint32_t gi : view_) {
         const Game& g = games_[gi];
         if (!g.event) continue;
-        E& e = map.try_emplace(g.event).first->second;
-        e.name = g.event;
+        if (slot[g.event] == UINT32_MAX) { slot[g.event] = uint32_t(found.size()); found.push_back({g.event}); }
+        E& e = found[slot[g.event]];
         e.n++;
         if (!e.site && g.site) e.site = g.site;
-        if (g.white) e.players.insert(g.white);
-        if (g.black) e.players.insert(g.black);
         if (g.year) { e.first = e.first ? std::min<int>(e.first, g.year) : g.year; e.last = std::max<int>(e.last, g.year); }
     }
+    {
+        // the players of each tournament, counted once: its games side by side, and for each name the last
+        // tournament it was seen in
+        std::vector<uint32_t> at(found.size() + 1, 0);
+        for (size_t k = 0; k < found.size(); ++k) at[k + 1] = at[k] + found[k].n;
+        std::vector<uint32_t> order(at.back());
+        for (uint32_t gi : view_) if (games_[gi].event) order[at[slot[games_[gi].event]]++] = gi;
+        std::vector<uint32_t> seen(pool_.str.size(), UINT32_MAX);
+        for (uint32_t gi : order) {
+            const uint32_t k = slot[games_[gi].event];
+            for (uint32_t nm : {games_[gi].white, games_[gi].black}) if (nm && seen[nm] != k) { seen[nm] = k; found[k].players++; }
+        }
+    }
     std::vector<const E*> list;
-    for (auto& [k, v] : map) list.push_back(&v);
+    list.reserve(found.size());
+    for (const E& e : found) list.push_back(&e);
     std::sort(list.begin(), list.end(), [&](const E* x, const E* y) {
         if (sort == "name") return pool_.str[x->name] < pool_.str[y->name];
         if (sort == "n") return x->n != y->n ? x->n > y->n : pool_.str[x->name] < pool_.str[y->name];
@@ -2821,19 +3092,49 @@ void Database::cmd_events(long id, const std::vector<std::string>& a) {
     for (size_t i = 0; i < std::min(limit, list.size()); ++i) {
         const E& e = *list[i];
         reply(id, "ev", {clean_field(pool_.str[e.name]), clean_field(pool_.str[e.site]), std::to_string(e.first), std::to_string(e.last),
-            std::to_string(e.n), std::to_string(e.players.size())});
+            std::to_string(e.n), std::to_string(e.players)});
     }
     end_ok(id, std::to_string(list.size()));
 }
 
+// "Tata Steel - Round 3", "Tata Steel (rd. 3.2)" -> "Tata Steel"; any other name stays as it is
+static std::string_view event_without_round(std::string_view name) {
+    std::string_view s = name;
+    auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    auto trim = [&](const char* set) { while (!s.empty() && std::strchr(set, s.back())) s.remove_suffix(1); };
+    trim(" )");
+    const size_t n = s.size();
+    while (!s.empty() && (digit(s.back()) || (s.back() == '.' && s.size() < n && s.size() > 1 && digit(s[s.size() - 2])))) s.remove_suffix(1);
+    if (s.size() == n) return name;
+    trim(" .");
+    size_t w = s.size();
+    while (w && std::isalpha(static_cast<unsigned char>(s[w - 1]))) --w;
+    const std::string word = fold(s.substr(w));
+    if (word != "round" && word != "rd" && word != "r" && word != "runde" && word != "ronde") return name;
+    if (!w || !std::strchr(" -:|,/(", s[w - 1])) return name;
+    s = s.substr(0, w);
+    trim(" -:|,/(");
+    return s.empty() ? name : s;
+}
+
 void Database::cmd_event(long id, const std::vector<std::string>& a) {
-    const std::string name = a.empty() ? "" : a[0];
+    const std::string name = a.empty() ? "" : a[0], base(event_without_round(name));
+    std::vector<int8_t> known(pool_.str.size(), -1);   // event names: -1 not seen yet, 1 belongs to the tournament
+    size_t joined = 0;
     for (const Game& g : games_) {
-        if (g.deleted || pool_.str[g.event] != name) continue;
+        if (g.deleted) continue;
+        int8_t& k = known[g.event];
+        if (k < 0) {
+            const std::string& e = pool_.str[g.event];
+            // a name without a round stands for itself only
+            k = e == name || (base != name && event_without_round(e) == base);
+            joined += size_t(k);
+        }
+        if (!k) continue;
         reply(id, "xg", {clean_field(pool_.str[g.white]), clean_field(pool_.str[g.black]), res_str(g.result),
-            std::to_string(g.welo), std::to_string(g.belo)});
+            std::to_string(g.welo), std::to_string(g.belo), clean_field(pool_.str[g.date])});
     }
-    end_ok(id);
+    end_ok(id, clean_field(joined > 1 ? base : name));
 }
 
 void Database::cmd_dups(long id, const std::vector<std::string>& a) {
@@ -2844,26 +3145,31 @@ void Database::cmd_dups(long id, const std::vector<std::string>& a) {
     std::vector<std::string> sans;
     // With the move cache, games from the normal start whose whole main line was read are compared by their moves (by
     // hash, then move by move when two hashes meet). All others are compared by their text.
-    std::shared_ptr<const MoveCache> cache;
-    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
-    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const std::shared_ptr<const MoveCache> cache = moves(games_.size());
     std::unordered_map<uint64_t, uint32_t> by_hash;
     auto same = [&](uint32_t x, uint32_t y) {
         const Game& gx = games_[x]; const Game& gy = games_[y];
         if (gx.white != gy.white || gx.black != gy.black || gx.result != gy.result || gx.date != gy.date) return false;
-        const uint32_t ax = cache->off[x], bx = cache->off[x + 1], ay = cache->off[y], by = cache->off[y + 1];
+        const uint32_t ax = cache->off[x], bx = cache->end(x), ay = cache->off[y], by = cache->end(y);
         if (bx - ax != by - ay) return false;
         for (uint32_t i = 0; i < bx - ax; ++i) if (cache->mv[ax + i] != cache->mv[ay + i]) return false;
         return true;
     };
+    if (cache) by_hash.reserve(games_.size());
+    auto t0 = Clock::now();
     for (uint32_t gi = 0; gi < games_.size(); ++gi) {
+        if (gi % 256 == 0 && stop_) throw Cancelled{};
+        if (gi % 256 == 0 && Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\tfind\t" + std::to_string(gi) + '\t' + std::to_string(games_.size()));
+        }
         const Game& g = games_[gi];
         if (g.deleted) continue;
         if (cache && !g.fen && !cache->partial[gi]) {
             uint64_t h = 1469598103934665603ULL;
             auto mix = [&](uint64_t v) { h ^= v + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2); };
             mix(g.white); mix(g.black); mix(g.result); mix(g.date);
-            for (uint32_t i = cache->off[gi]; i < cache->off[gi + 1]; ++i) mix(cache->mv[i]);
+            for (uint32_t i = cache->off[gi]; i < cache->end(gi); ++i) mix(cache->mv[i]);
             auto [it, fresh] = by_hash.try_emplace(h, gi);
             if (!fresh && same(it->second, gi)) { dups.push_back(gi); continue; }
             if (fresh) continue;
@@ -2878,8 +3184,8 @@ void Database::cmd_dups(long id, const std::vector<std::string>& a) {
         // the journal gets the games themselves: found again after a crash, the list could come out in another order
         std::string list;
         for (uint32_t gi : dups) { games_[gi].deleted = true; if (!list.empty()) list += ','; list += std::to_string(gi); }
-        rebuild_view();
         start_tree();
+        rebuild_view();
         note_change(dups.size(), "delete " + list);
     }
     end_ok(id, std::to_string(dups.size()));
@@ -2896,8 +3202,11 @@ void Database::cmd_putend(long id, const std::vector<std::string>& a) {
         if (g.overlay >= 0) overlays_[size_t(g.overlay)] = text;
         else { overlays_.push_back(text); g.overlay = int32_t(overlays_.size() - 1); }
         index_headers(g, text);
-        rebuild_view();
+        // what was found in the old text no longer counts
+        replaced_.push_back(uint32_t(gi));
+        pos_id_.clear(); move_id_.clear(); interest_.clear();
         start_tree();
+        rebuild_view();
         note_change(1, "put " + std::to_string(gi) + ' ' + pct_encode(text));
         end_ok(id, std::to_string(gi));
         return;
@@ -2908,8 +3217,9 @@ void Database::cmd_putend(long id, const std::vector<std::string>& a) {
     g.n = uint32_t(games_.size() + 1);
     index_headers(g, text);
     games_.push_back(g);
-    rebuild_view();
+    pos_id_.clear(); move_id_.clear(); interest_.clear();
     start_tree();
+    rebuild_view();
     note_change(1, "put -1 " + pct_encode(text));
     end_ok(id, std::to_string(games_.size() - 1));
 }
@@ -3252,9 +3562,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
     const std::string& who = order[0].first;
     auto is_opp = [&](const Game& g) { return pool_.folded[me == WHITE ? g.black : g.white] == who; };
 
-    std::shared_ptr<const MoveCache> cache;
-    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
-    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const std::shared_ptr<const MoveCache> cache = moves(0);
 
     int first = 0, last = 0, elo = 0;
     std::string elo_date;
@@ -3289,7 +3597,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
         if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
         else pos.set_fen(Position::START_FEN);
         size_t nm;
-        if (cache) nm = cache->off[gi + 1] - cache->off[gi];
+        if (cache) nm = cache->len[gi];
         else { mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans); nm = sans.size(); }
         std::deque<StateInfo> states;
         seen.clear();
@@ -3501,9 +3809,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
     const Repertoire rep = read_repertoire(text);
     if (rep.empty()) { end_err(id, "empty repertoire"); return; }
 
-    std::shared_ptr<const MoveCache> cache;
-    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
-    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const std::shared_ptr<const MoveCache> cache = moves(view_.size());
 
     struct Hole {
         uint8_t kind = 0;
@@ -3538,7 +3844,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
         Position pos;
         while (true) {
             const uint32_t i0 = next.fetch_add(64);
-            if (i0 >= N) break;
+            if (i0 >= N || stop_) break;
             for (uint32_t i = i0; i < std::min(N, i0 + 64); ++i) {
                 const uint32_t gi = list[i];
                 const Game& g = games_[gi];
@@ -3547,7 +3853,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
                 pos.set_fen(Position::START_FEN);
                 if (!rep.count(pos.key())) continue;
                 size_t nm = 0, base = 0;
-                if (cache) { base = cache->off[gi]; nm = cache->off[gi + 1] - base; }
+                if (cache) { base = cache->off[gi]; nm = cache->len[gi]; }
                 else {
                     moves.clear();
                     mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans);
@@ -3690,7 +3996,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
         std::deque<StateInfo> st;
         std::string line;
         std::vector<uint16_t> mv;
-        if (cache) { for (uint32_t j = cache->off[h.game]; j < cache->off[h.game + 1] && int(mv.size()) < h.ply; ++j) mv.push_back(cache->mv[j]); }
+        if (cache) { for (uint32_t j = cache->off[h.game]; j < cache->end(h.game) && int(mv.size()) < h.ply; ++j) mv.push_back(cache->mv[j]); }
         else {
             mainline_sans(game_text(games_[h.game], path_.empty() ? nullptr : &f), sans);
             Position p2 = p;
@@ -3776,6 +4082,8 @@ bool Database::list_fits_save() const {
 // Turns the game list into the one of the file just saved, without reading that file: the games that stayed keep what
 // is known about them and get their new places.
 void Database::index_after_save(const std::vector<uint64_t>& starts, uint64_t bytes) {
+    if (cache_ && cache_->size() == games_.size()) cache_->remove([&](size_t k) { return games_[k].deleted; });
+    else cache_.reset();
     size_t k = 0;
     for (const Game& g : games_) {
         if (g.deleted) continue;
@@ -3796,7 +4104,9 @@ bool Database::reopen_after_write(const std::string& target, std::string& err, b
     journal_drop();
     auto keep_filter = filter_;
     if (indexed) path_ = target;
-    else if (!index_file(target, err)) return false;
+    else { forget_moves(); if (!index_file(target, err)) return false; }
+    interest_.clear();
+    index_written_ = false;
     // the file as it is now may go into the index cache again, so the next open is quick
     cache_file_ = cache_dir_.empty() ? std::string() : cache_name(cache_dir_, target);
     filter_ = keep_filter;
@@ -3914,7 +4224,15 @@ void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_on
         std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
         if (!o) { end_err(id, "Could not write the file"); return; }
         GameCopier copy(upath(path_), o);
-        auto write_game = [&](const Game& g) { return g.overlay >= 0 ? copy.from_text(overlays_[size_t(g.overlay)]) : copy.from_file(g.off, g.len); };
+        size_t looked = 0;
+        const size_t all = view_only ? view_.size() : games_.size();
+        auto t0 = Clock::now();
+        auto step = [&]() {
+            if (++looked % 1024 || Clock::now() - t0 < std::chrono::milliseconds(300)) return;
+            t0 = Clock::now();
+            emit((view_only ? "0\tprogress\texport\t" : "0\tprogress\tsave\t") + std::to_string(looked) + '\t' + std::to_string(all));
+        };
+        auto write_game = [&](const Game& g) { step(); return g.overlay >= 0 ? copy.from_text(overlays_[size_t(g.overlay)]) : copy.from_file(g.off, g.len); };
         // export <path> [max games]
         const size_t most = view_only && a.size() > 1 ? size_t(std::max(1, to_int(a[1], 1))) : SIZE_MAX;
         if (view_only) { for (uint32_t gi : view_) { if (copy.games() >= most) break; write_game(games_[gi]); } }
@@ -4636,9 +4954,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
         return true;
     };
 
-    std::shared_ptr<const MoveCache> cache;
-    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
-    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const std::shared_ptr<const MoveCache> cache = moves(view_.size());
 
     const std::vector<uint32_t> list = view_;
     const uint32_t N = uint32_t(list.size());
@@ -4657,7 +4973,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
         Position pos;
         while (true) {
             const uint32_t i0 = next.fetch_add(64);
-            if (i0 >= N) break;
+            if (i0 >= N || stop_) break;
             for (uint32_t i = i0; i < std::min(N, i0 + 64); ++i) {
                 const uint32_t gi = list[i];
                 const Game& g = games_[gi];
@@ -4668,7 +4984,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
                 size_t nm = 0, base = 0;
                 if (cache) {
                     base = cache->off[gi];
-                    nm = cache->off[gi + 1] - base;
+                    nm = cache->len[gi];
                 } else {
                     if (pos.key() != key && !possible(pos)) continue;
                     moves.clear();
@@ -4736,18 +5052,10 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
     };
     std::vector<std::thread> th;
     for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
-    auto t0 = Clock::now();
-    while (done.load() < N) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
-            t0 = Clock::now();
-            emit("0\tprogress\topenrep\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
-        }
-    }
-    for (auto& x : th) x.join();
+    watch(th, done, N, "openrep");
     std::vector<OrHit> all;
     for (auto& v : hits) { all.insert(all.end(), v.begin(), v.end()); v.clear(); v.shrink_to_fit(); }
-    std::sort(all.begin(), all.end(), [](const OrHit& x, const OrHit& y) { return x.gi < y.gi; });
+    stable_by_number(all, [](const OrHit& h) -> uint64_t { return h.gi; });
 
     struct S { uint32_t n = 0, w = 0, d = 0, b = 0; };
     auto add = [](S& s, uint8_t r) { s.n++; if (r == R_WHITE) s.w++; else if (r == R_BLACK) s.b++; else if (r == R_DRAW) s.d++; };
@@ -4760,7 +5068,8 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
     std::map<int, S> years;
     S eg[EG_COUNT], eg_none;
     struct Pl { uint32_t n = 0, score2 = 0, elo_n = 0; uint64_t elo = 0; };
-    std::unordered_map<uint32_t, Pl> players[2];
+    std::vector<Pl> players[2];   // by name
+    for (auto& p : players) p.resize(pool_.str.size());
     for (const OrHit& h : all) {
         const Game& g = games_[h.gi];
         add(tot, g.result);
@@ -4930,7 +5239,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
     if (eg_none.n) reply(id, "eg", {"none", std::to_string(eg_none.n), std::to_string(eg_none.w), std::to_string(eg_none.d), std::to_string(eg_none.b)});
     for (int c = 0; c < 2; ++c) {
         std::vector<std::pair<uint32_t, const Pl*>> v;
-        for (const auto& [nm, p] : players[c]) if (nm && !pool_.str[nm].empty() && pool_.str[nm] != "?") v.push_back({nm, &p});
+        for (uint32_t nm = 1; nm < players[c].size(); ++nm) if (players[c][nm].n && !pool_.str[nm].empty() && pool_.str[nm] != "?") v.push_back({nm, &players[c][nm]});
         std::sort(v.begin(), v.end(), [&](const auto& x, const auto& y) {
             return x.second->n != y.second->n ? x.second->n > y.second->n : pool_.str[x.first] < pool_.str[y.first]; });
         for (size_t i = 0; i < std::min<size_t>(8, v.size()); ++i) {
@@ -4965,23 +5274,27 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
             }
         };
         auto top = v;
-        std::stable_sort(top.begin(), top.end(), [&](const OrHit* x, const OrHit* y) { return avg(x) > avg(y); });
         top.erase(std::remove_if(top.begin(), top.end(), [&](const OrHit* h) { return !avg(h); }), top.end());
+        stable_by_number(top, [&](const OrHit* h) -> uint64_t { return uint64_t(UINT16_MAX - avg(h)); });
         pick("top", top, 8);
         auto recent = v;
-        std::stable_sort(recent.begin(), recent.end(), [&](const OrHit* x, const OrHit* y) {
-            const Game& a1 = games_[x->gi]; const Game& b1 = games_[y->gi];
-            if (a1.year != b1.year) return a1.year > b1.year;
-            return pool_.str[a1.date] > pool_.str[b1.date]; });
         recent.erase(std::remove_if(recent.begin(), recent.end(), [&](const OrHit* h) { return games_[h->gi].year <= 0; }), recent.end());
+        // the date texts of these games, latest first
+        std::vector<uint32_t> rank(pool_.str.size(), 0), used;
+        for (const OrHit* h : recent) if (uint32_t& r = rank[games_[h->gi].date]; !r) { r = 1; used.push_back(games_[h->gi].date); }
+        std::sort(used.begin(), used.end(), [&](uint32_t x, uint32_t y) { return pool_.str[x] > pool_.str[y]; });
+        for (uint32_t i = 0; i < used.size(); ++i) rank[used[i]] = i;
+        stable_by_number(recent, [&](const OrHit* h) -> uint64_t {
+            const Game& g = games_[h->gi];
+            return uint64_t(UINT16_MAX - g.year) << 32 | rank[g.date];
+        });
         pick("recent", recent, 5);
         std::vector<const OrHit*> shortv;
         for (const OrHit* h : v) {
             const Game& g = games_[h->gi];
             if ((g.result == R_WHITE || g.result == R_BLACK) && h->len > h->ply && h->len <= 60) shortv.push_back(h);
         }
-        std::stable_sort(shortv.begin(), shortv.end(), [&](const OrHit* x, const OrHit* y) {
-            return x->len != y->len ? x->len < y->len : avg(x) > avg(y); });
+        stable_by_number(shortv, [&](const OrHit* h) -> uint64_t { return uint64_t(h->len) << 16 | uint64_t(UINT16_MAX - avg(h)); });
         pick("short", shortv, 5);
         // upsets: the lower rated player beat one rated at least 150 higher, biggest gap first
         std::vector<const OrHit*> upset;
@@ -4993,7 +5306,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
             return 0;
         };
         for (const OrHit* h : v) if (gap(h) >= 150) upset.push_back(h);
-        std::stable_sort(upset.begin(), upset.end(), [&](const OrHit* x, const OrHit* y) { return gap(x) > gap(y); });
+        stable_by_number(upset, [&](const OrHit* h) -> uint64_t { return uint64_t(UINT16_MAX - gap(h)); });
         // repeated here even if listed above
         for (size_t k = 0; k < std::min<size_t>(5, upset.size()); ++k) game_row("upset", *upset[k]);
     }
@@ -5047,9 +5360,7 @@ void Database::cmd_similar(long id, const std::vector<std::string>& a) {
     };
     const int min10 = minpct * 10;
 
-    std::shared_ptr<const MoveCache> cache;
-    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
-    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const std::shared_ptr<const MoveCache> cache = moves(view_.size());
     const std::vector<uint32_t> list = view_;
     const uint32_t N = uint32_t(list.size());
     const unsigned T = worker_count();
@@ -5064,7 +5375,7 @@ void Database::cmd_similar(long id, const std::vector<std::string>& a) {
         Position pos;
         while (true) {
             const uint32_t i0 = next.fetch_add(64);
-            if (i0 >= N) break;
+            if (i0 >= N || stop_) break;
             for (uint32_t i = i0; i < std::min(N, i0 + 64); ++i) {
                 const uint32_t gi = list[i];
                 const Game& g = games_[gi];
@@ -5079,7 +5390,7 @@ void Database::cmd_similar(long id, const std::vector<std::string>& a) {
                 look(0);
                 int ply = 0;
                 if (cache) {
-                    const uint32_t s0 = cache->off[gi], s1 = cache->off[gi + 1];
+                    const uint32_t s0 = cache->off[gi], s1 = cache->end(gi);
                     states.resize(s1 - s0);
                     for (uint32_t k = s0; k < s1 && best < 1000; ++k) {
                         { const int bd = bound(pos); if (bd < min10 || bd <= best) break; }
@@ -5106,15 +5417,7 @@ void Database::cmd_similar(long id, const std::vector<std::string>& a) {
     };
     std::vector<std::thread> th;
     for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
-    auto t0 = Clock::now();
-    while (done.load() < N) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
-            t0 = Clock::now();
-            emit("0\tprogress\tsimilar\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
-        }
-    }
-    for (auto& x : th) x.join();
+    watch(th, done, N, "similar");
     std::vector<Hit> all;
     for (auto& v : hits) all.insert(all.end(), v.begin(), v.end());
     auto avg = [&](const Hit& h) { const Game& g = games_[h.gi]; return (int(g.welo) + int(g.belo)) / 2; };
@@ -5202,9 +5505,7 @@ void Database::cmd_style(long id, const std::vector<std::string>& a) {
     // the baseline is counted once per generation of the games (see games_gen_)
     const bool have_base = style_base_gen_ == games_gen_;
 
-    std::shared_ptr<const MoveCache> cache;
-    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
-    if (cache && cache->off.size() != games_.size() + 1) cache.reset();
+    const std::shared_ptr<const MoveCache> cache = moves(style_base_gen_ == games_gen_ ? 0 : games_.size());
     const uint32_t N = uint32_t(games_.size());
     const unsigned T = worker_count();
     struct Mine { uint32_t gi; int side; GameStyle gs; };
@@ -5221,7 +5522,7 @@ void Database::cmd_style(long id, const std::vector<std::string>& a) {
         Position pos;
         while (true) {
             const uint32_t i0 = next.fetch_add(64);
-            if (i0 >= N) break;
+            if (i0 >= N || stop_) break;
             for (uint32_t gi = i0; gi < std::min(N, i0 + 64); ++gi) {
                 const Game& g = games_[gi];
                 if (g.deleted) continue;
@@ -5258,7 +5559,7 @@ void Database::cmd_style(long id, const std::vector<std::string>& a) {
                 };
                 look();
                 if (cache) {
-                    const uint32_t s0 = cache->off[gi], s1 = cache->off[gi + 1];
+                    const uint32_t s0 = cache->off[gi], s1 = cache->end(gi);
                     states.resize(s1 - s0);
                     for (uint32_t k = s0; k < s1; ++k) { pos.do_move(Move(cache->mv[k]), states[k - s0]); ++ply; look(); }
                 } else {
@@ -5295,15 +5596,7 @@ void Database::cmd_style(long id, const std::vector<std::string>& a) {
     };
     std::vector<std::thread> th;
     for (unsigned t = 0; t < T; ++t) th.emplace_back(work, t);
-    auto t0 = Clock::now();
-    while (done.load() < N) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
-            t0 = Clock::now();
-            emit("0\tprogress\tstyle\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
-        }
-    }
-    for (auto& x : th) x.join();
+    watch(th, done, N, "style");
 
     StyleCount base, all, side_c[2];
     std::vector<Mine> mine;
@@ -5379,9 +5672,19 @@ void Database::handle(const std::string& raw) {
     ss >> cmd;
     const long id = to_int(idtok, -1);
     if (id <= 0) return;
+    {
+        std::lock_guard<std::mutex> lk(queue_mx_);
+        static const std::unordered_set<std::string> reading{"open", "filter", "sort", "rows", "players", "events", "event", "dups", "names", "report",
+            "openrep", "similar", "style", "repscan", "prep", "theory", "waittree"};
+        // what changes the games is not cut short: the change journal must get the whole change
+        can_stop_ = reading.count(cmd) && line.find("dups remove") == std::string::npos;
+        if (id != current_) stop_ = false;
+        current_ = id;
+    }
     std::vector<std::string> args;
     while (ss >> tok) args.push_back(pct_decode(tok));
     try {
+        if (stop_) throw Cancelled{};
         if (cmd == "open") cmd_open(id, args);
         else if (cmd == "filter") cmd_filter(id, args);
         else if (cmd == "sort") cmd_sort(id, args);
@@ -5428,14 +5731,65 @@ void Database::handle(const std::string& raw) {
             // waits until the tree is ready, at most the given ms; for tests and batch jobs
             const int ms = args.empty() ? 30000 : std::clamp(to_int(args[0], 30000), 0, 600000);
             auto t0 = Clock::now();
-            while (!tree_ready_ && Clock::now() - t0 < std::chrono::milliseconds(ms)) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            while (!tree_ready_ && !stop_ && Clock::now() - t0 < std::chrono::milliseconds(ms)) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (stop_) throw Cancelled{};
             if (tree_ready_) end_ok(id); else end_err(id, "notready");
         }
         else if (cmd == "quit") { journal_drop(); quit = true; }
+        else if (cmd == "cancel") end_ok(id);   // read_input has carried it out already
         else end_err(id, "unknown command");
+    } catch (const Cancelled&) {
+        end_err(id, "cancelled");
     } catch (const std::exception& e) {
         end_err(id, std::string("internal error: ") + e.what());
     }
+}
+
+// Reads the requests while another one is worked on, so that a "cancel" is seen at once
+void Database::read_input(std::istream& in) {
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream ss(line);
+        std::string idtok, cmd;
+        ss >> idtok >> cmd;
+        const bool last = idtok == "quit" || cmd == "quit";
+        std::unique_lock<std::mutex> lk(queue_mx_);
+        long target = 0;
+        if (cmd == "cancel" && ss >> target) {
+            if (target == current_) stop_ = can_stop_;
+            else if (std::any_of(queue_.begin(), queue_.end(), [&](const auto& q) { return q.first == target; })) dropped_.insert(target);
+        }
+        queue_cv_.wait(lk, [&] { return queue_bytes_ < (size_t(16) << 20); });
+        queue_bytes_ += line.size();
+        queue_.emplace_back(to_int(idtok, -1), std::move(line));
+        queue_cv_.notify_all();
+        if (last) return;
+    }
+    std::lock_guard<std::mutex> lk(queue_mx_);
+    input_ended_ = true;
+    queue_cv_.notify_all();
+}
+
+void Database::run(std::istream& in) {
+    std::thread reader([&] { read_input(in); });
+    while (!quit) {
+        std::string line;
+        {
+            std::unique_lock<std::mutex> lk(queue_mx_);
+            current_ = 0;
+            queue_cv_.wait(lk, [&] { return !queue_.empty() || input_ended_; });
+            if (queue_.empty()) break;
+            line = std::move(queue_.front().second);
+            // the request keeps a "cancel" from missing it between here and handle()
+            current_ = queue_.front().first;
+            can_stop_ = true;   // nothing has been done yet
+            stop_ = dropped_.erase(current_) != 0;
+            queue_.pop_front();
+            queue_bytes_ -= line.size();
+        }
+        queue_cv_.notify_all();
+        handle(line);
+    }
+    reader.join();
 }
 
 } // namespace
@@ -5443,8 +5797,7 @@ void Database::handle(const std::string& raw) {
 void run(std::istream& in, std::ostream& out) {
     Database db(out);
     out << "rsdb ready 1" << std::endl;
-    std::string line;
-    while (!db.quit && std::getline(in, line)) db.handle(line);
+    db.run(in);
 }
 
 } // namespace rs::db

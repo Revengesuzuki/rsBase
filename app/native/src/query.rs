@@ -13,11 +13,11 @@ use crate::i18n::{t, tv};
 use crate::pattern::{self as pat, Mask, MEDALS, SPEEDS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field { White, Black, Player, Event, Result, Eco, Year, Elo, BothElo, Speed, Medal }
+pub enum Field { White, Black, Player, Event, Result, Eco, Year, Elo, BothElo, Moves, Speed, Medal }
 
 /// The names in the text. The first name of a field is the one that messages show.
-const FIELDS: [(&str, Field); 11] = [("white", Field::White), ("black", Field::Black), ("player", Field::Player), ("event", Field::Event), ("result", Field::Result),
-    ("eco", Field::Eco), ("year", Field::Year), ("elo", Field::Elo), ("bothelo", Field::BothElo), ("speed", Field::Speed), ("medal", Field::Medal)];
+const FIELDS: [(&str, Field); 12] = [("white", Field::White), ("black", Field::Black), ("player", Field::Player), ("event", Field::Event), ("result", Field::Result),
+    ("eco", Field::Eco), ("year", Field::Year), ("elo", Field::Elo), ("bothelo", Field::BothElo), ("moves", Field::Moves), ("speed", Field::Speed), ("medal", Field::Medal)];
 
 /// The results as the core writes them; the index is the one of the result menu
 const RESULTS: [&str; 4] = ["", "1-0", "0-1", "1/2-1/2"];
@@ -128,7 +128,7 @@ fn parse(text: Option<&str>, toks: &[Tok]) -> (Typed, Option<String>) {
     (out, err)
 }
 
-/// Fields that cannot stand together: the same one twice, a player with a colour, the two Elo limits
+/// Fields that cannot stand together: the same one twice, a player with a colour, the Elo of one and of both players
 fn clash(a: Field, b: Field) -> bool {
     use Field::*;
     a == b || matches!((a, b), (Player, White | Black) | (White | Black, Player) | (Elo, BothElo) | (BothElo, Elo))
@@ -198,12 +198,26 @@ fn term(out: &mut Typed, f: Field, k: &Tok) -> Result<(), String> {
             if !a.is_empty() && !b.is_empty() && m.year_from > m.year_to { return Err(backwards()); }
         }
         Field::Elo | Field::BothElo => {
-            // the core knows a lowest Elo only
-            let bad = || t("Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.");
-            let (a, b, over, _) = range(&v.replace('+', "-"));
-            if a.is_empty() || !b.is_empty() || !(3..=4).contains(&a.len()) || !a.bytes().all(|c| c.is_ascii_digit()) { return Err(bad()); }
-            m.elo_min = a.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(bad)? + over as u32;
+            let bad = || t("An Elo has three or four digits and needs a direction or a range, as in elo:>2600, elo:<2400 or elo:2400-2600.");
+            let elo = |s: &str| if (3..=4).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit()) { s.parse::<u32>().ok().filter(|&n| n >= 100) } else { None };
+            // a number alone could mean "from" or "exactly"
+            if v.bytes().all(|c| c.is_ascii_digit()) { return Err(bad()); }
+            let (a, b, over, under) = range(&v.replace('+', "-"));
+            if a.is_empty() && b.is_empty() { return Err(bad()); }
+            if !a.is_empty() { m.elo_min = elo(&a).ok_or_else(bad)? + over as u32; }
+            if !b.is_empty() { m.elo_max = elo(&b).ok_or_else(bad)? - under as u32; }
+            if m.elo_max > 0 && m.elo_min > m.elo_max { return Err(backwards()); }
             m.elo_both = f == Field::BothElo;
+        }
+        Field::Moves => {
+            let bad = || t("A number of moves goes from 1 to 999, as in moves:40, moves:40-60 or moves:<25.");
+            let num = |s: &str| if (1..=3).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit()) { s.parse::<u32>().ok().filter(|&n| n > 0) } else { None };
+            let (a, b, over, under) = range(&v.replace('+', "-"));
+            if a.is_empty() && b.is_empty() { return Err(bad()); }
+            if !a.is_empty() { m.moves_from = num(&a).ok_or_else(bad)? + over as u32; }
+            // 0 is an open end in the mask, so "fewer than 1" cannot be said
+            if !b.is_empty() { m.moves_to = num(&b).map(|n| n - under as u32).filter(|&n| n > 0).ok_or_else(bad)?; }
+            if m.moves_to > 0 && m.moves_from > m.moves_to { return Err(backwards()); }
         }
         Field::Speed => for s in v.to_lowercase().split(',') {
             let s = s.trim();
@@ -241,15 +255,26 @@ pub fn merge(base: Option<&Mask>, result: usize, q: &Typed) -> Result<(Option<Ma
         if m.event.is_empty() { m.event = n.event.clone(); m.event_exact = false; }
         else if !same(&m.event, &n.event) { return no(&[Event], label(Mask { event: m.event, ..Default::default() })); }
     }
-    if n.elo_min > 0 {
-        if m.elo_min == 0 { m.elo_min = n.elo_min; m.elo_both = n.elo_both; }
-        else if m.elo_both == n.elo_both { m.elo_min = m.elo_min.max(n.elo_min); }
-        else {
-            // "both from 2600" already says "one from 2400"; the other way round needs two limits
-            let (both, one) = if n.elo_both { (n.elo_min, m.elo_min) } else { (m.elo_min, n.elo_min) };
-            if both < one { return no(&[Elo, BothElo], label(Mask { elo_min: m.elo_min, elo_both: m.elo_both, ..Default::default() })); }
-            m.elo_min = both; m.elo_both = true;
-        }
+    if n.elo_min > 0 || n.elo_max > 0 {
+        // the ranges as (first, last, both players); an open end is 0 in the mask
+        let get = |x: &Mask| (x.elo_min, if x.elo_max > 0 { x.elo_max } else { u32::MAX }, x.elo_both);
+        let (a, b) = (get(&m), get(n));
+        let within = |x: (u32, u32, bool), y: (u32, u32, bool)| x.0 >= y.0 && x.1 <= y.1;
+        // "Both from 2600" already says "one from 2400". "One from 2400" and "one up to 2600" may be two players, which
+        // is more than one range can say.
+        let both = if m.elo_min == 0 && m.elo_max == 0 { Some(b) }
+            else if a.2 && b.2 { Some((a.0.max(b.0), a.1.min(b.1), true)).filter(|x| x.0 <= x.1) }
+            else if within(a, b) && (a.2 || !b.2) { Some(a) }
+            else if within(b, a) && (b.2 || !a.2) { Some(b) }
+            else { None };
+        let Some(r) = both else { return no(&[Elo, BothElo], label(Mask { elo_min: m.elo_min, elo_max: m.elo_max, elo_both: m.elo_both, ..Default::default() })) };
+        (m.elo_min, m.elo_max, m.elo_both) = (r.0, if r.1 == u32::MAX { 0 } else { r.1 }, r.2);
+    }
+    if n.moves_from > 0 || n.moves_to > 0 {
+        let set = label(Mask { moves_from: m.moves_from, moves_to: m.moves_to, ..Default::default() });
+        m.moves_from = m.moves_from.max(n.moves_from);
+        if n.moves_to > 0 { m.moves_to = if m.moves_to > 0 { m.moves_to.min(n.moves_to) } else { n.moves_to }; }
+        if m.moves_to > 0 && m.moves_from > m.moves_to { return no(&[Moves], set); }
     }
     if n.year_from > 0 || n.year_to > 0 {
         let set = label(Mask { year_from: m.year_from, year_to: m.year_to, ..Default::default() });
@@ -309,6 +334,11 @@ mod tests {
         let e = |s: &str| { let m = mask(s); (m.eco_from, m.eco_to) };
         assert_eq!((e("eco:b9"), e("eco:B"), e("eco:B90"), e("eco:A–C4")), (("B90".into(), "B99".into()), ("B00".into(), "B99".into()), ("B90".into(), "B90".into()), ("A00".into(), "C49".into())));
         assert_eq!((mask("elo:>=2600").elo_min, mask("elo:2600+").elo_min, mask("bothelo:>2600").elo_both, mask("elo:>2600").elo_both), (2600, 2600, true, false));
+        let e = |s: &str| { let m = mask(s); (m.elo_min, m.elo_max, m.elo_both) };
+        assert_eq!((e("elo:2400-2600"), e("elo:<2400"), e("elo:<=2400"), e("elo:-2400"), e("elo:2600-"), e("bothelo:2400–2600"), e("bothelo:<2400")),
+            ((2400, 2600, false), (0, 2399, false), (0, 2400, false), (0, 2400, false), (2600, 0, false), (2400, 2600, true), (0, 2399, true)));
+        let n = |s: &str| { let m = mask(s); (m.moves_from, m.moves_to) };
+        assert_eq!((n("moves:<25"), n("moves:40-60"), n("moves:40"), n("moves:>60"), n("moves:60+"), n("moves:<=25"), n("moves:≥9")), ((0, 24), (40, 60), (40, 40), (61, 0), (60, 0), (0, 25), (9, 0)));
         assert_eq!(mask("speed:blitz,rapid").speeds, ["blitz", "rapid"]);
         assert_eq!(mask("medal:Tactics").medal, "tactics");
         assert_eq!((parse("result:0-1").unwrap().result, parse("result:½-½").unwrap().result, parse("result:1/2-1/2").unwrap().result), (2, 3, 3));
@@ -316,7 +346,7 @@ mod tests {
 
     #[test]
     fn a_wrong_term_is_named() {
-        for (s, term) in [("white:", "white:"), ("so wite:carlsen", "wite:carlsen"), ("moves:<25", "moves:<25"), ("elo:2600", "elo:2600"), ("elo:<2400", "elo:<2400"), ("elo:2400-2600", "elo:2400-2600"),
+        for (s, term) in [("white:", "white:"), ("so wite:carlsen", "wite:carlsen"), ("moves:<1", "moves:<1"), ("moves:0", "moves:0"), ("moves:x", "moves:x"), ("moves:-", "moves:-"), ("moves:1000", "moves:1000"), ("moves:60-40", "moves:60-40"), ("elo:2600", "elo:2600"), ("elo:26", "elo:26"), ("elo:2600-2400", "elo:2600-2400"), ("elo:-", "elo:-"), ("elo:a-b", "elo:a-b"),
             ("year:15", "year:15"), ("year:2020-2015", "year:2020-2015"), ("year:-", "year:-"), ("eco:F10", "eco:F10"), ("eco:B99-B90", "eco:B99-B90"), ("eco:>B90", "eco:>B90"), ("result:*", "result:*"),
             ("speed:fast", "speed:fast"), ("speed:blitz,", "speed:blitz,"), ("medal:gold", "medal:gold"), ("white:\"van", "white:\"van"), ("-white:so", "-white:so"), ("white:a white:b", "white:b"),
             ("white:a player:b", "player:b"), ("elo:>2500 bothelo:>2400", "bothelo:>2400"), ("white:\"\"", "white:\"\"")] {
@@ -342,8 +372,15 @@ mod tests {
         assert_eq!((two.white.as_str(), two.black.as_str(), two.any_color), ("so", "van", false));
         let el = j(Mask { elo_min: 2400, ..d() }, 0, "bothelo:>=2500").unwrap().0.unwrap();
         assert_eq!((el.elo_min, el.elo_both), (2500, true));
+        let one = |a: u32, b: u32| Mask { elo_min: a, elo_max: b, ..d() };
+        let both = |a: u32, b: u32| Mask { elo_both: true, ..one(a, b) };
+        for (b, s, want) in [(one(2400, 0), "elo:2500-2600", one(2500, 2600)), (one(2500, 2600), "elo:<2700", one(2500, 2600)), (both(2400, 0), "bothelo:<=2600", both(2400, 2600)),
+            (both(2450, 2500), "elo:2400-2600", both(2450, 2500)), (one(2400, 2600), "bothelo:2450-2500", both(2450, 2500)),
+            (Mask { moves_from: 20, ..d() }, "moves:<=40", Mask { moves_from: 20, moves_to: 40, ..d() })] {
+            assert_eq!(j(b, 0, s).unwrap().0, Some(want), "{s}");
+        }
         assert_eq!(j(d(), 1, "result:1-0").unwrap(), (None, 1));
-        for (b, r, s) in [(Mask { white: "so".into(), ..d() }, 0, "white:carlsen"), (Mask { event: "a".into(), ..d() }, 0, "event:b"), (Mask { elo_min: 2600, ..d() }, 0, "bothelo:>=2400"), (Mask { year_to: 2000, ..d() }, 0, "year:2001"),
+        for (b, r, s) in [(Mask { white: "so".into(), ..d() }, 0, "white:carlsen"), (Mask { event: "a".into(), ..d() }, 0, "event:b"), (one(2600, 0), 0, "bothelo:>=2400"), (one(2400, 0), 0, "elo:<=2600"), (both(2600, 0), 0, "bothelo:<2500"), (both(2400, 2600), 0, "elo:>2500"), (Mask { moves_to: 24, ..d() }, 0, "moves:>30"), (Mask { year_to: 2000, ..d() }, 0, "year:2001"),
             (Mask { eco_from: "C00".into(), ..d() }, 0, "eco:B"), (Mask { speeds: vec!["blitz".into()], ..d() }, 0, "speed:rapid"), (Mask { medal: "best".into(), ..d() }, 0, "medal:tactics"), (d(), 1, "result:0-1")] {
             let e = j(b.clone(), r, s).unwrap_err();
             assert_eq!(e.0, s);

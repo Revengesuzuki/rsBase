@@ -124,6 +124,8 @@ pub struct RsApp {
     why_pick: bool,
     /// the move under the mouse when the menu of the engine lines or the opening tree was opened
     why_line: Option<cmt::WhyAsk>,
+    /// where the side panel is; the answer to "Why not this move?" lies over it
+    why_side: Rect,
     shot_explain: bool,
     run: Option<game_analysis::Run>,
     rev: game_analysis::Review,
@@ -220,7 +222,7 @@ impl RsApp {
             pal, svg: SvgCache::default(), sound: Sound::new(), view: View::Analysis, game, flipped: false, board: Board::default(), tab: SideTab::Notation,
             engine: Engine::new(), engine_on: false, engine_error: None, lines: vec![], bar_score: None, search_tag: 0, search_node: None, open_lines: HashSet::new(),
             last_sound_node: None, toast: None, scroll_to_current: true, note_page: 0.0, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
-            cm: Commentary::default(), explain: None, dialog: None, why_pick: false, why_line: None, shot_explain: false,
+            cm: Commentary::default(), explain: None, dialog: None, why_pick: false, why_line: None, why_side: Rect::NOTHING, shot_explain: false,
             run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false, puzzles_here: false,
         };
         if std::env::var("RSBASE_SHOTS").is_err() || std::env::var("RSBASE_WELCOME").is_ok() { app.welcome_check(first_run); }
@@ -274,6 +276,8 @@ impl RsApp {
     pub(super) fn changed_struct_pub(&mut self) { self.changed(true); }
 
     fn changed(&mut self, structure: bool) {
+        // a game was loaded, pasted or started while the page of the first start was shown
+        if structure && self.frame > 0 { self.welcome_done(); }
         if let Some(c) = &self.ctx {
             // Draw the new position at once. If the board has already been drawn in this pass, that picture still
             // shows the old position without its selection, so discard the pass and run it again.
@@ -337,6 +341,8 @@ impl RsApp {
         let at = self.game.current;
         let before = self.game.node(at).pos;
         let existing = self.game.node(at).children.iter().copied().find(|&c| self.game.node(c).uci == before.to_uci(&m));
+        // Ctrl+Z takes the new move back; without a step of its own it would go together with the edit before it
+        if existing.is_none() { self.snapshot(); }
         self.game.play(&m, at);
         if !dragged && self.s.animate { self.board.animate(&before, &m, false, 160.0); } else { self.board.cancel_anim(); }
         self.changed(existing.is_none());
@@ -591,7 +597,9 @@ impl RsApp {
         let star = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == "*")));
         for (k, m) in keys {
             // during a game, a match or training the board reacts only to stepping through the moves
-            if self.view == View::Analysis && !self.in_analysis() && !matches!(k, Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End | Key::ArrowUp | Key::ArrowDown) {
+            // (a finished game can be saved, printed or followed by a new one)
+            let over = m.ctrl | m.command && matches!(&self.md.mode, modes::Mode::Play(p) if p.over);
+            if self.view == View::Analysis && !self.in_analysis() && !over && !matches!(k, Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End | Key::ArrowUp | Key::ArrowDown) {
                 // a move can be typed during a game and in training too
                 if (k == Key::K && (m.ctrl || m.command)) || (k == Key::Slash && !m.ctrl && !m.alt) { self.open_typed_move(); }
                 if k == Key::F && !m.any() && self.sight_on() { self.flip(); }
@@ -601,6 +609,7 @@ impl RsApp {
             if self.cb_key(ctx, k, m) { continue; }
             if k == Key::F3 && m.alt && !m.ctrl && !m.shift { self.toggle_engine2(ctx); continue; }
             if k == Key::P && (m.ctrl || m.command) && !m.alt && !m.shift && self.view == View::Repertoire { self.md.rep.print_ask = true; continue; }
+            if k == Key::Z && (m.ctrl || m.command) && !m.alt && !m.shift && self.view == View::Repertoire { self.rep_undo(); continue; }
             if self.view != View::Analysis { continue; }
             if self.ed.autoplay.is_some() && !star { self.ed.autoplay = None; }
             if self.edit_key(k, m) { if m.shift && !m.ctrl { nag_key = true; } continue; }
@@ -628,7 +637,7 @@ impl RsApp {
         if self.view == View::Analysis {
             let texts: Vec<String> = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(s) = e { Some(s.clone()) } else { None }).collect());
             for s in texts {
-                if nag_key { continue; }
+                if nag_key || !self.in_analysis() { continue; }
                 match s.as_str() {
                     "*" => self.toggle_autoplay(),
                     "+" | "-" | "−" if self.engine_on => { let n = self.s.multipv as i32 + if s == "+" { 1 } else { -1 }; self.set_multipv(n.max(1) as u32); }
@@ -668,8 +677,23 @@ impl RsApp {
     }
 
     /// Is this move theory? It is when the opening book (CC0 lines) has it or when it was played in at least two of
-    /// the titled players' games.
-    pub(super) fn is_book(&self, n: NodeId) -> bool { self.book.contains(&n) || self.gm_book.contains(&n) }
+    /// the titled players' games. A move that turns out badly (see spoils) is not theory, because the lines of
+    /// the book include traps, and titled players make mistakes too.
+    pub(super) fn is_book(&self, n: NodeId) -> bool { self.in_theory(n) && !self.spoils(n) }
+    fn in_theory(&self, n: NodeId) -> bool { self.book.contains(&n) || self.gm_book.contains(&n) }
+
+    /// Did the blunder check find a better move, or do the scores before and after the move show a blunder? A move that
+    /// only the titled players' games have needs less, a mistake; a gambit of the opening book may cost that much.
+    pub(super) fn spoils(&self, n: NodeId) -> bool {
+        if matches!(self.blunders.get(&n), Some(Some(_))) { return true; }
+        let Some(p) = self.game.node(n).parent else { return false };
+        // as in label_of, the engine's own first choice is never a mistake
+        if self.cm.engine.get(&p).and_then(|e| e.pv.first()).is_some_and(|u| *u == self.game.node(n).uci) { return false; }
+        let ev = |x| cmt::eval_of(&self.game, &self.cm.engine, x);
+        let wdl = |x| cmt::wdl_of(&self.game, &self.cm.engine, x);
+        let (Some(a), Some(b)) = (ev(p), ev(n)) else { return false };
+        cmt::loss_between(a, b, wdl(p), wdl(n), self.game.node(p).pos.turn) >= if self.book.contains(&n) { crate::review::LOSS_BLUNDER } else { crate::review::LOSS_MISTAKE }
+    }
 
     /// Finds out whether the current move is theory while the user steps through a game. The move and all moves
     /// before it must be theory. The tree of the titled players' games is asked about positions that the opening book
@@ -679,10 +703,10 @@ impl RsApp {
         if gkey != self.gm_book_game { self.gm_book_game = gkey; self.gm_book.clear(); self.gm_not.clear(); }
         if !self.in_analysis() || self.view != View::Analysis || self.game.start_fen != START_FEN || self.tree.gm_failed() { return; }
         let cur = self.game.current;
-        if self.game.node(cur).parent.is_none() || self.game.ply(cur) > 40 || self.is_book(cur) || self.gm_not.contains(&cur) { return; }
+        if self.game.node(cur).parent.is_none() || self.game.ply(cur) > 40 || self.in_theory(cur) || self.gm_not.contains(&cur) { return; }
         let path = self.game.path(cur);
         for &c in &path {
-            if self.is_book(c) { continue; }
+            if self.in_theory(c) { continue; }
             if self.gm_not.contains(&c) { self.gm_not.insert(cur); return; }
             if !self.tree.gm_is_ready() { self.gm_start_pub(ctx); return; }
             let parent = self.game.node(c).parent.unwrap();
@@ -1034,7 +1058,8 @@ impl RsApp {
         let age = at.elapsed().as_secs_f32();
         if age > 3.2 { self.toast = None; return; }
         ui.ctx().request_repaint();
-        let mut p = ui.ctx().layer_painter(crate::overflow::layer(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("toast"))));
+        // above the dialogs, which show messages about their fields
+        let mut p = ui.ctx().layer_painter(crate::overflow::layer(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("toast"))));
         let f = gfx::font(13.5, 400);
         let g = gfx::galley_lines(&p, &msg, f, self.pal.text, full.width() - 80.0, 20.0);
         let size = Vec2::new(g.size().x + 32.0, 22.0 + 20.0 * g.rows.len() as f32);
@@ -1082,8 +1107,10 @@ impl RsApp {
         let mut can_move = self.in_analysis() || self.board_can_move();
         let mut last = last;
         let mut hints = hints;
-        let preview = self.pv_preview.take();
+        let answer = self.why_board();
+        let preview = self.pv_preview.take().or_else(|| answer.as_ref().map(|a| (a.0, a.1)));
         if let Some((pp, lm)) = &preview { pos = *pp; last = *lm; shapes.clear(); auto.clear(); hints.clear(); can_move = false; }
+        if let Some(a) = answer { auto = a.2; }
         // for a hidden-board puzzle the board stays at the first position while the moves are typed
         if let Some(n) = self.hidden_board() {
             let node = self.game.node(n);
@@ -1123,6 +1150,7 @@ impl RsApp {
         }
         if std::env::var("RSBASE_BADGES").is_ok() { self.paint_badge_sheet(ui, board_rect); }
         self.side_panel(ui, side);
+        self.why_side = side;
         self.why_strip(ui, board_rect, side);
     }
 
@@ -1513,6 +1541,7 @@ impl RsApp {
                 self.why_ask(self.game.current, pv[..=*upto].to_vec());
             } else if let Some((pv, upto)) = play {
                 let mut node = self.game.current;
+                self.snapshot();
                 for u in pv.iter().take(upto + 1) { match self.game.play_uci(u, node) { Some(n) => node = n, None => break } }
                 self.game.go_to(node);
                 self.changed(true);
@@ -2311,7 +2340,7 @@ impl RsApp {
         self.cm.pointed = now;
         let _ = pos_text;
         if add_clicked {
-            if cm.is_some() { let txt = cmt::shown_move_text(&self.game, &self.cm.cache, n); self.game.node_mut(n).comment = txt; self.changed(true); }
+            if cm.is_some() { let txt = cmt::shown_move_text(&self.game, &self.cm.cache, n); self.add_comment(n, &txt); }
         } else if more_clicked || (resp.clicked() && cm.is_some() && !stale) {
             self.cm.full = !self.cm.full;
             self.cm.scroll = 0.0;
@@ -2462,7 +2491,7 @@ impl RsApp {
     }
 
     /// The Explain dialog: 460px wide, with a foot for Close and Add as comment. For "Why not this move?" it has the
-    /// scores above the text and other buttons.
+    /// scores above the text and other buttons, and lies over the side panel.
     fn explain_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some(d) = self.dialog.clone() else { return };
         let pal = self.pal;
@@ -2470,12 +2499,14 @@ impl RsApp {
         let layer = crate::overflow::layer(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("explain-modal")));
         let p = p.with_layer_id(layer);
         let back = if pal.dark { theme::rgba(8, 7, 5, 0.45) } else { theme::rgba(48, 40, 26, 0.20) };
-        p.rect_filled(full, 0.0, back);
+        // the answer to "Why not this move?" lies beside the board, which shows the position and stays bright
+        let beside = d.why.is_some() && self.why_side.is_positive();
+        if !beside { p.rect_filled(full, 0.0, back); }
         let modal_bg = if pal.dark { theme::rgb(0x26, 0x24, 0x1f) } else { pal.menu_bg };
         let buttons: Vec<(String, bool)> = if d.why.is_some() { vec![(t("Try another move"), false), (t("Show on the board as a variation"), true)] }
             else if d.move_text.is_some() { vec![(t("Close"), false), (t("Add as comment"), true)] } else { vec![(t("Close"), false)] };
         let foot_w: f32 = buttons.iter().map(|b| gfx::text_width(&p, &b.0, gfx::font(13.0, if b.1 { 600 } else { 500 })) + 26.0 + 8.0).sum::<f32>() - 8.0;
-        let w = 460.0f32.max(foot_w + 42.0).min(full.width() - 40.0);
+        let w = if beside { self.why_side.width() } else { 460.0f32 }.max(foot_w + 42.0).min(full.width() - 40.0);
         let bw = w - 2.0 - 40.0;
         let mg = d.move_text.as_ref().map(|m| gfx::galley_lines_hang(&p, m, gfx::font(15.0, 400), pal.text, bw, 23.25));
         let pg = d.pos_text.as_ref().map(|m| gfx::galley_lines_hang(&p, m, gfx::font(14.0, 400), pal.muted, bw, 21.7));
@@ -2487,7 +2518,7 @@ impl RsApp {
         let head_h = 13.0 + 32.0 + 12.0;
         let foot_h = 1.0 + 12.0 + 32.0 + 12.0;
         let h = 2.0 + head_h + 16.0 + body_h + 16.0 + foot_h;
-        let r = Rect::from_center_size(full.center(), Vec2::new(w, h));
+        let r = if beside { Rect::from_min_size(Pos2::new(self.why_side.right() - w, self.why_side.top()), Vec2::new(w, h)) } else { Rect::from_center_size(full.center(), Vec2::new(w, h)) };
         let r = Rect::from_min_size(Pos2::new(r.left().round(), r.top().round()), r.size());
         // the area behind the dialog takes every click, and a click there closes the dialog
         let bresp = ui.interact(full, egui::Id::new("explain-back"), egui::Sense::click());
@@ -2535,7 +2566,7 @@ impl RsApp {
         if keys.1 && (d.move_text.is_some() || d.why.is_some()) { add = true; }
         if add {
             if let Some(v) = &d.why { self.why_show(v); }
-            else if let Some(m) = &d.move_text { self.game.node_mut(d.node).comment = m.clone(); self.changed(true); }
+            else if let Some(m) = &d.move_text { self.add_comment(d.node, m); }
             close = true;
         }
         if close { self.dialog = None; }

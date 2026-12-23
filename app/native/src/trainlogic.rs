@@ -888,13 +888,29 @@ pub fn eg_variant(def: &EndgameDef, rng: &mut Rng, last: &str) -> Option<String>
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Probe { pub result: String, pub best: Option<String>, pub dtz: i32 }
+pub struct Probe { pub result: String, pub best: Option<String>, pub dtz: i32, /** the moves that keep the result */ pub keep: Vec<String> }
 
 /// Reads the answer of "tbprobe": ['none'] or [result, best, dtz, keep]
 pub fn parse_probe(info: &[String]) -> Option<Probe> {
     let r = info.first()?;
     if !["win", "draw", "loss"].contains(&r.as_str()) { return None; }
-    Some(Probe { result: r.clone(), best: info.get(1).filter(|u| uci_ok(u)).cloned(), dtz: info.get(2).and_then(|x| x.parse().ok()).unwrap_or(0) })
+    Some(Probe { result: r.clone(), best: info.get(1).filter(|u| uci_ok(u)).cloned(), dtz: info.get(2).and_then(|x| x.parse().ok()).unwrap_or(0),
+        keep: info.get(3).map(|k| k.split(',').filter(|u| uci_ok(u)).map(String::from).collect()).unwrap_or_default() })
+}
+/// How little a move of the tables asks of a user who has to hold a draw; the lowest value is the best try. `to` is the
+/// position after the move, `answers` the user's moves that still draw there, `seen` how often it, or a position after an answer, was on the board.
+pub fn draw_try_ease(from: &Position, to: &Position, answers: &[String], seen: usize) -> f64 {
+    let men = |p: &Position| p.to_fen().split(' ').next().unwrap_or("").chars().filter(char::is_ascii_alphabetic).count();
+    let pawns = |p: &Position| p.to_fen().split(' ').next().unwrap_or("").replace(|c: char| !c.is_ascii_alphabetic(), "").to_lowercase().matches('p').count();
+    let place = |p: &Position| p.to_fen().split(' ').next().unwrap_or("").split('/').map(|r| r.chars().flat_map(|c| if let Some(n) = c.to_digit(10) { vec!['1'; n as usize] } else { vec![c] }).collect::<String>()).collect::<Vec<_>>().concat();
+    let legal = to.legal_moves().len().max(1);
+    let mut e = answers.len() as f64 / legal as f64 + seen as f64;
+    // a man that can be taken with a draw is given away, and the exercise with it
+    if answers.iter().filter_map(|u| to.move_from_uci(u)).any(|m| men(&to.apply(&m)) < men(to)) { e += 4.0; }
+    // a pawn move cannot be taken back, so it waits until the king has tried
+    let pawn_moved = pawns(from) != pawns(to) || place(from).chars().zip(place(to).chars()).any(|(a, b)| a != b && (a.eq_ignore_ascii_case(&'p') || b.eq_ignore_ascii_case(&'p')));
+    if pawn_moved { e += 0.3; }
+    e
 }
 fn value(r: &str) -> i32 { match r { "win" => 1, "loss" => -1, _ => 0 } }
 pub fn flip(r: &str) -> &'static str { match r { "win" => "loss", "loss" => "win", _ => "draw" } }
@@ -1009,8 +1025,8 @@ mod tests {
         assert_eq!(theme_label("queensideAttack"), "Queenside attack");
         assert_eq!(theme_label("someNewTheme"), "Some new theme");
         let pb = parse_probe(&["win".into(), "e2e4".into(), "5".into(), "".into()]).unwrap();
-        assert!(judge_move("draw", &Probe { result: "draw".into(), best: None, dtz: 0 }));
-        assert!(!judge_move("win", &Probe { result: "draw".into(), best: None, dtz: 0 }));
+        assert!(judge_move("draw", &Probe { result: "draw".into(), best: None, dtz: 0, keep: vec![] }));
+        assert!(!judge_move("win", &Probe { result: "draw".into(), best: None, dtz: 0, keep: vec![] }));
         assert_eq!(pb.best.as_deref(), Some("e2e4"));
         assert!(parse_probe(&["none".into()]).is_none());
         let pos = Position::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", false).unwrap();
@@ -1142,6 +1158,19 @@ mod tests {
     fn print_endgame_variants() {
         let mut rng = Rng::new(777);
         for d in ENDGAMES.iter() { for _ in 0..20 { if let Some(f) = eg_variant(d, &mut rng, d.fen) { println!("VAR\t{}\t{}", d.id, f); } } }
+    }
+
+    #[test]
+    fn the_tables_try_to_win_a_drawn_ending() {
+        // King and pawn against king. Few answers that hold are harder, and a pawn that is given away ends the exercise.
+        let ease = |fen: &str, u: &str, answers: &[&str], seen| { let p = Position::from_fen(fen, false).unwrap(); let q = p.apply(&p.move_from_uci(u).unwrap()); let a: Vec<String> = answers.iter().map(|x| x.to_string()).collect(); draw_try_ease(&p, &q, &a, seen) };
+        let fen = "8/4k3/8/3KP3/8/8/8/8 w - - 0 1";
+        let king = ease(fen, "d5c5", &["e7e6", "e7d7", "e7e8"], 0);
+        assert!(ease(fen, "e5e6", &["e7e8"], 0) < ease(fen, "e5e6", &["e7e8", "e7f6"], 0));
+        assert!(ease("8/3k4/8/4P3/8/8/1K6/8 w - - 0 1", "e5e6", &["d7e6"], 0) > 4.0, "the pawn is given away");
+        assert!(ease(fen, "d5c5", &["e7e6", "e7d7", "e7e8"], 1) > king, "a new position is preferred");
+        let p = parse_probe(&["draw".to_string(), "d5c5".into(), "0".into(), "d5c5,e5e6".into()]).unwrap();
+        assert_eq!(p.keep, ["d5c5", "e5e6"]);
     }
 
     #[test]

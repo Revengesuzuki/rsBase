@@ -104,7 +104,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **ChessBase keyboard shortcuts:** Space and → go to the next move (ChessBase uses Space for the engine's move; rsBase
   keeps it for stepping), Enter plays the engine's best move, arrows/Home/End navigate, Ctrl+Y deletes a variation,
   F10/Ctrl+F10 go to the next/previous game, Alt+F2/Alt+F3 toggle the main/second engine, F1 lists every shortcut.
-- **Your own shortcuts** (Settings → Your shortcuts): 42 actions (moving through the game, engine, Deep Analysis, game
+- **Your own shortcuts** (Settings → Your shortcuts): 43 actions (moving through the game, engine, Deep Analysis, game
   analysis, comment, diagram, save, copy, the screens…) can each get a key of your choice. They come before the
   built-in ChessBase keys, and F1 lists them first.
 
@@ -128,7 +128,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   gets worse (king position, pawn structure, piece activity). Worked out in rsengine (C++).
 - **Why not this move?** (Shift+E, the ⋯ menu, or the right mouse button on a move in the engine lines or the opening
   tree): play any legal move on the board and read what rsengine says about it, with its score and that of the best move.
-  The game stays as it is unless you add the line as a variation. Escape cancels.
+  The answer says what the move costs, and the board shows the position with the reply. The game stays as it is unless
+  you add the line as a variation. Escape cancels.
 
 </details>
 
@@ -222,8 +223,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 <br>
 
 - **Search by typing** (field over the game list): plain words search names and events as before; terms such as
-  `white:carlsen eco:B90-B99 year:2015-2020 elo:>2600 result:1-0` narrow the list by colour, opening, year, minimum
-  rating (`elo` for one player, `bothelo` for both), result, event, speed or medal. "?" in the field lists all terms with examples.
+  `white:carlsen eco:B90-B99 year:2015-2020 elo:>2600 result:1-0` narrow the list by colour, opening, year, rating
+  (`elo` for one player, `bothelo` for both, also as a range such as `elo:2400-2600`), number of moves (`moves:<25`),
+  result, event, speed or medal. "?" in the field lists all terms with examples.
 - **Material and pawn structure search** (search mask, Ctrl+F, as in ChessBase): pieces per side as a number or a
   range (with quick choices such as rook endgame, bishop against knight, queens off), and a small pawn board where
   each square can require a white or black pawn or forbid one; typical structures (isolated queen's pawn, hanging

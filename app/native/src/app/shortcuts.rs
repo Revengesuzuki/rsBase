@@ -74,6 +74,8 @@ impl RsApp {
         let Some(&(_, _, scope)) = ACTIONS.iter().find(|a| a.0 == id) else { return false };
         if scope != Scope::Any && self.view != View::Analysis { return false; }
         if scope == Scope::Edit && !self.can_edit() { return false; }
+        // during a game, a match or training the board reacts only to stepping through the moves, as for the built-in keys
+        if scope != Scope::Any && !self.in_analysis() && !matches!(id.as_str(), "next" | "prev" | "start" | "end" | "varUp" | "varDown" | "typeMove" | "flip" | "copyPgn" | "copyFen" | "print") { return false; }
         self.run_action(ctx, &id);
         true
     }
