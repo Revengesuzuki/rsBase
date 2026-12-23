@@ -53,6 +53,9 @@ struct TTEntry {
             depth8 = static_cast<int8_t>(d);
         }
     }
+
+    // Marks the entry as used by the search `gen`, so that it is not taken for an old one
+    void refresh(uint8_t gen) { gen_bound = static_cast<uint8_t>(gen | (gen_bound & 7)); }
 };
 static_assert(sizeof(TTEntry) == 10, "TTEntry must stay 10 bytes");
 

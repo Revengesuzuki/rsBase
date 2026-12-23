@@ -1,7 +1,7 @@
 //! Games for printing: one game or several, each on a new page, as a self-contained HTML file. All text is escaped.
 //! The only markup not built here is the SVG of the pieces, which comes from the app's own piece sets.
 
-use crate::chess::game::{nag_symbol, Game, NodeId};
+use crate::chess::game::{nag_symbol, Game, NodeId, Shape, ShapeColor};
 use crate::chess::pgn::clock_text;
 use crate::chess::position::{Color, Position, START_FEN};
 use crate::i18n::{local_san, t, tn, tv};
@@ -62,6 +62,25 @@ pub fn board_svg(pos: &Position, last: Option<(u8, u8)>, flip: bool, piece_style
     out.join("")
 }
 
+/// Draws the arrows and coloured squares of a position over its board
+fn with_shapes(svg: String, shapes: &[Shape], flip: bool) -> String {
+    if shapes.is_empty() { return svg; }
+    let q = DIAGRAM_PX / 8.0;
+    let mid = |s: u8| { let (f, r) = ((s % 8) as f32, (s / 8) as f32); if flip { ((7.5 - f) * q, (r + 0.5) * q) } else { ((f + 0.5) * q, (7.5 - r) * q) } };
+    let mut out = String::from("<g opacity=\"0.75\">");
+    for s in shapes {
+        let col = match s.color { ShapeColor::Green => "#2f8f3f", ShapeColor::Red => "#c0392b", ShapeColor::Blue => "#2c6fbb", ShapeColor::Yellow => "#d19a00" };
+        let ((x, y), (tx, ty)) = (mid(s.from), mid(s.to));
+        if s.from == s.to { out.push_str(&format!("<circle cx=\"{x}\" cy=\"{y}\" r=\"{}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"2.5\"/>", q / 2.0 - 2.0)); continue; }
+        let len = ((tx - x).powi(2) + (ty - y).powi(2)).sqrt();
+        let (dx, dy) = ((tx - x) / len, (ty - y) / len);
+        let (hx, hy) = (tx - dx * 10.0, ty - dy * 10.0);
+        out.push_str(&format!("<line x1=\"{x}\" y1=\"{y}\" x2=\"{hx:.1}\" y2=\"{hy:.1}\" stroke=\"{col}\" stroke-width=\"4\"/><polygon points=\"{tx:.1},{ty:.1} {:.1},{:.1} {:.1},{:.1}\" fill=\"{col}\"/>", hx - dy * 6.0, hy + dx * 6.0, hx + dy * 6.0, hy - dx * 6.0));
+    }
+    out.push_str("</g></svg>");
+    format!("{}{out}", svg.trim_end_matches("</svg>"))
+}
+
 struct Doc<'a> { g: &'a Game, o: Opts, start_ply: usize, style: &'a str }
 
 impl Doc<'_> {
@@ -69,14 +88,16 @@ impl Doc<'_> {
     /// "After 23.Rxf7" / "After 23...Rxf7"
     fn after(&self, n: NodeId) -> String { let p = self.ply(n); tv("After {x}{san}", &[("x", &format!("{}{}", p / 2 + 1, if p % 2 == 0 { "." } else { "..." })), ("san", &local_san(&self.g.node(n).san))]) }
 
-    fn figure(&self, pos: &Position, last: Option<(u8, u8)>, caption: &str) -> String {
+    /// `n`: the node whose arrows and coloured squares are drawn on the board
+    fn figure(&self, n: NodeId, last: Option<(u8, u8)>, caption: &str) -> String {
+        let pos = &self.g.node(n).pos;
         let to_move = if pos.turn == Color::W { t("White to move") } else { t("Black to move") };
         let cap = if caption.is_empty() { to_move } else { format!("{caption} · {to_move}") };
-        format!("<figure class=\"pd-fig\"><div class=\"pd-board\">{}</div><figcaption>{}</figcaption></figure>", diagram_svg(pos, last, self.o.flip, self.style), esc(&cap))
+        format!("<figure class=\"pd-fig\"><div class=\"pd-board\">{}</div><figcaption>{}</figcaption></figure>", with_shapes(diagram_svg(pos, last, self.o.flip, self.style), &self.g.node(n).shapes, self.o.flip), esc(&cap))
     }
     fn fig_after(&self, n: NodeId) -> String {
         let nd = self.g.node(n);
-        self.figure(&nd.pos, nd.mv.map(|m| (m.from, m.to)), &self.after(n))
+        self.figure(n, nd.mv.map(|m| (m.from, m.to)), &self.after(n))
     }
     fn quiz(&self, n: NodeId) -> Option<String> {
         let q = self.g.node(n).quiz.as_ref()?;
@@ -144,7 +165,7 @@ impl Doc<'_> {
 
         let mut body: Vec<String> = vec![];
         let root = g.node(g.root);
-        if g.start_fen != START_FEN { body.push(self.figure(&root.pos, None, &t("Start position"))); }
+        if g.start_fen != START_FEN { body.push(self.figure(g.root, None, &t("Start position"))); }
         if self.o.comments && !root.comment.is_empty() { body.push(format!("<p class=\"pd-c pd-block\">{}</p>", span("", &root.comment))); }
         if self.o.comments { if let Some(q) = self.quiz(g.root) { body.push(format!("<p class=\"pd-block\">{q}</p>")); } }
         // the main line as paragraphs; a variation off the main line gets its own indented block
@@ -270,6 +291,12 @@ pub fn repertoire_doc(games: &[Game], white: bool, date: &str, piece_style: &str
             force = !nd.comment.is_empty() && noted.insert((tree_no, n));
             if force { format!("{mv} {}", span("pd-c", &nd.comment)) } else { mv } }).collect::<Vec<_>>().join(" ")
     };
+    // the moves behind a position stand once, so a line that reaches it in another order says where they are
+    let goes_on = crate::app::repforest::goes_on(games, &lines);
+    let see = |tree_no: usize, path: &[NodeId]| -> String {
+        let at = path.last().and_then(|&n| goes_on.get(&crate::app::repertoire::pos_key(&games[tree_no].node(n).pos.to_fen())));
+        at.map(|&x| format!(" {}", span("pd-c", &crate::app::repforest::goes_on_text(games, x)))).unwrap_or_default()
+    };
     let mut start_noted: std::collections::HashSet<usize> = Default::default();
     let mut sections = vec![];
     for Group { name, set_up, ecos, tree: tree_no, paths } in &groups {
@@ -288,8 +315,8 @@ pub fn repertoire_doc(games: &[Game], white: bool, date: &str, piece_style: &str
         let mut list = String::new();
         let note = &tree.node(tree.root).comment;
         if *set_up && !note.is_empty() && start_noted.insert(*tree_no) { list.push_str(&format!("<p class=\"pd-c pd-block\">{}</p>", esc(note))); }
-        if common > 0 { list.push_str(&format!("<p class=\"pd-rep-trunk\">{}</p>", moves(*tree_no, &paths[0], 0, common))); }
-        for p in paths { if p.len() > common { list.push_str(&format!("<p class=\"pd-rep-line\">{}</p>", moves(*tree_no, p, common, p.len()))); } }
+        if common > 0 { list.push_str(&format!("<p class=\"pd-rep-trunk\">{}{}</p>", moves(*tree_no, &paths[0], 0, common), if paths[0].len() == common { see(*tree_no, &paths[0]) } else { String::new() })); }
+        for p in paths { if p.len() > common { list.push_str(&format!("<p class=\"pd-rep-line\">{}{}</p>", moves(*tree_no, p, common, p.len()), see(*tree_no, p))); } }
         sections.push(format!("<section class=\"pd-rep-group\"><h2>{h2}</h2><div class=\"pd-rep-lead\">{lead}<div class=\"pd-rep-lines\">{list}</div></div></section>"));
     }
     let title = t(if white { "White repertoire" } else { "Black repertoire" });
@@ -336,5 +363,22 @@ mod tests {
         assert!(!f.contains("<script"));
         assert!(html_file("x", &d, "en", true).contains("window.print"));
     }
-}
 
+    #[test]
+    fn a_set_up_position_prints_with_its_arrows() {
+        let g = parse_game("[SetUp \"1\"]\n[FEN \"8/8/8/4k3/8/8/4P3/4K3 b - - 0 40\"]\n\n{Hold [%csl Re4][%cal Ge5e4]} 40... Ke4 {[%cal Be1d2] near} 41. Kd2 $220 {[%cal Yd2d3]} (41. Kf2 Kd4) *").unwrap();
+        let d = games_doc(&[g.clone()], Opts::default(), "classic");
+        assert_eq!((d.matches("<figure").count(), d.matches("<line ").count(), d.matches("<circle cx=\"121.5\" cy=\"121.5\"").count()), (2, 2, 1));
+        assert!(d.contains("40...K") && d.contains("41.Kf2") && d.contains("Hold") && d.contains("near") && !d.contains("[%"));
+        assert_eq!(d.matches("<svg").count(), d.matches("</svg>").count());
+    }
+
+    #[test]
+    fn a_printed_line_says_where_it_goes_on_after_a_transposition() {
+        let mut r = crate::app::repertoire::Repertoire::default();
+        for x in ["1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 *", "1. c4 e6 2. d4 Nf6 *"] { r.add_game(Color::W, &parse_game(x).unwrap()); }
+        let d = repertoire_doc(&r.games(Color::W), true, "2026-12-12", "classic");
+        assert_eq!(d.matches("goes on as after").count(), 1);
+        assert!(d.contains("goes on as after 1.d4 Nf6 2.c4 e6<"));
+    }
+}

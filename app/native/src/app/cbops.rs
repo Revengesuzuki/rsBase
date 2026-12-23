@@ -100,7 +100,7 @@ impl RsApp {
     }
 
     pub(super) fn relative_game(&mut self, d: i64) {
-        if self.db.total == 0 || self.db.at_home { self.show_toast(&t("No database is open"), false); return; }
+        if self.db.total == 0 { self.show_toast(&t("No database is open"), false); return; }
         let n = self.db.view as i64;
         if n == 0 { return; }
         let cur = self.db.cur.map(|c| c.0).filter(|&i| i != usize::MAX).map(|i| i as i64).unwrap_or(-1);

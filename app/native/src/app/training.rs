@@ -33,6 +33,8 @@ pub(super) fn puzzle_file() -> Option<String> {
 }
 /// The ids of the puzzles of the set that were already played, one per line, written by the core (pzseen / pzmark)
 const SEEN_FILE: &str = "puzzles_seen.txt";
+/// Training data in files of its own, with the keys it has in a backup: the attempts, and the puzzles that were shown
+pub const DATA_FILES: [(&str, &str); 2] = [("rs.puzzleHistory.v1", tl::HISTORY_FILE), ("rs.puzzlesSeen.v1", SEEN_FILE)];
 const SET_KEY: &str = "rs.puzzleSet.v1";
 /// How long a solved puzzle stays on the board before the next one appears
 const AUTO_NEXT_MS: u64 = 1100;
@@ -384,6 +386,26 @@ impl RsApp {
         if line.is_empty() { return; }
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(Self::history_path()) { let _ = writeln!(f, "{line}"); }
     }
+    /// The files of the puzzle set that belong into a backup, as keys of it. Lines of the history that are too old to be
+    /// shown are left out.
+    pub(super) fn read_data_files() -> BTreeMap<String, String> {
+        DATA_FILES.iter().filter_map(|(key, file)| {
+            let text = String::from_utf8_lossy(&std::fs::read(crate::settings::data_dir().join(file)).ok()?).to_string();
+            let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+            let from = if *file == tl::HISTORY_FILE { lines.len().saturating_sub(tl::HISTORY_MAX) } else { 0 };
+            if lines.is_empty() { None } else { Some((key.to_string(), lines[from..].join("\n") + "\n")) }
+        }).collect()
+    }
+    /// Writes the files that `keys` has. The others stay as they are.
+    pub(super) fn write_data_files(&mut self, keys: &BTreeMap<String, String>) -> std::io::Result<()> {
+        for (key, file) in DATA_FILES { if let Some(text) = keys.get(key) { crate::settings::write_atomic(&crate::settings::data_dir().join(file), text)?; } }
+        // the core holds the list of seen puzzles in memory
+        if keys.contains_key(DATA_FILES[1].0) && matches!(self.md.tr.set, SetStatus::Ready) {
+            let seen = crate::settings::data_dir().join(SEEN_FILE).to_string_lossy().to_string();
+            if let Some(i) = self.md.tr.core.request("pzseen", &[&seen]) { self.md.tr.core.forget(i); }
+        }
+        Ok(())
+    }
     fn read_history() -> Vec<tl::Attempt> { std::fs::read_to_string(Self::history_path()).map(|s| tl::parse_history(&s)).unwrap_or_default() }
     fn eg_progress(&self) -> BTreeMap<String, tl::EgEntry> { self.store.get(EG_KEY).and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default() }
 
@@ -396,7 +418,15 @@ impl RsApp {
 
     // ------------------------------------------------------------------ entering and leaving
 
-    pub(super) fn start_training(&mut self, ctx: &Context, prefer: Option<String>) {
+    pub(super) fn start_training(&mut self, ctx: &Context, prefer: Option<String>) { self.start_training_with(ctx, prefer, None); }
+
+    /// The same with a list of positions or lines to practise. It takes the place of what was practised before.
+    pub(super) fn start_drill(&mut self, ctx: &Context, queue: Vec<Puzzle>) {
+        let total = queue.len();
+        self.start_training_with(ctx, None, Some(Drill { queue, total, solved: 0, retry: false, study: String::new() }));
+    }
+
+    fn start_training_with(&mut self, ctx: &Context, prefer: Option<String>, drill: Option<Drill>) {
         if matches!(self.md.mode, Mode::Match(_)) { self.view = View::Analysis; self.show_toast(&t("An engine match is running; stop it first"), false); return; }
         if matches!(&self.md.mode, Mode::Play(p) if !p.over) { self.view = View::Analysis; self.confirm_leave_game("training"); return; }
         self.abort_run();
@@ -406,6 +436,7 @@ impl RsApp {
             self.save_board();
         }
         self.leave_modes();
+        if drill.is_some() { self.md.tr.puzset = None; self.md.tr.drill = drill; }
         self.engines_off(ctx);
         self.md.mode = Mode::Train(Box::new(TrainState::idle()));
         self.view = View::Analysis;
@@ -1519,7 +1550,16 @@ impl RsApp {
                 }
                 let Mode::Train(tr) = &self.md.mode else { return };
                 if tr.p.kind == "set" { if tr.failed { self.train_finish(false); } self.next_puzzle(None, None); }
-                else { let id = tr.p.id.clone(); self.next_puzzle(Some(id), None); }
+                else {
+                    // a wrong move counts, also when the puzzle is left without the solution
+                    let id = tr.p.id.clone();
+                    let own = tr.eg.is_none();
+                    if tr.failed && !tr.done && own { self.train_finish(false); }
+                    // the only puzzle that is due stays on the board
+                    let now = tl::now_ms();
+                    if own && self.md.tr.drill.is_none() && self.puzzles().next(now, Some(&id)).is_some_and(|p| p.id == id) { self.show_toast(&t("No other puzzle is due"), false); return; }
+                    self.next_puzzle(Some(id), None);
+                }
             }
             "hint" => {
                 // no hints while the clock is running or the board is hidden
@@ -2603,5 +2643,63 @@ mod prompt_tests {
         let rec = MoveRec { fen: crate::chess::position::START_FEN.into(), mover: Side::W, uci: "f2f3".into(), san: "f3".into(), loss: 0.3, best: vec!["e2e4".into()], move_no: 1, ply: 0, win_before: 0.8, phase: "opening", clock: String::new(), facts: Default::default() };
         let p = tl::moment_puzzle(&rec, &g.headers, 0.0).unwrap();
         assert!(!RsApp::train_prompt(&p).0.is_empty());
+    }
+
+    /// A puzzle that is left after a wrong move counts as missed; one that is left untouched does not.
+    #[test]
+    fn a_skip_after_a_wrong_move_counts_as_a_miss() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        let p = |id: &str| Puzzle { id: id.into(), fen: crate::chess::position::START_FEN.into(), line: vec!["e2e4".into()], side: "w".into(), bx: 2, ..Default::default() };
+        a.md.tr.puzzles = Some(PuzzleStore { items: vec![p("one"), p("two")] });
+        a.start_training(&ctx, Some("one".into()));
+        a.train_act(&ctx, "skip");
+        assert_eq!(a.puzzles().items.iter().map(|x| x.bx).collect::<Vec<_>>(), [2, 2]);
+        let Mode::Train(tr) = &mut a.md.mode else { panic!() };
+        tr.failed = true;
+        let id = tr.p.id.clone();
+        a.train_act(&ctx, "skip");
+        assert!(a.puzzles().items.iter().find(|x| x.id == id).unwrap().bx < 2);
+        a.end_training();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_skip_says_when_no_other_puzzle_is_due() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        let p = |id: &str, due: f64| Puzzle { id: id.into(), fen: crate::chess::position::START_FEN.into(), line: vec!["e2e4".into()], side: "w".into(), bx: 2, due, ..Default::default() };
+        a.md.tr.puzzles = Some(PuzzleStore { items: vec![p("one", 0.0), p("later", f64::MAX)] });
+        a.start_training(&ctx, Some("one".into()));
+        a.toast = None;
+        a.train_act(&ctx, "skip");
+        assert_eq!(a.toast.as_ref().map(|x| x.0.as_str()), Some("No other puzzle is due"));
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id == "one" && !tr.done));
+        a.puzzles().items[1].due = 0.0;
+        a.train_act(&ctx, "skip");
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id == "later"));
+        a.end_training();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Practising the repertoire while another puzzle is on the board starts the repertoire, and the user's game comes
+    /// back at the end.
+    #[test]
+    fn a_repertoire_practice_replaces_a_puzzle() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        assert!(a.load_pgn_text("[White \"Mine\"]\n\n1. d4 d5 *"));
+        a.md.tr.puzzles = Some(PuzzleStore { items: vec![Puzzle { id: "own".into(), fen: crate::chess::position::START_FEN.into(), line: vec!["e2e4".into()], side: "w".into(), ..Default::default() }] });
+        a.start_training(&ctx, None);
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id == "own"));
+        a.rep().add_game(Side::W, &crate::chess::pgn::parse_game("1. c4 e5 2. Nc3 *").unwrap());
+        a.rep_save();
+        a.start_rep_lines(&ctx, Side::W, None);
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id == "repline" && tr.p.line[0] == "c2c4"));
+        a.start_repertoire_drill(&ctx, Side::W);
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id.starts_with("rep|")));
+        a.end_training();
+        assert_eq!((a.game.header("White"), a.game.mainline().len()), (Some("Mine"), 2));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

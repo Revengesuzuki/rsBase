@@ -23,6 +23,7 @@ mod repmine;
 mod repscan;
 mod dossier;
 mod backmerge;
+pub use training::DATA_FILES;
 mod openrep;
 mod print;
 mod similar;
@@ -44,7 +45,7 @@ mod training;
 mod replay;
 mod quiz;
 mod playout;
-mod repertoire;
+pub mod repertoire;
 pub(crate) mod repforest;
 mod prep;
 mod repline;
@@ -215,7 +216,7 @@ impl RsApp {
         Store::on_save_error(move || ctx.request_repaint());
         let mut game = Game::default();
         // restore the last game
-        if let Some(txt) = store.get("rs.current") { if let Ok(g) = pgn::parse_game(txt) { game = g; } }
+        if let Some(txt) = store.get("rs.current") { if let Ok(mut g) = pgn::parse_game(txt) { tabs::go_to_place(&mut g, store.get(tabs::PLACE_KEY)); game = g; } }
         if let Ok(p) = std::env::var("RSBASE_PGN") { if let Ok(txt) = std::fs::read_to_string(p) { if let Ok(g) = pgn::parse_game(&txt) { game = g; } } }
         let pal = Palette::for_theme(&s.theme);
         let shots = std::env::var("RSBASE_SHOTS").ok().map(|x| tour::shots(&x)).unwrap_or_default();
@@ -277,6 +278,7 @@ impl RsApp {
     pub(super) fn changed_struct_pub(&mut self) { self.changed(true); }
 
     fn changed(&mut self, structure: bool) {
+        if structure { self.ed.redo.clear(); }
         // a game was loaded, pasted or started while the page of the first start was shown
         if structure && self.frame > 0 { self.welcome_done(); }
         if let Some(c) = &self.ctx {
@@ -285,7 +287,7 @@ impl RsApp {
             c.request_repaint();
             if self.board_drawn == self.frame { c.request_discard("the position changed after the board was drawn"); }
         }
-        if structure { self.store.set("rs.current", &pgn::write_pgn(self.md.own_game().unwrap_or(&self.game), true, true)); self.book_for = usize::MAX; }
+        if structure { self.store.set("rs.current", &pgn::write_pgn(self.md.own_game().unwrap_or(&self.game), true, true)); self.save_place(); self.book_for = usize::MAX; }
         self.board.clear_selection();
         self.scroll_to_current = true;
         self.move_sound();
@@ -314,6 +316,7 @@ impl RsApp {
     }
 
     fn step(&mut self, forward: bool) {
+        self.ed.vary_at = None;
         let cur = self.game.current;
         let target = if forward { self.game.node(cur).children.first().copied() } else { self.game.node(cur).parent };
         let Some(target) = target else { return };
@@ -603,6 +606,9 @@ impl RsApp {
             if k == Key::F3 && m.alt && !m.ctrl && !m.shift { self.toggle_engine2(ctx); continue; }
             if k == Key::P && (m.ctrl || m.command) && !m.alt && !m.shift && self.view == View::Repertoire { self.md.rep.print_ask = true; continue; }
             if k == Key::Z && (m.ctrl || m.command) && !m.alt && !m.shift && self.view == View::Repertoire { self.rep_undo(); continue; }
+            // these two work on every screen, and the game then shows on the board
+            if k == Key::O && (m.ctrl || m.command) && !m.alt && !m.shift { self.open_pgn_file(ctx); continue; }
+            if k == Key::N && (m.ctrl || m.command) && !m.alt && !m.shift { if self.open_new_game(START_FEN) { self.view = View::Analysis; } continue; }
             if self.view != View::Analysis { continue; }
             if self.ed.autoplay.is_some() && !star { self.ed.autoplay = None; }
             if self.edit_key(k, m) { if m.shift && !m.ctrl { nag_key = true; } continue; }
@@ -616,10 +622,8 @@ impl RsApp {
                 (Key::ArrowDown, false, _, false) => self.sibling(1),
                 (Key::F, true, false, false) => self.flip(),
                 (Key::F2, false, false, true) => { let c = ctx.clone(); self.toggle_engine(&c, None); }
-                (Key::O, true, false, false) => self.open_pgn_file(ctx),
                 (Key::S, true, true, false) => self.save_game(),
                 (Key::C, true, true, false) => self.run_action(ctx, "copyFen"),
-                (Key::N, true, false, false) => { self.open_new_game(START_FEN); }
                 (Key::Escape, _, _, _) => self.board.clear_selection(),
                 (Key::E, false, false, false) => self.explain_current(ctx),
                 (Key::E, false, true, false) => self.why_start(ctx),
@@ -776,7 +780,7 @@ impl eframe::App for RsApp {
         // the verdict follows the score of the node, which is also the score of the evaluation bar
         if self.commentary_visible() && ready { self.cm.verdict_tick(&self.game, &mut self.engine); }
         self.ed.mods = ctx.input(|i| i.modifiers);
-        self.db_guard_close(ctx);
+        if !self.play_guard_close(ctx) { self.db_guard_close(ctx); }
         self.db_pump(ctx);
         self.job_tick();
         self.online_tick(ctx);
@@ -899,7 +903,7 @@ impl eframe::App for RsApp {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.db_leave(); self.quit_mode_engines(); self.e2.e.quit(); self.engine.quit(); self.s.save(); self.save_tabs(); Store::flush(); self.set_ui.dgt.disconnect(); }
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.db_leave(); self.save_play(); self.quit_mode_engines(); self.e2.e.quit(); self.engine.quit(); self.s.save(); self.save_tabs(); Store::flush(); self.set_ui.dgt.disconnect(); }
 }
 
 impl RsApp {
@@ -1128,7 +1132,7 @@ impl RsApp {
                     if !self.in_analysis() { self.mode_user_move(&c, m, dragged); }
                     else if self.play_move(m, dragged) { self.blunder_check(&c); }
                 }
-                BoardEvent::Shapes(sh) => { let c = self.game.current; self.game.node_mut(c).shapes = sh; self.changed(true); }
+                BoardEvent::Shapes(sh) => { let c = self.game.current; if self.in_analysis() { self.snapshot(); } self.game.node_mut(c).shapes = sh; self.changed(true); }
                 BoardEvent::Select(s) => self.assisted_hints(s),
                 BoardEvent::Square(s) => self.sight_click(s),
             }

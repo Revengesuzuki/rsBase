@@ -62,7 +62,7 @@ impl RsApp {
     /// Ctrl+P and the ⋯ menu: the game on the board
     pub(super) fn print_game(&mut self) {
         let g = self.game.clone();
-        if g.node(g.root).children.is_empty() && g.node(g.root).comment.is_empty() { self.show_toast(&t("There are no moves to print yet"), false); return; }
+        if g.node(g.root).children.is_empty() && g.node(g.root).comment.is_empty() && g.start_fen == crate::chess::position::START_FEN { self.show_toast(&t("There are no moves to print yet"), false); return; }
         let name = printdoc::game_file_name(&g);
         self.print_dialog(t("Print or save the game"), vec![g], name);
     }

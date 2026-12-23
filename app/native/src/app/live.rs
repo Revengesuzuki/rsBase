@@ -223,7 +223,9 @@ impl RsApp {
         self.live_status(String::new(), false);
         self.live_merge();
         let first = std::mem::take(&mut self.md.live.first);
-        self.md.live.next = Some(Instant::now() + Duration::from_secs(self.s.live_interval.max(5) as u64));
+        // after the round a correction may still come, but nothing that is worth asking for every few seconds
+        let wait = if round_over(&self.md.live.games) { 300 } else { self.s.live_interval.max(5) as u64 };
+        self.md.live.next = Some(Instant::now() + Duration::from_secs(wait));
         if first {
             let key = self.md.live.key.clone();
             if !key.is_empty() && self.md.live.games.iter().any(|g| g.key == key) { self.live_open(&key); }

@@ -1,7 +1,7 @@
 //! Game tabs: up to 8 open games above the side panel. Ctrl+T opens a tab, Ctrl+W closes one (after a question when
 //! the game has unsaved moves), Ctrl+Tab and Ctrl+Shift+Tab switch, and the middle mouse button closes. A game opened
 //! from a database or a file gets a new tab when the game on the board has unsaved work. The other tabs are stored as
-//! PGN in "rs.tabs", the active one in "rs.current".
+//! PGN in "rs.tabs", the active one in "rs.current". The move on the board is stored with each game.
 
 use egui::{Pos2, Rect, Vec2};
 
@@ -15,6 +15,8 @@ use crate::i18n::{t, tv};
 use crate::widgets::Kit;
 
 pub const MAX_TABS: usize = 8;
+/// The move on the board in the active tab, as the moves that lead to it ("e2e4 e7e5")
+pub const PLACE_KEY: &str = "rs.current.at";
 
 pub struct Tab { game: Option<Game>, db_cur: Option<(usize, u32)>, flipped: bool, undo: Vec<UndoStep>, clean: Option<String> }
 
@@ -32,6 +34,16 @@ fn surname(n: &str) -> String {
     n.split_whitespace().rfind(|w| !version(w)).unwrap_or(n).to_string()
 }
 fn is_empty(g: &Game) -> bool { g.node(g.root).children.is_empty() && g.start_fen == START_FEN }
+
+fn place(g: &Game) -> String { g.path(g.current).iter().map(|&n| g.node(n).uci.as_str()).collect::<Vec<_>>().join(" ") }
+
+/// Goes along the stored moves, also through variations, as far as the game has them.
+pub fn go_to_place(g: &mut Game, at: Option<&str>) {
+    let Some(at) = at else { return };
+    let mut n = g.root;
+    for u in at.split(' ') { match g.node(n).children.iter().find(|&&c| g.node(c).uci == u) { Some(&c) => n = c, None => break } }
+    g.go_to(n);
+}
 
 pub fn tab_label(g: &Game) -> String {
     // games against the engine store the user as "You", see player_label
@@ -76,7 +88,11 @@ impl RsApp {
     fn reusable(&self) -> bool {
         is_empty(&self.game) || self.tabs.list[self.tabs.i].clean.as_deref() == Some(pgn::write_pgn(&self.game, true, true).as_str())
     }
+    /// The tab whose game is exactly this text
+    pub(super) fn tab_with(&self, pgn: &str) -> Option<usize> { (0..self.tabs.list.len()).find(|&k| pgn::write_pgn(self.game_of(k), true, true) == pgn) }
     pub(super) fn tabs_index(&self) -> usize { self.tabs.i }
+    #[cfg(test)]
+    pub(super) fn tabs_count(&self) -> usize { self.tabs.list.len() }
     pub(super) fn mark_clean(&mut self) { let s = pgn::write_pgn(&self.game, true, true); self.mark_clean_as(s); }
     /// `text` is the game as it was saved
     pub(super) fn mark_clean_as(&mut self, text: String) { let i = self.tabs.i; self.tabs.list[i].clean = Some(text); self.save_tabs(); }
@@ -85,7 +101,7 @@ impl RsApp {
     pub(super) fn unlink_games(&mut self) {
         self.db.cur = None;
         for tb in &mut self.tabs.list { tb.db_cur = None; }
-        for u in self.ed.undo.iter_mut().chain(self.tabs.list.iter_mut().flat_map(|tb| &mut tb.undo)) { u.db_cur = None; }
+        for u in self.ed.undo.iter_mut().chain(&mut self.ed.redo).chain(self.tabs.list.iter_mut().flat_map(|tb| &mut tb.undo)) { u.db_cur = None; }
         if let Some(s) = &mut self.md.saved { s.db_cur = None; }
         if let super::modes::Mode::Quiz(q) = &mut self.md.mode { q.db_cur = None; }
     }
@@ -215,10 +231,14 @@ impl RsApp {
         self.save_tabs();
     }
 
+    pub(super) fn save_place(&mut self) { let at = place(self.md.own_game().unwrap_or(&self.game)); self.store.set(PLACE_KEY, &at); }
+
     pub(super) fn save_tabs(&mut self) {
         let pgns: Vec<serde_json::Value> = (0..self.tabs.list.len()).map(|k| if k == self.tabs.i { serde_json::Value::Null } else { serde_json::Value::String(pgn::write_pgn(self.game_of(k), true, true)) }).collect();
         let clean: Vec<&Option<String>> = self.tabs.list.iter().map(|tb| &tb.clean).collect();
-        self.store.set("rs.tabs", &serde_json::json!({ "i": self.tabs.i, "pgns": pgns, "clean": clean }).to_string());
+        let at: Vec<String> = (0..self.tabs.list.len()).map(|k| if k == self.tabs.i { String::new() } else { place(self.game_of(k)) }).collect();
+        self.store.set("rs.tabs", &serde_json::json!({ "i": self.tabs.i, "pgns": pgns, "clean": clean, "at": at }).to_string());
+        self.save_place();
     }
 
     pub(super) fn restore_tabs(&mut self) {
@@ -232,7 +252,7 @@ impl RsApp {
             tb.clean = v["clean"][k].as_str().map(str::to_string);
             match p {
                 serde_json::Value::Null => { active = list.len(); list.push(tb); }
-                serde_json::Value::String(s) => if let Ok(mut g) = pgn::parse_game(s) { g.to_end(); tb.game = Some(g); list.push(tb); },
+                serde_json::Value::String(s) => if let Ok(mut g) = pgn::parse_game(s) { g.to_end(); go_to_place(&mut g, v["at"][k].as_str()); tb.game = Some(g); list.push(tb); },
                 _ => {}
             }
         }
@@ -244,7 +264,8 @@ impl RsApp {
     /// After a backup was restored: the games of the backup take the place of the open ones. A backup without a game
     /// leaves the board as it is.
     pub(super) fn reload_tabs(&mut self) {
-        let Some(g) = self.store.get("rs.current").and_then(|x| pgn::parse_game(x).ok()) else { self.save_tabs(); return };
+        let Some(mut g) = self.store.get("rs.current").and_then(|x| pgn::parse_game(x).ok()) else { self.save_tabs(); return };
+        go_to_place(&mut g, self.store.get(PLACE_KEY));
         self.tabs = Tabs::default();
         self.ed.undo.clear();
         self.db.cur = None;
@@ -347,6 +368,9 @@ pub(super) mod tests {
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rsbase-tabs-test-{}", std::process::id()));
         for k in ["APPDATA", "XDG_DATA_HOME", "HOME"] { std::env::set_var(k, &dir); }
+        // the test before may still have been saving when it removed its folder
+        crate::settings::Store::flush();
+        let _ = std::fs::remove_dir_all(&dir);
         (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir, one)
     }
 
@@ -487,6 +511,116 @@ pub(super) mod tests {
         restart(&mut a);
         assert!(a.open_pgn_text(text, ""));
         assert_eq!(a.tabs.list.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every open game comes back at the move that was on the board, also in a variation.
+    #[test]
+    fn a_restart_keeps_the_move_on_the_board() {
+        let (mut a, dir, _one) = app();
+        while a.tabs.list.len() > 1 { a.close_tab(0, true); }
+        assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 e5 (1... c5 2. Nf3 d6) 2. Nf3 *"));
+        let first = a.game.node(a.game.root).children[0];
+        let c5 = a.game.node(first).children[1];
+        a.game.go_to(a.game.node(c5).children[0]);
+        assert!(a.new_tab() && a.load_pgn_text("[White \"B\"]\n\n1. d4 d5 2. c4 *"));
+        a.game.to_end();
+        a.game.back();
+        let restart = |a: &mut RsApp| { a.save_tabs(); crate::settings::Store::flush(); *a = RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())); };
+        let on = |a: &RsApp| (a.game.header("White").unwrap().to_string(), a.game.path(a.game.current).iter().map(|&n| a.game.node(n).san.clone()).collect::<Vec<_>>().join(" "));
+        restart(&mut a);
+        assert_eq!(on(&a), ("B".into(), "d4 d5".into()));
+        a.switch_tab(0);
+        assert_eq!(on(&a), ("A".into(), "e4 c5 Nf3".into()));
+        // the start position is a place too
+        a.game.go_to(a.game.root);
+        restart(&mut a);
+        assert_eq!(on(&a), ("A".into(), "".into()));
+        // a place that the game does not have ends at the last move they share
+        super::go_to_place(&mut a.game, Some("e2e4 e7e6 d2d4"));
+        assert_eq!(on(&a).1, "e4");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A backup carries the puzzle history and the saved searches to an empty installation.
+    #[test]
+    fn a_backup_holds_the_training_files() {
+        let (mut a, dir, _one) = app();
+        let ctx = egui::Context::default();
+        let file = dir.join("backup.json");
+        std::env::set_var("RSBASE_BACKUP", &file);
+        let data = crate::settings::data_dir();
+        let text = "{\"id\":\"p\",\"t\":1.0,\"won\":true}\n";
+        std::fs::write(data.join("puzzle_history.jsonl"), text).unwrap();
+        std::fs::write(data.join("puzzles_seen.txt"), "p\n").unwrap();
+        a.s.searches = vec![crate::pattern::SavedSearch { name: "Tal".into(), position: true, ..Default::default() }];
+        a.store.set("rs.streak.best.v1", "12");
+        a.save_backup();
+        for f in ["puzzle_history.jsonl", "puzzles_seen.txt"] { std::fs::remove_file(data.join(f)).unwrap(); }
+        a.s.searches.clear();
+        a.store.remove("rs.streak.best.v1");
+        // merged into an empty installation, then restored over one with other data
+        a.pick_backup(true);
+        a.do_merge();
+        assert_eq!((a.s.searches.len(), a.store.get("rs.streak.best.v1")), (1, Some("12")));
+        assert_eq!(std::fs::read_to_string(data.join("puzzle_history.jsonl")).unwrap(), text);
+        std::fs::write(data.join("puzzles_seen.txt"), "q\n").unwrap();
+        a.s.searches.clear();
+        a.pick_backup(false);
+        a.do_restore(&ctx);
+        assert_eq!((a.s.searches.len(), std::fs::read_to_string(data.join("puzzles_seen.txt")).unwrap().as_str()), (1, "p\n"));
+        assert!(!a.store.keys().iter().any(|k| super::super::DATA_FILES.iter().any(|f| f.0 == k)));
+        std::env::remove_var("RSBASE_BACKUP");
+        a.engine.quit();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A saved search gets another name and keeps its place in the list and what it searches for.
+    #[test]
+    fn a_saved_search_can_be_renamed() {
+        let (mut a, dir, _one) = app();
+        a.s.searches = ["Ivory", "Tal"].map(|n| crate::pattern::SavedSearch { name: n.into(), position: true, ..Default::default() }).to_vec();
+        a.rename_search("Ivory", " Zugzwang  now ");
+        assert_eq!(a.s.searches.iter().map(|x| (x.name.as_str(), x.position)).collect::<Vec<_>>(), [("Tal", true), ("Zugzwang now", true)]);
+        // a name that is taken is refused
+        a.rename_search("Tal", "zugzwang now");
+        assert_eq!(a.s.searches[0].name, "Tal");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A saved search is replaced only after a question.
+    #[test]
+    fn a_saved_search_is_replaced_after_a_question() {
+        let (mut a, dir, _one) = app();
+        let names = |a: &RsApp| a.s.searches.iter().map(|x| (x.name.clone(), x.mask.as_ref().unwrap().white.clone())).collect::<Vec<_>>();
+        a.save_search("Tal", "Tal");
+        assert!(a.db.confirm.is_none());
+        for (yes, white) in [(false, "Tal"), (true, "Karpov")] {
+            a.save_search("tal", "Karpov");
+            assert_eq!((a.db.confirm.take().unwrap().key, names(&a)), ("search-replace", vec![("Tal".to_string(), "Tal".to_string())]));
+            a.mask_replace_answer(yes);
+            assert_eq!(names(&a)[0].1, white);
+        }
+        assert_eq!(names(&a).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// T goes one move back, and the next move becomes a variation without the question.
+    #[test]
+    fn after_t_the_next_move_is_a_variation() {
+        let (mut a, dir, _one) = app();
+        assert!(a.load_pgn_text("1. e4 e5 *"));
+        a.game.to_end();
+        a.s.new_move_dialog = true;
+        let go = |a: &mut RsApp, u: &str| { let m = a.game.pos().move_from_uci(u).unwrap(); a.play_move(m, true); };
+        a.more_key(egui::Key::T, egui::Modifiers::NONE);
+        go(&mut a, "c7c5");
+        assert!(a.ed.new_move.is_none());
+        assert_eq!((a.game.mainline().len(), a.game.node(a.game.current).san.as_str()), (2, "c5"));
+        // Backspace asks
+        a.more_key(egui::Key::Backspace, egui::Modifiers::NONE);
+        go(&mut a, "e7e6");
+        assert!(a.ed.new_move.take().is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

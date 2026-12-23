@@ -11,7 +11,7 @@ use egui::{Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
 use super::form::{self, BtnKind};
-use super::repforest::{layout, line_game, move_text, num_text, own_moves, path_texts, Line, LineId, RepRows, RepView, RowKind, Tok, Widths, GROUP_H, TOK_H};
+use super::repforest::{layout, line_game, goes_on_text, move_text, num_text, own_moves, path_texts, Line, LineId, RepRows, RepView, RowKind, Tok, Widths, GROUP_H, NOTE_H, TOK_H};
 use super::replist::{card_key, data_key, file_part, NameAsk, RepList};
 use super::{RsApp, View};
 use crate::board::{Board, BoardView};
@@ -211,7 +211,7 @@ pub struct RepUi {
     scroll: f32,
     board: Board,
     confirm_clear: bool,
-    /// the moves before the last line was removed or a side was cleared, for Ctrl+Z on the Repertoire screen. Any other
+    /// the moves before the last line or move was removed or a side was cleared, for Ctrl+Z on the Repertoire screen. Any other
     /// change of the repertoire ends it.
     undo: Option<(u32, Repertoire)>,
     pub print_ask: bool,
@@ -323,9 +323,12 @@ impl RsApp {
         let Some(p) = self.game.node(n).parent else { return };
         let fen = self.game.node(p).pos.to_fen();
         let u = self.game.node(n).uci.clone();
+        let before = (self.rep_list().active, self.rep().clone());
         for c in [Side::W, Side::B] { self.rep().remove_move(c, &fen, &u); }
         self.rep_save();
-        self.show_toast(&t("Removed"), false);
+        self.md.rep.undo = Some(before);
+        self.cm.cache.clear();
+        self.show_toast(&t("Move removed. Ctrl+Z on the Repertoire screen brings it back."), false);
         self.cm.schedule();
     }
 
@@ -413,10 +416,7 @@ impl RsApp {
                 ..Default::default()
             }
         }).collect();
-        let total = queue.len();
-        self.md.tr.drill = Some(super::training::Drill { queue, total, solved: 0, retry: false, study: String::new() });
-        self.md.tr.puzset = None;
-        self.start_training(ctx, None);
+        self.start_drill(ctx, queue);
     }
 
     /// Grades a card after the first answer. Called by Training.
@@ -685,6 +685,11 @@ impl RsApp {
                                 if mresp.clicked() { clicked_move = Some(i); }
                         }
                     }
+                    if let Some(x) = view.next_of(line) {
+                        let f = gfx::font(12.5, 400);
+                        let text = gfx::ellipsize(&p, &goes_on_text(games, x), &f, mw);
+                        gfx::text_in_line(&pc, mx + 4.0, rr.bottom() - 9.0 - NOTE_H, NOTE_H, &text, f, pal.muted);
+                    }
                     // the buttons of a line, shown when the mouse is over it or it is selected
                     let mut btn_clicked = None;
                     if on || over {
@@ -802,7 +807,7 @@ impl RsApp {
         self.show_toast(&t("Line removed. Ctrl+Z brings it back."), false);
     }
 
-    /// Ctrl+Z on the Repertoire screen: the moves as they were before the last line was removed or a side was cleared
+    /// Ctrl+Z on the Repertoire screen: the moves as they were before the last line or move was removed or a side was cleared
     pub(super) fn rep_undo(&mut self) {
         let id = self.rep_list().active;
         let Some((_, r)) = self.md.rep.undo.take_if(|u| u.0 == id) else { self.show_toast(&t("Nothing to undo"), false); return };
@@ -862,7 +867,7 @@ impl RsApp {
         let text = games.iter().map(|g| pgn::write_pgn(g, true, true)).collect::<Vec<_>>().join("\n");
         match std::fs::write(&path, text) {
             Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &path.to_string_lossy())]), false),
-            Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &e.to_string())]), true),
+            Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
         }
     }
 
@@ -946,6 +951,23 @@ fn paint_group(p: &egui::Painter, pal: &theme::Palette, r: Rect, eco: Option<&st
 mod tests {
     use super::*;
     use super::super::repforest::lines_of;
+
+    #[test]
+    fn a_removed_move_comes_back_with_undo() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let g = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 *").unwrap();
+        for c in [Side::W, Side::B] { a.rep().add_game(c, &g); }
+        a.rep_save();
+        let before = a.rep().clone();
+        assert!(a.load_pgn_text("1. e4 e5 *"));
+        a.game.go_to(a.game.mainline()[1]);
+        a.rep_remove_current();
+        assert_eq!((a.rep().size(Side::W), a.rep().size(Side::B)), (2, 2));
+        a.rep_undo();
+        assert_eq!(*a.rep(), before);
+        assert_eq!(Repertoire::load(a.store.get(&data_key(0))), before);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn removing_a_line_keeps_what_a_transposition_needs() {

@@ -25,7 +25,10 @@ pub fn standard_dir() -> PathBuf {
     dir
 }
 
-fn cores() -> u32 { std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(2) }
+/// The limits of the hash table in MB
+pub const HASH_MB: (u32, u32) = (16, 4096);
+
+pub fn cores() -> u32 { std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(2) }
 
 /// RAM in GB, at most 8. It is only used to choose defaults.
 fn ram_gb() -> u32 {
@@ -199,11 +202,32 @@ impl Settings {
                 s
             }
         };
-        for p in s.paths_mut() { *p = path_from_stored(p); }
-        // the app always analyses with alpha-beta search, whatever an old settings file says
-        s.search_mode = "AlphaBeta".into();
-        s.multipv = s.multipv.clamp(1, 5);
+        s.tidy();
         s
+    }
+    /// Puts values from a file into the form and the limits the app works with
+    fn tidy(&mut self) {
+        for p in self.paths_mut() { *p = path_from_stored(p); }
+        // the app always analyses with alpha-beta search, whatever an old settings file says
+        self.search_mode = "AlphaBeta".into();
+        self.multipv = self.multipv.clamp(1, 5);
+        // the file may come from a computer with more cores
+        self.threads = self.threads.clamp(1, cores());
+        self.hash = self.hash.clamp(HASH_MB.0, HASH_MB.1);
+    }
+    /// The settings for a backup. Files inside the rsBase folder are named relative to it, as in settings.json, so they
+    /// are found on another computer too.
+    pub fn to_backup(&self) -> String {
+        let mut s = self.clone();
+        for p in s.paths_mut() { *p = path_to_stored(p); }
+        serde_json::to_string(&s).unwrap_or_else(|_| "{}".into())
+    }
+    /// The settings of a backup, or None when the text holds none
+    pub fn from_backup(text: &str) -> Option<Settings> {
+        if !serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.is_object()) { return None; }
+        let mut s = Self::parse(text).0;
+        s.tidy();
+        Some(s)
     }
     /// The settings in `text`, and whether all of them could be read. A value of the wrong kind costs only its own
     /// setting.
@@ -250,6 +274,9 @@ fn save_own(p: &std::path::Path, text: &str) -> bool {
     if let Ok(mut e) = SAVE_ERROR.lock() { *e = r.err().map(|x| x.to_string()); }
     ok
 }
+
+/// The message when the data folder cannot be written
+pub fn save_failed(e: &std::io::Error) -> String { crate::i18n::tv("rsBase cannot save its data in {folder}: {message}", &[("folder", &data_dir().to_string_lossy()), ("message", &crate::i18n::io_err(e))]) }
 
 /// Something the user has to know about the files of rsBase, once
 pub fn take_notice() -> Option<String> {
@@ -437,6 +464,18 @@ mod path_tests {
     use super::*;
 
     /// A setting that the user can change but nothing reads looks like it works and does nothing.
+    /// A backup from a larger computer, with files of its rsBase folder
+    #[test]
+    fn settings_of_a_backup_fit_this_computer() {
+        let engine = app_dir().unwrap().join("engine").join("rsengine").to_string_lossy().to_string();
+        let s = Settings { engine_path: engine.clone(), threads: 9999, hash: 0, theme: "light".into(), ..Default::default() };
+        let text = s.to_backup();
+        assert!(text.contains("@app/engine/rsengine"));
+        let b = Settings::from_backup(&text).unwrap();
+        assert_eq!((b.engine_path, b.threads, b.hash, b.theme.as_str()), (engine, cores(), HASH_MB.0, "light"));
+        assert!(Settings::from_backup("[]").is_none() && Settings::from_backup("x").is_none());
+    }
+
     #[test]
     fn every_setting_is_read_somewhere() {
         let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");

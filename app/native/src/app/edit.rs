@@ -1,4 +1,4 @@
-//! Editing the game: undo (Ctrl+Z), the menu of a move (right-click in the notation), the dialog for comments (Ctrl+A
+//! Editing the game: undo (Ctrl+Z) and redo (Ctrl+Shift+Z), the menu of a move (right-click in the notation), the dialog for comments (Ctrl+A
 //! / Ctrl+Shift+A), the question "New move" when a move is entered where the game already continues, and the keys for
 //! editing (Del, Ctrl+Y, [ ] and the annotation keys).
 
@@ -49,11 +49,15 @@ pub struct EditState {
     /// autoplay (*): when the last step was made
     pub autoplay: Option<std::time::Instant>,
     pub(super) undo: Vec<UndoStep>,
+    /// what Ctrl+Z took back, for Ctrl+Shift+Z. The next change of the game ends it.
+    pub(super) redo: Vec<UndoStep>,
     pub menu: Option<MoveMenu>,
     pub comment: Option<CommentDlg>,
     pub new_move: Option<NewMoveAsk>,
     /// the modifier keys at the last input on the board (Ctrl = variation, Shift = overwrite)
     pub mods: Modifiers,
+    /// T was pressed here: the next move becomes a variation without a question
+    pub vary_at: Option<usize>,
     /// the question has entered a move, so run the blunder check in the next frame
     pub bc_pending: bool,
 }
@@ -104,8 +108,24 @@ impl RsApp {
 
     pub(super) fn undo(&mut self) {
         let Some(u) = self.ed.undo.pop() else { self.show_toast(&t("Nothing to undo"), false); return };
+        let mut redo = std::mem::take(&mut self.ed.redo);
+        redo.push(self.take_step(u));
+        self.ed.redo = redo; // the change of the board has just emptied it
+    }
+
+    /// Ctrl+Shift+Z: brings back what Ctrl+Z took away
+    pub(super) fn redo(&mut self) {
+        let mut redo = std::mem::take(&mut self.ed.redo);
+        let Some(u) = redo.pop() else { self.show_toast(&t("Nothing to redo"), false); return };
+        let back = self.take_step(u);
+        self.ed.undo.push(back);
+        self.ed.redo = redo;
+    }
+
+    /// Puts the game of a step on the board and returns the step that leads back
+    fn take_step(&mut self, u: UndoStep) -> UndoStep {
         let replace = u.whole;
-        self.game = u.game;
+        let back = UndoStep { game: std::mem::replace(&mut self.game, u.game), whole: replace, db_cur: self.db.cur };
         self.board.cancel_anim();
         if replace { self.db.cur = u.db_cur; self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.last_sound_node = None; self.lines.clear(); }
         else {
@@ -118,6 +138,7 @@ impl RsApp {
             self.last_sound_node = self.last_sound_node.filter(|&n| n < len);
         }
         self.changed(true);
+        back
     }
 
     /// Adds a text of the app to the comment of a move. What the user wrote there stays in front of it.
@@ -152,11 +173,13 @@ impl RsApp {
     /// Sets one symbol of a group (for a move or a position). The same symbol again removes it.
     pub(super) fn set_nag(&mut self, n: NodeId, v: u8, group: &[u8]) {
         if self.game.node(n).parent.is_none() { return; }
-        let nd = self.game.node_mut(n);
-        let had = nd.nags.contains(&v);
-        nd.nags.retain(|k| !group.contains(k));
-        if !had && v != 0 { nd.nags.push(v); }
-        self.changed(true);
+        self.edit(|g| {
+            let nd = g.node_mut(n);
+            let before = nd.nags.clone();
+            nd.nags.retain(|k| !group.contains(k));
+            if !before.contains(&v) && v != 0 { nd.nags.push(v); }
+            nd.nags != before
+        }, None);
     }
 
     pub(super) fn toggle_diagram(&mut self, n: NodeId) {
@@ -176,12 +199,13 @@ impl RsApp {
     /// the question appears if it is switched on.
     pub(super) fn user_move(&mut self, m: Move, dragged: bool) -> bool {
         let at = self.game.current;
+        let vary = self.ed.vary_at.take() == Some(at);
         let pos = self.game.node(at).pos;
         let uci = pos.to_uci(&m);
         let kids = self.game.node(at).children.clone();
         if kids.is_empty() || kids.iter().any(|&c| self.game.node(c).uci == uci) || !self.can_edit() { return false; }
         let mods = self.ed.mods;
-        let how = if mods.ctrl || mods.command { Some(AddHow::Variation) } else if mods.shift { Some(AddHow::Overwrite) } else if self.s.new_move_dialog { None } else { Some(AddHow::Variation) };
+        let how = if mods.ctrl || mods.command { Some(AddHow::Variation) } else if mods.shift { Some(AddHow::Overwrite) } else if self.s.new_move_dialog && !vary { None } else { Some(AddHow::Variation) };
         match how {
             Some(h) => self.add_move_how(m, h, dragged),
             None => { self.ed.new_move = Some(NewMoveAsk { at, mv: m }); self.board.cancel_anim(); }
@@ -264,7 +288,7 @@ impl RsApp {
             if resp.has_focus() && ctrl_enter(ui.ctx()) { save = true; }
         }
         if save {
-            let txt: String = d.text.chars().filter(|&c| c != '{' && c != '}').collect::<String>().trim().to_string();
+            let txt = crate::chess::pgn::clean_comment(&d.text.replace(['{', '}'], ""));
             let n = d.node;
             let before = d.before;
             self.ed.comment = None;
@@ -308,6 +332,7 @@ impl RsApp {
             Item::Act(t("Clear all comments and annotations"), "", false, "clear"),
             Item::Act(t("Remove all variations and comments"), "Ctrl+Shift+Y", false, "strip"),
             Item::Act(t("Undo"), "Ctrl+Z", self.ed.undo.is_empty(), "undo"),
+            Item::Act(t("Redo"), "Ctrl+Shift+Z", self.ed.redo.is_empty(), "redo"),
         ];
         if nd.parent.is_none() { items.drain(0..3); }
         self.ed.menu = Some(MoveMenu { node: n, at, items });
@@ -401,6 +426,7 @@ impl RsApp {
                 "clear" => self.clear_annotations(),
                 "strip" => self.edit(|g| { g.strip_all(); true }, Some("All variations and comments removed")),
                 "undo" => self.undo(),
+                "redo" => self.redo(),
                 "quiz" => self.edit_quiz(n),
                 "fold" => if let Some(h) = self.game.variation_start(n) { self.toggle_fold(h); },
                 "foldall" => self.toggle_fold_all(),
@@ -422,6 +448,7 @@ impl RsApp {
             Key::Num5 => Some(5), Key::Num6 => Some(6), Key::Num7 => Some(7), Key::Num8 => Some(8), _ => None } };
         match (k, ctrl, m.shift, m.alt) {
             (Key::Z, true, false, false) => self.undo(),
+            (Key::Z, true, true, false) => self.redo(),
             (Key::Y, true, true, false) => self.edit(|g| { g.strip_all(); true }, Some("All variations and comments removed")),
             (Key::Y, true, false, true) => self.edit(|g| { let had = g.nodes.iter().any(|x| !x.shapes.is_empty()); g.clear_shapes(); had }, Some("Arrows and colored squares deleted")),
             (Key::Y, true, false, false) => {
@@ -466,7 +493,8 @@ impl RsApp {
     pub(super) fn more_key(&mut self, k: Key, m: Modifiers) -> bool {
         let ctrl = m.ctrl || m.command;
         match (k, ctrl, m.shift, m.alt) {
-            (Key::Backspace, false, false, false) | (Key::T, false, false, false) => self.step(false),
+            (Key::Backspace, false, false, false) => self.step(false),
+            (Key::T, false, false, false) => { let from = self.game.current; self.step(false); if self.game.current != from { self.ed.vary_at = Some(self.game.current); } }
             (Key::F, false, false, false) => self.flip(),
             (Key::M, false, false, false) => {
                 // leave the variation and go back to where it started
@@ -704,5 +732,46 @@ mod tests {
     fn chess960_numbers() {
         assert_eq!(super::chess960_fen(518), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1");
         assert_eq!(super::chess960_fen(0), "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1");
+    }
+
+    /// Every annotation is a step of its own, comes back with redo, and is still there after the game was written and read.
+    #[test]
+    fn annotations_are_undone_one_by_one_and_survive_the_file() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        use crate::chess::game::{MOVE_NAGS, POS_NAGS};
+        a.reset_board();
+        a.ed.undo.clear();
+        assert!(a.load_pgn_text("1. e4 e5 (1... c5 2. Nf3 (2. Nc3 {closed}) 2... d6) 2. Nf3 *"));
+        let e4 = a.game.mainline()[0];
+        let text = |a: &crate::app::RsApp| crate::chess::pgn::write_pgn(&a.game, true, true);
+        let plain = text(&a);
+        a.add_comment(e4, "king's pawn");
+        let commented = text(&a);
+        a.set_nag(e4, 1, &MOVE_NAGS);
+        a.set_nag(e4, 14, &POS_NAGS);
+        assert_eq!(a.game.node(e4).nags, [1, 14]);
+        let steps = a.ed.undo.len();
+        a.set_nag(e4, 0, &[2]); // nothing to clear: no step
+        assert_eq!(a.ed.undo.len(), steps);
+        let full = text(&a);
+        a.undo();
+        a.undo();
+        assert_eq!(text(&a), commented, "the symbols go, the comment stays");
+        a.undo();
+        assert_eq!(text(&a), plain);
+        for _ in 0..3 { a.redo(); }
+        assert_eq!(text(&a), full);
+        assert_eq!(text(&a), crate::chess::pgn::write_pgn(&crate::chess::pgn::parse_game(&full).unwrap(), true, true));
+        // a change after an undo ends the redo
+        a.undo();
+        a.set_nag(e4, 3, &MOVE_NAGS);
+        assert!(a.ed.redo.is_empty());
+        // a reset is a step too, in both directions
+        a.reset_board();
+        a.undo();
+        assert_eq!(a.game.node(e4).nags, [3]);
+        a.redo();
+        assert!(a.game.mainline().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
