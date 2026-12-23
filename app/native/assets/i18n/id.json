@@ -1,4 +1,11 @@
 {
+ "Year: {n}": "Tahun: {n}",
+ "Moves: {n}": "Langkah: {n}",
+ "Elo: {n}{x}": "Elo: {n}{x}",
+ "No games could be analysed: {reasons}": "Tidak ada partai yang bisa dianalisis: {reasons}",
+ "{n} game without “{name}”": ["{n} partai tanpa “{name}”"],
+ "{n} game ends before move 5": ["{n} partai berakhir sebelum langkah 5"],
+ "{n} game cannot be read": ["{n} partai tidak bisa dibaca"],
  "The file is missing. Unpack or install rsBase again to get it back.": "Berkasnya tidak ada. Ekstrak atau pasang ulang rsBase untuk mendapatkannya kembali.",
  "Rated puzzles from Lichess, after one download": "Puzzle Lichess dengan rating, setelah sekali unduh",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Berkas partai pemain bergelar tidak ada: {path}. Ekstrak atau pasang ulang rsBase untuk mendapatkannya kembali.",
@@ -2466,5 +2473,13 @@
  "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "“{name}” ({count}) belum disimpan dalam file dan akan hilang. Simpan dulu sebagai file PGN?",
  "The file of “{name}” was changed by another program. rsBase has read it again.": "File “{name}” diubah oleh program lain. rsBase telah membacanya kembali.",
  "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "File “{name}” diubah oleh program lain. rsBase telah membacanya kembali. Partai yang diubah di sini: {n}, disimpan di “{file}”.",
- "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "File “{name}” diubah oleh program lain. rsBase telah membacanya kembali; perubahan yang dibuat di sini ({n}) hilang."
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "File “{name}” diubah oleh program lain. rsBase telah membacanya kembali; perubahan yang dibuat di sini ({n}) hilang.",
+ "The engine did not answer any more and was closed": "Engine tidak menjawab lagi dan ditutup",
+ "The site did not answer in time": "Situs tidak menjawab tepat waktu",
+ "The site has a problem at the moment; try again later": "Situs sedang bermasalah; coba lagi nanti",
+ "ECO: a letter from A to E and two digits, e.g. B20": "ECO: satu huruf dari A sampai E dan dua angka, mis. B20",
+ "No internet connection, or the site cannot be reached": "Tidak ada koneksi internet, atau situs tidak dapat dihubungi",
+ "Not found (check the link or the user name)": "Tidak ditemukan (periksa tautan atau nama pengguna)",
+ "Engine file not found": "Berkas engine tidak ditemukan",
+ "Could not read the engine file": "Berkas engine tidak dapat dibaca"
 }

@@ -164,7 +164,7 @@ pub fn title(key: &str, eco_name: &str) -> String {
 impl Pattern {
     pub fn detail(&self) -> String {
         let mut s = tv("{errors} in {games}", &[("errors", &tn("{n} error", "{n} errors", self.errors as i64, &[])), ("games", &tn("{n} game", "{n} games", self.games as i64, &[]))]);
-        if let Some((r, a)) = self.rate { s += " · "; s += &tv("{rate} per 100 moves, average {avg}", &[("rate", &format!("{r:.1}")), ("avg", &format!("{a:.1}"))]); }
+        if let Some((r, a)) = self.rate { s += " · "; s += &tv("{rate} per 100 moves, average {avg}", &[("rate", &crate::i18n::num(r, 1)), ("avg", &crate::i18n::num(a, 1))]); }
         s
     }
 }

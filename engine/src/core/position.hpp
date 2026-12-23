@@ -70,6 +70,18 @@ public:
     int rule50_count() const { return st_->rule50; }
     int game_ply() const { return game_ply_; }
     Key key() const { return st_->key; }
+    // The key after the move m, for loading its hash table entry before the move is played. Not exact for castling,
+    // promotions, en passant and a double push that allows en passant: the wrong entry is then loaded, which only costs
+    // the time that was to be saved.
+    Key key_after(Move m) const {
+        const Square from = m.from_sq(), to = m.to_sq();
+        const Piece pc = board_[from], captured = board_[to];
+        Key k = st_->key ^ Zobrist::side ^ Zobrist::psq[pc][from] ^ Zobrist::psq[pc][to];
+        if (captured != NO_PIECE) k ^= Zobrist::psq[captured][to];
+        if (st_->ep_square != SQ_NONE) k ^= Zobrist::enpassant[file_of(st_->ep_square)];
+        const int cr = st_->castling_rights, new_cr = cr & ~(castling_mask_[from] | castling_mask_[to]);
+        return k ^ Zobrist::castling[cr] ^ Zobrist::castling[new_cr];
+    }
     Key pawn_key() const { return st_->pawn_key; }
     Key minor_key() const { return st_->minor_key; }
     Key nonpawn_key(Color c) const { return st_->nonpawn_key[c]; }

@@ -35,6 +35,20 @@
 - Counts of one use the singular in all languages. The box for typing a move closes when the time runs out. Esc in the
   search field of a database leaves only the field.
 - Printing works when several users share a computer.
+- The accuracy of an analysed game stays the same when it is opened again, and live analysis no longer changes it. Games
+  saved earlier keep their value until they are analysed again.
+- The fields of "Game info" can be edited again.
+- Percentages, decimals and evaluations on the screen follow the language. Files keep the point.
+- "Tournaments" joins rounds that are stored as events of their own.
+- The error report about a player says why no game could be used. An invalid ECO code in a search gets a message.
+- "Find puzzles in these games" reads figurines and German piece letters.
+- The current move stays visible in small windows with two engines.
+- "Player names", "Search games" and the name of a repertoire ask before typed text is lost.
+- Engines that crash, hang or send nonsense no longer block or crash rsBase. A tournament goes on without them, and
+  a hanging engine loses on time.
+- "Analyze games" uses the settings for threads and hash with other engines too, and says when an engine stopped.
+- Live analysis explains connection errors in the chosen language and tries again after 20 seconds.
+- rsengine searches about 3 % faster on processors with AVX2 and plays the same moves at the same depth.
 
 ## 2.5.0
 

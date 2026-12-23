@@ -101,9 +101,9 @@ impl RsApp {
         let mate_in = match ea.mate { Some(m) if (m > 0) != (mover == Side::W) => m.abs(), _ => 0 };
         let no = format!("{}{}", before.fullmove, if mover == Side::W { "." } else { "..." });
         let what = if mate_in != 0 { tv("allows mate in {mateIn}", &[("mateIn", &mate_in.to_string())]) }
-            else { tv("is a blunder ({score})", &[("score", &engine::format_score(ea.cp, ea.mate))]) };
+            else { tv("is a blunder ({score})", &[("score", &engine::shown_score(ea.cp, ea.mate))]) };
         let msg = tv("{no}{san} {what}. {no}{bestSan} was better ({score}). Press E for why.", &[("no", &no), ("san", &local_san(&self.game.node(n).san)), ("what", &what),
-            ("bestSan", &local_san(&best_san)), ("score", &engine::format_score(eb.cp, eb.mate))]);
+            ("bestSan", &local_san(&best_san)), ("score", &engine::shown_score(eb.cp, eb.mate))]);
         self.show_toast(&msg, true);
         true
     }

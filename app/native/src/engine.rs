@@ -10,6 +10,13 @@ use std::time::{Duration, Instant};
 
 const MAX_LINE: usize = 64 * 1024;
 const MAX_CMD: usize = 4096;
+/// More lines than any engine shows. A larger number in the output is an error of the engine.
+const MAX_LINES: u32 = 500;
+/// How long an engine may take from uciok to readyok. Large nets are read in this time.
+const READY_TIME: Duration = Duration::from_secs(60);
+/// How long an engine may take to answer "stop", or to answer after the end of a search with a fixed time. After this
+/// it counts as hung.
+const ANSWER_TIME: Duration = Duration::from_secs(10);
 
 pub fn engine_file_names() -> Vec<String> {
     let ext = if cfg!(windows) { ".exe" } else { "" };
@@ -201,7 +208,7 @@ pub fn parse_info(line: &str) -> Option<Info> {
         match t[i] {
             "depth" => { i += 1; info.depth = num(t.get(i)).map(|x| x as u32); }
             "seldepth" => { i += 1; info.seldepth = num(t.get(i)).map(|x| x as u32); }
-            "multipv" => { i += 1; info.multipv = num(t.get(i)).map(|x| x as u32); }
+            "multipv" => { i += 1; info.multipv = num(t.get(i)).map(|x| (x as u32).min(MAX_LINES)); }
             "nodes" => { i += 1; info.nodes = num(t.get(i)).map(|x| x as u64); }
             "nps" => { i += 1; info.nps = num(t.get(i)).map(|x| x as u64); }
             "time" => { i += 1; info.time = num(t.get(i)).map(|x| x as u64); }
@@ -211,7 +218,8 @@ pub fn parse_info(line: &str) -> Option<Info> {
                 let kind = t.get(i + 1).copied().unwrap_or("");
                 let v = num(t.get(i + 2)).map(|x| x as i32);
                 i += 2;
-                if kind == "cp" { info.cp = v; } else if kind == "mate" { info.mate = v; }
+                // limits, so that a broken engine cannot make later sums overflow
+                if kind == "cp" { info.cp = v.map(|x| x.clamp(-100_000, 100_000)); } else if kind == "mate" { info.mate = v.map(|x| x.clamp(-1000, 1000)); }
                 if let Some(&b) = t.get(i + 1) { if b == "lowerbound" || b == "upperbound" { info.bound = Some(b.to_string()); i += 1; } }
             }
             "wdl" => {
@@ -274,6 +282,9 @@ pub fn format_score(cp: Option<i32>, mate: Option<i32>) -> String {
     let v = c as f64 / 100.0;
     format!("{}{:.2}", if v > 0.0 { "+" } else if v < 0.0 { "−" } else { "" }, v.abs())
 }
+
+/// The score as the language of the app writes it, for the screen. Comments in the game keep format_score.
+pub fn shown_score(cp: Option<i32>, mate: Option<i32>) -> String { crate::i18n::decimal(&format_score(cp, mate)) }
 
 /// The engine's lines as text, one per row: "+0.31  12... Nf6 13. O-O Be7  (depth 22)"
 pub fn lines_text(pos: &crate::chess::position::Position, lines: &[Info]) -> String {
@@ -373,6 +384,8 @@ pub struct Engine {
     start_opts: Vec<(String, String)>,
     deadline: Option<Instant>,
     waiting_answer: Vec<(String, Instant)>,
+    /// when the running search must have ended at the latest, for one with a fixed time or one that was stopped
+    overdue: Option<Instant>,
     pub no_commentary: bool,
     pub log: Vec<String>,
     /// names of the options in the order in which the engine sent them
@@ -383,7 +396,7 @@ impl Default for Engine { fn default() -> Self { Engine::new() } }
 
 impl Engine {
     pub fn new() -> Engine {
-        Engine { proc: None, name: String::new(), path: String::new(), options: HashMap::new(), state: State::Off, pending: None, current: None, multipv: None, c960: false, start_step: 0, start_opts: vec![], deadline: None, waiting_answer: vec![], no_commentary: false, log: vec![], option_order: vec![] }
+        Engine { proc: None, name: String::new(), path: String::new(), options: HashMap::new(), state: State::Off, pending: None, current: None, multipv: None, c960: false, start_step: 0, start_opts: vec![], deadline: None, waiting_answer: vec![], overdue: None, no_commentary: false, log: vec![], option_order: vec![] }
     }
     pub fn running(&self) -> bool { self.proc.is_some() }
     pub fn has(&self, opt: &str) -> bool { self.options.contains_key(opt) }
@@ -399,7 +412,7 @@ impl Engine {
         self.c960 = false;
         self.multipv = None;
         let mut p = Proc::start(path, wake)?;
-        p.send("uci")?;
+        if p.send("uci").is_err() { p.kill(); return Err("The engine closed".into()); }
         self.proc = Some(p);
         self.path = path.to_string();
         self.state = State::Starting;
@@ -413,6 +426,7 @@ impl Engine {
         self.pending = None;
         self.current = None;
         self.waiting_answer.clear();
+        self.overdue = None;
         if let Some(p) = self.proc.take() { std::thread::spawn(move || p.kill()); }
         self.state = State::Off;
     }
@@ -435,7 +449,7 @@ impl Engine {
             State::Searching | State::Stopping => {
                 if let Some(p) = self.pending.take() { out.push(Event::Cancelled { tag: p.tag }); }
                 self.pending = Some(job);
-                if self.state == State::Searching { self.state = State::Stopping; self.send("stop"); }
+                if self.state == State::Searching { self.send_stop(); }
             }
             State::Idle => self.begin(job),
             _ => out.push(Event::Cancelled { tag: job.tag }),
@@ -460,12 +474,22 @@ impl Engine {
         if !sm.is_empty() { go += &format!(" searchmoves {}", sm.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ")); }
         self.current = Some((job.tag, vec![]));
         self.state = State::Searching;
+        self.overdue = match &job.go {
+            Go::Limits(l) => l.iter().find(|x| x.0 == "movetime").map(|x| Instant::now() + Duration::from_millis(x.1) + ANSWER_TIME),
+            _ => None,
+        };
         self.send(&go);
     }
 
     pub fn stop(&mut self, out: &mut Vec<Event>) {
         if let Some(p) = self.pending.take() { out.push(Event::Cancelled { tag: p.tag }); }
-        if self.state == State::Searching { self.state = State::Stopping; self.send("stop"); }
+        if self.state == State::Searching { self.send_stop(); }
+    }
+
+    fn send_stop(&mut self) {
+        self.state = State::Stopping;
+        self.overdue = Some(Instant::now() + ANSWER_TIME);
+        self.send("stop");
     }
 
     /// Sends a command of rsengine that gives one line of text, such as explain or describe. The answer starts with
@@ -488,11 +512,17 @@ impl Engine {
         }
         for l in lines { self.on_line(&l, &mut out); }
         if exited && self.proc.is_some() {
-            self.proc = None;
-            self.state = State::Off;
-            if let Some((tag, _)) = self.current.take() { out.push(Event::Cancelled { tag }); }
-            if let Some(p) = self.pending.take() { out.push(Event::Cancelled { tag: p.tag }); }
-            out.push(Event::Closed(Some(crate::i18n::t("The engine closed"))));
+            let starting = self.state == State::Starting;
+            self.lost(&mut out);
+            // an engine that ends before it was ready has not started
+            out.push(if starting { Event::Error("The engine closed".into()) } else { Event::Closed(Some(crate::i18n::t("The engine closed"))) });
+        }
+        if self.overdue.is_some_and(|d| Instant::now() > d) {
+            if self.state == State::Searching { self.send_stop(); }
+            else {
+                self.lost(&mut out);
+                out.push(Event::Closed(Some(crate::i18n::t("The engine did not answer any more and was closed"))));
+            }
         }
         if self.state == State::Starting {
             if let Some(d) = self.deadline { if Instant::now() > d {
@@ -512,6 +542,13 @@ impl Engine {
             out.push(Event::Answer { prefix: p, text: None });
         }
         out
+    }
+
+    /// The process has ended or is given up: ends it and reports its searches as cancelled.
+    fn lost(&mut self, out: &mut Vec<Event>) {
+        let tags = [self.current.take().map(|c| c.0), self.pending.take().map(|p| p.tag)];
+        out.extend(tags.into_iter().flatten().map(|tag| Event::Cancelled { tag }));
+        self.quit();
     }
 
     fn on_line(&mut self, raw: &str, out: &mut Vec<Event>) {
@@ -541,7 +578,7 @@ impl Engine {
                 for (k, v) in opts { if self.has(&k) { self.set_option(&k, &v); } }
                 self.send("isready");
                 self.start_step = 1;
-                self.deadline = Some(Instant::now() + Duration::from_secs(15));
+                self.deadline = Some(Instant::now() + READY_TIME);
             } else if self.start_step == 1 && line == "readyok" {
                 self.state = State::Idle;
                 self.deadline = None;
@@ -562,6 +599,7 @@ impl Engine {
         } else if line.starts_with("bestmove") {
             let parts: Vec<&str> = line.split_whitespace().collect();
             let done = self.current.take();
+            self.overdue = None;
             self.state = State::Idle;
             if let Some((tag, lines)) = done {
                 out.push(Event::Best { tag, best: parts.get(1).unwrap_or(&"").to_string(), ponder: parts.get(3).map(|s| s.to_string()), lines });
@@ -606,6 +644,70 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn output_out_of_range() {
+        let i = parse_info("info depth 5 multipv 4000000000 score cp -2147483648 pv e2e4").unwrap();
+        assert_eq!((i.multipv, white_pov(&i, false).cp), (Some(MAX_LINES), Some(100_000)));
+        assert_eq!(white_pov(&parse_info("info depth 5 score mate -2147483648 pv e2e4").unwrap(), false).mate, Some(1000));
+    }
+
+    /// A shell script as an engine: it answers uci and isready, and then does what `rest` says for every other line.
+    #[cfg(unix)]
+    fn script(name: &str, rest: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = std::env::temp_dir().join(format!("rsbase-engine-{name}-{}", std::process::id()));
+        std::fs::write(&p, format!("#!/bin/sh\nwhile read -r l; do case \"$l\" in uci) echo uciok;; isready) echo readyok;; quit) exit;; {rest} esac; done\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    /// Polls until `end` is true for an event, at most 30 seconds
+    #[cfg(unix)]
+    fn until(e: &mut Engine, end: impl Fn(&Event) -> bool) -> Vec<Event> {
+        let mut all = vec![];
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(30) {
+            let evs = e.poll();
+            let done = evs.iter().any(&end);
+            all.extend(evs);
+            if done { return all; }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("no such event: {all:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn engines_that_crash_or_hang() {
+        let job = |tag| Job { tag, fen: crate::chess::position::START_FEN.into(), moves: vec![], go: Go::Infinite, multipv: None, searchmoves: vec![] };
+        // the engine ends in the middle of a search
+        let p = script("crash", "go*) exit 3;;");
+        let mut e = Engine::new();
+        e.start(p.to_str().unwrap(), vec![], || ()).unwrap();
+        until(&mut e, |x| matches!(x, Event::Ready));
+        let mut ev = vec![];
+        e.search(job(7), &mut ev);
+        let evs = until(&mut e, |x| matches!(x, Event::Closed(_)));
+        assert!(evs.iter().any(|x| matches!(x, Event::Cancelled { tag: 7 })) && !e.running());
+        let _ = std::fs::remove_file(p);
+        // the engine does not answer "stop": both searches are given up and the process is closed
+        let p = script("hang", "go*) ;;");
+        e.start(p.to_str().unwrap(), vec![], || ()).unwrap();
+        until(&mut e, |x| matches!(x, Event::Ready));
+        e.search(job(8), &mut ev);
+        e.search(job(9), &mut ev);
+        assert!(ev.is_empty() && e.state == State::Stopping);
+        let evs = until(&mut e, |x| matches!(x, Event::Closed(_)));
+        for t in [8, 9] { assert!(evs.iter().any(|x| matches!(x, Event::Cancelled { tag } if *tag == t))); }
+        assert!(!e.running() && e.state == State::Off);
+        let _ = std::fs::remove_file(p);
+        // the engine ends before it is ready
+        let p = script("end", "");
+        std::fs::write(&p, "#!/bin/sh\nexit 1\n").unwrap();
+        if e.start(p.to_str().unwrap(), vec![], || ()).is_ok() { until(&mut e, |x| matches!(x, Event::Error(_))); }
+        let _ = std::fs::remove_file(p);
+    }
+
     #[test]
     fn info_and_options() {
         let i = parse_info("info depth 12 seldepth 18 multipv 2 score cp -35 wdl 100 800 100 nodes 12345 nps 1000000 pv e2e4 e7e5 g1f3").unwrap();

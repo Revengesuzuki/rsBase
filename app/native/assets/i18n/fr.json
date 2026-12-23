@@ -1,4 +1,11 @@
 {
+ "Year: {n}": "Année : {n}",
+ "Moves: {n}": "Coups : {n}",
+ "Elo: {n}{x}": "Elo : {n}{x}",
+ "No games could be analysed: {reasons}": "Aucune partie n’a pu être analysée : {reasons}",
+ "{n} game without “{name}”": ["{n} partie sans « {name} »", "{n} parties sans « {name} »"],
+ "{n} game ends before move 5": ["{n} partie se termine avant le 5e coup", "{n} parties se terminent avant le 5e coup"],
+ "{n} game cannot be read": ["{n} partie est illisible", "{n} parties sont illisibles"],
  "The file is missing. Unpack or install rsBase again to get it back.": "Le fichier est introuvable. Décompressez ou installez rsBase de nouveau pour le récupérer.",
  "Rated puzzles from Lichess, after one download": "Problèmes classés de Lichess, après un seul téléchargement",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Le fichier des parties de joueurs titrés est introuvable : {path}. Décompressez ou installez rsBase de nouveau pour le récupérer.",
@@ -2674,5 +2681,13 @@
  "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "« {name} » ({count}) n’est enregistrée dans aucun fichier et sera perdue. L’enregistrer d’abord en fichier PGN ?",
  "The file of “{name}” was changed by another program. rsBase has read it again.": "Un autre programme a modifié le fichier de « {name} ». rsBase l’a relu.",
  "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "Un autre programme a modifié le fichier de « {name} ». rsBase l’a relu. Parties modifiées ici : {n}, conservées dans « {file} ».",
- "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Un autre programme a modifié le fichier de « {name} ». rsBase l’a relu ; les modifications faites ici ({n}) sont perdues."
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Un autre programme a modifié le fichier de « {name} ». rsBase l’a relu ; les modifications faites ici ({n}) sont perdues.",
+ "The engine did not answer any more and was closed": "Le moteur ne répondait plus et a été fermé",
+ "The site did not answer in time": "Le site n’a pas répondu à temps",
+ "The site has a problem at the moment; try again later": "Le site a un problème en ce moment ; réessayez plus tard",
+ "ECO: a letter from A to E and two digits, e.g. B20": "ECO : une lettre de A à E et deux chiffres, par ex. B20",
+ "No internet connection, or the site cannot be reached": "Pas de connexion internet, ou le site est injoignable",
+ "Not found (check the link or the user name)": "Introuvable (vérifiez le lien ou le nom d’utilisateur)",
+ "Engine file not found": "Fichier du moteur introuvable",
+ "Could not read the engine file": "Impossible de lire le fichier du moteur"
 }

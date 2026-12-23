@@ -606,7 +606,8 @@ int main() {
         for (unsigned char c : np.string()) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } }
         std::stringstream in, out;
         in << "1 open " << e << "\n2 report smith\n3 report Smith,%20Jane\n4 style smith\n5 filter white=Smith,%20John any=1 exact=1 event=Club%20Cup eventExact=1 y1=2020 y2=2020\n"
-           << "6 filter event=Mixed eventExact=1\n7 report a\n8 report nobody\nquit\n";
+           << "6 filter event=Mixed eventExact=1\n7 report a\n8 report nobody\n"
+           << "9 filter\n10 events name\n11 filter event=Club%20Cup eventExact=1\n12 event Club%20Cup\n13 filter y1=2020 y2=2020\n14 events n\nquit\n";
         rs::db::run(in, out);
         const std::string o = out.str();
         auto find = [&](int i, const std::string& type) {
@@ -621,6 +622,11 @@ int main() {
         CHECK(reply_of(o, 4).end[4] == "4", "style: the same games as the report");
         CHECK(reply_of(o, 5).end[3] == "2", "a joined tournament can be listed");
         CHECK(reply_of(o, 6).end[3] == "1" && find(7, "event") == "Mixed - Round 2/2021/1/2///;Mixed/2021/1/2///;Club Cup/2020/1/0///;", "a tournament with just this name keeps to itself [" + find(7, "event") + "]");
+        CHECK(find(10, "ev") == "Club Cup//2020/2021/3/5/;Mixed//2021/2021/1/2/;Mixed - Round 2//2021/2021/1/2/;Open//2021/2021/2/3/;", "events: rounds joined as in the report [" + find(10, "ev") + "]");
+        CHECK(reply_of(o, 10).end[3] == "4", "events: the number of tournaments");
+        CHECK(reply_of(o, 11).end[3] == "3", "a joined tournament lists all its games");
+        CHECK(reply_of(o, 12).rows.size() == 3 && reply_of(o, 12).end[3] == "Club Cup", "the crosstable of a joined tournament");
+        CHECK(find(14, "ev") == "Club Cup//2020/2020/2/4/;", "events: only the games of the filter count [" + find(14, "ev") + "]");
         CHECK(find(8, "tot") == "w/0/0/0/0/;b/0/0/0/0/;", "report: a player with no games");
     }
 
@@ -1316,11 +1322,11 @@ int main() {
         const fs::path file = dir / "rounds.pgn";
         {
             std::ofstream o(file, std::ios::binary);
-            for (const char* e : {"Open - Round 1", "Open - Round 2", "Open: rd. 3.1", "Open (Round 12)", "Open", "Open 2024", "Openround 1", "Round 1", "Round 2"})
+            for (const char* e : {"Open - Round 1", "Open - Round 2", "Open: rd. 3.1", "Open (Round 12)", "Open", "Open 2024", "Openround 1", "Round 1", "Round 2", "Cup - Round 1", "Cup - Round 2"})
                 o << "[Event \"" << e << "\"]\n[White \"a\"]\n[Black \"b\"]\n[Date \"2024.01.02\"]\n[Result \"1-0\"]\n\n1. e4 1-0\n\n";
         }
         const std::vector<std::array<std::string, 3>> asks = {{"Open - Round 2", "5", "Open"}, {"Open", "1", "Open"}, {"Open 2024", "1", "Open 2024"},
-            {"Openround 1", "1", "Openround 1"}, {"Round 2", "1", "Round 2"}, {"none", "0", "none"}};
+            {"Openround 1", "1", "Openround 1"}, {"Cup", "2", "Cup"}, {"Round 2", "1", "Round 2"}, {"none", "0", "none"}};
         auto pe = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
         std::stringstream in, out;
         in << "1 open " << pe(file.string()) << '\n';

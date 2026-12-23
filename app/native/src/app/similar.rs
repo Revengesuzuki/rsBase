@@ -210,7 +210,7 @@ impl RsApp {
         let hf = gfx::font(12.0, 600);
         let tw = |s: &str, f: &egui::FontId| gfx::text_width(&p0, s, f.clone());
         let mut cells: Vec<[String; 7]> = res.rows.iter().map(|r| [
-            format!("{}%", r.pct),
+            crate::i18n::pct(r.pct as i64),
             if r.welo.is_empty() { r.white.clone() } else { format!("{} {}", r.white, r.welo) },
             if r.belo.is_empty() { r.black.clone() } else { format!("{} {}", r.black, r.belo) },
             r.result.replace("1/2-1/2", "½–½"),

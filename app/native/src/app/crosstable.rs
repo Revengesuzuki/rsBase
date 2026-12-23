@@ -143,7 +143,7 @@ impl RsApp {
         }
         let pts_col = cols.len();
         cols.push((t("Pts"), false, xt.list.iter().map(|p| fmt_pts(p.pts)).collect()));
-        cols.push((t("SB"), false, xt.list.iter().map(|p| format!("{:.2}", p.sb)).collect()));
+        cols.push((t("SB"), false, xt.list.iter().map(|p| crate::i18n::num(p.sb, 2)).collect()));
         let bold = gfx::font(13.0, 700);
         let widths: Vec<f32> = cols.iter().enumerate().map(|(c, (h, _, cells))| {
             let cw = cells.iter().map(|s| tw(s, if c == pts_col { &bold } else { &f })).fold(0.0, f32::max);

@@ -198,9 +198,11 @@ impl RsApp {
                         let l = &mut self.md.live;
                         l.error = e.clone();
                         l.backoff = if e.to_lowercase().contains("too many") { 60 } else { (if l.backoff > 0 { l.backoff } else { self.s.live_interval.max(5) as u64 } * 2).min(60) };
-                        self.live_status(e, true);
+                        self.live_status(crate::i18n::t_err(&e), true);
                         if first && self.md.live.games.is_empty() { self.md.live.src = None; return; }
                         self.md.live.next = Some(Instant::now() + Duration::from_secs(self.md.live.backoff));
+                        let status = format!("{} ({})", self.md.live.status, t("connection problem, retrying"));
+                        self.live_status(status, true);
                     }
                 }
             } else { ctx.request_repaint_after(Duration::from_millis(200)); }
@@ -496,13 +498,18 @@ impl RsApp {
         x = mr.right() + 8.0;
         let lc = |c: Side| { let ml = self.game.mainline(); ml.iter().rev().find(|&&n| self.game.node(self.game.node(n).parent.unwrap()).pos.turn == c && !self.game.node(n).clock.is_empty()).map(|&n| super::modes::clock_text(&self.game.node(n).clock)).unwrap_or_default() };
         let (wc, bc) = (lc(Side::W), lc(Side::B));
-        if !wc.is_empty() || !bc.is_empty() {
-            let s = format!("{} · {}", if wc.is_empty() { "–".into() } else { wc }, if bc.is_empty() { "–".into() } else { bc });
-            let cr = gfx::text_vcenter(&p, x, r.top(), r.height(), &s, gfx::font(12.0, 400), pal.muted);
-            kit.ui.interact(cr, kit.ui.id().with("live-clk"), egui::Sense::hover()).on_hover_text(t("Clocks: White · Black"));
-        }
         // at the right: choose a game, go to the list, stop
         let bx = r.right() - 6.0 - 24.0 * 2.0 - 2.0;
+        if !wc.is_empty() || !bc.is_empty() {
+            let s = format!("{} · {}", if wc.is_empty() { "–".into() } else { wc }, if bc.is_empty() { "–".into() } else { bc });
+            // without room for the list of games beside them, the clocks are left out (they are in the notation too)
+            let room = bx - 8.0 - x - if self.md.live.games.len() > 1 { 120.0 } else { 0.0 };
+            if gfx::text_width(&p, &s, gfx::font(12.0, 400)) + 8.0 <= room {
+                let cr = gfx::text_vcenter(&p, x, r.top(), r.height(), &s, gfx::font(12.0, 400), pal.muted);
+                kit.ui.interact(cr, kit.ui.id().with("live-clk"), egui::Sense::hover()).on_hover_text(t("Clocks: White · Black"));
+                x = cr.right() + 8.0;
+            }
+        }
         if kit.icon_button(Rect::from_min_size(Pos2::new(bx, cy - 12.0), Vec2::splat(24.0)), "live-all", "live", 14.0, pal.faint, 4.0, &t("All games of the round"), true).clicked() { self.view = View::Live; }
         if kit.icon_button(Rect::from_min_size(Pos2::new(bx + 26.0, cy - 12.0), Vec2::splat(24.0)), "live-x", "close", 14.0, pal.faint, 4.0, &t("Stop following"), true).clicked() { self.live_stop(); }
         if self.md.live.games.len() > 1 {

@@ -1,4 +1,11 @@
 {
+ "Year: {n}": "Yıl: {n}",
+ "Moves: {n}": "Hamle: {n}",
+ "Elo: {n}{x}": "Elo: {n}{x}",
+ "No games could be analysed: {reasons}": "Hiçbir oyun analiz edilemedi: {reasons}",
+ "{n} game without “{name}”": ["{n} oyunda “{name}” yok"],
+ "{n} game ends before move 5": ["{n} oyun 5. hamleden önce bitiyor"],
+ "{n} game cannot be read": ["{n} oyun okunamıyor"],
  "The file is missing. Unpack or install rsBase again to get it back.": "Dosya eksik. Geri almak için rsBase arşivini yeniden açın ya da rsBase'i yeniden kurun.",
  "Rated puzzles from Lichess, after one download": "Lichess'ten puanlı bulmacalar, tek bir indirmeden sonra",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Unvanlı oyuncuların oyunlarının dosyası eksik: {path}. Geri almak için rsBase arşivini yeniden açın ya da rsBase'i yeniden kurun.",
@@ -2610,5 +2617,13 @@
  "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "“{name}” ({count}) bir dosyaya kaydedilmedi ve kaybolacak. Önce PGN dosyası olarak kaydetmek ister misiniz?",
  "The file of “{name}” was changed by another program. rsBase has read it again.": "“{name}” dosyasını başka bir program değiştirdi. rsBase dosyayı yeniden okudu.",
  "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "“{name}” dosyasını başka bir program değiştirdi. rsBase dosyayı yeniden okudu. Burada değiştirilen oyunlar: {n}, “{file}” dosyasında saklandı.",
- "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "“{name}” dosyasını başka bir program değiştirdi. rsBase dosyayı yeniden okudu; burada yapılan değişiklikler ({n}) kayboldu."
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "“{name}” dosyasını başka bir program değiştirdi. rsBase dosyayı yeniden okudu; burada yapılan değişiklikler ({n}) kayboldu.",
+ "The engine did not answer any more and was closed": "Motor artık yanıt vermedi ve kapatıldı",
+ "The site did not answer in time": "Site zamanında yanıt vermedi",
+ "The site has a problem at the moment; try again later": "Sitede şu anda bir sorun var; daha sonra yeniden deneyin",
+ "ECO: a letter from A to E and two digits, e.g. B20": "ECO: A ile E arasında bir harf ve iki rakam, örn. B20",
+ "No internet connection, or the site cannot be reached": "İnternet bağlantısı yok ya da siteye ulaşılamıyor",
+ "Not found (check the link or the user name)": "Bulunamadı (bağlantıyı ya da kullanıcı adını kontrol edin)",
+ "Engine file not found": "Motor dosyası bulunamadı",
+ "Could not read the engine file": "Motor dosyası okunamadı"
 }

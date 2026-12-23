@@ -487,6 +487,27 @@ void Network::apply_update(Square ksq, const Accumulator& prev, Accumulator& nex
     next.computed[perspective] = true;
 }
 
+// The first step of the L1 pass multiplies each group of 4 inputs (0..127) by its weights and adds the products in pairs,
+// as int16. True when the sum of any 4 groups still fits, so that l1_sparse_sums() may add 4 groups before it widens
+// them to int32: for every output and pair, the 4 largest weight sums of one sign are at most 32767 / 127 together.
+bool Network::l1_sums_fit_int16(int groups) const {
+    for (const Head& h : heads_)
+        for (int o = 0; o < L1_DIM; ++o)
+            for (int k : {0, 2})
+                for (int sign : {1, -1}) {
+                    int top[4] = {0, 0, 0, 0};   // the 4 largest sums, the smallest first
+                    for (int g = 0; g < groups; ++g) {
+                        const int8_t* w = h.l1_weights_[o] + 4 * g + k;
+                        const int s = std::max(0, sign * w[0]) + std::max(0, sign * w[1]);
+                        if (s <= top[0]) continue;
+                        top[0] = s;
+                        std::sort(top, top + 4);
+                    }
+                    if ((top[0] + top[1] + top[2] + top[3]) * 127 > 32767) return false;
+                }
+    return true;
+}
+
 void Network::prepare_sparse() {
     const int groups = 2 * ft_dim_ / 4;
     for (Head& h : heads_) {
@@ -499,6 +520,7 @@ void Network::prepare_sparse() {
                 for (int k = 0; k < 4; ++k)
                     h.l2_t_[g][o * 4 + k] = h.l2_weights_[o][4 * g + k];
     }
+    l1_batch4_ = l1_sums_fit_int16(groups);
     sparse_ready_ = true;
     prepare_threats();
     ++generation_;
@@ -526,7 +548,8 @@ constexpr NnzTable kNnz{};
 } // namespace
 #endif
 
-static inline bool l1_sparse_sums(const uint8_t* in, int groups, const int8_t (*w)[L1_DIM * 4], int32_t* sums) {
+static inline bool l1_sparse_sums(const uint8_t* in, int groups, const int8_t (*w)[L1_DIM * 4], bool batch4,
+                                  int32_t* sums) {
 #if defined(RS_SIMD_AVX2) || defined(RS_SIMD_AVX512)
     alignas(32) uint16_t nnz[2 * MAX_FT_DIM / 4 + 8];
     int count = 0;
@@ -546,7 +569,28 @@ static inline bool l1_sparse_sums(const uint8_t* in, int groups, const int8_t (*
     __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0;
     const __m256i ones = _mm256_set1_epi16(1);
     const uint32_t* in32 = reinterpret_cast<const uint32_t*>(in);
-    for (int j = 0; j < count; ++j) {
+    int j = 0;
+    // 4 groups at a time, added as int16 and widened once (see l1_sums_fit_int16)
+    for (; batch4 && j + 4 <= count; j += 4) {
+        const __m256i b0 = _mm256_set1_epi32(int(in32[nnz[j]])), b1 = _mm256_set1_epi32(int(in32[nnz[j + 1]]));
+        const __m256i b2 = _mm256_set1_epi32(int(in32[nnz[j + 2]])), b3 = _mm256_set1_epi32(int(in32[nnz[j + 3]]));
+        const __m256i* w0 = reinterpret_cast<const __m256i*>(w[nnz[j]]);
+        const __m256i* w1 = reinterpret_cast<const __m256i*>(w[nnz[j + 1]]);
+        const __m256i* w2 = reinterpret_cast<const __m256i*>(w[nnz[j + 2]]);
+        const __m256i* w3 = reinterpret_cast<const __m256i*>(w[nnz[j + 3]]);
+        const auto sum = [&](int v) {
+            const __m256i lo = _mm256_add_epi16(_mm256_maddubs_epi16(b0, _mm256_load_si256(w0 + v)),
+                                                _mm256_maddubs_epi16(b1, _mm256_load_si256(w1 + v)));
+            const __m256i hi = _mm256_add_epi16(_mm256_maddubs_epi16(b2, _mm256_load_si256(w2 + v)),
+                                                _mm256_maddubs_epi16(b3, _mm256_load_si256(w3 + v)));
+            return _mm256_madd_epi16(_mm256_add_epi16(lo, hi), ones);
+        };
+        a0 = _mm256_add_epi32(a0, sum(0));
+        a1 = _mm256_add_epi32(a1, sum(1));
+        a2 = _mm256_add_epi32(a2, sum(2));
+        a3 = _mm256_add_epi32(a3, sum(3));
+    }
+    for (; j < count; ++j) {
         const int g = nnz[j];
         const __m256i b = _mm256_set1_epi32(int(in32[g]));
         const __m256i* wg = reinterpret_cast<const __m256i*>(w[g]);
@@ -561,7 +605,7 @@ static inline bool l1_sparse_sums(const uint8_t* in, int groups, const int8_t (*
     _mm256_storeu_si256(reinterpret_cast<__m256i*>(sums + 24), a3);
     return true;
 #else
-    (void)in; (void)groups; (void)w; (void)sums;
+    (void)in; (void)groups; (void)w; (void)batch4; (void)sums;
     return false;
 #endif
 }
@@ -615,7 +659,7 @@ Value Network::evaluate(const Position& pos, const Accumulator& acc) const {
     // 2. Layer 1: 2 * ft_dim_ -> 32
     alignas(64) uint8_t l1_out[L1_DIM];
     alignas(64) int32_t l1_sum[L1_DIM];
-    if (sparse_ready_ && l1_sparse_sums(ft_out, 2 * ft_dim_ / 4, h.l1_sparse_, l1_sum)) {
+    if (sparse_ready_ && l1_sparse_sums(ft_out, 2 * ft_dim_ / 4, h.l1_sparse_, l1_batch4_, l1_sum)) {
         for (int i = 0; i < L1_DIM; ++i)
             l1_out[i] = static_cast<uint8_t>(std::clamp((h.l1_biases_[i] + l1_sum[i]) >> 6, 0, 127));
     } else {

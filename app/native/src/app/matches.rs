@@ -20,6 +20,8 @@ use crate::widgets::Kit;
 /// (label, base in ms, increment in ms)
 const MATCH_TC: [(&str, u64, u64); 5] = [("10s + 0.1", 10000, 100), ("30s + 0.3", 30000, 300), ("1 + 1", 60000, 1000), ("3 + 2", 180000, 2000), ("5 + 3", 300000, 3000)];
 const MATCH_GAMES: [usize; 6] = [1, 2, 4, 10, 20, 50];
+/// How long after the end of its time an engine may still answer before the game ends without the answer
+const LATE_MS: f64 = 500.0;
 const TOUR_GAMES: [usize; 4] = [2, 4, 6, 10];
 
 /// The rounds of a round robin for n players (circle method). With an odd n one player has a bye in each round.
@@ -509,7 +511,7 @@ impl RsApp {
             }
             Phase::Think => {}
         }
-        for (_, o) in outs {
+        for (k, o) in outs {
             match o {
                 EngOut::Best { tag, best, lines } => {
                     let Mode::Match(m) = &mut self.md.mode else { return };
@@ -561,15 +563,32 @@ impl RsApp {
                     self.match_move();
                 }
                 EngOut::Failed { .. } => {}
-                EngOut::Dead(msg) => {
-                    self.show_toast(&tv("Could not start the engine: {message}", &[("message", &crate::i18n::t_err(&msg))]), true);
+                EngOut::Dead(d) => {
+                    let Mode::Match(m) = &self.md.mode else { return };
+                    let idx = if k == 0 { m.pair.0 } else { m.pair.1 };
+                    let name = m.eng[k].as_ref().map(|e| e.label.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| if m.names[idx].is_empty() { "rsengine".into() } else { m.names[idx].clone() });
+                    let (phase, tour, a_white, left) = (m.phase, m.tour, m.gi % 2 == 0, m.gi < m.per);
+                    if phase == Phase::Pause && !left { return; }
+                    self.show_toast(&if tour && !d.started { tv("Could not start {name}: {message}. Its games are skipped.", &[("name", &name), ("message", &crate::i18n::t_err(&d.why))]) } else { d.text(&name) }, true);
+                    // The game on the board is lost for this engine. The other games of the pairing cannot be played;
+                    // a tournament goes on with the next pairing.
+                    if phase == Phase::Think && !matches!(&self.md.mode, Mode::Match(m) if m.stop) { self.end_match_game(if (k == 0) == a_white { "0-1" } else { "1-0" }, "The engine closed"); }
                     let Mode::Match(m) = &mut self.md.mode else { return };
-                    m.stop = true;
+                    m.gi = m.per;
                     m.running = false;
-                    if m.tour { self.next_pair(ctx); } else { self.match_done(); }
+                    if phase == Phase::Starting { if tour { self.next_pair(ctx); } else { self.match_done(); } }
                     return;
                 }
             }
+        }
+        // an engine that does not answer at all loses on time as well
+        let Mode::Match(m) = &mut self.md.mode else { return };
+        let (Some(turn), Some(think), Phase::Think, false) = (m.cur_turn, m.think, m.phase, m.stop) else { return };
+        if m.clock[sx(turn)] - (think.elapsed().as_secs_f64() * 1000.0) < -LATE_MS {
+            for e in m.eng.iter_mut().flatten() { e.stop(); }
+            let last = self.last_mainline();
+            if super::play::only_king(&self.game.node(last).pos, turn.other()) { self.end_match_game("1/2-1/2", "time forfeit, the opponent has only a king"); }
+            else { self.end_match_game(if turn == Side::W { "0-1" } else { "1-0" }, "time forfeit"); }
         }
     }
 
@@ -627,7 +646,7 @@ impl RsApp {
         for c in 0..rows.len() { head.push(cell((c + 1).to_string())); }
         let body_rows: Vec<Vec<Cell>> = rows.iter().enumerate().map(|(place, r)| {
             let mut v = vec![cell((place + 1).to_string()), lcell(if tt.names[r.0].is_empty() { tv("Engine {n}", &[("n", &(r.0 + 1).to_string())]) } else { tt.names[r.0].clone() }),
-                Cell { text: fmt_points(r.1), left: false, bold: true }, cell(r.2.to_string()), cell(format!("{} {} {}", r.3, r.4, r.5)), cell(format!("{:.2}", r.6))];
+                Cell { text: fmt_points(r.1), left: false, bold: true }, cell(r.2.to_string()), cell(format!("{} {} {}", r.3, r.4, r.5)), cell(crate::i18n::num(r.6, 2))];
             for o in &rows { v.push(cell(if o.0 == r.0 { "×".to_string() } else if tt.table.games[r.0][o.0] > 0 { fmt_points(tt.table.cross[r.0][o.0]) } else { String::new() })); }
             v
         }).collect();

@@ -892,7 +892,7 @@ pub fn position_text(pos_text: &str, verdict: Option<&str>) -> String {
         if !s.is_empty() { s.push(' '); }
         s.push_str(t);
     }
-    crate::i18n::stops(s)
+    crate::i18n::scores(crate::i18n::stops(s))
 }
 
 // ---------------------------------------------------------------------- "Explain"

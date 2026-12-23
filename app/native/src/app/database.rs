@@ -674,7 +674,7 @@ impl RsApp {
     fn tree_status(&mut self) {
         let (pos, ms) = self.db.tree_info;
         self.db.status_busy = false;
-        self.db.status = tv("{length} games. Opening tree ready ({positions} positions, {n} s).", &[("length", &format_int(self.db.total as i64)), ("positions", &format_int(pos as i64)), ("n", &format!("{:.1}", ms as f64 / 1000.0))]);
+        self.db.status = tv("{length} games. Opening tree ready ({positions} positions, {n} s).", &[("length", &format_int(self.db.total as i64)), ("positions", &format_int(pos as i64)), ("n", &crate::i18n::num(ms as f64 / 1000.0, 1))]);
     }
 
     /// The tree of a small database can be ready before the core's answer to "open" or to a change is read, and that
@@ -938,7 +938,7 @@ impl RsApp {
                 DbEvent::Progress(what, done, total) => {
                     let w = match what.as_str() { "index" => t("Indexing"), "tree" => t("Building the opening tree"), "save" => t("Saving the changes…").trim_end_matches('…').to_string(), "export" => t("Export PGN"), _ => t("Searching") };
                     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).round() as i64 } else { 0 };
-                    self.db.status = if crate::i18n::lang() == "tr" { format!("{w}: %{pct}") } else { format!("{w}: {pct}%") };
+                    self.db.status = format!("{w}: {}", crate::i18n::pct(pct));
                     self.db.status_busy = !matches!(what.as_str(), "index" | "tree");
                 }
                 DbEvent::TreeReady(pos, ms) => { self.db.tree_info = (pos, ms); self.tree_is_ready(); }

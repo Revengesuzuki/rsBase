@@ -188,6 +188,8 @@ private:
     Head heads_[OUT_BUCKETS];
     bool buckets_ = false;   // the heads differ, and the file stores OUT_BUCKETS of them
     bool                 sparse_ready_ = false;
+    bool                 l1_batch4_ = false;   // the L1 pass may add 4 groups as int16, set by prepare_sparse()
+    bool l1_sums_fit_int16(int groups) const;
     uint32_t             generation_ = 1;   // incremented whenever the weights change, which invalidates AccumulatorCache
     void copy_head0_to_all();
     bool                 external_loaded_ = false;

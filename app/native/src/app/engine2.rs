@@ -88,7 +88,8 @@ impl RsApp {
                     let white = self.game.pos().turn == Side::W;
                     self.e2.lines = lines.iter().map(|l| l.as_ref().map(|x| engine::white_pov(x, white))).collect();
                 }
-                Event::Error(m) | Event::Closed(Some(m)) => { if self.e2.on { self.show_toast(&tv("Could not start the second engine: {message}", &[("message", &crate::i18n::t_err(&m))]), true); } self.e2.on = false; self.e2.lines.clear(); }
+                Event::Closed(Some(m)) => { if self.e2.on { self.show_toast(&format!("{}: {m}", t("Second engine")), true); } self.e2.on = false; self.e2.lines.clear(); }
+                Event::Error(m) => { if self.e2.on { self.show_toast(&tv("Could not start the second engine: {message}", &[("message", &crate::i18n::t_err(&m))]), true); } self.e2.on = false; self.e2.lines.clear(); }
                 Event::Closed(None) => { self.e2.on = false; }
                 _ => {}
             }
@@ -101,6 +102,12 @@ impl RsApp {
         let l = self.e2.lines.iter().flatten().next()?;
         let m = self.game.pos().move_from_uci(l.pv.first()?)?;
         Some(AutoShape { from: m.from, to: m.to, color: ArrowColor::Slate, width: 11.0, opacity: 0.7 })
+    }
+
+    /// The height that the panel of the second engine takes at most
+    pub(super) fn engine2_height(&self) -> f32 {
+        if self.engine2_entry().is_none() && !self.e2.on && self.engine_list().is_empty() { return 0.0; }
+        if self.e2.on { 1.0 + 36.0 + 2.0 * 26.0 + 6.0 } else { 1.0 + 32.0 }
     }
 
     /// The panel under the lines of the main engine: a single row when it is off (switch, name, "off · Alt+F3"), its
@@ -123,8 +130,8 @@ impl RsApp {
         let nr = gfx::text_vcenter(&p, sw.right() + 8.0, cy - 10.0, 20.0, &name, gfx::font(12.5, if on { 600 } else { 500 }), if on { pal.text } else { pal.muted });
         let top_line = self.e2.lines.iter().flatten().next().cloned();
         // score, depth and speed; "depth" is not translated
-        let speed = |n: u64| if n >= 1_000_000 { format!("{:.1} MN/s", n as f64 / 1e6) } else { format!("{} kN/s", (n as f64 / 1000.0).round()) };
-        let stats = if !on { t("off · Alt+F3") } else { match &top_line { Some(l) => [Some(engine::format_score(l.cp, l.mate)), Some(format!("depth {}", l.depth.unwrap_or(0))), l.nps.filter(|&n| n > 0).map(speed)].into_iter().flatten().collect::<Vec<_>>().join(" · "), None => String::new() } };
+        let speed = |n: u64| if n >= 1_000_000 { format!("{} MN/s", crate::i18n::num(n as f64 / 1e6, 1)) } else { format!("{} kN/s", (n as f64 / 1000.0).round()) };
+        let stats = if !on { t("off · Alt+F3") } else { match &top_line { Some(l) => [Some(engine::shown_score(l.cp, l.mate)), Some(format!("depth {}", l.depth.unwrap_or(0))), l.nps.filter(|&n| n > 0).map(speed)].into_iter().flatten().collect::<Vec<_>>().join(" · "), None => String::new() } };
         gfx::text_vcenter(&p, nr.right() + 8.0, cy - 10.0, 20.0, &stats, gfx::font(11.5, 400), pal.faint);
         let br = Rect::from_min_size(Pos2::new(inner.right() - 12.0 - 24.0, cy - 12.0), Vec2::splat(24.0));
         if kit.icon_button(br, "engine2-pick", "open", 14.0, pal.faint, 6.0, &t("Choose the second engine"), true).clicked() {
@@ -141,7 +148,7 @@ impl RsApp {
             for (idx, l) in lines.iter().take(2).enumerate() {
                 let row = Rect::from_min_size(Pos2::new(inner.left() + 8.0, y), Vec2::new(inner.width() - 16.0, line_h));
                 if kit.ui.rect_contains_pointer(row) { gfx::fill_rect(&p, row, 4.0, pal.panel2); }
-                let sc = engine::format_score(l.cp, l.mate);
+                let sc = engine::shown_score(l.cp, l.mate);
                 let sf = gfx::font(12.5, if idx == 0 { 600 } else { 500 });
                 let w = gfx::text_width(&p, &sc, sf.clone());
                 gfx::text_in_line(&p, row.left() + 6.0 + 44.0 - 2.0 - w, y + (line_h - 15.625) / 2.0, 15.625, &sc, sf, if idx == 0 { pal.text } else { pal.muted });

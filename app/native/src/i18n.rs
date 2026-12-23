@@ -209,8 +209,43 @@ pub fn tn(one: &str, other: &str, n: i64, vars: &[(&str, &str)]) -> String {
     fill(keys(s).replace("{n}", &format_int(n)), vars)
 }
 
-/// A percentage; the sign stands in front in Turkish
-pub fn pct(v: i64) -> String { if lang() == "tr" { format!("%{v}") } else { format!("{v}%") } }
+/// A percentage as the language writes it
+pub fn pct(v: i64) -> String { pct_in(lang(), &v.to_string()) }
+
+/// A percentage with one decimal
+pub fn pct1(v: f64) -> String { pct_in(lang(), &num(v, 1)) }
+
+/// The sign stands in front in Turkish and after a space in German and French.
+fn pct_in(lang: &str, v: &str) -> String { match lang { "tr" => format!("%{v}"), "de" | "fr" => format!("{v}\u{a0}%"), _ => format!("{v}%") } }
+
+/// A number with a fixed number of decimals, to be read by the user. PGN, FEN, UCI and saved data always have a point.
+pub fn num(v: f64, places: usize) -> String { decimal(&format!("{v:.places$}")) }
+
+/// The decimal sign of the language in a number that was written with a point
+pub fn decimal(s: &str) -> String { decimal_in(lang(), s) }
+
+fn decimal_in(lang: &str, s: &str) -> String { if matches!(lang, "tr" | "de" | "es" | "fr" | "pt-BR" | "ru" | "id") { s.replace('.', ",") } else { s.to_string() } }
+
+/// The same for the scores inside a sentence of rsengine: "Equal (+0.28)." Nothing else in it changes.
+pub fn scores(s: String) -> String { scores_in(lang(), &s) }
+
+/// Does the number whose point is at `i` begin a word? "(+0", "0" do, "2024.01" of a date does not.
+fn s_start(c: &[char], i: usize) -> bool {
+    let first = c[..i].iter().rposition(|x| !x.is_ascii_digit());
+    first.is_none_or(|k| c[k] != '.' && !c[k].is_alphanumeric())
+}
+
+fn scores_in(lang: &str, s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let digit = |i: usize| c.get(i).is_some_and(char::is_ascii_digit);
+    let sep = decimal_in(lang, ".");
+    let mut out = String::with_capacity(s.len());
+    for (i, &ch) in c.iter().enumerate() {
+        // a point with a digit before it and exactly two after it; a move number has a letter after its point, a date two points
+        if ch == '.' && i > 0 && digit(i - 1) && digit(i + 1) && digit(i + 2) && !digit(i + 3) && !(c.get(i + 3) == Some(&'.') && digit(i + 4)) && s_start(&c, i) { out.push_str(&sep); } else { out.push(ch); }
+    }
+    out
+}
 
 /// A number with the thousands separators of the language
 pub fn format_int(n: i64) -> String {
@@ -271,7 +306,7 @@ pub fn reason_text(r: &str) -> String {
     match r {
         "checkmate" | "stalemate" | "resignation" | "insufficient material" | "50-move rule" | "threefold repetition" | "time forfeit" | "adjudicated (level)" | "engine returned no move" => t(r),
         _ => {
-            if let Some(s) = r.strip_prefix("adjudicated (").and_then(|x| x.strip_suffix(')')) { return tv("adjudicated ({score})", &[("score", s)]); }
+            if let Some(s) = r.strip_prefix("adjudicated (").and_then(|x| x.strip_suffix(')')) { return tv("adjudicated ({score})", &[("score", &decimal(s))]); }
             if let Some(n) = r.strip_suffix("-move limit") { if n.chars().all(|c| c.is_ascii_digit()) { return tv("{n}-move limit", &[("n", n)]); } }
             if let Some(n) = r.strip_suffix("-ply limit") { if n.chars().all(|c| c.is_ascii_digit()) { return tv("{n}-ply limit", &[("n", n)]); } }
             if let Some(m) = r.strip_prefix("illegal move ") { if !m.contains(' ') { return tv("illegal move {move}", &[("move", m)]); } }
@@ -362,6 +397,20 @@ mod tests {
             }
         }
         keys
+    }
+
+    #[test]
+    fn numbers_are_written_as_the_language_does() {
+        let of = |l| (decimal_in(l, "81.2"), pct_in(l, "52"), scores_in(l, "Equal (+0.28)."));
+        let s = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        assert_eq!(of("en"), s("81.2", "52%", "Equal (+0.28)."));
+        assert_eq!(of("tr"), s("81,2", "%52", "Equal (+0,28)."));
+        assert_eq!(of("de"), s("81,2", "52\u{a0}%", "Equal (+0,28)."));
+        for l in ["es", "pt-BR", "ru", "id"] { assert_eq!(of(l), s("81,2", "52%", "Equal (+0,28)."), "{l}"); }
+        for l in ["hi", "fil"] { assert_eq!(of(l).0, "81.2", "{l}"); }
+        // moves, dates and other numbers inside a sentence stay
+        for x in ["12.Nf3 and 12...Nf6 (#3).", "2024.01.28", "In 2024.", "rsengine 1.0", "1.234"] { assert_eq!(scores_in("de", x), x); }
+        assert_eq!(scores_in("de", "−0.40 → +12.05, 0.00."), "−0,40 → +12,05, 0,00.");
     }
 
     #[test]

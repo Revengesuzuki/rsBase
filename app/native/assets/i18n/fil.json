@@ -1,4 +1,11 @@
 {
+ "Year: {n}": "Taon: {n}",
+ "Moves: {n}": "Mga tira: {n}",
+ "Elo: {n}{x}": "Elo: {n}{x}",
+ "No games could be analysed: {reasons}": "Walang larong nasuri: {reasons}",
+ "{n} game without “{name}”": ["{n} laro na wala si “{name}”"],
+ "{n} game ends before move 5": ["{n} laro ang natapos bago ang ika-5 tira"],
+ "{n} game cannot be read": ["{n} laro ang hindi mabasa"],
  "The file is missing. Unpack or install rsBase again to get it back.": "Nawawala ang file. I-unpack o i-install muli ang rsBase para maibalik ito.",
  "Rated puzzles from Lichess, after one download": "Mga puzzle ng Lichess na may rating, pagkatapos ng isang download",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Nawawala ang file ng mga laro ng mga titled player: {path}. I-unpack o i-install muli ang rsBase para maibalik ito.",
@@ -2466,5 +2473,13 @@
  "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "Hindi naka-save sa file ang “{name}” ({count}) at mawawala ito. I-save muna bilang PGN file?",
  "The file of “{name}” was changed by another program. rsBase has read it again.": "Binago ng ibang program ang file ng “{name}”. Binasa itong muli ng rsBase.",
  "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "Binago ng ibang program ang file ng “{name}”. Binasa itong muli ng rsBase. Mga larong binago rito: {n}, nakatago sa “{file}”.",
- "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Binago ng ibang program ang file ng “{name}”. Binasa itong muli ng rsBase; nawala ang mga pagbabagong ginawa rito ({n})."
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Binago ng ibang program ang file ng “{name}”. Binasa itong muli ng rsBase; nawala ang mga pagbabagong ginawa rito ({n}).",
+ "The engine did not answer any more and was closed": "Hindi na sumagot ang engine kaya isinara ito",
+ "The site did not answer in time": "Hindi sumagot ang site sa takdang oras",
+ "The site has a problem at the moment; try again later": "May problema ang site sa ngayon; subukan ulit mamaya",
+ "ECO: a letter from A to E and two digits, e.g. B20": "ECO: isang letra mula A hanggang E at dalawang numero, hal. B20",
+ "No internet connection, or the site cannot be reached": "Walang koneksyon sa internet, o hindi maabot ang site",
+ "Not found (check the link or the user name)": "Hindi nakita (tingnan ang link o ang username)",
+ "Engine file not found": "Hindi nakita ang file ng engine",
+ "Could not read the engine file": "Hindi mabasa ang file ng engine"
 }

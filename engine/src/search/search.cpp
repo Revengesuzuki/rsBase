@@ -522,8 +522,8 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
 
         if (q_limit) ss[ply].current_move = m;   // the next ply looks for recaptures
         q_searched++;
+        engine->tt_.prefetch(pos.key_after(m));
         pos.do_move(m, st);
-        engine->tt_.prefetch(pos.key());
         if (use_nnue_acc) acc_stack.push(pos, st.dirty_piece);
 
         Value val = -qsearch(-beta, -alpha, ply + 1);
@@ -727,6 +727,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         st_cur->current_move = MOVE_NULL;
         st_cur->moved_piece = NO_PIECE;
         pos.do_null_move(null_st);
+        engine->tt_.prefetch(pos.key());
         if (use_nnue_acc) acc_stack.push(pos, null_st.dirty_piece);
 
         PVLine null_pv;
@@ -770,8 +771,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 if (!pos.see_ge(m, int(pc_beta) - int(static_eval))) continue;
                 st_cur->current_move = m;
                 st_cur->moved_piece = pos.piece_on(m.from_sq());
+                engine->tt_.prefetch(pos.key_after(m));
                 pos.do_move(m, pc_st);
-                engine->tt_.prefetch(pos.key());
                 if (use_nnue_acc) acc_stack.push(pos, pc_st.dirty_piece);
                 Value v = -qsearch(-pc_beta, -pc_beta + 1, ply + 1);
                 if (v >= pc_beta) {
@@ -976,8 +977,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         st_cur->moved_piece = pos.piece_on(m.from_sq());
         // must be read before the pawn key changes
         const int pawn_h = (Tune::PawnHist && !is_cap) ? pawn_hist(st_cur->moved_piece, m.to_sq()) : 0;
+        engine->tt_.prefetch(pos.key_after(m));
         pos.do_move(m, st);
-        engine->tt_.prefetch(pos.key());
         if (use_nnue_acc) acc_stack.push(pos, st.dirty_piece);
 
         Depth new_depth = depth - 1 + extension;
