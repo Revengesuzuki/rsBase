@@ -66,7 +66,7 @@ fn parse_state(rows: &[Vec<String>]) -> Known {
 fn stage_text(s: &Stage) -> String {
     match s {
         Stage::Month(m, got, total) if *total > 0 => tv("Downloading the games of {month}: {n}%", &[("month", &month_text(m)), ("n", &((*got as f64 / *total as f64 * 100.0).round().clamp(0.0, 100.0) as u32).to_string())]),
-        Stage::Month(m, got, _) => tv("Downloading the games of {month}: {size} MB", &[("month", &month_text(m)), ("size", &format!("{:.1}", *got as f64 / 1_048_576.0))]),
+        Stage::Month(m, got, _) => tv("Downloading the games of {month}: {size} MB", &[("month", &month_text(m)), ("size", &crate::i18n::num(*got as f64 / 1_048_576.0, 1))]),
         Stage::Unpack(m) => tv("Unpacking the games of {month}…", &[("month", &month_text(m))]),
         Stage::Tours(p) => {
             let first = tv("Downloading tournament {n} of {total}…", &[("n", &p.tour.to_string()), ("total", &p.tours.to_string())]);

@@ -207,7 +207,7 @@ impl Settings {
     }
     /// The settings in `text`, and whether all of them could be read. A value of the wrong kind costs only its own
     /// setting.
-    fn parse(text: &str) -> (Settings, bool) {
+    pub fn parse(text: &str) -> (Settings, bool) {
         if let Ok(s) = serde_json::from_str(text) { return (s, true); }
         let Ok(serde_json::Value::Object(all)) = serde_json::from_str(text) else { return (Settings::default(), false) };
         let mut good = serde_json::Map::new();

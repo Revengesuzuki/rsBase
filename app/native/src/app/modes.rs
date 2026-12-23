@@ -96,7 +96,18 @@ impl ModeState {
 
 // ====================================================================== engines owned by a mode
 
-pub enum EngOut { Best { tag: u64, best: String, lines: Vec<Option<Info>> }, Failed { tag: u64 }, Dead(String) }
+pub enum EngOut { Best { tag: u64, best: String, lines: Vec<Option<Info>> }, Failed { tag: u64 }, Dead(Death) }
+
+/// Why an engine is gone, and whether it had started before
+pub struct Death { pub why: String, pub started: bool }
+
+impl Death {
+    /// The message for the user
+    pub fn text(&self, name: &str) -> String {
+        let why = crate::i18n::t_err(&self.why);
+        if self.started { format!("{name}: {why}") } else { crate::i18n::tv("Could not start {name}: {message}", &[("name", name), ("message", &why)]) }
+    }
+}
 
 /// An engine process that belongs to a mode: the opponent in a game, or the engines that play a match or play out a
 /// position
@@ -129,8 +140,8 @@ impl Eng {
                 Event::Ready => { if let Some(j) = self.queued.take() { let mut ev = vec![]; self.e.search(j, &mut ev); } }
                 Event::Best { tag, best, lines, .. } => { if tag == self.tag { self.tag = 0; } out.push(EngOut::Best { tag, best, lines }); }
                 Event::Cancelled { tag } => out.push(EngOut::Failed { tag }),
-                Event::Error(m) => out.push(EngOut::Dead(m)),
-                Event::Closed(m) => out.push(EngOut::Dead(m.unwrap_or_else(|| t("The engine closed")))),
+                Event::Error(why) => out.push(EngOut::Dead(Death { why, started: false })),
+                Event::Closed(m) => out.push(EngOut::Dead(Death { why: m.unwrap_or_else(|| t("The engine closed")), started: true })),
                 _ => {}
             }
         }
@@ -145,7 +156,7 @@ pub fn short(n: &str) -> String { match n.rfind(" (") { Some(i) if n.ends_with('
 /// mm:ss, or s.d below ten seconds
 pub fn fmt_clock(ms: f64) -> String {
     let ms = ms.max(0.0);
-    if ms < 10000.0 { return format!("{}.{}", (ms / 1000.0).floor() as i64, ((ms % 1000.0) / 100.0).floor() as i64); }
+    if ms < 10000.0 { return crate::i18n::decimal(&format!("{}.{}", (ms / 1000.0).floor() as i64, ((ms % 1000.0) / 100.0).floor() as i64)); }
     let t = (ms / 1000.0).ceil() as i64;
     format!("{}:{:02}", t / 60, t % 60)
 }

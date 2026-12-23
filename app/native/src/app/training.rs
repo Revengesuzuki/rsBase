@@ -204,7 +204,9 @@ pub(super) enum CoreReq { Book(super::bookview::BookReq), PzOpen, PzInfo, PzPick
 pub struct MineRun { file: std::path::PathBuf, nodes: u64, count: usize, done: usize, sent: bool, written: bool }
 
 #[derive(Clone)]
-pub struct MistakesAsk { report: bool, mine: bool, names: String, count: usize, ms: u64, puzzles: bool, open: Option<&'static str>, focus: bool }
+pub struct MistakesAsk { report: bool, mine: bool, names: String, count: usize, ms: u64, puzzles: bool, open: Option<&'static str>, focus: bool,
+    /// asked to close with these names typed, see close_with_text
+    leave: Option<String> }
 
 #[derive(Clone)]
 pub struct ErDlg { rep: tl::ErrorReport, added: usize, scroll: f32, pats: Vec<Pattern>, open: Option<usize>, periods: Answer, row_open: Option<usize> }
@@ -285,13 +287,13 @@ impl TrainGlobal {
 }
 
 /// An error in the tables of the error report: the mark, the move, the players and the win chance it cost
-fn err_row(x: &tl::Worst) -> Vec<Cell> { vec![cell(if x.severity == "blunder" { "??" } else { "?" }), lcell(format!("{}{} {}", x.rec.move_no, if x.rec.mover == Side::W { "." } else { "…" }, local_san(&x.rec.san))), lcell(format!("{} – {}", x.white, x.black)), cell(format!("−{}%", (x.rec.loss * 100.0).round()))] }
+fn err_row(x: &tl::Worst) -> Vec<Cell> { vec![cell(if x.severity == "blunder" { "??" } else { "?" }), lcell(format!("{}{} {}", x.rec.move_no, if x.rec.mover == Side::W { "." } else { "…" }, local_san(&x.rec.san))), lcell(format!("{} – {}", x.white, x.black)), cell(format!("−{}", crate::i18n::pct((x.rec.loss * 100.0).round() as i64)))] }
 
 /// The games behind a line of the comparison of two periods, and where each of them opens
 fn behind_rows(b: &Behind) -> (Vec<Vec<Cell>>, Vec<(u32, i64)>) {
     match b {
         Behind::Errors(v) => v.iter().map(|(d, w)| { let mut c = err_row(w); c.insert(0, lcell(d)); (c, (w.gid, w.rec.ply as i64)) }).unzip(),
-        Behind::Games(v) => v.iter().map(|g| (vec![lcell(&g.date), cell(crate::printdoc::result_text(&g.result)), lcell(format!("{} – {}", g.white, g.black)), cell(g.accuracy.map(|a| format!("{a:.1}%")).unwrap_or_default())], (g.gid, 0))).unzip(),
+        Behind::Games(v) => v.iter().map(|g| (vec![lcell(&g.date), cell(crate::printdoc::result_text(&g.result)), lcell(format!("{} – {}", g.white, g.black)), cell(g.accuracy.map(crate::i18n::pct1).unwrap_or_default())], (g.gid, 0))).unzip(),
     }
 }
 
@@ -321,9 +323,9 @@ fn periods_text(a: &Answer, eco_name: &dyn Fn(&str) -> String) -> PeriodsText {
             let m = r.means[i];
             if m.n == 0 { return "–".to_string(); }
             match r.what {
-                What::Score => { let [w, d, l] = pr.periods[i].wdl; format!("{:.0}% (+{w} ={d} −{l})", m.mean * 100.0) }
-                What::Accuracy => format!("{:.1}%", m.mean),
-                _ => tv("{n} per game", &[("n", &format!("{:.2}", m.mean))]),
+                What::Score => { let [w, d, l] = pr.periods[i].wdl; format!("{} (+{w} ={d} −{l})", crate::i18n::pct((m.mean * 100.0).round() as i64)) }
+                What::Accuracy => crate::i18n::pct1(m.mean),
+                _ => tv("{n} per game", &[("n", &crate::i18n::num(m.mean, 2))]),
             }
         };
         let (word, clear) = match (r.verdict, errors) {
@@ -334,9 +336,9 @@ fn periods_text(a: &Answer, eco_name: &dyn Fn(&str) -> String) -> PeriodsText {
         rows.push(vec![Cell { text: name(&r.what), left: true, bold: clear }, cell(val(0)), cell(val(1)), Cell { text: word, left: false, bold: clear }]);
         behind.push(Some(r.behind.clone()));
     }
-    let mut note = tv("Errors are mistakes and blunders per game, counted in the games where such a position came up. A change is called clear when the two averages are more than {x} standard errors apart, which depends on how much the single games differ, and when there are at least {n} games on each side. Opponents and time controls also change these figures. Click a line to see the games behind it.", &[("x", &format!("{:.1}", progress::CLEAR)), ("n", &progress::MIN_GAMES.to_string())]);
+    let mut note = tv("Errors are mistakes and blunders per game, counted in the games where such a position came up. A change is called clear when the two averages are more than {x} standard errors apart, which depends on how much the single games differ, and when there are at least {n} games on each side. Opponents and time controls also change these figures. Click a line to see the games behind it.", &[("x", &crate::i18n::num(progress::CLEAR, 1)), ("n", &progress::MIN_GAMES.to_string())]);
     if undated > 0 { note += " "; note += &tn("{n} game without a full date is left out.", "{n} games without a full date are left out.", undated as i64, &[]); }
-    let head = |i: usize| cell(format!("{} – {}", pr.periods[i].from, pr.periods[i].to));
+    let head = |i: usize| { let p = &pr.periods[i]; cell(if p.from == p.to { p.from.to_string() } else { format!("{} – {}", p.from, p.to) }) };
     PeriodsText { say: say.join("\n"), note, head: vec![lcell(""), head(0), head(1), cell(t("Change"))], rows, behind }
 }
 
@@ -1890,7 +1892,7 @@ impl RsApp {
                 let theme_label = label_of(&ss.theme, t("All themes"));
                 let theme2_label = label_of(&ss.theme2, t("No second theme"));
                 let level_label = tl::LEVELS.iter().find(|l| l.0 == ss.level).map(|l| t(l.1)).unwrap_or_default();
-                let solved = tn("{n} puzzle solved", "{n} puzzles solved", ss.wins as i64, &[]) + &if ss.games > 0 { format!(" · {}%", ((ss.wins as f64 / ss.games as f64) * 100.0).round()) } else { String::new() };
+                let solved = tn("{n} puzzle solved", "{n} puzzles solved", ss.wins as i64, &[]) + &if ss.games > 0 { format!(" · {}", crate::i18n::pct(((ss.wins as f64 / ss.games as f64) * 100.0).round() as i64)) } else { String::new() };
                 let mut out = vec![head,
                     PItem::Stats(vec![tv("Rating {rating}", &[("rating", &tl_rating(&ss))]), solved]),
                     PItem::Selects(vec![("ps-level", t("Difficulty"), level_label), ("ps-theme", t("Theme"), theme_label)])];
@@ -2104,7 +2106,7 @@ impl RsApp {
     pub(super) fn open_mistakes_ask(&mut self, report: bool) {
         if self.db.view == 0 { self.show_toast(&t("Open a database first (for example your own games from Lichess or Chess.com)"), false); self.view = View::Database; return; }
         if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
-        self.md.tr.ask = Some(MistakesAsk { report, mine: false, names: self.s.my_names.clone(), count: 25, ms: 150, puzzles: true, open: None, focus: true });
+        self.md.tr.ask = Some(MistakesAsk { report, mine: false, names: self.s.my_names.clone(), count: 25, ms: 150, puzzles: true, open: None, focus: true, leave: None });
     }
 
     /// "Find puzzles in these games…": positions with one winning move, whoever played them (pzmine)
@@ -2213,6 +2215,10 @@ impl RsApp {
             self.md.tr.ask = Some(a);
             return;
         }
+        let mut asked = a.leave.as_ref() == Some(&a.names);
+        let changed = !a.mine && a.names.trim() != self.s.my_names.trim();
+        let close = self.close_with_text(egui::Id::new(("form-in", "mk-names".to_string())), &mut asked, changed, close);
+        a.leave = asked.then(|| a.names.clone());
         if close || clicked == Some(0) { self.md.tr.ask = None; return; }
         if clicked == Some(1) {
             self.md.tr.ask = None;
@@ -2234,16 +2240,16 @@ impl RsApp {
         let w = 760.0f32.min(full.width() - 40.0);
         let iw = w - 42.0;
         let rep = &d.rep;
-        let fmt_rate = |c: &tl::Counts| if c.moves > 0 { format!("{:.1}", c.rate()) } else { "–".into() };
+        let fmt_rate = |c: &tl::Counts| if c.moves > 0 { crate::i18n::num(c.rate(), 1) } else { "–".into() };
         let acc = rep.avg_accuracy();
-        let head: Vec<(String, String)> = vec![(rep.games.to_string(), t("games")), (rep.moves.to_string(), t("moves")), (acc.map(|a| format!("{a:.1}%")).unwrap_or_else(|| "–".into()), t("accuracy")), (fmt_rate(&rep.total), t("errors / 100 moves"))];
+        let head: Vec<(String, String)> = vec![(rep.games.to_string(), t("games")), (rep.moves.to_string(), t("moves")), (acc.map(crate::i18n::pct1).unwrap_or_else(|| "–".into()), t("accuracy")), (fmt_rate(&rep.total), t("errors / 100 moves"))];
         let thead = |title: &str| vec![lcell(title), cell(t("Moves")), cell("?!"), cell("?"), cell("??"), cell(t("per 100"))];
         let trow = |label: String, c: tl::Counts| vec![lcell(label), cell(if c.moves > 0 { c.moves.to_string() } else { "–".into() }), cell(if c.inaccuracy > 0 { c.inaccuracy.to_string() } else { String::new() }), cell(if c.mistake > 0 { c.mistake.to_string() } else { String::new() }), cell(if c.blunder > 0 { c.blunder.to_string() } else { String::new() }), Cell { text: fmt_rate(&c), left: false, bold: c.moves >= 10 }];
         let phase_rows: Vec<Vec<Cell>> = [("opening", t("Opening")), ("middlegame", t("Middlegame")), ("endgame", t("Endgame"))].into_iter().filter(|(k, _)| rep.get("phase", k).moves > 0).map(|(k, l)| trow(l, rep.get("phase", k))).collect();
         let mut sit_rows: Vec<Vec<Cell>> = [("winning", t("Winning")), ("balanced", t("Balanced")), ("losing", t("Losing"))].into_iter().filter(|(k, _)| rep.get("situation", k).moves > 0).map(|(k, l)| trow(l, rep.get("situation", k))).collect();
         if rep.get("time", "short").moves > 0 { sit_rows.push(trow(t("Under 1 minute"), rep.get("time", "short"))); }
         let weak = rep.weak_openings(6);
-        let weak_rows: Vec<Vec<Cell>> = weak.iter().map(|(o, per)| vec![lcell(&o.eco), lcell(&o.name), cell(tn("{n} game", "{n} games", o.games as i64, &[])), Cell { text: tv("{n} per game", &[("n", &format!("{per:.1}"))]), left: false, bold: true }]).collect();
+        let weak_rows: Vec<Vec<Cell>> = weak.iter().map(|(o, per)| vec![lcell(&o.eco), lcell(&o.name), cell(tn("{n} game", "{n} games", o.games as i64, &[])), Cell { text: tv("{n} per game", &[("n", &crate::i18n::num(*per, 1))]), left: false, bold: true }]).collect();
         let worst_rows: Vec<Vec<Cell>> = rep.worst().iter().map(err_row).collect();
         let lh = 13.5 * 1.45;
         // the recurring mistakes, each with its games
@@ -2429,10 +2435,10 @@ impl RsApp {
         let head: Vec<(String, String)> = vec![
             (tl_rating(&rating), t("rating")),
             (format_int(s.n as i64), t("rated puzzles")),
-            (if s.n > 0 { format!("{}%", (s.wins as f64 * 100.0 / s.n as f64).round()) } else { "–".into() }, t("solved")),
+            (if s.n > 0 { crate::i18n::pct((s.wins as f64 * 100.0 / s.n as f64).round() as i64) } else { "–".into() }, t("solved")),
             (s.median_secs.map(|x| format!("{} s", x.round())).unwrap_or_else(|| "–".into()), t("typical time")),
         ];
-        let rows: Vec<Vec<Cell>> = s.themes.iter().take(15).map(|x| vec![lcell(tl::theme_label(&x.key)), cell(format_int(x.n as i64)), cell(format!("{}%", x.pct().round())), Cell { text: x.perf.to_string(), left: false, bold: x.n >= tl::WEAK_MIN }]).collect();
+        let rows: Vec<Vec<Cell>> = s.themes.iter().take(15).map(|x| vec![lcell(tl::theme_label(&x.key)), cell(format_int(x.n as i64)), cell(crate::i18n::pct(x.pct().round() as i64)), Cell { text: x.perf.to_string(), left: false, bold: x.n >= tl::WEAK_MIN }]).collect();
         let thead = vec![lcell(t("Theme")), cell(t("Tries")), cell(t("Solved")), cell(t("Performance"))];
         let weak_lines: Vec<String> = s.weakest.iter().map(|x| tn("{theme}: performance {perf}, {pct}% solved over {n} try", "{theme}: performance {perf}, {pct}% solved over {n} tries", x.n as i64, &[("theme", &tl::theme_label(&x.key)), ("perf", &x.perf.to_string()), ("pct", &format!("{}", x.pct().round()))])).collect();
         let empty = s.n == 0;

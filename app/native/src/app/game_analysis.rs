@@ -134,7 +134,7 @@ fn short_name(n: &str) -> String { match n.rfind(" (") { Some(i) if n.ends_with(
 fn side_ix(s: Side) -> usize { if s == Side::W { 0 } else { 1 } }
 fn to_eval(e: Ev) -> Eval { match e.mate { Some(m) => Eval::Mate(m), None => Eval::Cp(e.cp.unwrap_or(0)) } }
 fn from_eval(e: &Eval) -> Ev { match *e { Eval::Cp(c) => Ev::cp(c), Eval::Mate(m) => Ev { cp: None, mate: Some(m) } } }
-fn fmt(e: Ev) -> String { engine::format_score(e.cp, e.mate) }
+fn fmt(e: Ev) -> String { engine::shown_score(e.cp, e.mate) }
 
 /// Colours of the dots for the labels
 fn dot_color(class: &str, pal: &Palette) -> Color32 {
@@ -584,7 +584,7 @@ impl RsApp {
                 let mut at = p;
                 for u in pv.iter().take(8) { match self.game.play_uci(u, at) { Some(c) => at = c, None => break } }
                 if let Some(&alt) = self.game.node(p).children.last() {
-                    if alt != n && self.game.node(alt).comment.is_empty() { self.game.node_mut(alt).comment = format!("{eng_name}: {}", fmt(pe)); }
+                    if alt != n && self.game.node(alt).comment.is_empty() { self.game.node_mut(alt).comment = format!("{eng_name}: {}", engine::format_score(pe.cp, pe.mate)); }
                 }
             }
         }
@@ -742,7 +742,10 @@ impl RsApp {
         };
         d.moments.sort_by(|a, b| weight(b).partial_cmp(&weight(a)).unwrap_or(std::cmp::Ordering::Equal));
         d.moments.truncate(review::KEY_MOMENTS);
-        let evs: Vec<Option<Ev>> = nodes.iter().map(|&x| cmt::eval_of(&self.game, &self.cm.engine, x)).collect();
+        // Only the evaluations that are stored in the game count, and not those of the live analysis, so that the accuracy is
+        // the same when the game is opened again.
+        let none = HashMap::new();
+        let evs: Vec<Option<Ev>> = nodes.iter().map(|&x| cmt::eval_of(&self.game, &none, x)).collect();
         let (w, b) = review::game_accuracy(&evs, self.game.node(self.game.root).pos.turn);
         let round = |v: Option<f64>| v.map(|x| (x * 10.0).round() / 10.0);
         d.acc = [round(w), round(b)];
@@ -884,7 +887,7 @@ impl RsApp {
         let top = bottom - graph_h - strip_h;
         let names = [self.player_name(0), self.player_name(1)];
         let best = match (d.acc[0], d.acc[1]) { (Some(a), Some(b)) => Some(if a >= b { 0 } else { 1 }), _ => None };
-        let val = |s: usize| d.acc[s].map(|v| format!("{v:.1}")).unwrap_or("–".into());
+        let val = |s: usize| d.acc[s].map(|v| crate::i18n::num(v, 1)).unwrap_or("–".into());
         let dot = |p: &egui::Painter, c: Pos2, s: usize| {
             let (fill, border) = if s == 0 { (theme::rgb(0xf2, 0xf2, 0xef), pal.faint) } else if pal.dark { (theme::rgb(0x0f, 0x0e, 0x0d), theme::rgba(236, 226, 206, 0.38)) } else { (theme::rgb(0x26, 0x2b, 0x30), pal.faint) };
             p.circle_filled(c, 4.5, fill);
@@ -1251,7 +1254,7 @@ impl RsApp {
         let note_h = note_g.as_ref().map(|g| g.rows.len() as f32 * 13.5 * 1.45 + 24.0).unwrap_or(0.0);
         let summary_h = 15.0 * 1.3 + 10.0 + story_h + moments_h;
         let source = match &self.rev.info {
-            Some(i) => tv("{engine}, {n} s per move, analyzed from the last move back{x} ({seconds} s).", &[("engine", &i.engine), ("n", &format!("{}", i.ms as f64 / 1000.0)),
+            Some(i) => tv("{engine}, {n} s per move, analyzed from the last move back{x} ({seconds} s).", &[("engine", &i.engine), ("n", &crate::i18n::decimal(&format!("{}", i.ms as f64 / 1000.0))),
                 ("x", &if i.verified > 0 { tv(", {moves} searched twice", &[("moves", &tn("{n} move", "{n} moves", i.verified as i64, &[]))]) } else { String::new() }), ("seconds", &i.seconds.to_string())]),
             None => tv("Evaluations by {x}.", &[("x", &{ let a = hd("Annotator"); if a.is_empty() { t("the engine") } else { a } })]),
         };
@@ -1320,7 +1323,7 @@ impl RsApp {
             let nm = gfx::ellipsize(&p, &names[s], &gfx::font(15.0, 500), side_w - 23.0);
             let nw = gfx::text_width(&p, &nm, gfx::font(15.0, 500));
             gfx::text_in_line(&p, if right { nx - 23.0 - nw } else { nx + 23.0 }, y, 20.0, &nm, gfx::font(15.0, 500), pal.text);
-            let acc = d.acc[s].map(|v| format!("{v:.1}%")).unwrap_or("–".into());
+            let acc = d.acc[s].map(crate::i18n::pct1).unwrap_or("–".into());
             let al = t("accuracy");
             let aw = gfx::text_width(&p, &acc, gfx::font(26.0, 500));
             let lw = gfx::text_width(&p, &al, gfx::font(13.5, 400));

@@ -112,7 +112,9 @@ pub fn file_part(name: &str) -> String {
 #[derive(Clone, Copy, PartialEq)]
 pub enum NameFor { New, Copy, Rename }
 /// The dialog that asks for a name
-pub struct NameAsk { what: NameFor, name: String, focus: bool }
+pub struct NameAsk { what: NameFor, name: String, focus: bool,
+    /// the name at the start, and the one typed when the dialog was asked to close, see close_with_text
+    before: String, leave: Option<String> }
 
 impl RsApp {
     pub(super) fn rep_list(&mut self) -> &mut RepList {
@@ -150,7 +152,7 @@ impl RsApp {
 
     pub(super) fn rep_list_action(&mut self, k: &str) {
         let name = self.rep_list().active_label();
-        let ask = |what, name| Some(NameAsk { what, name, focus: true });
+        let ask = |what, name: String| Some(NameAsk { what, before: name.clone(), name, focus: true, leave: None });
         match k {
             "gm-rep-new" => self.md.rep.name_ask = ask(NameFor::New, String::new()),
             "gm-rep-copy" => self.md.rep.name_ask = ask(NameFor::Copy, String::new()),
@@ -220,6 +222,9 @@ impl RsApp {
             }
             self.svg = svg;
             let go = enter || clicked == Some(1);
+            let mut asked = d.leave.as_ref() == Some(&d.name);
+            let close = self.close_with_text(egui::Id::new(("form-in", "rep-name".to_string())), &mut asked, d.name.trim() != d.before.trim(), close);
+            d.leave = asked.then(|| d.name.clone());
             if go && !taken && !empty { self.rep_name_done(d.what, &d.name); }
             else if !close && clicked != Some(0) { if go { d.focus = true; } self.md.rep.name_ask = Some(d); }
         }

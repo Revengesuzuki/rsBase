@@ -55,7 +55,7 @@ enum Act {
 }
 
 /// An engine started for a moment to read its name (Add engine) or its options (Options…)
-pub struct Probe { engine: Engine, path: String, id: Option<String>, started: std::time::Instant }
+pub struct Probe { engine: Engine, path: String, id: Option<String> }
 
 pub struct OptDlg { id: String, title: String, path: String, opts: Vec<UciOption>, all: Vec<UciOption>, values: HashMap<String, String>, scroll: f32, content_h: f32, open: Option<(String, Rect)> }
 
@@ -131,9 +131,9 @@ fn options(key: &str, list: &[Entry]) -> Vec<(String, String)> {
         "theme" => p(&[("dark", "Dark"), ("light", "Light"), ("system", "Same as the system")]),
         "pieceStyle" => crate::pieces::STYLES.iter().map(|s| (s.key.to_string(), t(s.label))).collect(),
         "boardTheme" => p(&[("stone", "Stone"), ("tournament", "Tournament (green)"), ("walnut", "Walnut"), ("slate", "Slate"), ("olive", "Olive"), ("marble", "Marble")]),
-        "textScale" => vec![("90".into(), "90%".into()), ("100".into(), t("100% (default)")), ("110".into(), "110%".into()), ("120".into(), "120%".into()), ("130".into(), "130%".into())],
+        "textScale" => vec![("90".into(), crate::i18n::pct(90)), ("100".into(), t("100% (default)")), ("110".into(), crate::i18n::pct(110)), ("120".into(), crate::i18n::pct(120)), ("130".into(), crate::i18n::pct(130))],
         "notationStyle" => p(&[("table", "Table (number, White, Black)"), ("text", "Text (ChessBase style)")]),
-        "notationZoom" => super::NOTATION_ZOOMS.iter().map(|v| (v.to_string(), if *v == 100 { t("100% (default)") } else { format!("{v}%") })).collect(),
+        "notationZoom" => super::NOTATION_ZOOMS.iter().map(|v| (v.to_string(), if *v == 100 { t("100% (default)") } else { crate::i18n::pct(*v as i64) })).collect(),
         "hintColors" => p(&[("standard", "Green, yellow, red"), ("colorblind", "For colour blindness: blue dot good, yellow ring so-so, orange square bad")]),
         "liveDepth" => std::iter::once(("0".to_string(), t("No limit"))).chain([16, 20, 24, 28, 32, 40].map(|n| (n.to_string(), tv("depth {n}", &[("n", &n.to_string())])))).collect(),
         "arrowCount" => vec![("0".into(), t("One per engine line (1–5, − / + in the engine panel)")), ("1".into(), t("Best move only")), ("2".into(), t("2 best moves")), ("3".into(), t("3 best moves")), ("4".into(), t("4 best moves")), ("5".into(), t("5 best moves"))],
@@ -212,7 +212,7 @@ impl RsApp {
         let mut e = Engine::new();
         let c = ctx.clone();
         match e.start(&path, vec![], move || c.request_repaint()) {
-            Ok(()) => self.set_ui.probe = Some(Probe { engine: e, path, id, started: std::time::Instant::now() }),
+            Ok(()) => self.set_ui.probe = Some(Probe { engine: e, path, id }),
             Err(m) => self.show_toast(&tv("Could not start the engine: {message}", &[("message", &crate::i18n::t_err(&m))]), true),
         }
     }
@@ -222,14 +222,13 @@ impl RsApp {
         let evs = pr.engine.poll();
         let failed = evs.iter().find_map(|e| match e { engine::Event::Closed(m) => Some(m.clone().unwrap_or_else(|| t("The engine closed"))), engine::Event::Error(m) => Some(m.clone()), _ => None });
         let ready = pr.engine.state == engine::State::Idle;
-        let late = pr.started.elapsed().as_secs() > 12;
-        if !(ready || failed.is_some() || late) { return; }
+        if !(ready || failed.is_some()) { return; }
         let mut pr = self.set_ui.probe.take().unwrap();
         let name = el::engine_label(&pr.engine.name, &pr.path);
         let opts: Vec<UciOption> = pr.engine.option_order.iter().filter_map(|n| pr.engine.options.get(n).cloned()).collect();
         pr.engine.quit();
         if !ready {
-            let m = failed.unwrap_or_else(|| t("No answer"));
+            let m = failed.unwrap_or_default();
             self.show_toast(&tv("Could not start the engine: {message}", &[("message", &crate::i18n::t_err(&m))]), true);
             return;
         }
@@ -410,7 +409,7 @@ impl RsApp {
         self.rep_reload();
         self.md.tr.set_state = None;
         if let Some(sj) = settings_json {
-            if let Ok(s) = serde_json::from_str::<crate::settings::Settings>(&sj) { self.s = s; self.s.search_mode = "AlphaBeta".into(); self.s.multipv = self.s.multipv.clamp(1, 5); self.s.save(); }
+            if serde_json::from_str::<serde_json::Value>(&sj).is_ok_and(|v| v.is_object()) { self.s = crate::settings::Settings::parse(&sj).0; self.s.search_mode = "AlphaBeta".into(); self.s.multipv = self.s.multipv.clamp(1, 5); self.s.save(); }
         }
         // all screens start again with the restored data
         self.pal = Palette::for_theme(&self.s.theme);

@@ -218,9 +218,10 @@ impl RsApp {
 
     fn playout_engine(&self, ctx: &Context, e: &Entry, half: bool) -> Result<Eng, String> {
         let mut opts: Vec<(String, String)> = if e.builtin { self.engine_opts().into_iter().filter(|(k, _)| !half || (k != "Threads" && k != "Hash")).filter(|(k, _)| k != "OwnBook").collect() } else { e.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect() };
-        if half {
-            if !e.options.contains_key("Threads") { opts.push(("Threads".into(), (self.s.threads / 2).max(1).to_string())); }
-            if !e.options.contains_key("Hash") { opts.push(("Hash".into(), (self.s.hash / 2).clamp(16, 256).to_string())); }
+        if half || !e.builtin {
+            let (threads, hash) = if half { ((self.s.threads / 2).max(1), (self.s.hash / 2).clamp(16, 256)) } else { (self.s.threads, self.s.hash) };
+            if !e.options.contains_key("Threads") { opts.push(("Threads".into(), threads.to_string())); }
+            if !e.options.contains_key("Hash") { opts.push(("Hash".into(), hash.to_string())); }
         }
         opts.push(("OwnBook".into(), "false".into()));
         opts.push(("UCI_LimitStrength".into(), "false".into()));
@@ -356,7 +357,7 @@ impl RsApp {
                     self.playout_step();
                 }
                 EngOut::Failed { tag } => { if self.md.playout.as_ref().is_some_and(|r| r.tag == tag) { self.playout_finish(); return; } }
-                EngOut::Dead(m) => { self.show_toast(&tv("Could not start the engine: {message}", &[("message", &crate::i18n::t_err(&m))]), true); if let Some(r) = self.md.playout.as_mut() { r.stopped = true; } self.playout_finish(); return; }
+                EngOut::Dead(m) => { self.show_toast(&m.text(&t("Engine")), true); if let Some(r) = self.md.playout.as_mut() { r.stopped = true; } self.playout_finish(); return; }
             }
         }
     }
@@ -381,7 +382,7 @@ impl RsApp {
         let bw = w - 42.0;
         let tt = tally(&res.done, res.turn);
         let summary = summary_line(tt, res.turn);
-        let info = tv("{names} at {n} s per move, {count} averaging {count2}.", &[("names", &res.names), ("n", &format!("{}", res.ms as f64 / 1000.0)), ("count", &tn("{n} game", "{n} games", res.done.len() as i64, &[])), ("count2", &tn("{n} move", "{n} moves", (tt.5 as f64 / 2.0).round() as i64, &[]))]);
+        let info = tv("{names} at {n} s per move, {count} averaging {count2}.", &[("names", &res.names), ("n", &crate::i18n::decimal(&format!("{}", res.ms as f64 / 1000.0))), ("count", &tn("{n} game", "{n} games", res.done.len() as i64, &[])), ("count2", &tn("{n} move", "{n} moves", (tt.5 as f64 / 2.0).round() as i64, &[]))]);
         let still = self.game.start_fen == res.game_root_fen && res.at < self.game.nodes.len() && self.game.node(res.at).pos.to_fen() == res.at_fen && { let mut x = res.at; while let Some(p) = self.game.node(x).parent { x = p; } x == self.game.root };
         // the first moves of each game
         let short = |pl: &Played| -> String {

@@ -54,7 +54,7 @@ fn scratch(game: &Game, ask: &WhyAsk) -> Option<(Game, NodeId)> {
 fn rows(g: &Game, node: NodeId, before: Option<&NodeEngine>, after: Option<&NodeEngine>) -> Vec<WhyRow> {
     let nd = g.node(node);
     let Some(p) = nd.parent.map(|p| g.node(p).pos) else { return vec![] };
-    let score = |e: &NodeEngine| engine::format_score(e.ev.cp, e.ev.mate);
+    let score = |e: &NodeEngine| engine::shown_score(e.ev.cp, e.ev.mate);
     let own = match (after, g.outcome(node)) {
         (Some(a), _) => (score(a), line_text(&nd.pos, &a.pv[..a.pv.len().min(REPLY_MOVES)])),
         (None, Some(o)) => (o.result.replace("1/2-1/2", "½-½"), crate::i18n::reason_text(o.reason)),
@@ -99,7 +99,7 @@ fn verdict(g: &Game, node: NodeId, before: Option<&NodeEngine>, after: Option<&N
     let pawns = (cb - ca) * sign;
     let loss = cmt::loss_between(b.ev, ea, b.wdl, wa, p.turn);
     let plain = cb.abs() < engine::TB_SCORE && ca.abs() < engine::TB_SCORE;
-    let n = format!("{:.1}", ((pawns + 5) / 10) as f64 / 10.0);
+    let n = crate::i18n::num(((pawns + 5) / 10) as f64 / 10.0, 1);
     match cmt::classify(loss, false, false, false).1 {
         "Excellent" if pawns < 30 => say("{move} is just as good as {best}.", n),
         // a large gap that changes the chances by less than 5 points: the game is decided with both moves

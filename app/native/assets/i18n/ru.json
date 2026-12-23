@@ -1,4 +1,11 @@
 {
+ "Year: {n}": "Год: {n}",
+ "Moves: {n}": "Ходы: {n}",
+ "Elo: {n}{x}": "Эло: {n}{x}",
+ "No games could be analysed: {reasons}": "Не удалось проанализировать ни одной партии: {reasons}",
+ "{n} game without “{name}”": ["{n} партия без «{name}»", "{n} партии без «{name}»", "{n} партий без «{name}»"],
+ "{n} game ends before move 5": ["{n} партия заканчивается до 5-го хода", "{n} партии заканчиваются до 5-го хода", "{n} партий заканчиваются до 5-го хода"],
+ "{n} game cannot be read": ["{n} партия не читается", "{n} партии не читаются", "{n} партий не читаются"],
  "The file is missing. Unpack or install rsBase again to get it back.": "Файла нет. Распакуйте или установите rsBase заново, чтобы вернуть его.",
  "Rated puzzles from Lichess, after one download": "Задачи Lichess с рейтингом, после одной загрузки",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Нет файла с партиями титулованных игроков: {path}. Распакуйте или установите rsBase заново, чтобы вернуть его.",
@@ -2738,5 +2745,13 @@
  "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "«{name}» ({count}) не сохранено в файле и будет потеряно. Сначала сохранить как файл PGN?",
  "The file of “{name}” was changed by another program. rsBase has read it again.": "Другая программа изменила файл «{name}». rsBase прочитал его заново.",
  "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "Другая программа изменила файл «{name}». rsBase прочитал его заново. Партии, изменённые здесь: {n}, сохранены в «{file}».",
- "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Другая программа изменила файл «{name}». rsBase прочитал его заново; сделанные здесь изменения ({n}) потеряны."
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Другая программа изменила файл «{name}». rsBase прочитал его заново; сделанные здесь изменения ({n}) потеряны.",
+ "The engine did not answer any more and was closed": "Движок перестал отвечать и был закрыт",
+ "The site did not answer in time": "Сайт не ответил вовремя",
+ "The site has a problem at the moment; try again later": "На сайте сейчас неполадки; повторите позже",
+ "ECO: a letter from A to E and two digits, e.g. B20": "ECO: буква от A до E и две цифры, например B20",
+ "No internet connection, or the site cannot be reached": "Нет подключения к интернету, или сайт недоступен",
+ "Not found (check the link or the user name)": "Не найдено (проверьте ссылку или имя пользователя)",
+ "Engine file not found": "Файл движка не найден",
+ "Could not read the engine file": "Не удалось прочитать файл движка"
 }

@@ -1,4 +1,11 @@
 {
+ "Year: {n}": "वर्ष: {n}",
+ "Moves: {n}": "चालें: {n}",
+ "Elo: {n}{x}": "Elo: {n}{x}",
+ "No games could be analysed: {reasons}": "किसी बाज़ी का विश्लेषण नहीं हो सका: {reasons}",
+ "{n} game without “{name}”": ["{n} बाज़ी में “{name}” नहीं", "{n} बाज़ियों में “{name}” नहीं"],
+ "{n} game ends before move 5": ["{n} बाज़ी 5वीं चाल से पहले खत्म होती है", "{n} बाज़ियाँ 5वीं चाल से पहले खत्म होती हैं"],
+ "{n} game cannot be read": ["{n} बाज़ी पढ़ी नहीं जा सकती", "{n} बाज़ियाँ पढ़ी नहीं जा सकतीं"],
  "The file is missing. Unpack or install rsBase again to get it back.": "फ़ाइल नहीं है। उसे वापस पाने के लिए rsBase फिर से अनपैक या इंस्टॉल करें।",
  "Rated puzzles from Lichess, after one download": "Lichess की रेटिंग वाली पहेलियाँ, एक बार डाउनलोड के बाद",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "ख़िताबी खिलाड़ियों की बाज़ियों की फ़ाइल नहीं है: {path}। उसे वापस पाने के लिए rsBase फिर से अनपैक या इंस्टॉल करें।",
@@ -2529,5 +2536,13 @@
  "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "“{name}” ({count}) किसी फ़ाइल में सहेजा नहीं गया है और खो जाएगा। पहले PGN फ़ाइल के रूप में सहेजें?",
  "The file of “{name}” was changed by another program. rsBase has read it again.": "“{name}” की फ़ाइल किसी दूसरे प्रोग्राम ने बदल दी। rsBase ने उसे फिर से पढ़ लिया है।",
  "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "“{name}” की फ़ाइल किसी दूसरे प्रोग्राम ने बदल दी। rsBase ने उसे फिर से पढ़ लिया है। यहाँ बदली गई बाज़ियाँ: {n}, “{file}” में रखी गई हैं।",
- "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "“{name}” की फ़ाइल किसी दूसरे प्रोग्राम ने बदल दी। rsBase ने उसे फिर से पढ़ लिया है; यहाँ किए गए बदलाव ({n}) खो गए।"
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "“{name}” की फ़ाइल किसी दूसरे प्रोग्राम ने बदल दी। rsBase ने उसे फिर से पढ़ लिया है; यहाँ किए गए बदलाव ({n}) खो गए।",
+ "The engine did not answer any more and was closed": "इंजन ने जवाब देना बंद कर दिया और उसे बंद कर दिया गया",
+ "The site did not answer in time": "साइट ने समय पर जवाब नहीं दिया",
+ "The site has a problem at the moment; try again later": "साइट में अभी कोई समस्या है; बाद में फिर कोशिश करें",
+ "ECO: a letter from A to E and two digits, e.g. B20": "ECO: A से E तक का एक अक्षर और दो अंक, जैसे B20",
+ "No internet connection, or the site cannot be reached": "इंटरनेट कनेक्शन नहीं है, या साइट तक पहुँचा नहीं जा सकता",
+ "Not found (check the link or the user name)": "नहीं मिला (लिंक या उपयोगकर्ता नाम जाँचें)",
+ "Engine file not found": "इंजन की फ़ाइल नहीं मिली",
+ "Could not read the engine file": "इंजन की फ़ाइल पढ़ी नहीं जा सकी"
 }

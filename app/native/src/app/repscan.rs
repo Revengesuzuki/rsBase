@@ -16,7 +16,7 @@ use crate::wheel::DialogScroll as _;
 use crate::chess::game::Game;
 use crate::chess::position::{Color as Side, Position};
 use crate::gfx;
-use crate::i18n::{format_int, lang, local_san, t, tn, tv};
+use crate::i18n::{format_int, local_san, t, tn, tv};
 use crate::rsdb::Rsdb;
 use crate::widgets::Kit;
 
@@ -464,8 +464,7 @@ impl RsApp {
                         let mut info = if mine { format!("{games} \u{b7} {why}") } else { format!("{} \u{b7} {why} \u{b7} {games}", how_often(h.reach)) };
                         if h.known > 0 {
                             let v = (h.score2 * 50 + h.known / 2) / h.known;
-                            let pct = if lang() == "tr" { format!("%{v}") } else { format!("{v}%") };
-                            info.push_str(&format!(" \u{b7} {}", tv("{side} scored {pct}", &[("side", &side_name), ("pct", &pct)])));
+                            info.push_str(&format!(" \u{b7} {}", tv("{side} scored {pct}", &[("side", &side_name), ("pct", &crate::i18n::pct(v as i64))])));
                         }
                         if !h.last.is_empty() { info.push_str(&format!(" \u{b7} {}", tv("last on {date}", &[("date", &h.last)]))); }
                         if !next.is_empty() && h.kind != 0 {

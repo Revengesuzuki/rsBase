@@ -15,6 +15,8 @@ use crate::theme;
 use crate::widgets::Kit;
 
 const REFRESH: Duration = Duration::from_secs(120);
+/// The list is asked for again after this time when the connection failed
+const RETRY: Duration = Duration::from_secs(20);
 const ROW: f32 = 52.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,7 +75,7 @@ impl RsApp {
             l.job = None;
             let wait = match res.and_then(|s| serde_json::from_str::<Value>(&s).map_err(|_| "Unexpected answer from Lichess.".to_string())) {
                 Ok(v) => { l.items = parse(&v); l.error.clear(); l.loaded = true; REFRESH }
-                Err(e) => { let many = e.contains("too many"); l.error = crate::i18n::t_err(&e); if many { REFRESH * 2 } else { REFRESH } }
+                Err(e) => { let many = e.contains("too many"); l.error = crate::i18n::t_err(&e); if many { REFRESH * 2 } else { RETRY } }
             };
             l.next = Some(Instant::now() + wait);
         }

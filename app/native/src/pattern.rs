@@ -144,17 +144,21 @@ pub fn chips(mask: Option<&Mask>, pos: bool, pt: Option<&Pattern>, mq: Option<&M
         if !m.event.is_empty() { out.push(tv("Event: {event}", &[("event", &m.event)])); }
         if m.elo_min > 0 || m.elo_max > 0 {
             let (lo, hi, x) = (m.elo_min.to_string(), m.elo_max.to_string(), if m.elo_both { t(" (both)") } else { String::new() });
-            out.push(if m.elo_max == 0 { tv("Elo ≥ {eloMin}{x}", &[("eloMin", &lo), ("x", &x)]) }
+            out.push(if m.elo_min == m.elo_max { tv("Elo: {n}{x}", &[("n", &lo), ("x", &x)]) }
+                else if m.elo_max == 0 { tv("Elo ≥ {eloMin}{x}", &[("eloMin", &lo), ("x", &x)]) }
                 else if m.elo_min == 0 { tv("Elo ≤ {eloMax}{x}", &[("eloMax", &hi), ("x", &x)]) }
                 else { tv("Elo: {eloMin}–{eloMax}{x}", &[("eloMin", &lo), ("eloMax", &hi), ("x", &x)]) });
         }
         let end = |n: u32| if n > 0 { n.to_string() } else { "…".into() };
         if m.year_from > 0 || m.year_to > 0 {
-            out.push(tv("Year: {yearFrom}–{yearTo}", &[("yearFrom", &end(m.year_from)), ("yearTo", &end(m.year_to))]));
+            out.push(if m.year_from == m.year_to { tv("Year: {n}", &[("n", &end(m.year_from))]) } else { tv("Year: {yearFrom}–{yearTo}", &[("yearFrom", &end(m.year_from)), ("yearTo", &end(m.year_to))]) });
         }
-        if m.moves_from > 0 || m.moves_to > 0 { out.push(tv("Moves: {from}–{to}", &[("from", &end(m.moves_from)), ("to", &end(m.moves_to))])); }
+        if m.moves_from > 0 || m.moves_to > 0 {
+            out.push(if m.moves_from == m.moves_to { tv("Moves: {n}", &[("n", &end(m.moves_from))]) } else { tv("Moves: {from}–{to}", &[("from", &end(m.moves_from)), ("to", &end(m.moves_to))]) });
+        }
         if !m.eco_from.is_empty() || !m.eco_to.is_empty() {
-            out.push(format!("ECO: {}–{}", if m.eco_from.is_empty() { "A00" } else { &m.eco_from }, if m.eco_to.is_empty() { "E99" } else { &m.eco_to }));
+            let (from, to) = (if m.eco_from.is_empty() { "A00" } else { &m.eco_from }, if m.eco_to.is_empty() { "E99" } else { &m.eco_to });
+            out.push(if from == to { format!("ECO: {from}") } else { format!("ECO: {from}–{to}") });
         }
         if !m.medal.is_empty() {
             out.push(if m.medal == "any" { t("Medal: any") } else { tv("Medal: {x}", &[("x", &t(MEDALS.iter().find(|x| x.0 == m.medal).map(|x| x.1).unwrap_or("")))]) });
@@ -407,6 +411,8 @@ mod tests {
         let m = Mask { elo_min: 2400, elo_max: 2600, moves_to: 24, ..Default::default() };
         assert_eq!(filter_args(Some(&m), None, None, None), vec!["any=1", "elo=2400", "eloMax=2600", "moves2=24"]);
         assert_eq!(chips(Some(&m), false, None, None), ["Elo: 2400–2600", "Moves: …–24"]);
+        let one = Mask { elo_min: 2400, elo_max: 2400, moves_from: 24, moves_to: 24, year_from: 2022, year_to: 2022, eco_from: "B90".into(), eco_to: "B90".into(), ..Default::default() };
+        assert_eq!(chips(Some(&one), false, None, None), ["Elo: 2400", "Year: 2022", "Moves: 24", "ECO: B90"]);
         assert_eq!(chips(Some(&Mask { elo_max: 2399, elo_both: true, ..Default::default() }), false, None, None), ["Elo ≤ 2399 (both)"]);
         let m = Mask { white: "Carlsen".into(), exact: true, ..Default::default() };
         let q = MoveQuery { nags: vec![1, 3], theme: "oppcastle".into(), tside: "w".into(), ..Default::default() };

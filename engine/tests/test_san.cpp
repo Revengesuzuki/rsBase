@@ -1,5 +1,6 @@
 // SAN decoding: the fast PGN::san_to_move must give exactly the same move as PGN::san_to_move_reference.
-//   1. Every legal move of many positions, written as SAN by move_to_san, must come back as the same move.
+//   1. Every legal move of many positions, written as SAN by move_to_san, must come back as the same move. The same
+//      positions also test the move generator against is_legal() and Position::key_after.
 //   2. Broken and unusual input must give the same answer from both, usually MOVE_NONE.
 //   3. Optional: every move of a PGN file (test_san <file.pgn> [max games]) with both decoders, and the time each
 //      takes. Build (from engine\, after `make`):
@@ -10,6 +11,7 @@
 #include "../src/core/position.hpp"
 #include "../src/core/zobrist.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <deque>
@@ -36,6 +38,16 @@ static void all_moves(const Position& pos) {
     }
 }
 
+// generate_legal() has shortcuts for checks and pins: its list must be that of is_legal() on every pseudo-legal move
+static void legal_list(const Position& pos, bool captures_only) {
+    MoveList pseudo, fast, slow;
+    MoveGen::generate_pseudo_legal(pos, pseudo, captures_only);
+    MoveGen::generate_legal(pos, fast, captures_only);
+    for (Move m : pseudo)
+        if (pos.is_legal(m)) slow.push(m);
+    check(std::equal(fast.begin(), fast.end(), slow.begin(), slow.end()), pos.to_fen() + " legal moves");
+}
+
 int main(int argc, char** argv) {
     Bitboards::init();
     Zobrist::init();
@@ -56,6 +68,8 @@ int main(int argc, char** argv) {
         std::deque<StateInfo> st;
         for (int ply = 0; ply < 200; ++ply) {
             all_moves(pos);
+            legal_list(pos, false);
+            legal_list(pos, true);
             ++positions;
             MoveList ml;
             MoveGen::generate_legal(pos, ml);
@@ -63,8 +77,10 @@ int main(int argc, char** argv) {
             MoveList caps;
             MoveGen::generate_legal(pos, caps, true);
             const Move m = (!caps.empty() && (rng() & 1)) ? caps[int(rng() % caps.size())] : ml[int(rng() % ml.size())];
+            const Key expected = pos.key_after(m);
             st.emplace_back();
             pos.do_move(m, st.back());
+            check(m.type_of() != NORMAL || pos.ep_square() != SQ_NONE || pos.key() == expected, pos.to_fen() + " key_after");
         }
     }
     std::cout << "Random games: " << positions << " positions, every legal move checked.\n";

@@ -511,7 +511,7 @@ impl RsApp {
                     let white = self.game.pos().turn == Side::W;
                     self.lines = lines.iter().map(|l| l.as_ref().map(|x| engine::white_pov(x, white))).collect();
                 }
-                Event::Error(e) => { self.engine_on = false; self.engine_error = Some(crate::i18n::file_names(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &crate::i18n::t_err(&e))]))); }
+                Event::Error(e) => { self.explain_finish(); self.abort_run(); self.deep_finish(true); self.mq_closed(); self.engine_on = false; self.engine_error = Some(crate::i18n::file_names(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &crate::i18n::t_err(&e))]))); }
                 Event::Closed(e) => { if self.engine_on { self.engine_on = false; self.engine_error = e; } self.explain_finish(); self.abort_run(); self.deep_finish(true); self.mq_closed(); }
                 Event::Answer { prefix, text } => {
                     if !self.cx_answer(&prefix, &text) && !self.explain_answer(&prefix, text.clone()) && !self.cm.on_answer(&prefix, text.clone()) && !self.job_answer(&prefix, text.clone()) { self.comment_answer(&prefix, text); }
@@ -1176,7 +1176,7 @@ impl RsApp {
             let s = s.trim_start_matches(['+', '−', '-']).to_string();
             let s = if let Some(rest) = s.strip_prefix('#') { format!("#{}", rest.trim_start_matches(['+', '−', '-'])) } else { s };
             // from 10 pawns on without decimals, which would not fit into the bar
-            let s = match s.split_once('.') { Some((whole, _)) if whole.len() > 1 => whole.to_string(), _ => s };
+            let s = match s.split_once('.') { Some((whole, _)) if whole.len() > 1 => whole.to_string(), _ => crate::i18n::decimal(&s) };
             let on_white = (wc >= 0.5) == !self.flipped;
             let f = gfx::font(9.0, 700);
             if on_white { gfx::text_center(&p, Pos2::new(r.center().x, r.bottom() - 6.0 - 4.5), &s, f, theme::rgb(0x1b, 0x1e, 0x1c)); }
@@ -1342,7 +1342,7 @@ impl RsApp {
         let over = self.game.outcome(self.game.current).is_some();
         if on {
             // the score of the best line, 17px semibold, centred in at least 56px
-            let txt = match &top_line { Some(i) => engine::format_score(i.cp, i.mate), None if over => "–".into(), None => "…".into() };
+            let txt = match &top_line { Some(i) => engine::shown_score(i.cp, i.mate), None if over => "–".into(), None => "…".into() };
             let f = gfx::font(17.0, 600);
             let w = (gfx::text_width(&p, &txt, f.clone()) + 8.0).max(56.0);
             let er = Rect::from_min_size(Pos2::new(meta_x, cy - 13.35), Vec2::new(w, 26.7));
@@ -1356,7 +1356,7 @@ impl RsApp {
         } else { match &top_line {
             Some(i) => {
                 let mut v = vec![tv("depth {n}", &[("n", &i.depth.unwrap_or(0).to_string())])];
-                if let Some(n) = i.nps.filter(|&n| n > 0) { v.push(if n >= 1_000_000 { format!("{:.1} MN/s", n as f64 / 1e6) } else { format!("{} kN/s", (n as f64 / 1000.0).round()) }); }
+                if let Some(n) = i.nps.filter(|&n| n > 0) { v.push(if n >= 1_000_000 { format!("{} MN/s", crate::i18n::num(n as f64 / 1e6, 1)) } else { format!("{} kN/s", (n as f64 / 1000.0).round()) }); }
                 // is there only one good move, or are several about as good? This needs two lines or more.
                 let shown: Vec<Info> = if self.search_node == Some(self.game.current) { self.lines.iter().flatten().cloned().collect() } else { vec![] };
                 match engine::move_difficulty(&shown, self.game.pos().turn == Side::W) {
@@ -1461,7 +1461,7 @@ impl RsApp {
                 let row = Rect::from_min_size(Pos2::new(row_x, y), Vec2::new(row_w, row_h));
                 let hov = kit.ui.rect_contains_pointer(row);
                 if hov { gfx::fill_rect(&p, row, 4.0, pal.panel2); }
-                let sc = engine::format_score(l.cp, l.mate);
+                let sc = engine::shown_score(l.cp, l.mate);
                 let sf = gfx::font(12.5, if idx == 0 { 600 } else { 500 });
                 let sw_ = gfx::text_width(&p, &sc, sf.clone());
                 let sy = if open { y + 4.0 + 2.0 } else { y + (line_h - 15.625) / 2.0 };
@@ -2031,8 +2031,10 @@ impl RsApp {
                 let cur = self.game.header(k).unwrap_or("").to_string();
                 let mut v = if cur == "?" || cur == "????.??.??" { String::new() } else { cur.clone() };
                 let r = ui.add(egui::TextEdit::singleline(&mut v).desired_width(f32::INFINITY).font(gfx::font(13.5, 400)).char_limit(200));
-                if r.lost_focus() && v.trim() != cur.trim() && !(v.is_empty() && (cur == "?" || cur == "????.??.??")) {
-                    let v = v.trim();
+                // Every key goes into the game at once, because the field is filled from the game in each frame.
+                let done = r.lost_focus() && v != v.trim();
+                if r.changed() || done {
+                    let v = if done { v.trim() } else { v.as_str() };
                     if !v.is_empty() { self.game.set_header(k, v); }
                     else if ["White", "Black", "Event", "Site", "Round"].contains(&k) { self.game.set_header(k, "?"); }
                     else if k == "Date" { self.game.set_header(k, "????.??.??"); }
@@ -2048,7 +2050,7 @@ impl RsApp {
                 if ui.button(t("Copy")).clicked() { ui.ctx().copy_text(self.game.pos().to_fen()); }
             });
         });
-        if changed { self.changed(true); }
+        if changed { self.store.set("rs.current", &pgn::write_pgn(self.md.own_game().unwrap_or(&self.game), true, true)); }
     }
 }
 
@@ -2121,10 +2123,11 @@ impl RsApp {
     fn commentary_box(&mut self, kit: &mut Kit, inner: Rect, side: Rect, top: f32, tall: bool) -> f32 {
         let pointed = self.cm.pointed.take();
         if !self.commentary_visible() { return top; }
-        // In a low window the box leaves room for the engine panel with its lines or buttons, two rows of the notation,
+        // In a low window the box leaves room for the panels of both engines with their lines or buttons, two rows of the notation,
         // the tabs and the buttons at the bottom (79), and the wheel scrolls the text. With less than two lines left
         // there is no box.
-        let engine_h = if self.engine_on || self.deep.is_some() { 44.0 + 2.0 + self.s.multipv as f32 * if tall { 28.0 } else { 26.0 } + 8.0 } else { 106.0 };
+        let engine_h = if self.engine_on || self.deep.is_some() { 44.0 + 2.0 + self.s.multipv as f32 * if tall { 28.0 } else { 26.0 } + 8.0 } else { 106.0 }
+            + self.engine2_height() + if self.run.is_some() || self.deep.is_some() || self.md.playout.is_some() { 30.0 } else { 0.0 };
         let room = inner.bottom() - 79.0 - engine_h - TWO_ROWS - 10.0 - top;
         if room < 60.0 { return top; }
         let pal = *kit.pal;

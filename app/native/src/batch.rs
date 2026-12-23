@@ -191,20 +191,20 @@ pub fn tally_game(g: &Game, nodes: &[NodeId], side: Side, ch: &HashMap<NodeId, C
 #[derive(Clone, Debug)]
 pub struct ConfRow { pub date: String, pub white: String, pub black: String, pub result: String, pub side: Side, pub s: Tally }
 
-pub fn pct(x: Option<f64>) -> String { x.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "–".into()) }
+pub fn pct(x: Option<f64>) -> String { x.map(crate::i18n::pct1).unwrap_or_else(|| "–".into()) }
 pub fn cp0(x: Option<f64>) -> String { x.map(|v| format!("{v:.0}")).unwrap_or_else(|| "–".into()) }
 
 /// The report as plain text for the clipboard
 pub fn report_text(name: &str, rows: &[ConfRow], total: &Tally, opp: &Tally, settings_line: &str) -> String {
     let f = |s: &Tally| match s.summary() {
-        Some((n, t1, t3, acpl)) => tn("{t1}%  top 3 {t3}%  avg. loss {acpl} cp  ({n} move)", "{t1}%  top 3 {t3}%  avg. loss {acpl} cp  ({n} moves)", n as i64, &[("t1", &format!("{t1:.1}")), ("t3", &format!("{t3:.1}")), ("acpl", &format!("{acpl:.0}"))]),
+        Some((n, t1, t3, acpl)) => tn("{t1}%  top 3 {t3}%  avg. loss {acpl} cp  ({n} move)", "{t1}%  top 3 {t3}%  avg. loss {acpl} cp  ({n} moves)", n as i64, &[("t1", &crate::i18n::num(t1, 1)), ("t3", &crate::i18n::num(t3, 1)), ("acpl", &format!("{acpl:.0}"))]),
         None => t("no moves counted"),
     };
     let mut out = vec![tv("Engine conformity: {name}", &[("name", name)]), settings_line.to_string(), String::new(),
         tv("{name}: engine's first choice {figures}", &[("name", name), ("figures", &f(total))]),
         tv("Opponents in the same games: {figures}", &[("figures", &f(opp))]), String::new()];
     for r in rows {
-        let s = match r.s.summary() { Some((n, t1, _, acpl)) => format!("{t1:.0}% / {acpl:.0} cp ({n})"), None => "–".into() };
+        let s = match r.s.summary() { Some((n, t1, _, acpl)) => format!("{} / {acpl:.0} cp ({n})", crate::i18n::pct(t1.round() as i64)), None => "–".into() };
         out.push(format!("{}  {} – {}  {}  {}", r.date, r.white, r.black, r.result, s));
     }
     out.push(String::new());

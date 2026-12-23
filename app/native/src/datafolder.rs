@@ -223,7 +223,7 @@ fn replace_dir(text: &str, a: &str, b: &str) -> String {
 /// "1.2 GB"
 pub fn size_text(n: u64) -> String {
     let mb = n as f64 / 1e6;
-    if mb >= 1000.0 { format!("{:.1} GB", mb / 1000.0) } else { format!("{} MB", mb.ceil().max(1.0)) }
+    if mb >= 1000.0 { format!("{} GB", crate::i18n::num(mb / 1000.0, 1)) } else { format!("{} MB", mb.ceil().max(1.0)) }
 }
 
 #[cfg(test)]

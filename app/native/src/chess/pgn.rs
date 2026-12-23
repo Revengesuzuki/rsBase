@@ -531,6 +531,10 @@ fn shape_tok(shapes: &[Shape]) -> String {
     parts.join(" ")
 }
 
+fn eval_token(e: Option<(Eval, u32)>) -> String {
+    match e { None => String::new(), Some((Eval::Mate(m), _)) => format!("[%eval #{m}]"), Some((Eval::Cp(c), _)) => format!("[%eval {:.2}]", c as f64 / 100.0) }
+}
+
 pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
     let mut lines = vec![];
     for k in STR { lines.push(format!("[{} \"{}\"]", k, esc(game.header(k).unwrap_or("?")))); }
@@ -544,6 +548,8 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
     if comments && !root.shapes.is_empty() { toks.push(format!("{{{}}}", shape_tok(&root.shapes))); }
     if comments { if let Some(q) = &root.quiz { toks.push(format!("{{{}}}", quiz_token(q))); } }
     if comments && !root.other.is_empty() { toks.push(format!("{{{}}}", esc_comment(&root.other.join(" ")))); }
+    // the evaluation before the first move, without which the first move would have no accuracy when the game is read again
+    if root.eval.is_some() { toks.push(format!("{{{}}}", eval_token(root.eval))); }
     let start_ply = game.start_ply();
 
     fn walk(game: &Game, node: NodeId, force_num: bool, start_ply: usize, comments: bool, variations: bool, toks: &mut Vec<String>) {
@@ -561,7 +567,7 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
             toks.push(s);
             force = false;
             let clk = if comments && !x.clock.is_empty() && x.clock.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') { format!("[%clk {}]", x.clock) } else { String::new() };
-            let ev = match x.eval { None => String::new(), Some((Eval::Mate(m), _)) => format!("[%eval #{m}]"), Some((Eval::Cp(c), _)) => format!("[%eval {:.2}]", c as f64 / 100.0) };
+            let ev = eval_token(x.eval);
             let parts: Vec<String> = [
                 if comments { x.comment.clone() } else { String::new() },
                 if comments { shape_tok(&x.shapes) } else { String::new() },
@@ -757,6 +763,24 @@ mod tests {
         let n = g.node(g.mainline()[0]);
         assert_eq!(n.quiz, None);
         assert_eq!(n.other, vec!["[%mdl many]".to_string(), "[%tqu \"En\",\"Q\",\"\",\"\",\"e7e5\",\"\",10]".to_string(), "[%evp 3,1,5]".to_string()]);
+    }
+
+    #[test]
+    fn the_accuracy_is_the_same_when_a_game_is_read_again() {
+        use crate::commentary::Ev;
+        let mut g = parse_game("1. e4 f6 2. d4 g5 3. a3 a6 4. Qh5# *").unwrap();
+        let ml = g.mainline();
+        for (n, e) in [(g.root, Eval::Cp(27)), (ml[0], Eval::Cp(-31)), (ml[1], Eval::Cp(118)), (ml[2], Eval::Cp(95)), (ml[3], Eval::Mate(1)), (ml[4], Eval::Cp(140)), (ml[5], Eval::Mate(1)), (ml[6], Eval::Cp(10000))] { g.node_mut(n).eval = Some((e, 20)); }
+        let acc = |g: &Game| {
+            let ev = |n: usize| g.node(n).eval.map(|(e, _)| match e { Eval::Cp(c) => Ev::cp(c), Eval::Mate(m) => Ev { cp: None, mate: Some(m) } });
+            let all: Vec<Option<Ev>> = std::iter::once(g.root).chain(g.mainline()).map(ev).collect();
+            assert!(all.iter().all(Option::is_some));
+            crate::review::game_accuracy(&all, g.node(g.root).pos.turn)
+        };
+        let text = write_pgn(&g, true, true);
+        let again = parse_game(&text).unwrap();
+        assert_eq!(acc(&g), acc(&again), "{text}");
+        assert!(again.node(again.root).comment.is_empty() && write_pgn(&again, true, true) == text);
     }
 
     #[test]

@@ -146,17 +146,27 @@ void generate_legal(const Position& pos, MoveList& ml, bool captures_only) {
     MoveList pseudo;
     generate_pseudo_legal(pos, pseudo, captures_only);
     ml.count = 0;
-    if (pos.in_check()) {
-        for (int i = 0; i < pseudo.size(); ++i)
-            if (pos.is_legal(pseudo[i])) ml.push(pseudo[i]);
-        return;
-    }
-    // When we are not in check, a piece that is not pinned can never expose the king (except by en passant, and apart
-    // from king moves and castling). Only the remaining moves need the full test. The result is the same as calling
-    // is_legal() on every move, in the same order.
+    // The result is the same as calling is_legal() on every move, in the same order.
     const Color us = pos.side_to_move();
     const Bitboard pinned = pinned_pieces(pos, us);
     const Square ksq = pos.king_square(us);
+    if (const Bitboard checkers = pos.checkers()) {
+        // Another piece than the king ends a check only by taking the checking piece or by standing in between, and a
+        // pinned piece or a double check rules both out.
+        const Bitboard target = Bitboards::more_than_one(checkers) ? 0
+                              : checkers | Bitboards::between_bb(ksq, Bitboards::lsb(checkers));
+        for (const Move m : pseudo) {
+            const Square from = m.from_sq();
+            if (from == ksq || m.type_of() == EN_PASSANT) {
+                if (pos.is_legal(m)) ml.push(m);
+            } else if ((target & Bitboards::square_bb(m.to_sq())) && !(pinned & Bitboards::square_bb(from))) {
+                ml.push(m);
+            }
+        }
+        return;
+    }
+    // When we are not in check, a piece that is not pinned can never expose the king (except by en passant, and apart
+    // from king moves and castling). Only the remaining moves need the full test.
     for (int i = 0; i < pseudo.size(); ++i) {
         const Move m = pseudo[i];
         const Square from = m.from_sq();

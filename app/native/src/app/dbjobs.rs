@@ -62,7 +62,9 @@ enum Kind {
     Batch { marks: bool, skip: bool, words: bool, done: u32, skipped: u32, failed: u32, marked: u32, commented: u32, no_words: bool },
     Conf { name: String, total: Tally, opp: Tally, rows: Vec<ConfRow>, not_in: u32, failed: u32 },
     /// Find mistakes for training / Error report: only positions around the player's moves
-    Mistakes { report: bool, names: Vec<String>, sides: Vec<Side>, puzzles: bool, rep: crate::trainlogic::ErrorReport, added: usize, analysed: u32, failed: u32 },
+    Mistakes { report: bool, names: Vec<String>, sides: Vec<Side>, puzzles: bool, rep: crate::trainlogic::ErrorReport, added: usize, analysed: u32, failed: u32,
+        /// games of other players, and games that end before the first move that is looked at
+        others: u32, short: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,7 +153,17 @@ fn count_opts(steps: &[usize], n: usize) -> Vec<(String, String)> {
 }
 fn time_opts() -> Vec<(String, String)> { TIMES.iter().map(|(v, l)| (v.to_string(), tv("{t} per position", &[("t", l)]))).collect() }
 fn label_of(opts: &[(String, String)], v: &str) -> String { opts.iter().find(|o| o.0 == v).map(|o| o.1.clone()).unwrap_or_default() }
-fn duration(min: u64) -> String { if min < 60 { tn("{n} minute", "{n} minutes", min as i64, &[]) } else { tv("{n} hours", &[("n", &format!("{:.1}", min as f64 / 60.0))]) } }
+/// Why no game of a report could be used: `others` have another player, `short` are over too early, `failed` cannot be read
+fn nothing_analysed(all: u32, name: &str, others: u32, short: u32, failed: u32) -> String {
+    if others == all { return tv("No games of “{name}” among the first {count} of the list", &[("name", name), ("count", &tn("{n} game", "{n} games", all as i64, &[]))]); }
+    let mut why = vec![];
+    if others > 0 { why.push(tn("{n} game without “{name}”", "{n} games without “{name}”", others as i64, &[("name", name)])); }
+    if short > 0 { why.push(tn("{n} game ends before move 5", "{n} games end before move 5", short as i64, &[])); }
+    if failed > 0 { why.push(tn("{n} game cannot be read", "{n} games cannot be read", failed as i64, &[])); }
+    if why.is_empty() { t("No games could be analysed") } else { tv("No games could be analysed: {reasons}", &[("reasons", &why.join(", "))]) }
+}
+
+fn duration(min: u64) -> String { if min < 60 { tn("{n} minute", "{n} minutes", min as i64, &[]) } else { tv("{n} hours", &[("n", &crate::i18n::num(min as f64 / 60.0, 1))]) } }
 fn short_name(n: &str) -> String { match n.rfind(" (") { Some(i) if n.ends_with(')') => n[..i].trim_end().to_string(), _ => n.trim().to_string() } }
 
 impl RsApp {
@@ -398,7 +410,9 @@ impl RsApp {
         let eng_name = if use_main { let n = short_name(&el::engine_label(&self.engine.name, &self.main_engine_path())); if n.is_empty() { "rsengine".into() } else { n } } else {
             let mut e = Engine::new();
             let c = ctx.clone();
-            let opts: Vec<(String, String)> = entry.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            let mut opts: Vec<(String, String)> = entry.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            if !entry.options.contains_key("Threads") { opts.push(("Threads".into(), self.s.threads.to_string())); }
+            if !entry.options.contains_key("Hash") { opts.push(("Hash".into(), self.s.hash.to_string())); }
             if let Err(m) = e.start(&entry.path, opts, move || c.request_repaint()) {
                 self.show_toast(&tv("Could not start {name}: {message}", &[("name", &entry.name), ("message", &crate::i18n::t_err(&m))]), true);
                 if was_on { self.engine_on = true; self.start_analysis(); }
@@ -425,7 +439,7 @@ impl RsApp {
         let n = short_name(&el::engine_label(&self.engine.name, &self.main_engine_path()));
         let eng_name = if n.is_empty() { "rsengine".to_string() } else { n };
         let names = self.my_names();
-        let kind = Kind::Mistakes { report, names, sides: vec![], puzzles, rep: Default::default(), added: 0, analysed: 0, failed: 0 };
+        let kind = Kind::Mistakes { report, names, sides: vec![], puzzles, rep: Default::default(), added: 0, analysed: 0, failed: 0, others: 0, short: 0 };
         self.new_run(kind, count, ms, None, eng_name, was_on);
         if let Some(r) = self.jobs.run.as_mut() { r.cache = Some(Cache::open(crate::settings::data_dir().join("analysis-cache.txt"))); }
     }
@@ -481,11 +495,12 @@ impl RsApp {
                 Some(s) if !ml.is_empty() => { r.side = s; true }
                 _ => { *not_in += 1; false }
             },
-            Kind::Mistakes { report, names, sides, .. } => {
+            Kind::Mistakes { report, names, sides, others, short, .. } => {
                 // A report about a player leaves out the games of others. The first two names are the "You" of the app.
                 let anyone = !*report || names.len() <= 2;
                 *sides = crate::trainlogic::sides_for(g.header("White").unwrap_or(""), g.header("Black").unwrap_or(""), names, anyone);
-                !ml.is_empty() && !sides.is_empty()
+                if sides.is_empty() { *others += 1; } else if ml.len() <= MISTAKES_FROM_PLY { *short += 1; }
+                ml.len() > MISTAKES_FROM_PLY && !sides.is_empty()
             }
         };
         if !ok { r.gi += 1; r.phase = Phase::Start; return; }
@@ -538,7 +553,8 @@ impl RsApp {
                 match ev {
                     engine::Event::Best { tag, lines, .. } => { self.job_best(tag, &lines); }
                     engine::Event::Cancelled { tag } => self.job_cancelled(tag),
-                    engine::Event::Error(m) | engine::Event::Closed(Some(m)) => { let n = self.jobs.run.as_ref().map(|r| r.eng_name.clone()).unwrap_or_default(); self.job_finish(); self.show_toast(&tv("Could not start {name}: {message}", &[("name", &n), ("message", &crate::i18n::t_err(&m))]), true); return; }
+                    engine::Event::Closed(Some(m)) => { self.job_lost(m); return; }
+                    engine::Event::Error(m) => { let n = self.jobs.run.as_ref().map(|r| r.eng_name.clone()).unwrap_or_default(); self.job_finish(); self.show_toast(&tv("Could not start {name}: {message}", &[("name", &n), ("message", &crate::i18n::t_err(&m))]), true); return; }
                     engine::Event::Closed(None) => { self.job_finish(); return; }
                     _ => {}
                 }
@@ -591,7 +607,7 @@ impl RsApp {
                     // wait until the engine is ready
                     let eng_state = match &r.own { Some(e) => e.state, None => self.engine.state };
                     let running = match &r.own { Some(e) => e.running(), None => self.engine.running() };
-                    if !running { self.job_finish(); return; }
+                    if !running { self.job_lost(t("The engine closed")); return; }
                     if eng_state == engine::State::Starting { return; }
                     let legal = g.node(n).pos.legal_moves().len();
                     let multipv = if conf { batch::LINES.min(legal).max(1) as u32 } else { 1 };
@@ -632,6 +648,13 @@ impl RsApp {
         }
     }
 
+    /// The engine is gone in the middle of a job. A job can take hours, so the message stays until it is closed.
+    fn job_lost(&mut self, why: String) {
+        let name = self.jobs.run.as_ref().map(|r| r.eng_name.clone()).unwrap_or_default();
+        self.job_finish();
+        self.md.msg = Some(super::modes::Msg { key: "job-lost", title: t("Analyze games"), paras: vec![(format!("{name}: {why}"), false)], buttons: vec![(t("Close"), String::new())], width: 460.0, close_act: String::new() });
+    }
+
     fn job_game_done(&mut self) {
         let r = self.jobs.run.as_mut().unwrap();
         let g = r.game.as_mut().unwrap();
@@ -641,7 +664,7 @@ impl RsApp {
                 *marked += batch::annotate(g, &r.nodes, &r.found, &r.eng_name, *marks).0;
                 if *words && !*no_words { r.phase = Phase::Words; r.wi = 1; } else { r.phase = Phase::Put; self.job_put(); }
             }
-            Kind::Mistakes { report, sides, puzzles, rep, added, analysed, .. } => {
+            Kind::Mistakes { report, sides, puzzles, rep, added, analysed, short, .. } => {
                 use crate::trainlogic as tl;
                 let nodes = r.nodes.clone();
                 let clocks: Vec<Option<f64>> = nodes[1..].iter().map(|&n| tl::clock_seconds(&g.node(n).clock)).collect();
@@ -670,6 +693,7 @@ impl RsApp {
                 }
                 if let (false, Some(c)) = (r.cached, r.cache.as_mut()) { c.put(r.cache_key, &entry); }
                 *analysed += 1;
+                if recs.is_empty() { *short += 1; }
                 let gid = r.gids[r.gi].unwrap_or(0);
                 if *report && !recs.is_empty() {
                     let evals: Vec<Option<Ev>> = nodes.iter().map(|x| r.found.get(x).map(|f| f.ev)).collect();
@@ -740,7 +764,13 @@ impl RsApp {
     }
 
     pub(super) fn job_cancelled(&mut self, tag: u64) {
-        if self.jobs.run.as_ref().is_some_and(|r| r.tag == tag && tag != 0) { self.job_finish(); }
+        let Some(r) = self.jobs.run.as_ref().filter(|r| r.tag == tag && tag != 0) else { return };
+        match &r.own {
+            // job_tick gets the reason next, and ends the job
+            Some(e) if !e.running() => {}
+            None if !self.engine.running() => self.job_lost(t("The engine closed")),
+            _ => self.job_finish(),
+        }
     }
 
     /// rsengine's comment on a move of the batch job
@@ -783,10 +813,12 @@ impl RsApp {
                 let s = batch_summary(done, min, marked, commented, skipped, failed, no_words);
                 if !r.gids.is_empty() { self.show_toast(&s, false); }
             }
-            Kind::Mistakes { report, rep, added, analysed, .. } => {
-                if report {
-                    if analysed == 0 || rep.games == 0 { if !r.gids.is_empty() { self.show_toast(&t("No games could be analysed"), true); } }
-                    else { self.md.tr.er = Some(super::training::ErDlg::new(rep, added)); }
+            Kind::Mistakes { report, rep, added, analysed, names, failed, others, short, .. } => {
+                if analysed == 0 || (report && rep.games == 0) {
+                    if partial { self.show_toast(&t("Stopped before the first game was done"), false); }
+                    else if !r.gids.is_empty() { self.show_toast(&nothing_analysed(r.gids.len() as u32, &names[2..].join(", "), others, short, failed), true); }
+                } else if report {
+                    self.md.tr.er = Some(super::training::ErDlg::new(rep, added));
                 } else {
                     self.show_toast(&tn("{n} game analyzed, {puzzles}", "{n} games analyzed, {puzzles}", analysed as i64, &[("puzzles", &tn("{n} new puzzle", "{n} new puzzles", added as i64, &[]))]), false);
                     if added > 0 { if r.was_on { self.engine_on = false; } let c = self.ctx.clone(); if let Some(c) = c { self.start_training(&c, None); } return; }
@@ -863,7 +895,7 @@ impl RsApp {
         let iw = w - 42.0;
         let me = rep.total.summary();
         let them = rep.opp.summary();
-        let settings_line = tv("{engName}, {n} s per position, {count}{x}", &[("engName", &rep.eng_name), ("n", &format!("{}", rep.ms as f64 / 1000.0)),
+        let settings_line = tv("{engName}, {n} s per position, {count}{x}", &[("engName", &rep.eng_name), ("n", &crate::i18n::decimal(&format!("{}", rep.ms as f64 / 1000.0))),
             ("count", &tn("{n} game", "{n} games", rep.rows.len() as i64, &[])), ("x", &if rep.partial { t(" (stopped early)") } else { String::new() })]);
         let srow = |label: &str, s: Option<(u32, f64, f64, f64)>| -> Vec<Cell> {
             vec![lcell(label), cell(s.map(|x| x.0).unwrap_or(0).to_string()), cell(batch::pct(s.map(|x| x.1))), cell(batch::pct(s.map(|x| x.2))), cell(batch::cp0(s.map(|x| x.3)))]

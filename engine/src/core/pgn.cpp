@@ -1,5 +1,6 @@
 #include "pgn.hpp"
 #include "movegen.hpp"
+#include "movetext.hpp"
 #include <fstream>
 #include <sstream>
 #include <cctype>
@@ -264,19 +265,43 @@ static size_t tag_end(const std::string& s, size_t i) {
     return s.find(']', i);
 }
 
+// The moves of the main line, from the words between them. The rules are those of the database core: figurines are always
+// read, D T L S as German letters when the whole game then reads from start to end, and the line ends at the first word that
+// is no move.
+static void play_words(PGNGame& game, std::vector<std::string>& words, std::string_view text) {
+    using namespace movetext;
+    uint8_t all = 0;
+    for (std::string& w : words) all |= from_figurines(w);
+    const bool german = (all & (SAN_GERMAN | SAN_ENGLISH)) == SAN_GERMAN && reads_in_german(text);
+    Position pos;
+    pos.set_fen(game.start_fen);
+    for (std::string& w : words) {
+        while (!w.empty() && (w.back() == '!' || w.back() == '?')) w.pop_back();
+        if (w.empty() || between_moves(w)) continue;
+        if (german) to_english(w);
+        const Move m = read_san(pos, w);
+        if (m == MOVE_NONE) break;
+        game.moves.push_back(m);
+        pos.do_move_internal(m);
+    }
+}
+
 std::vector<PGNGame> parse_string(const std::string& pgn_text) {
     std::vector<PGNGame> games;
     PGNGame current;
-    Position pos;
+    std::vector<std::string> words;
+    size_t game_start = 0;
     bool in_moves = false;
     bool has_data = false;
 
     size_t i = 0, n = pgn_text.size();
     auto flush_game = [&]() {
         if (has_data) {
+            play_words(current, words, std::string_view(pgn_text).substr(game_start, i - game_start));
+            words.clear();
+            game_start = i;
             games.push_back(current);
             current = PGNGame{};
-            pos.set_fen(Position::START_FEN);
             in_moves = false;
             has_data = false;
         }
@@ -314,7 +339,6 @@ std::vector<PGNGame> parse_string(const std::string& pgn_text) {
                 current.headers[key] = val;
                 if (key == "FEN") {
                     current.start_fen = val;
-                    pos.set_fen(val);
                 } else if (key == "Result") {
                     current.result = val;
                 }
@@ -374,14 +398,11 @@ std::vector<PGNGame> parse_string(const std::string& pgn_text) {
             tok = tok.substr(dot + 1);
             if (tok.empty()) continue;
         }
+        if (tok.find_first_not_of("0123456789") == std::string::npos) continue;   // just a number
 
         in_moves = true;
         has_data = true;
-        Move m = san_to_move(pos, tok);
-        if (m != MOVE_NONE) {
-            current.moves.push_back(m);
-            pos.do_move_internal(m);
-        }
+        words.push_back(std::move(tok));
     }
 
     flush_game();

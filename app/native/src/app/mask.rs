@@ -36,6 +36,8 @@ pub struct MaskForm {
     scroll: f32,
     content_h: f32,
     focus: bool,
+    /// the fields when the dialog opened, and when it was asked to close, see close_with_text
+    before: String, leave: String,
 }
 
 impl MaskForm {
@@ -64,8 +66,15 @@ impl MaskForm {
             text: q.text.clone(), nags: q.nags.iter().copied().collect(), man_color, man_piece,
             man_sq: q.man.chars().skip(1).collect::<String>().replace('-', " "), sac: q.sac, theme: q.theme.clone(), tside: q.tside.clone(), beauty: q.beauty,
             saved: vec![], picked: String::new(), naming: None, naming_shown: false,
-            open: None, scroll: 0.0, content_h: 640.0, focus: true,
+            open: None, scroll: 0.0, content_h: 640.0, focus: true, before: String::new(), leave: String::new(),
         }
+    }
+
+    /// The fields as one text, to see whether they were changed
+    fn typed(&self) -> String {
+        let board = |b: &[char; 64]| b.iter().collect::<String>();
+        format!("{:?}", ((&self.white, &self.black, self.any, &self.event, &self.elo, &self.elo2, self.elo_both, &self.mv1, &self.mv2), (&self.y1, &self.y2, &self.e1, &self.e2, &self.medal, self.speeds, self.use_pos),
+            (&self.mat, board(&self.pawns), self.pexact, board(&self.pcs), self.rev, &self.hold), (&self.text, &self.nags, self.man_color, self.man_piece, &self.man_sq, self.sac, &self.theme, &self.tside, self.beauty)))
     }
 
     fn reset(&mut self) {
@@ -291,7 +300,9 @@ fn pb_mark(p: &egui::Painter, c: Pos2, m: char, small: bool) {
 impl RsApp {
     pub(super) fn open_mask(&mut self) {
         if self.db.total == 0 { return; }
-        self.db.form = Some(MaskForm::new(self.mask_in_use().0.as_ref(), self.db.pattern.as_ref(), self.db.mq.as_ref(), self.db.pos_filter.is_some()));
+        let mut f = MaskForm::new(self.mask_in_use().0.as_ref(), self.db.pattern.as_ref(), self.db.mq.as_ref(), self.db.pos_filter.is_some());
+        f.before = f.typed();
+        self.db.form = Some(f);
         self.mask_names();
     }
 
@@ -347,12 +358,15 @@ impl RsApp {
     fn mask_read(&mut self, f: &mut MaskForm) -> Option<SavedSearch> {
         let num = |s: &str| s.trim().parse::<u32>().unwrap_or(0);
         let eco = |s: &str| { let v = s.trim().to_uppercase(); let b = v.as_bytes(); if b.len() == 3 && (b'A'..=b'E').contains(&b[0]) && b[1].is_ascii_digit() && b[2].is_ascii_digit() { v } else { String::new() } };
+        if [&f.e1, &f.e2].iter().any(|x| !x.trim().is_empty() && eco(x).is_empty()) {
+            f.tab = 0; self.show_toast(&t("ECO: a letter from A to E and two digits, e.g. B20"), true); return None;
+        }
         let mk = Mask {
             white: f.white.trim().into(), black: f.black.trim().into(), any_color: f.any, exact: false, event: f.event.trim().into(), event_exact: false,
             elo_min: num(&f.elo), elo_max: num(&f.elo2), elo_both: f.elo_both, moves_from: num(&f.mv1), moves_to: num(&f.mv2), year_from: num(&f.y1), year_to: num(&f.y2), eco_from: eco(&f.e1), eco_to: eco(&f.e2),
             medal: f.medal.clone(), speeds: pat::SPEEDS.iter().enumerate().filter(|(i, _)| f.speeds[*i]).map(|(_, s)| s.0.to_string()).collect(),
         };
-        if [(mk.elo_min, mk.elo_max), (mk.year_from, mk.year_to), (mk.moves_from, mk.moves_to)].iter().any(|r| r.1 > 0 && r.0 > r.1) {
+        if [(mk.elo_min, mk.elo_max), (mk.year_from, mk.year_to), (mk.moves_from, mk.moves_to)].iter().any(|r| r.1 > 0 && r.0 > r.1) || !mk.eco_to.is_empty() && mk.eco_from > mk.eco_to {
             f.tab = 0; self.show_toast(&t("The range ends before it begins."), true); return None;
         }
         let mut ranges = [[None; 5]; 2];
@@ -758,6 +772,12 @@ impl RsApp {
         if save { self.mask_save(&mut f); }
         if drop_name { f.naming = None; }
         if forget { self.mask_forget(&mut f); }
+        if close {
+            let now = f.typed();
+            let mut asked = f.leave == now;
+            close = self.close_with_text(egui::Id::new(("mask-in", "white")), &mut asked, now != f.before, close);
+            f.leave = now;
+        }
         let out = match clicked {
             Some(0) => { f.reset(); Out::None }
             Some(1) => Out::Close,

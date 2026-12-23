@@ -144,7 +144,7 @@ impl RsApp {
         let (Some(m), Some(top)) = (m, top) else { self.show_toast(&t("No threat found"), false); restart(self); return true };
         self.cb.threat = Some((node, AutoShape { from: m.from, to: m.to, color: ArrowColor::Red, width: 15.0, opacity: 0.85 }));
         let w = engine::white_pov(&top, tp.turn == Side::W);
-        self.show_toast(&tv("Threat: {toSAN} ({score})", &[("toSAN", &crate::i18n::local_san(&tp.to_san(&m))), ("score", &engine::format_score(w.cp, w.mate))]), false);
+        self.show_toast(&tv("Threat: {toSAN} ({score})", &[("toSAN", &crate::i18n::local_san(&tp.to_san(&m))), ("score", &engine::shown_score(w.cp, w.mate))]), false);
         // live analysis continues after a moment, and the arrow stays while the board shows this position
         restart(self);
         true

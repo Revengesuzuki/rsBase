@@ -1,4 +1,11 @@
 {
+ "Year: {n}": "Ano: {n}",
+ "Moves: {n}": "Lances: {n}",
+ "Elo: {n}{x}": "Elo: {n}{x}",
+ "No games could be analysed: {reasons}": "Nenhuma partida pôde ser analisada: {reasons}",
+ "{n} game without “{name}”": ["{n} partida sem “{name}”", "{n} partidas sem “{name}”"],
+ "{n} game ends before move 5": ["{n} partida termina antes do lance 5", "{n} partidas terminam antes do lance 5"],
+ "{n} game cannot be read": ["{n} partida não pode ser lida", "{n} partidas não podem ser lidas"],
  "The file is missing. Unpack or install rsBase again to get it back.": "Falta o arquivo. Descompacte ou instale o rsBase de novo para recuperá-lo.",
  "Rated puzzles from Lichess, after one download": "Problemas do Lichess com rating, após um único download",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Falta o arquivo com as partidas dos jogadores titulados: {path}. Descompacte ou instale o rsBase de novo para recuperá-lo.",
@@ -2674,5 +2681,13 @@
  "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "“{name}” ({count}) não está salvo em um arquivo e será perdido. Salvar antes como arquivo PGN?",
  "The file of “{name}” was changed by another program. rsBase has read it again.": "Outro programa alterou o arquivo de “{name}”. O rsBase o leu de novo.",
  "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "Outro programa alterou o arquivo de “{name}”. O rsBase o leu de novo. Partidas alteradas aqui: {n}, guardadas em “{file}”.",
- "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Outro programa alterou o arquivo de “{name}”. O rsBase o leu de novo; as alterações feitas aqui ({n}) foram perdidas."
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Outro programa alterou o arquivo de “{name}”. O rsBase o leu de novo; as alterações feitas aqui ({n}) foram perdidas.",
+ "The engine did not answer any more and was closed": "O motor parou de responder e foi fechado",
+ "The site did not answer in time": "O site não respondeu a tempo",
+ "The site has a problem at the moment; try again later": "O site está com um problema no momento; tente de novo mais tarde",
+ "ECO: a letter from A to E and two digits, e.g. B20": "ECO: uma letra de A a E e dois dígitos, p. ex. B20",
+ "No internet connection, or the site cannot be reached": "Sem conexão com a internet, ou o site não pode ser acessado",
+ "Not found (check the link or the user name)": "Não encontrado (verifique o link ou o nome de usuário)",
+ "Engine file not found": "Arquivo do motor não encontrado",
+ "Could not read the engine file": "Não foi possível ler o arquivo do motor"
 }

@@ -402,7 +402,7 @@ impl RsApp {
         let mate_in = match ea.mate { Some(m) if (m > 0) != (mover == Side::W) => m.abs(), _ => 0 };
         let no = format!("{}{}", before.fullmove, if mover == Side::W { "." } else { "..." });
         let what = if mate_in != 0 { tv("allows mate in {mateIn}", &[("mateIn", &mate_in.to_string())]) }
-            else { tv("gives away the game ({score} before, {score2} after; White's view)", &[("score", &engine::format_score(eb.cp, eb.mate)), ("score2", &engine::format_score(ea.cp, ea.mate))]) };
+            else { tv("gives away the game ({score} before, {score2} after; White's view)", &[("score", &engine::shown_score(eb.cp, eb.mate)), ("score2", &engine::shown_score(ea.cp, ea.mate))]) };
         // the check is over; left in place it would let the opponent answer behind the question
         if let Mode::Play(p) = &mut self.md.mode { p.asking = Some(node); p.check = None; }
         self.md.msg = Some(Msg { key: "coach", title: t("Coach"), paras: vec![(format!("{no}{} {what}.", local_san(&self.game.node(node).san)), false),
@@ -446,8 +446,8 @@ impl RsApp {
                 EngOut::Failed { .. } => {}
                 EngOut::Dead(m) => {
                     let name = if let Mode::Play(p) = &self.md.mode { p.eng_name.clone() } else { String::new() };
-                    self.show_toast(&tv("Could not start {name}: {message}", &[("name", &name), ("message", &crate::i18n::t_err(&m))]), true);
-                    if let Mode::Play(p) = &mut self.md.mode { if !p.over { p.over = true; p.message = crate::i18n::t_err(&m); } }
+                    self.show_toast(&m.text(&name), true);
+                    if let Mode::Play(p) = &mut self.md.mode { if !p.over { p.over = true; p.message = crate::i18n::t_err(&m.why); } }
                 }
             }
         }

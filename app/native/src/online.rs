@@ -62,6 +62,11 @@ pub(crate) fn no_connection(err: &str) -> bool {
     ["Could not resolve", "Failed to connect", "Couldn't connect", "Could not connect", "Connection timed out"].iter().any(|x| err.contains(x))
 }
 
+/// curl gave up because of --max-time
+fn timed_out(err: &str) -> bool { err.contains("Operation timed out") || err.contains("Operation too slow") }
+/// An error of the site itself (500 to 599)
+fn site_error(err: &str) -> bool { err.split("returned error: ").nth(1).is_some_and(|c| c.starts_with('5')) }
+
 fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> {
     if !allowed_url(url) {
         return Err("address not allowed".into());
@@ -85,6 +90,10 @@ fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> 
             REFUSED.into()
         } else if no_connection(&err) {
             "No internet connection, or the site cannot be reached".into()
+        } else if timed_out(&err) {
+            "The site did not answer in time".into()
+        } else if site_error(&err) {
+            "The site has a problem at the moment; try again later".into()
         } else {
             format!("Download failed: {}", err.trim())
         });
@@ -397,6 +406,12 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(speed_of(g[1]), "blitz");
         assert_eq!(chesscom_months(r#"{"archives":["https://api.chess.com/pub/player/x/games/2024/01","https://api.chess.com/pub/player/x/games/2024/02"]}"#).len(), 2);
+    }
+
+    #[test]
+    fn what_curl_says() {
+        assert!(timed_out("curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received") && !timed_out("curl: (28) Connection timed out after 5000 ms"));
+        assert!(site_error("curl: (22) The requested URL returned error: 503") && !site_error("curl: (22) The requested URL returned error: 404"));
     }
 
     #[test]

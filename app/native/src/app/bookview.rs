@@ -197,7 +197,7 @@ impl RsApp {
                 if resp.hovered() { gfx::fill_rect(&pc, mr, 4.0, pal.panel2); }
                 let r = &mut b.rows[i];
                 gfx::text_in_line(&pc, x + 8.0, ry + 7.0, 20.0, &local_san(&r.san), gfx::font(14.0, 600), pal.text);
-                gfx::text_in_line(&pc, x + 100.0, ry + 7.0, 20.0, &format!("{:.1}%", pct[i]), gfx::font(13.0, 400), pal.muted);
+                gfx::text_in_line(&pc, x + 100.0, ry + 7.0, 20.0, &crate::i18n::pct1(pct[i] as f64), gfx::font(13.0, 400), pal.muted);
                 if resp.on_hover_text(t("Follow this move")).clicked() { act = Some(("go".into(), r.uci.clone())); }
                 if whole {
                     let fr = Rect::from_min_size(Pos2::new(x + iw - 182.0, ry + 3.0), Vec2::new(78.0, 28.0));
