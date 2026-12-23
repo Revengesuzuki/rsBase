@@ -227,6 +227,7 @@ impl RsApp {
     }
 
     pub(super) fn repscan_pump(&mut self) {
+        self.rep_import_pump();
         let Some(job) = self.db.rs_job.take() else { return };
         match job {
             RepScanJob::Wait(from, c) => {

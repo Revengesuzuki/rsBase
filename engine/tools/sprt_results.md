@@ -118,6 +118,9 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | qs_tt_eval | QsTtEval=1, against c5ea8d0 | 12000 | +8.4 +/- 4.5 | gain; default since 2.5.0 | 2026-12-23 |
 | nmp_tt_cap | NmpTtCap=1, against c5ea8d0 | 12000 | +4.5 +/- 4.6 | not clear; stays off, to be measured again with QsEvade | 2026-12-23 |
 | qs_evade | QsEvade=1, against c5ea8d0 | 12000 | +3.6 +/- 4.6 | not clear; stays off, see nmp_tt_cap | 2026-12-23 |
+| lmr_cut_no_tt | LmrCutNoTt=1, against 471c701 | 12000 | -1.2 +/- 4.5 | no gain; stays off | 2026-12-23 |
+| fut_best | FutBest=1, against 471c701 | 12000 | -7.2 +/- 4.5 | loses; stays off | 2026-12-23 |
+| small_pc | SmallPc=1, against 471c701 | 12000 | -12.7 +/- 4.5 | loses; stays off | 2026-12-23 |
 | version 2.4.0 | 930d61d against v2.3.0 at 10+0.1 | 2400 | +40.4 +/- 8.9 | all changes of 2.4.0 together, speed included | 2026-12-23 |
 | tune_2 | the averages of the second tuning run (16 values: margins, LmrBase, LmrDiv, AspDelta), against 0ce33dc | 12000 | +10.4 +/- 4.6 | gain; defaults since 23 Dec, bench 37636 -> 29357, bench 13 1398601 -> 968667. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
 | ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |

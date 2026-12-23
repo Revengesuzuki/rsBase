@@ -240,9 +240,9 @@ pub fn summary_lines(r: &Report) -> Vec<String> {
         if scored.len() >= 2 {
             scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
             let (m, sc) = scored[0];
-            let v = [("move", move_label(&r.fen, &m.san)), ("score", pct0(sc)), ("n", m.r.n.to_string())];
+            let v = [("move", move_label(&r.fen, &m.san)), ("score", pct0(sc))];
             let v: Vec<(&str, &str)> = v.iter().map(|(a, b)| (*a, b.as_str())).collect();
-            out.push(if r.mover == 'w' { tv("Best result for White: {move}, {score} over {n} games.", &v) } else { tv("Best result for Black: {move}, {score} over {n} games.", &v) });
+            out.push(if r.mover == 'w' { tn("Best result for White: {move}, {score} over {n} game.", "Best result for White: {move}, {score} over {n} games.", m.r.n as i64, &v) } else { tn("Best result for Black: {move}, {score} over {n} game.", "Best result for Black: {move}, {score} over {n} games.", m.r.n as i64, &v) });
         }
     } else { out.push(t("Every game ended in this position.")); }
     if let Some((san, lo, hi)) = band_gap(r) {
@@ -434,7 +434,7 @@ fn trend_chart(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, y0: f32
         }
         for (k, (c, n, tot, year)) in pts.iter().enumerate() {
             p.circle_filled(*c, 2.6 * s, col);
-            let tip = tv("{year}: {move} in {c} of {n} games ({pct}%)", &[("year", &year.to_string()), ("move", &local_line(&move_label(&r.fen, &m.san))), ("c", &n.to_string()), ("n", &tot.to_string()), ("pct", &((*n as f64 / *tot as f64 * 100.0).round() as i64).to_string())]);
+            let tip = tn("{year}: {move} in {c} of {n} game ({pct}%)", "{year}: {move} in {c} of {n} games ({pct}%)", *tot as i64, &[("year", &year.to_string()), ("move", &local_line(&move_label(&r.fen, &m.san))), ("c", &n.to_string()), ("pct", &((*n as f64 / *tot as f64 * 100.0).round() as i64).to_string())]);
             let _ = kit.hit(Rect::from_center_size(*c, Vec2::splat(10.0)), ("or-dot", i, k), true).on_hover_text(tip);
         }
     }

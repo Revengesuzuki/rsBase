@@ -153,7 +153,7 @@ impl RsApp {
             "sample" => self.shot_broadcasts(BROADCASTS),
             "repmenu" => self.open_rep_menu(at),
             "repreview" => self.open_rep_review(at, crate::chess::position::Color::W),
-            "repnote" => { let g = self.rep().tree(crate::chess::position::Color::W); self.edit_rep_note(&g, g.root); }
+            "repnote" => { let g = crate::chess::game::Game::default(); self.edit_rep_note(&g, g.root); }
             "replist" => self.open_rep_list(at),
             "repnew" => self.rep_list_action("gm-rep-new"),
             "repdelete" => self.rep_list_action("gm-rep-delete"),

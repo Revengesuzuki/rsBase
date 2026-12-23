@@ -199,6 +199,7 @@ TimeControl parse_time_control(std::string_view tag, bool online) {
     }
     if (inc < 0) inc = 0;
     tc.base = uint16_t(base);
+    if (const long h = std::lround(base * 100); h % 100 && h < TC_FRACTION) tc.base = uint16_t(TC_FRACTION | h);
     tc.inc = uint16_t(std::lround(inc * 100));
     tc.speed = speed_of(base, inc);
     return tc;
@@ -227,11 +228,15 @@ bool is_online_game(std::string_view site, std::string_view event) {
 
 std::string time_control_str(uint16_t base, uint16_t inc) {
     if (!base) return "";
-    std::string s = std::to_string(base / 60);
-    if (const int r = base % 60; r) s += r < 10 ? ":0" + std::to_string(r) : ":" + std::to_string(r);
-    s += "+" + std::to_string(inc / 100);
-    if (const int f = inc % 100; f) { s += '.'; s += char('0' + f / 10); if (f % 10) s += char('0' + f % 10); }
-    return s;
+    const auto fraction = [](uint32_t f) {
+        std::string s;
+        if (f) { s += '.'; s += char('0' + f / 10); if (f % 10) s += char('0' + f % 10); }
+        return s;
+    };
+    const uint32_t h = tc_base_hundredths(base), sec = h / 100, r = sec % 60;
+    std::string s = std::to_string(sec / 60);
+    if (r || h % 100) s += (r < 10 ? ":0" : ":") + std::to_string(r) + fraction(h % 100);
+    return s + "+" + std::to_string(inc / 100) + fraction(inc % 100);
 }
 
 }  // namespace rs::db

@@ -40,6 +40,8 @@ pub struct Gain {
     pub results: usize,
     /// repertoires for which the list has no room
     pub left_out: Vec<String>,
+    /// moves for which a repertoire has no room
+    pub no_room: usize,
 }
 
 impl Gain {
@@ -68,15 +70,17 @@ fn join_notes(mine: &str, theirs: &str) -> String {
     if mine.contains(theirs) { mine.into() } else if theirs.contains(mine) { theirs.into() } else { clean_note(&format!("{mine}\n{theirs}")) }
 }
 
-/// Adds the moves and notes of `from` to `to`. Returns (new moves, new or longer notes).
-fn merge_repertoire(to: &mut Repertoire, from: &Repertoire) -> (usize, usize) {
+/// Adds the moves and notes of `from` to `to`. Returns (new moves, new or longer notes, moves that found no place).
+fn merge_repertoire(to: &mut Repertoire, from: &Repertoire) -> (usize, usize, usize) {
     let mut moves = 0;
+    let mut left = std::collections::HashSet::new();
+    let mut full = 0;
     for side in [Side::W, Side::B] {
         for e in if side == Side::W { from.w.values() } else { from.b.values() } {
-            if to.size(side) >= MAX_POSITIONS { break; }
             let steps: Vec<_> = e.moves.iter().map(|m| (e.fen.clone(), m.uci.clone(), m.san.clone())).collect();
-            moves += to.add_line(side, &steps);
+            moves += to.add_line_up_to(side, &steps, MAX_POSITIONS, &mut left);
         }
+        full += std::mem::take(&mut left).len();
     }
     let mut notes = 0;
     for (k, theirs) in &from.n {
@@ -85,7 +89,7 @@ fn merge_repertoire(to: &mut Repertoire, from: &Repertoire) -> (usize, usize) {
         to.set_note(k, &new);
         if to.n.get(k).is_some_and(|n| *n != old) { notes += 1; }
     }
-    (moves, notes)
+    (moves, notes, full)
 }
 
 /// The review cards of one repertoire. The key of the first has no number in front (see replist::card_key).
@@ -116,9 +120,10 @@ fn merge_repertoires(mine: &Keys, theirs: &Keys, out: &mut Keys, g: &mut Gain) {
             }
         };
         let mut to = read::<Repertoire>(mine, &data_key(id)).unwrap_or_default();
-        let (moves, notes) = merge_repertoire(&mut to, &from);
+        let (moves, notes, full) = merge_repertoire(&mut to, &from);
         g.moves += moves;
         g.notes += notes;
+        g.no_room += full;
         if moves + notes > 0 || same.is_none() { write(out, &data_key(id), &to); }
         ids.insert(r.id, id);
     }
@@ -232,6 +237,7 @@ pub fn question(when: &str, g: &Gain) -> Vec<String> {
     let mut v = vec![tv("Backup from {when}. It adds: {gain}.", &[("when", when), ("gain", &g.text())]),
         t("Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.")];
     if !g.left_out.is_empty() { v.push(tv("The list has no room for these repertoires: {names}.", &[("names", &g.left_out.join(", "))])); }
+    if g.no_room > 0 { v.push(super::repertoire::left_out_text(g.no_room)); }
     v
 }
 

@@ -150,8 +150,8 @@ pub fn describe_backup(keys: &BTreeMap<String, String>) -> String {
     let reps: Vec<&String> = keys.iter().filter(|(k, _)| *k == "rsbase.repertoire" || k.starts_with("rsbase.repertoire.")).map(|(_, v)| v).collect();
     if !reps.is_empty() {
         let n: usize = reps.iter().filter_map(|r| serde_json::from_str::<Value>(r).ok()).map(|v| ["w", "b"].iter().map(|s| v.get(*s).and_then(|x| x.as_object()).map_or(0, |o| o.len())).sum::<usize>()).sum();
-        let count = ("n", &n.to_string()[..]);
-        parts.push(if reps.len() > 1 { tv("{count} repertoires ({n} positions)", &[("count", &reps.len().to_string()), count]) } else if n > 0 { tv("repertoire ({n} positions)", &[count]) } else { t("repertoire") });
+        let what = if reps.len() > 1 { tn("{n} repertoire", "{n} repertoires", reps.len() as i64, &[]) } else { t("repertoire") };
+        parts.push(if n > 0 || reps.len() > 1 { format!("{what} ({})", tn("{n} position", "{n} positions", n as i64, &[])) } else { what });
     }
     if keys.contains_key("rsbase.puzzles") { let n = count("rsbase.puzzles"); parts.push(if n > 0 { tv("training puzzles ({n})", &[("n", &n.to_string())]) } else { t("training puzzles") }); }
     if keys.contains_key("rs.engines.v1") { parts.push(t("engine list")); }

@@ -123,7 +123,7 @@ impl Proc {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?;
+        let mut child = cmd.spawn().map_err(|e| crate::i18n::io_err(&e))?;
         let stdin = child.stdin.take().ok_or("Could not open engine input")?;
         let stdout = child.stdout.take().ok_or("Could not open engine output")?;
         let (tx, rx) = channel();

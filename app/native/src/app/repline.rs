@@ -6,7 +6,8 @@ use std::collections::HashSet;
 
 use egui::{Rect, Vec2};
 
-use super::repertoire::{lines_of, pos_key, Repertoire};
+use super::repertoire::{pos_key, Repertoire};
+use super::repforest::LineId;
 use super::replist::card_key;
 use super::RsApp;
 use crate::chess::game::{Game, NodeId};
@@ -40,7 +41,7 @@ fn line_puzzle(rep: &Repertoire, id: u32, c: Side, g: &Game, path: &[NodeId]) ->
 
 /// Picks up to `n` lines that together ask as many of the wanted moves as possible. The order of `lines` decides
 /// between equal ones.
-fn pick_lines(lines: &[Vec<String>], mut wanted: HashSet<String>, n: usize) -> Vec<usize> {
+fn pick_lines<K: std::hash::Hash + Eq>(lines: &[Vec<K>], mut wanted: HashSet<K>, n: usize) -> Vec<usize> {
     let mut left: Vec<usize> = (0..lines.len()).collect();
     let mut out = vec![];
     while out.len() < n && !left.is_empty() {
@@ -58,16 +59,31 @@ fn pick_lines(lines: &[Vec<String>], mut wanted: HashSet<String>, n: usize) -> V
 
 impl RsApp {
     /// Practises one line, or without `only` a session of lines: those with the most positions that are due or new
-    pub(super) fn start_rep_lines(&mut self, ctx: &egui::Context, c: Side, only: Option<Vec<String>>) {
+    pub(super) fn start_rep_lines(&mut self, ctx: &egui::Context, c: Side, only: Option<LineId>) {
         let id = self.rep_list().active;
-        let tree = self.rep().tree(c);
-        let mut paths = lines_of(&tree);
-        if let Some(ucis) = &only { paths.retain(|p| p.iter().map(|&n| &tree.node(n).uci).eq(ucis.iter())); }
-        for i in (1..paths.len()).rev() { paths.swap(i, super::modes::rand_below(i + 1)); }
-        let rep = self.rep().clone();
-        let mut queue: Vec<Puzzle> = paths.iter().filter_map(|p| {
-            let mut z = line_puzzle(&rep, id, c, &tree, p)?;
-            let name = crate::eco::classify_node(&tree, *p.last()?).map(|o| format!("{} · ", o.name)).unwrap_or_default();
+        let view = self.rep_view(c);
+        let games = &view.games;
+        let mut at: Vec<usize> = match &only { Some(l) => view.lines.iter().position(|x| x.is(games, l)).into_iter().collect(), None => (0..view.lines.len()).collect() };
+        for i in (1..at.len()).rev() { at.swap(i, super::modes::rand_below(i + 1)); }
+        if only.is_none() {
+            let review = RepReview::load(self.store.get(REP_REVIEW_KEY));
+            let now = crate::trainlogic::now_ms();
+            // a move of the user is known by its tree and node; a position with two prepared moves is wanted once for
+            // each of them
+            let moves: Vec<Vec<(usize, NodeId)>> = at.iter().map(|&i| { let l = &view.lines[i]; let g = &games[l.tree]; l.path.iter().filter(|&&n| g.node(n).pos.turn != c).map(|&n| (l.tree, n)).collect() }).collect();
+            let all: HashSet<(usize, NodeId)> = moves.iter().flatten().copied().collect();
+            let due = |&(t, n): &(usize, NodeId)| { let g = &games[t]; review.cards.get(&card_key(id, c, &g.node(g.node(n).parent.unwrap_or(g.root)).pos.to_fen())).is_none_or(|x| x.due <= now) };
+            let wanted = all.into_iter().filter(due).collect();
+            // a line without a move of the user asks nothing
+            let some: Vec<usize> = (0..at.len()).filter(|&i| !moves[i].is_empty()).collect();
+            let picked = pick_lines(&some.iter().map(|&i| moves[i].clone()).collect::<Vec<_>>(), wanted, SESSION);
+            at = picked.into_iter().map(|i| at[some[i]]).collect();
+        }
+        let rep = self.rep();
+        let queue: Vec<Puzzle> = at.iter().filter_map(|&i| {
+            let l = &view.lines[i];
+            let mut z = line_puzzle(rep, id, c, &games[l.tree], &l.path)?;
+            let name = view.openings[i].map(|o| format!("{} · ", o.name)).unwrap_or_default();
             z.prompt = Some(Prompt {
                 title: tv("{x} to move: play your prepared move", &[("x", &if c == Side::W { t("White") } else { t("Black") })]),
                 sub: format!("{name}{}", tn("{n} move from start to end", "{n} moves from start to end", z.steps.len() as i64, &[])),
@@ -75,16 +91,6 @@ impl RsApp {
             Some(z)
         }).collect();
         if queue.is_empty() { return; }
-        if only.is_none() {
-            let review = RepReview::load(self.store.get(REP_REVIEW_KEY));
-            let now = crate::trainlogic::now_ms();
-            let cards: Vec<Vec<String>> = queue.iter().map(|z| z.steps.iter().zip(z.line.iter().step_by(2)).map(|(s, u)| format!("{} {u}", s.card)).collect()).collect();
-            // a position with two prepared moves is wanted once for each of them
-            let due = |k: &String| review.cards.get(k.rsplit_once(' ').map_or("", |x| x.0)).is_none_or(|x| x.due <= now);
-            let wanted: HashSet<String> = cards.iter().flatten().filter(|k| due(k)).cloned().collect();
-            let picked = pick_lines(&cards, wanted, SESSION);
-            queue = picked.into_iter().map(|i| queue[i].clone()).collect();
-        }
         let total = queue.len();
         self.md.tr.drill = Some(super::training::Drill { queue, total, solved: 0, retry: false, study: String::new() });
         self.md.tr.puzset = None;
@@ -126,7 +132,7 @@ impl RsApp {
         }
         if save {
             self.rep().set_note(&d.key, &d.text);
-            self.rep_save();
+            self.rep_save_notes();
             self.cm.schedule();
         } else if !close && clicked != Some(0) { self.md.rep.note = Some(d); }
     }
@@ -138,6 +144,7 @@ pub fn clean_note(s: &str) -> String { s.chars().filter(|c| !"{}".contains(*c)).
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn lines_of(g: &Game) -> Vec<Vec<NodeId>> { crate::app::repforest::lines_of(std::slice::from_ref(g)).into_iter().map(|l| l.path).collect() }
 
     fn rep(lines: &[&str], c: Side) -> Repertoire {
         let mut r = Repertoire::default();

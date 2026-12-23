@@ -708,7 +708,7 @@ int main() {
             {"2x90min/40moves+30min+30s/move", false, "90+30", SPEED_CLASSICAL}, {"G/90; +30", false, "90+30", SPEED_CLASSICAL},
             {"90 minuta s dodatkom od 30 sekundi po potezu", false, "90+30", SPEED_CLASSICAL}, {"15 dakika + 10 saniye", false, "15+10", SPEED_RAPID},
             {"60+1", true, "1+1", SPEED_BULLET}, {"600+0", true, "10+0", SPEED_RAPID}, {"180", true, "3+0", SPEED_BLITZ}, {"30+0", true, "0:30+0", SPEED_BULLET},
-            {"10+0.1", false, "0:10+0.1", SPEED_BULLET}, {"60+0.6", false, "1+0.6", SPEED_BULLET}, {"8+0.08", false, "0:08+0.08", SPEED_BULLET}, {"120+1.25", false, "2+1.25", SPEED_BULLET}, {"1/86400", true, "", SPEED_CORR}, {"-", true, "", SPEED_CORR}, {"?", false, "", SPEED_NONE},
+            {"10+0.1", false, "0:10+0.1", SPEED_BULLET}, {"7.5+0.05", false, "0:07.5+0.05", SPEED_BULLET}, {"60.25+0.5", false, "1:00.25+0.5", SPEED_BULLET}, {"19.8+0", true, "0:19.8+0", SPEED_BULLET}, {"450+0.05", false, "7:30+0.05", SPEED_BLITZ}, {"400.5+1.5", false, "6:40+1.5", SPEED_BLITZ}, {"60+0.6", false, "1+0.6", SPEED_BULLET}, {"8+0.08", false, "0:08+0.08", SPEED_BULLET}, {"120+1.25", false, "2+1.25", SPEED_BULLET}, {"1/86400", true, "", SPEED_CORR}, {"-", true, "", SPEED_CORR}, {"?", false, "", SPEED_NONE},
             {"Torre Entel, Amunategui #20. Santiago", false, "", SPEED_NONE}, {"Rapid", false, "", SPEED_RAPID}, {"", false, "", SPEED_NONE},
             {"99999999999999999999+30", false, "", SPEED_CORR}, {"40/", false, "40+0", SPEED_RAPID},
         };
@@ -1460,6 +1460,81 @@ int main() {
         rs::db::run(i4, o4);
         CHECK(reply_of(o4.str(), 2).end.size() > 3 && reply_of(o4.str(), 2).end[3] == "cancelled" && end3(o4.str(), 4) == std::to_string(N), "an open that was still waiting is dropped");
         CHECK(reply_of(c3, 6).end.size() > 2 && reply_of(c3, 6).end[2] == "ok" && reply_of(c3, 8).end[2] == "ok", "cancel answers ok");
+    }
+
+    // Figurines and German piece letters, by the same rules as in the app. Read from the file and out of the index cache.
+    {
+        const fs::path gdir = dir / "german";
+        fs::create_directories(gdir);
+        const std::string file = (gdir / "g.pgn").string();
+        auto pe = [](const std::string& s) { std::string e; for (unsigned char c : s) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
+        const std::string prom = "[SetUp \"1\"]\n[FEN \"4k3/P7/8/8/8/8/8/4K3 w - - 0 1\"]\n";
+        const std::vector<std::array<std::string, 3>> games = {   // tags, moves, plies that can be played
+            {"", "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. O-O Qf6 6. Re1", "11"},
+            {"", "1. e4 e5 2. Sf3 Sc6 3. Lb5 (3. Lc4 Dh4 (3... Sf6 4. d3) 4. O-O) a6!! 4. Lxc6 dxc6 5. 0-0 Df6 6. Te1", "11"},
+            {"", "1.e4 e5 2.\xE2\x99\x98" "f3 \xE2\x99\x9E" "c6 3.\xE2\x99\x97" "b5! a6 4.\xE2\x99\x97xc6 dxc6 5.O-O \xE2\x99\x9B" "f6 6.\xE2\x99\x96" "e1", "11"},
+            {"", "1.\xE2\x99\x99" "e4 e5 2.\xE2\x99\x98\xEF\xB8\x8E" "f3", "3"},
+            {prom, "1. a8=D+ Kd7 2. Dd5+", "3"},
+            {prom, "1. a8\xE2\x99\x95+ Kd7 2. Qd5+", "3"},
+            {"", "1. e4 e5 2. Nf3 Sc6 3. Bb5", "3"},                 // English with a wrong move
+            {"", "1. e4 e5 2. Sf3 Sc6 3. Te5", "2"},                 // German that does not read to the end
+            {"", "1. e4 e5 2. Sf3 Sc6 (2... Sf6 3. Tb7) 3. Lb5", "2"},   // the same in a variation
+            {"", "1. e4 e5 2. Sf3 Sc6 (2... Nf6) 3. Lb5", "2"},      // two notations mixed
+            {"", "1. e4 e5 2. Sf3 Sc6 (2... -- 3. Lb5) 3. Lb5 \xC2\xB1 a6 N", "6"},
+            {"", "1. e4 e5 2. Cf3 Cc6", "2"},                        // Spanish letters are not read, and not taken for pawns
+            {"", "1. e4 a6 2. e5 d5 3. exd6 e.p. cxd6 4. Nf3 +- Nc6 5. d4 = D 5... g6??", "10"}};
+        // 20,000 games, so that the index cache is written
+        {
+            std::ofstream o(file, std::ios::binary);
+            for (int i = 0; i < 20000; ++i) {
+                const bool one = size_t(i) < games.size();
+                o << "[Event \"E\"]\n[White \"" << (one ? "G" + std::to_string(i) : "Rest") << "\"]\n[Black \"B\"]\n[Result \"*\"]\n" << (one ? games[size_t(i)][0] : "") << '\n'
+                  << (one ? games[size_t(i)][1] : std::string("1. d4")) << " *\n\n";
+            }
+        }
+        const std::string ruy = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4";
+        auto run = [&](bool cache, const std::string& q) {
+            std::stringstream in, out;
+            in << (cache ? "90 cachedir " + pe((gdir / "cache").string()) + "\n" : "") << "1 open " << pe(file) << "\n" << q << "quit\n";
+            rs::db::run(in, out);
+            return out.str();
+        };
+        auto n3 = [](const std::string& o, int id) { const auto e = reply_of(o, id).end; return e.size() > 3 ? e[3] : std::string("?"); };
+        std::string q = "50 filter pos=" + pe(ruy) + "\n51 filter nag=3\n52 filter nag=4\n53 rows 0 5\n54 filter man=Bf1-b5-c6\n55 filter white=Rest\n56 waittree 60000\n57 filter pos=" + pe(ruy)
+                      + "\n58 tree " + pe("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2") + "\n59 filter man=Bf1-b5-c6\n60 report G1\n";
+        for (int round = 0; round < 2; ++round) {   // the second round reads the index cache
+            const std::string o = run(true, q), tag = round ? " (index cache)" : " (file)";
+            CHECK(n3(o, 50) == "4" && n3(o, 57) == "4", "position in English, German, figurines and with a sign" + tag + " [" + n3(o, 50) + " " + n3(o, 57) + "]");
+            CHECK(n3(o, 51) == "1" && n3(o, 52) == "1", "signs behind German moves" + tag);
+            const auto r = reply_of(o, 53).rows;
+            CHECK(r.size() == 1 && r[0].size() > 13 && r[0][13] == "10", "words between the moves are not counted as moves" + tag + " [" + (r.size() == 1 && r[0].size() > 13 ? r[0][13] : "") + "]");
+            CHECK(n3(o, 54) == "3" && n3(o, 59) == "3", "manoeuvre in three notations" + tag + " [" + n3(o, 54) + "]");
+            std::string knights;
+            for (const auto& t : reply_of(o, 58).rows) for (size_t k = 2; k + 1 < t.size(); ++k) if (t[k] == "g1f3") knights = t[k + 2]; else if (t[k] == "f2f3") knights = "f3 as a pawn move";
+            CHECK(knights == "6", "tree: 2.Nf3 out of every notation" + tag + " [" + knights + "]");
+            CHECK(o.find("e4 e5 Nf3 Nc6") != std::string::npos, "report: the opening of a German game in English" + tag);
+        }
+        std::string plies;
+        for (size_t i = 0; i < games.size(); ++i) {
+            const int n = std::stoi(games[i][2]), full = (n + 1) / 2;
+            const std::string f = std::to_string(full);
+            plies += std::to_string(100 + i) + " filter white=G" + std::to_string(i) + " moves1=" + f + " moves2=" + f + "\n";
+        }
+        const std::string o = run(false, plies);
+        for (size_t i = 0; i < games.size(); ++i) {
+            const auto got = n3(o, int(100 + i));
+            CHECK(got != "0" && got != "?", "moves read: " + games[i][1] + " [" + got + "]");
+        }
+        // an index cache of the version before is not used: its games had no moves
+        for (const auto& e : fs::directory_iterator(gdir / "cache")) {
+            std::fstream f(e.path(), std::ios::in | std::ios::out | std::ios::binary);
+            char magic[9] = {};
+            f.read(magic, 8);
+            CHECK(std::string(magic) == "RSIDX005", std::string("index cache version [") + magic + "]");
+            f.seekp(7);
+            f.put('4');
+        }
+        CHECK(n3(run(true, q), 57) == "4", "the older index cache is written again");
     }
 
     std::error_code ec;

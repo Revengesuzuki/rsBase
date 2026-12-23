@@ -11,7 +11,7 @@ use crate::chess::game::{Eval, Game, NodeId, MOVE_NAGS};
 use crate::chess::position::Color as Side;
 use crate::commentary::{loss_between, Ev};
 use crate::engine;
-use crate::i18n::{t, tv};
+use crate::i18n::{t, tn, tv};
 use crate::review::nag_for;
 
 /// What a search found for a node: the evaluation, the engine's line from there and rsengine's WDL (White's point of
@@ -197,7 +197,7 @@ pub fn cp0(x: Option<f64>) -> String { x.map(|v| format!("{v:.0}")).unwrap_or_el
 /// The report as plain text for the clipboard
 pub fn report_text(name: &str, rows: &[ConfRow], total: &Tally, opp: &Tally, settings_line: &str) -> String {
     let f = |s: &Tally| match s.summary() {
-        Some((n, t1, t3, acpl)) => tv("{t1}%  top 3 {t3}%  avg. loss {acpl} cp  ({n} moves)", &[("t1", &format!("{t1:.1}")), ("t3", &format!("{t3:.1}")), ("acpl", &format!("{acpl:.0}")), ("n", &n.to_string())]),
+        Some((n, t1, t3, acpl)) => tn("{t1}%  top 3 {t3}%  avg. loss {acpl} cp  ({n} move)", "{t1}%  top 3 {t3}%  avg. loss {acpl} cp  ({n} moves)", n as i64, &[("t1", &format!("{t1:.1}")), ("t3", &format!("{t3:.1}")), ("acpl", &format!("{acpl:.0}"))]),
         None => t("no moves counted"),
     };
     let mut out = vec![tv("Engine conformity: {name}", &[("name", name)]), settings_line.to_string(), String::new(),

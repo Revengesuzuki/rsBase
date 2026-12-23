@@ -80,7 +80,8 @@ quiet position.
 
 The position description names a **key defender** (at most one): the knight or bishop without which the opponent wins
 material or mates, found by taking each minor piece off the board and searching again (`key_piece`: the score must
-change by two pawns more than the piece is worth). In a rook ending it names a **passive rook** that has to guard a pawn,
+change by two pawns more than the piece is worth). The piece must guard a square that the other side goes to in the
+line found; a piece that only blocks a line is not named. In a rook ending it names a **passive rook** that has to guard a pawn,
 and for a winning side a **second front**: one weak, well guarded pawn, and a pawn break of the engine's line at least
 three files away. The bishop pair is not mentioned in a closed position (three or more blocked pawn pairs).
 
@@ -89,8 +90,10 @@ Statements about winning something are checked before they are written:
   line, or later in the same line. When the score is below 0.40 pawns for the side that would then be ahead in
   material, or three pawns below the new material balance, "White wins a pawn" is left out.
 - A pawn is called takeable, threatened or saved only when a short search (depth 7, at most 40,000 nodes) agrees. The
-  poisoned pawn on b2 and the pawn on c4 in the Queen's Gambit are therefore not named. "Can be taken" is checked for
-  pieces too.
+  poisoned pawn on b2 and the pawn on c4 in the Queen's Gambit are therefore not named. "Can be taken" and
+  "threatens"/"prepares" a capture are checked for pieces too: the threatened capture must gain at least a pawn against
+  the position before it (half a pawn when it takes a pawn). A side that is more than six pawns ahead after the capture
+  is not asked for that gain.
 - "Recaptures" needs a capture on the move before. "Removes the defender" needs a captured piece that guarded the
   target, and "protects" after a capture needs a new guard.
 - A queen does not pin or skewer anything against a guarded queen. A move that can be answered by an even trade of the

@@ -873,7 +873,7 @@ impl RsApp {
             Cell { text: r.white.clone(), left: true, bold: r.side == Side::W }, Cell { text: r.black.clone(), left: true, bold: r.side == Side::B },
             cell(&r.result), cell(s.map(|x| x.0).unwrap_or(0).to_string()), cell(batch::pct(s.map(|x| x.1))), cell(batch::cp0(s.map(|x| x.3)))] }).collect();
         let mut notes = vec![format!("{settings_line}{}", crate::i18n::stop()),
-            tv("Not counted for {name}: {book} moves before move {FROM_MOVE}, {forced} forced, {decided} in decided positions.", &[("name", &rep.name), ("book", &rep.total.book.to_string()), ("FROM_MOVE", &batch::FROM_MOVE.to_string()), ("forced", &rep.total.forced.to_string()), ("decided", &rep.total.decided.to_string())])];
+            tn("Not counted for {name}: {n} move before move {FROM_MOVE}, {forced} forced, {decided} in decided positions.", "Not counted for {name}: {n} moves before move {FROM_MOVE}, {forced} forced, {decided} in decided positions.", rep.total.book as i64, &[("name", &rep.name), ("FROM_MOVE", &batch::FROM_MOVE.to_string()), ("forced", &rep.total.forced.to_string()), ("decided", &rep.total.decided.to_string())])];
         if rep.not_in > 0 { notes.push(tn("{n} game of the list without this player was skipped.", "{n} games of the list without this player were skipped.", rep.not_in as i64, &[])); }
         if rep.failed > 0 { notes.push(tv("{failed} could not be read.", &[("failed", &rep.failed.to_string())])); }
         let warn = t("This is a statistic about these games, not a judgement of the player. Strong players often match the engine in simple positions, a few short or one-sided games move the numbers a lot, and a different engine or time gives different numbers.");

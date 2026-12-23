@@ -331,8 +331,8 @@ impl RsApp {
         if r.done {
             let x = if r.guesses.iter().any(|g| g.kind != GuessKind::Game && g.kind != GuessKind::Shown) { t(" Your other moves are in the notation as variations.") } else { String::new() };
             return vec![
-                PItem::Status(tv("Done: {points} of {max} points ({pct}%)", &[("points", &points.to_string()), ("max", &max.to_string()), ("pct", &pct.to_string())]), Tone::Normal),
-                PItem::Para(tv("You found {same} of {count} game moves.{x}", &[("same", &same.to_string()), ("count", &count.to_string()), ("x", &x)]), false),
+                PItem::Status(tn("Done: {points} of {n} point ({pct}%)", "Done: {points} of {n} points ({pct}%)", max as i64, &[("points", &points.to_string()), ("pct", &pct.to_string())]), Tone::Normal),
+                PItem::Para(tn("You found {same} of {n} game move.{x}", "You found {same} of {n} game moves.{x}", count as i64, &[("same", &same.to_string()), ("x", &x)]), false),
                 PItem::Buttons(vec![pbtn("replay-analyze", t("Analyze game"), BtnKind::Primary), pbtn("replay-exit", t("Exit"), BtnKind::Normal)]),
             ];
         }
@@ -353,7 +353,7 @@ impl RsApp {
             };
             out.push(PItem::Para(txt, matches!(l.grade.kind, GuessKind::Game | GuessKind::Good)));
         }
-        out.push(PItem::Stats(vec![tv("{points} of {max} points", &[("points", &points.to_string()), ("max", &max.to_string())]), tv("{same} of {count} game moves found", &[("same", &same.to_string()), ("count", &count.to_string())]), tv("{n} to go", &[("n", &(r.to_guess.saturating_sub(count)).to_string())])]));
+        out.push(PItem::Stats(vec![tn("{points} of {n} point", "{points} of {n} points", max as i64, &[("points", &points.to_string())]), tn("{same} of {n} game move found", "{same} of {n} game moves found", count as i64, &[("same", &same.to_string())]), tv("{n} to go", &[("n", &(r.to_guess.saturating_sub(count)).to_string())])]));
         out.push(PItem::Buttons(vec![
             pbtn("replay-hint", t("Hint"), BtnKind::Normal).off(!guessing || r.hint).tip(t("Mark the piece that moved in the game (costs 1 point)")),
             pbtn("replay-show", t("Show move"), BtnKind::Normal).off(!guessing).tip(t("Play the game move (no points)")),

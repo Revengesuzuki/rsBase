@@ -418,6 +418,8 @@ impl RsApp {
 
     /// Opens a database file (kind: user, gm, mine).
     pub(super) fn db_open(&mut self, ctx: &egui::Context, path: &str, kind: &'static str) {
+        // the open database stays when the file cannot be read; the entry in the list too, as its drive may only be away
+        if let Some(why) = crate::i18n::why_unreadable(std::path::Path::new(path)) { self.show_toast(&tv("Could not open: {message}", &[("message", &why)]), true); return; }
         if !self.db_backend(ctx) { self.show_toast(&t("Database files need the rsengine database core"), true); return; }
         self.db.want_open = Some((path.to_string(), kind));
         self.db.status = t("Opening…");
@@ -716,14 +718,14 @@ impl RsApp {
 
     /// The Export button of the start page copies the database file to a place that the user chooses.
     pub(super) fn export_db_file(&mut self, src: &str, name: &str) {
-        let text = match std::fs::read(src) { Ok(x) => x, Err(e) => { self.show_toast(&tv("Could not export: {message}", &[("message", &e.to_string())]), true); return; } };
+        let text = match std::fs::read(src) { Ok(x) => x, Err(e) => { self.show_toast(&tv("Could not export: {message}", &[("message", &crate::i18n::io_err(&e))]), true); return; } };
         let n = text.split(|&b| b == b'\n').filter(|l| l.starts_with(b"[Event ")).count() as i64;
         let Some(dst) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(format!("{name}.pgn")).save_file() else { return };
         let dst = dst.to_string_lossy().to_string();
         if dst == src { return; }
-        match std::fs::write(&dst, text) {
+        match crate::settings::write_atomic(std::path::Path::new(&dst), text) {
             Ok(()) => self.show_toast(&tv("Exported {count} to {path}", &[("count", &tn("{n} game", "{n} games", n, &[])), ("path", &dst)]), false),
-            Err(e) => self.show_toast(&tv("Could not export: {message}", &[("message", &e.to_string())]), true),
+            Err(e) => self.show_toast(&tv("Could not export: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
         }
     }
 
@@ -864,9 +866,8 @@ impl RsApp {
                     if self.jobs.round_ask == 1 { self.jobs.round_ask = 2; }
                 }
                 (Req::OpenText(_, _), Err(e)) => { self.jobs.round_ask = 0; self.show_toast(&tv("Could not open: {message}", &[("message", &e)]), true); self.db.status.clear(); }
-                (Req::Open(p, kind, _), Err(e)) => {
+                (Req::Open(..), Err(e)) => {
                     self.show_toast(&tv("Could not open: {message}", &[("message", &e)]), true);
-                    if kind == "user" { self.remove_library(&p); }
                     self.db.status.clear();
                 }
                 (Req::Filter(tok), Ok(r)) if tok == self.db.token => { 
@@ -917,6 +918,11 @@ impl RsApp {
                     let found_at = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(-1);
                     let (ply, cur) = match req { Req::GameAt(k, gid) => (k, (usize::MAX, gid)), Req::Game(i, gid) => (found_at, (i, gid)), _ => unreachable!() };
                     match pgn::parse_game(&text) {
+                        // the core reads games from the file, and gives no text when another program has taken the file away
+                        Ok(_) if text.trim().is_empty() => {
+                            let why = crate::i18n::why_unreadable(std::path::Path::new(&self.db.path)).unwrap_or_else(|| t("Another program changed this file. Open the database again."));
+                            self.show_toast(&tv("Could not open the game: {message}", &[("message", &why)]), true);
+                        }
                         Ok(_) => {
                             if self.tab_for_open() && self.load_pgn_text(&text) {
                                 self.db.cur = Some(cur);
@@ -1225,7 +1231,15 @@ impl RsApp {
                 item(&mut kit, &mut y, "clip", "copy", &t("Clip database"), &t("Games put aside from any database (right-click → Add to the clip database)"), Some(clip_n as i64), open_tag, &[("save", t("Export as a PGN file"), "export-clip")], &mut act, "open-clip");
                 if !lib.is_empty() { gfx::hline(&kit.painter(), inner_l, inner_r, y, pal.line_soft); }
             }
-            if lib.is_empty() && clip_n == 0 {
+            // a list without a file (engine games, downloads, pasted games) has no other way back to it
+            let memory = self.db_in_memory();
+            if memory {
+                if clip_n > 0 && lib.is_empty() { gfx::hline(&kit.painter(), inner_l, inner_r, y, pal.line_soft); }
+                item(&mut kit, &mut y, "memory", "open", &self.db.title, &t("Not saved in a file yet. Open it and choose “Save as…” to keep the games."), Some(self.db.total as i64), true, &[], &mut act, "open-memory");
+                if !lib.is_empty() { gfx::hline(&kit.painter(), inner_l, inner_r, y, pal.line_soft); }
+            }
+            if memory && lib.is_empty() {
+            } else if lib.is_empty() && clip_n == 0 {
                 none_line(&mut kit, &mut y, "open", &[(t("No databases yet."), None), (t("Add a PGN or ChessBase file"), Some("import")), (t("or"), None), (t("download games from Lichess or Chess.com"), Some("online"))], &mut act);
             } else {
                 for (i, pth) in lib.iter().enumerate() {
@@ -1281,6 +1295,7 @@ impl RsApp {
                 if self.db.total > 0 && self.db.kind == "gm" { self.db.at_home = false; }
                 else { self.db_open_gm(ctx); }
             }
+            Some(("open-memory", _)) => self.db.at_home = false,
             Some(("remove", p)) => self.remove_library(&p),
             Some(("open-mine", _)) => {
                 if self.db.total > 0 && self.db.kind == "mine" { self.db.at_home = false; } else { let mp = super::mygames::my_games_path().to_string_lossy().to_string(); self.db_open(ctx, &mp, "mine"); }
@@ -1300,6 +1315,7 @@ impl RsApp {
         let mut svg = std::mem::take(&mut self.svg);
         let mut act: Option<&'static str> = None;
         let mut search_changed = false;
+        let mut left_field = false;
         // ---- the toolbar wraps, with gaps of 8 between rows and 10 between items
         let bf = gfx::font(13.0, 500);
         let btn_w = |label: &str, icon: bool| 10.0 + if icon { 18.0 + 6.0 } else { 0.0 } + gfx::text_width(&p, label, bf.clone()) + 10.0 + 2.0;
@@ -1353,6 +1369,7 @@ impl RsApp {
                             .font(gfx::font(14.0, 400)).text_color(pal.text).hint_text(egui::RichText::new(t("Search player, event, ECO")).color(pal.faint)).desired_width(er.width()).char_limit(200).margin(egui::Margin::ZERO);
                         let resp = cui.add_sized(er.size(), te);
                         if resp.changed() { search_changed = true; }
+                        if resp.lost_focus() && ctx.input(|i| i.key_pressed(Key::Escape)) { left_field = true; }
                         if self.db.term_help.is_none() && resp.has_focus() && ctx.input(|i| i.key_pressed(Key::ArrowDown)) { self.db.term_help = Some(None); }
                         let hr = Rect::from_center_size(Pos2::new(r.right() - 17.0, r.center().y), Vec2::splat(24.0));
                         let resp = kit.hit(hr, "db-terms", true);
@@ -1604,6 +1621,8 @@ impl RsApp {
                         if self.db.selected.is_none() && n > 0 { self.db.selected = Some(0); }
                         self.show_toast(&tn("{n} game picked", "{n} games picked", n as i64, &[]), false);
                     }
+                    // Esc in the search field leaves only the field; the next one leaves the list
+                    Key::Escape if left_field => {}
                     Key::Escape => { if self.db.index.is_some() { self.db.index = None; } else { self.db_go_home(); } }
                     Key::L if m.ctrl || m.command => self.db.index = None,
                     Key::P if m.ctrl || m.command => self.db_toggle_index("players"),
@@ -1618,6 +1637,9 @@ impl RsApp {
     }
 
     /// Back to the list of databases. The changes go into the file now.
+    /// Is the open list one that has no file?
+    fn db_in_memory(&self) -> bool { self.db.total > 0 && self.db.path.is_empty() }
+
     fn db_go_home(&mut self) {
         self.db.at_home = true;
         self.db.clip_count = None;

@@ -788,8 +788,8 @@ bool pass_meaningful(const Position& passer) {
 // A pawn that the exchange count wins may be poisoned (...Qxb2 and the queen is caught) or easily won back (...dxc4 in
 // the Queen's Gambit), so a pawn is called takeable, threatened or saved only when a short search agrees. `p` has the
 // side to move that takes on `s`. With `passed`, the position before the opponent's pass, the capture must gain half
-// a pawn against it; without it, the capture must be about as good as the best move. The threat to take a piece is not
-// checked here, only the claim that a piece can be taken now.
+// a pawn against it, or a whole pawn when it takes a piece; without it, the capture must be about as good as the best
+// move.
 bool capture_holds(const Position& p, Square s, const Position* passed);
 Move material_threat(const Position& after_move, int* gain) {
     if (after_move.in_check() || !pass_meaningful(after_move)) return Move();
@@ -2753,7 +2753,7 @@ thread_local bool g_plan_gate = true;
 bool capture_holds(const Position& p, Square s, const Position* passed) {
     if (!g_plan_gate || p.piece_on(s) == NO_PIECE) return true;
     const bool pawn = type_of(p.piece_on(s)) == PAWN;
-    if (passed && (!pawn || passed->in_check())) return true;
+    if (passed && passed->in_check()) return true;
     MoveList ml;
     MoveGen::generate_legal(p, ml, true);
     int best = -100000;
@@ -2766,7 +2766,7 @@ bool capture_holds(const Position& p, Square s, const Position* passed) {
     }
     if (best == -100000) return true;
     if (best > 600) return true;   // winning anyway: the size of the gain means little there
-    return passed ? best + gate_search(*passed, GATE_DEPTH) >= 50 : best >= gate_search(p, GATE_DEPTH) - (pawn ? 60 : 150);
+    return passed ? best + gate_search(*passed, GATE_DEPTH) >= (pawn ? 50 : 100) : best >= gate_search(p, GATE_DEPTH) - (pawn ? 60 : 150);
 }
 
 bool plan_holds(const Position& pos, Color us, const PlanTest& test) {
@@ -5854,9 +5854,30 @@ static bool bishop_pair_only(const Position& pos, Color c) {
 // turn and the position is searched with the opponent to move, first with a cheap search and then, for the one that
 // stands out, at GATE_DEPTH. It counts when the score drops by at least two pawns more than the piece is worth and
 // clearly more than for any other minor piece of its side, and when the search shows what happens: mate, or a gain of
-// at least the exchange within five plies. Only positions that are roughly in balance qualify. `line` is the line
+// at least the exchange within five plies, on squares that the piece guards (guards_line). Only positions that are roughly in balance qualify. `line` is the line
 // found, starting from `q`, the position without the piece and with the opponent to move.
 struct KeyPiece { Square s = SQ_NONE; Position q; std::vector<Move> line; int gain = 0; bool mate = false; };
+
+// Does the piece defend against the line, by guarding a square that the other side goes to in it? A piece
+// that only stands in the way does not: a move that goes through its square and ends where it guards nothing is
+// possible only because the piece is gone.
+bool guards_line(PieceType pt, const KeyPiece& k) {
+    Position q = k.q;
+    std::deque<StateInfo> st;
+    bool guards = false;
+    for (size_t i = 0; i < k.line.size(); ++i) {
+        const Move m = k.line[i];
+        if (i % 2 == 0 && m.type_of() != CASTLING) {
+            const bool hit = attacks_bb(pt, k.s, q.pieces()) & square_bb(m.to_sq());
+            if (!hit && (between_bb(m.from_sq(), m.to_sq()) & square_bb(k.s))) return false;
+            guards |= hit;
+        }
+        st.emplace_back();
+        q.do_move(m, st.back());
+    }
+    return guards;
+}
+
 bool key_piece(const Position& pos, KeyPiece& out) {
     if (pos.in_check() || opening_phase(pos) < 8) return false;
     int best = 0;
@@ -5893,6 +5914,7 @@ bool key_piece(const Position& pos, KeyPiece& out) {
         const LineMaterial lm = line_material(k.q, k.line, ~def, 5);
         if (!lm.settle || lm.settle > k.line.size() || (!lm.mate && lm.delta < 150)) continue;
         k.line.resize(lm.settle);
+        if (!guards_line(type_of(pos.piece_on(k.s)), k)) continue;
         k.gain = lm.delta; k.mate = lm.mate;
         best = top;
         out = k;

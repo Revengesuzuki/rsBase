@@ -59,7 +59,7 @@ fn main() -> eframe::Result<()> {
         eprintln!("{} games, {} errors", games.len(), errs.len());
         return Ok(());
     }
-    let file = std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file());
+    let file = std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| !p.as_os_str().is_empty() && !p.as_os_str().to_string_lossy().starts_with('-'));
     if !onewindow::claim(&settings::data_dir(), file.as_deref()) {
         eprintln!("rsBase is already open");
         return Ok(());

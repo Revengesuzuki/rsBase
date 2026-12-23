@@ -352,6 +352,34 @@ pub(super) mod tests {
 
     fn play(a: &mut RsApp, san: &str) { let at = a.game.current; let n = a.game.play_san(san, at).unwrap(); a.game.go_to(n); a.changed(true); }
 
+    /// A file that cannot be read, or that holds no game, leaves the board and the list of databases as they are and
+    /// says why.
+    #[test]
+    fn a_file_without_a_game_changes_nothing() {
+        let (mut a, dir, _one) = app();
+        while a.tabs.list.len() > 1 { a.close_tab(0, true); }
+        a.reset_board();
+        assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 e5 *"));
+        a.mark_clean();
+        let files = dir.join("files");
+        std::fs::create_dir_all(files.join("folder.pgn")).unwrap();
+        std::fs::write(files.join("empty.pgn"), "").unwrap();
+        std::fs::write(files.join("text.pgn"), "Dear diary,\ntoday I bought 3 apples.\n").unwrap();
+        let ctx = egui::Context::default();
+        for (name, part) in [("empty.pgn", "No games"), ("text.pgn", "No games"), ("folder.pgn", "folder"), ("missing.pgn", "not there")] {
+            a.toast = None;
+            a.open_path(&ctx, &files.join(name));
+            assert!(a.toast.as_ref().is_some_and(|x| x.2 && x.0.contains(part)), "{name}: {:?}", a.toast.as_ref().map(|x| &x.0));
+            assert_eq!((a.game.mainline().len(), a.tabs.list.len()), (2, 1), "{name}");
+        }
+        a.toast = None;
+        a.db_add_library("/a drive that is away/games.pgn");
+        a.db_open(&ctx, "/a drive that is away/games.pgn", "user");
+        assert!(a.toast.as_ref().is_some_and(|x| x.0.contains("not there")));
+        assert!(a.library_files().iter().any(|x| x == "/a drive that is away/games.pgn"));
+        std::fs::remove_dir_all(&files).unwrap();
+    }
+
     /// Another game takes the board neither from a running game against the engine nor from unsaved work.
     #[cfg(unix)]
     #[test]

@@ -548,6 +548,8 @@ impl RsApp {
     /// plays it.
     pub(super) fn typed_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some(mut d) = self.ed.typed.clone() else { return };
+        // the game can end on time while the box is open
+        if !self.board_can_move() { self.ed.typed = None; return; }
         let pal = self.pal;
         let pos = *self.game.pos();
         let letters = crate::i18n::piece_letters();

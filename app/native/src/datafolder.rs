@@ -173,7 +173,7 @@ fn point(standard: &Path, to: &Path) -> std::io::Result<()> {
     let note = standard.join(PLACE);
     if to == standard { return match std::fs::remove_file(note) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e), _ => Ok(()) }; }
     std::fs::create_dir_all(to)?;
-    crate::settings::write_atomic(&note, &to.to_string_lossy())
+    crate::settings::write_atomic(&note, to.to_string_lossy().as_bytes())
 }
 
 /// Before the data is read: if the folder has another path than last time, corrects the paths inside its files.

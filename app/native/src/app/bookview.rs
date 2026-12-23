@@ -88,7 +88,7 @@ impl RsApp {
 
     /// While a ChessBase book is read: the number of positions so far
     pub(super) fn book_progress(&mut self, positions: u64) {
-        if let Some(b) = self.book_view.as_mut() { b.say(tv("Reading the ChessBase book: {n} positions…", &[("n", &crate::i18n::format_int(positions as i64))]), false); }
+        if let Some(b) = self.book_view.as_mut() { b.say(tn("Reading the ChessBase book: {n} position…", "Reading the ChessBase book: {n} positions…", positions as i64, &[]), false); }
     }
 
     fn book_moves(&mut self) {

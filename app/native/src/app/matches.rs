@@ -83,7 +83,7 @@ pub struct TourTable { names: Vec<String>, table: Table, played: usize, total: u
 /// The message after a match: the score, the Elo difference and the last ten results
 fn match_done_msg(la: &str, lb: &str, score: f64, played: usize, wdl: (u32, u32, u32), results: &[String]) -> Msg {
     let mut paras = vec![(format!("{la}  {} – {}  {lb}", fmt_points(score), fmt_points(played as f64 - score)), false),
-        (tv("{count}: {w} wins, {d} draws, {l} losses (for {label}). Elo difference about {eloDiff}. With few games this figure is very uncertain.", &[("count", &tn("{n} game", "{n} games", played as i64, &[])), ("w", &wdl.0.to_string()), ("d", &wdl.1.to_string()), ("l", &wdl.2.to_string()), ("label", la), ("eloDiff", &elo_diff(score, played))]), true)];
+        (tv("{count}: {wins}, {draws}, {losses} (for {label}). Elo difference about {eloDiff}. With few games this figure is very uncertain.", &[("count", &tn("{n} game", "{n} games", played as i64, &[])), ("wins", &tn("{n} win", "{n} wins", wdl.0 as i64, &[])), ("draws", &tn("{n} draw", "{n} draws", wdl.1 as i64, &[])), ("losses", &tn("{n} loss", "{n} losses", wdl.2 as i64, &[])), ("label", la), ("eloDiff", &elo_diff(score, played))]), true)];
     for r in results.iter().rev().take(10).rev() { paras.push((r.clone(), true)); }
     Msg { key: "match-done", title: t("Match finished"), paras, buttons: vec![(t("Close"), String::new()), (t("Open games in database"), "match-opendb".into())], width: 560.0, close_act: String::new() }
 }
@@ -402,7 +402,7 @@ impl RsApp {
         g.set_header("White", &white);
         g.set_header("Black", &black);
         g.set_header("Date", &super::modes::today());
-        g.set_header("TimeControl", &format!("{}+{}", m.base / 1000.0, m.inc / 1000.0));
+        g.set_header("TimeControl", &super::play::tc_tag(m.base, m.inc));
         if let Some((eco, name, _)) = &m.opening { g.set_header("ECO", eco); g.set_header("Opening", name); }
         m.clock = [m.base, m.base];
         m.running = true;

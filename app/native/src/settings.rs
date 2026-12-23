@@ -229,10 +229,10 @@ impl Settings {
 }
 
 /// Writes a file through a temporary one that is on the disk before it takes the place of the old file.
-pub fn write_atomic(p: &std::path::Path, text: &str) -> std::io::Result<()> {
+pub fn write_atomic(p: &std::path::Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
-    let done = std::fs::File::create(&tmp).and_then(|mut f| { f.write_all(text.as_bytes())?; f.sync_all() }).and_then(|_| std::fs::rename(&tmp, p));
+    let done = std::fs::File::create(&tmp).and_then(|mut f| { f.write_all(text.as_ref())?; f.sync_all() }).and_then(|_| std::fs::rename(&tmp, p));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
     done
 }

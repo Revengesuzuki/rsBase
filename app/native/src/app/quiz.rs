@@ -324,7 +324,7 @@ impl RsApp {
         let pct = if max > 0 { ((100.0 * points as f64) / max as f64).round() as u32 } else { 0 };
         if q.phase == Phase::Done {
             return vec![
-                PItem::Status(tv("Done: {points} of {max} points ({pct}%)", &[("points", &points.to_string()), ("max", &max.to_string()), ("pct", &pct.to_string())]), Tone::Normal),
+                PItem::Status(tn("Done: {points} of {n} point ({pct}%)", "Done: {points} of {n} points ({pct}%)", max as i64, &[("points", &points.to_string()), ("pct", &pct.to_string())]), Tone::Normal),
                 PItem::Para(tv("{solved} of {count} solved. The comments of the game are in the notation.", &[("solved", &solved.to_string()), ("count", &tn("{n} question", "{n} questions", q.results.len() as i64, &[]))]), false),
                 PItem::Buttons(vec![pbtn("quiz-again", t("Try again"), BtnKind::Normal), pbtn("quiz-back", t("Back to the game"), BtnKind::Primary)]),
             ];
@@ -338,7 +338,7 @@ impl RsApp {
         let status = if asking { if z.text.is_empty() { default_question(Some(q.src.node(qn).pos.turn)) } else { z.text.clone() } } else { q.title.clone() };
         out.push(PItem::Status(status, if asking { Tone::Normal } else { q.kind }));
         if !q.msg.is_empty() { out.push(PItem::Para(q.msg.clone(), true)); }
-        if !q.results.is_empty() { out.push(PItem::Stats(vec![tv("{points} of {max} points so far", &[("points", &points.to_string()), ("max", &max.to_string())])])); }
+        if !q.results.is_empty() { out.push(PItem::Stats(vec![tn("{points} of {n} point so far", "{points} of {n} points so far", max as i64, &[("points", &points.to_string())])])); }
         let main = if asking { pbtn("quiz-reveal", t("Show the answer"), BtnKind::Normal) } else { pbtn("quiz-next", if q.i + 1 < q.list.len() { t("Next question") } else { t("See the result") }, BtnKind::Primary) };
         out.push(PItem::Buttons(vec![main, pbtn("quiz-exit", t("Exit"), BtnKind::Ghost)]));
         out

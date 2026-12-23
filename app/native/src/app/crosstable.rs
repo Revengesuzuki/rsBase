@@ -7,7 +7,7 @@ use egui::{Pos2, Rect, Vec2};
 use super::RsApp;
 use crate::wheel::DialogScroll as _;
 use crate::gfx;
-use crate::i18n::{t, tv};
+use crate::i18n::{t, tn, tv};
 
 #[derive(Clone, Debug)]
 pub struct XtPlayer { pub name: String, pub elo: u32, pub pts: f64, pub n: u32, pub sb: f64, res: Vec<(String, Vec<f64>)> }
@@ -146,7 +146,7 @@ impl RsApp {
         let head_h = (12.0f32 * 1.45).round() + 10.0 + 1.0;
         let table_w: f32 = widths.iter().sum();
         let table_h = head_h + xt.list.len() as f32 * row_h;
-        let note = tv("{length} games, {length2} players. Ties broken by Sonneborn-Berger (SB), then Elo.", &[("length", &xt.games.to_string()), ("length2", &xt.list.len().to_string())]);
+        let note = tv("{games}, {players}. Ties broken by Sonneborn-Berger (SB), then Elo.", &[("games", &tn("{n} game", "{n} games", xt.games as i64, &[])), ("players", &tn("{n} player", "{n} players", xt.list.len() as i64, &[]))]);
         let note = if count > 1 { format!("{} {note}", tv("Edition {i} of {n}: {dates}.", &[("i", &(all.at + 1).to_string()), ("n", &count.to_string()), ("dates", &xt.dates)])) } else { note };
         let bw = 860.0f32.min(full.width() - 40.0) - 42.0;
         let ng = gfx::galley_lines(&p0, &note, gfx::font(12.0, 400), pal.muted, bw, 17.4);

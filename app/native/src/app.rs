@@ -45,6 +45,7 @@ mod replay;
 mod quiz;
 mod playout;
 mod repertoire;
+pub(crate) mod repforest;
 mod prep;
 mod repline;
 mod replist;
@@ -395,17 +396,9 @@ impl RsApp {
 
     fn show_toast(&mut self, msg: &str, error: bool) { self.toast = Some((msg.to_string(), Instant::now(), error)); }
 
-    fn open_pgn_file(&mut self) {
-        if let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn", "PGN"]).pick_file() {
-            match std::fs::read(&p) {
-                Ok(b) if b.len() <= 64 * 1024 * 1024 => {
-                    let txt = mygames::decode(b);
-                    let first = pgn::index_pgn(&txt).into_iter().next();
-                    if let Some(g) = first { if self.tab_for_open() && self.load_pgn_text(&txt[g.start..g.end]) { self.mark_clean(); } } else { self.show_toast(&t("Could not read the PGN"), true); }
-                }
-                _ => self.show_toast(&t("Could not read the PGN"), true),
-            }
-        }
+    /// One game goes to the board, a file with several opens as a database, as when it is dropped on the window.
+    fn open_pgn_file(&mut self, ctx: &egui::Context) {
+        if let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn", "PGN"]).pick_file() { self.open_path(ctx, &p); }
     }
 
     fn save_game(&mut self) {
@@ -413,7 +406,7 @@ impl RsApp {
             .chars().map(|c| if c.is_alphanumeric() || " .-_,".contains(c) { c } else { '_' }).collect::<String>();
         if let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(&name).save_file() {
             let txt = pgn::write_pgn(&self.game, true, true);
-            match crate::settings::write_atomic(&p, &txt) { Ok(_) => { self.mark_clean_as(txt); self.show_toast(&t("Saved"), false) } Err(e) => self.show_toast(&e.to_string(), true) }
+            match crate::settings::write_atomic(&p, &txt) { Ok(_) => { self.mark_clean_as(txt); self.show_toast(&t("Saved"), false) } Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true) }
         }
     }
 
@@ -623,7 +616,7 @@ impl RsApp {
                 (Key::ArrowDown, false, _, false) => self.sibling(1),
                 (Key::F, true, false, false) => self.flip(),
                 (Key::F2, false, false, true) => { let c = ctx.clone(); self.toggle_engine(&c, None); }
-                (Key::O, true, false, false) => self.open_pgn_file(),
+                (Key::O, true, false, false) => self.open_pgn_file(ctx),
                 (Key::S, true, true, false) => self.save_game(),
                 (Key::C, true, true, false) => self.run_action(ctx, "copyFen"),
                 (Key::N, true, false, false) => { self.open_new_game(START_FEN); }
@@ -1304,7 +1297,7 @@ impl RsApp {
             SideTab::Tree => self.tree_pane(ui, body),
             SideTab::Info => self.info_pane(ui, body),
         }
-        match act { Some(0) => self.open_pgn_file(), Some(1) => self.save_game(), Some(2) => self.open_game_menu(more_rect), _ => {} }
+        match act { Some(0) => self.open_pgn_file(&ui.ctx().clone()), Some(1) => self.save_game(), Some(2) => self.open_game_menu(more_rect), _ => {} }
         match nav_act {
             Some("reset") => self.reset_board(),
             Some("first") => { self.board.cancel_anim(); let r = self.game.root; self.go_to(r); }

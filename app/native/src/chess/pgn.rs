@@ -113,6 +113,14 @@ pub fn index_pgn(text: &str) -> Vec<GameIndex> {
     games
 }
 
+/// The number of games in `text`, or 0 if none has a tag or a first move that can be played: any other text would be
+/// read as one empty game.
+pub fn count_games(text: &str) -> usize {
+    let all = index_pgn(text);
+    let real = all.iter().any(|g| !g.headers.is_empty() || parse_game(&text[g.start..g.end]).is_ok_and(|x| !x.node(x.root).children.is_empty()));
+    if real { all.len() } else { 0 }
+}
+
 /// The length of the tag at the start of `s`. A tag that is not closed ends with its value, so that the moves after it
 /// are still read.
 fn tag_len(s: &str) -> usize {
@@ -715,6 +723,8 @@ mod tests {
         let src = "\u{feff}[Event \"Test\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n{[%evp 0,4,19,31,-25,40,32766]} 1. e4 {[%emt 0:00:12]} e5 {[%eval 0.50]} \
             2. Nf3 {[%mdl 64] sharp [%tqu \"What now, and why?\",\"look at e5\",\"\",Nc6,\"Right, it defends, e5\",7,d6,\"solid\",3]} Nc6 {[%mdl 32768][%xyz 1 2]} 1-0\n";
         assert_eq!(index_pgn(src).len(), 1);
+        assert_eq!((count_games(src), count_games("1. e4 e5"), count_games("[White \"A\"]\n\n*\n")), (1, 1, 1));
+        for text in ["", " \n\n", "Dear diary,\ntoday I bought 3 apples.\n", "{only a comment}"] { assert_eq!(count_games(text), 0, "{text}"); }
         assert_eq!(index_pgn(src)[0].headers[0], ("Event".to_string(), "Test".to_string()));
         let (g, e) = parse_pgn(src);
         assert!(e.is_empty());

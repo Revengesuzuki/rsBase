@@ -64,7 +64,7 @@ impl RsApp {
     pub(super) fn diagram_save(&mut self) {
         let svg = self.diagram_svg(640.0, true);
         if let Some(p) = rfd::FileDialog::new().add_filter("SVG", &["svg"]).set_file_name("diagram.svg").save_file() {
-            match std::fs::write(&p, svg) { Ok(_) => self.show_toast(&t("Diagram saved"), false), Err(e) => self.show_toast(&e.to_string(), true) }
+            match std::fs::write(&p, svg) { Ok(_) => self.show_toast(&t("Diagram saved"), false), Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true) }
         }
     }
 
@@ -91,16 +91,16 @@ impl RsApp {
         self.welcome = false;
         let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
         if super::cbimport::is_chessbase(&name) { let p = path.to_string_lossy().to_string(); self.cb_import(ctx, &p); return; }
+        if let Some(why) = crate::i18n::why_unreadable(path) { self.show_toast(&tv("Could not open: {message}", &[("message", &why)]), true); return; }
         if !(name.ends_with(".pgn") || name.ends_with(".txt") || name.ends_with(".fen")) { self.show_toast(&t("Drop a .pgn, .cbh or .cbv file (or a text file with a FEN)"), true); return; }
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let p = path.to_string_lossy().to_string();
         if size > 64 * 1024 * 1024 { self.view = super::View::Database; self.db_open(ctx, &p, "user"); return; }
-        let Ok(bytes) = std::fs::read(path) else { return };
+        let bytes = match std::fs::read(path) { Ok(b) => b, Err(e) => { self.show_toast(&tv("Could not open: {message}", &[("message", &crate::i18n::io_err(&e))]), true); return; } };
         let text = super::mygames::decode(bytes);
         let one = text.trim();
         if !one.contains('\n') && crate::chess::position::Position::from_fen(one, false).is_ok() { if self.open_new_game(one) { self.view = super::View::Analysis; self.show_toast(&t("FEN loaded"), false); } return; }
-        let games = pgn::index_pgn(&text);
-        match games.len() {
+        match pgn::count_games(&text) {
             0 => self.show_toast(&t("No games found in this file"), true),
             1 => { if self.open_pgn_text(&text, "") { self.mark_clean(); self.view = super::View::Analysis; } }
             n => {

@@ -347,13 +347,31 @@ int main() {
         CHECK(has(d, "plan_both:") && !has(d, "/w:") && !has(d, "/b:"), "no goal for development: " + d);
     }
 
+    // a threat to take a piece is only named when the short search confirms it
+    {
+        std::string m = ex("fen r2q1rk1/pb2ppbp/1pn2np1/2ppN3/3P1B2/2P1P3/PP1NBPPP/R2Q1RK1 w - - 4 10 played d1a4 before cp 20 after cp 20");
+        CHECK(!has(m, "Nxc6"), "10.Qa4 does not threaten to win the knight: " + m);
+        m = ex("fen 2r4k/7p/1p1p1p2/p1pPq3/P1P1r2P/2P1N2P/3Q1R2/4R1K1 b - - 2 37 played c8e8 before cp 20 after cp 20");
+        CHECK(!has(m, "Rxe3"), "37...Re8 does not threaten to win the knight: " + m);
+        m = ex("fen 5rk1/3Q1ppp/1pN1p3/8/2n5/2n5/1q3PPP/2R1R1K1 w - - 9 30 played d7d3 before cp 20 after cp 20");
+        CHECK(has(m, "threatens Rxc3, winning a piece") || has(m, "prepares Rxc3, winning a piece"), "a confirmed threat to a piece is named: " + m);
+    }
+
     // the key defender, the passive rook, the second weakness, the protected passed pawn, the bishop pair
     {
         auto D = [](const std::string& args) { return rs::Explain::handle_command("describe", args); };
         std::string d = D("fen 6k1/5pbp/1n4p1/1Nq1p3/p3P3/P5PP/5PK1/3Q1B2 b - - 3 33 full 1");
         CHECK(has(d, "White's bishop on f1 is the key defender: without it, 33...Qxb5 wins a piece."), "key defender: " + d);
         d = D("fen r2qk2r/ppp1bppp/2np1n2/4p3/2B1P3/P1NP1Q1P/1PP2PP1/R1B1K2R b KQkq - 0 8 full 1");
-        CHECK(has(d, "Black's knight on f6 is the key defender: without it, 9.Qxf7+"), "key defender, the opponent's number: " + d);
+        CHECK(!has(d, "key defender"), "the knight on f6 only blocks the line of Qxf7+: " + d);
+        d = D("fen r3k2r/p1qn1ppp/1pp2n2/3Pp1B1/2P1P3/P1PB1Q1P/6P1/1R3RK1 w kq - 0 17 full 1");
+        CHECK(!has(d, "key defender"), "the knight on f6 only blocks the line of Qxf7 mate: " + d);
+        d = D("fen 7r/pp4k1/4b3/4n1B1/8/2P5/P1P3P1/R2BK3 b Q - 0 24 full 1");
+        CHECK(!has(d, "key defender"), "the bishop on d1 only stands between two rooks: " + d);
+        d = D("fen r2qkb1r/2pb1ppp/p1n1pn2/1p6/3P4/1N2P1P1/P4PBP/RNBQ1RK1 b kq - 0 10 full 1");
+        CHECK(has(d, "Black's bishop on d7 is the key defender: without it, 11.Bxc6+"), "key defender, the opponent's number: " + d);
+        d = D("fen r1r3k1/pb1q1pbp/1p3Bp1/3pP3/7Q/1B4R1/PP3PPP/3R2K1 b - - 3 22 full 1");
+        CHECK(has(d, "Black's bishop on g7 is the key defender: without it, 23.Qh6"), "key defender that guards the square of a quiet move: " + d);
         d = D("fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 full 1");
         CHECK(!has(d, "key defender"), "no key defender in the first position: " + d);
         d = D("fen r5k1/p4ppp/8/8/R7/8/P4PPP/6K1 w - - 0 1");
