@@ -990,6 +990,7 @@
  "Random": "यादृच्छिक",
  "Time (minutes + increment in seconds)": "समय (मिनट + सेकंड में वृद्धि)",
  "Engine strength (Elo)": "इंजन की ताक़त (Elo)",
+ "Play on from the end of the line": "लाइन के अंत से आगे खेलें",
  "Start from the position on the board": "बोर्ड की स्थिति से शुरू करें",
  "Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)": "कोच: rsengine आपकी हर चाल जाँचता है, और जब वह बाज़ी गँवा दे तो आप उसे वापस ले सकते हैं (तब तक आपकी घड़ी रुकती है)",
  "Play against an engine": "इंजन से खेलें",

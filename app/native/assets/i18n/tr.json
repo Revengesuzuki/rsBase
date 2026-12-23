@@ -1130,6 +1130,7 @@
  "Random": "Rastgele",
  "Time (minutes + increment in seconds)": "Süre (dakika + saniye cinsinden artış)",
  "Engine strength (Elo)": "Motor gücü (Elo)",
+ "Play on from the end of the line": "Hattın sonundan oynamaya devam et",
  "Start from the position on the board": "Tahtadaki pozisyondan başla",
  "Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)": "Koç: rsengine her hamlenizi kontrol eder; oyunu elden çıkaran bir hamlede geri alabilirsiniz (bu sırada saatiniz durur)",
  "Play against an engine": "Bir motora karşı oyna",

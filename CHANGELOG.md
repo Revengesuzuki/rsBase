@@ -7,6 +7,8 @@
 - Play: the opponent can take its opening moves from the titled players' games, the amateur games you downloaded or the
   open database. It plays each move as often as those players did, until fewer than 10 games are left. So you practise an
   opening against the replies you will meet.
+- Repertoire: "Play on from the end of the line", next to each line and after practising one, starts a game against the
+  engine there. A game that starts from the position on the board now keeps the moves that led to it.
 - Amateur games: games of players who are new to Lichess are left out. They start at 1500 whatever they play like and
   blurred the ranges around the middle. "Keep these games" ends a long download with the games found so far.
 - The downloads from Lichess and Chess.com are now tested against the real sites, not only with sample files.

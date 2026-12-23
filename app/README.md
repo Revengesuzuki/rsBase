@@ -311,7 +311,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   **Lines from start to end** (Review on the Repertoire screen, or the target button in the row of a line): you play your
   moves of the line and the opponent answers with its moves. A session has up to ten lines, those with the most moves in
   due or new positions first. Each position is graded on its review card; a right answer counts only when the card is due
-  or new. Another move you have prepared is taken back without a miss.
+  or new. Another move you have prepared is taken back without a miss. **Play on from the end of the line** (after the
+  practice, or the play button in the row of a line) starts a game against the engine from there.
   **Notes**: “Add a note” below the board writes a note on the position shown; a dot marks moves that have one. The
   commentary box and the line practice show it, and PGN files carry it as a comment.
   **Scan a database** (Repertoire screen) follows every game of the open database (its filtered list; without one, the

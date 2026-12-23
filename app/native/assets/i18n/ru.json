@@ -1162,6 +1162,7 @@
  "Random": "Случайно",
  "Time (minutes + increment in seconds)": "Время (минуты + добавка в секундах)",
  "Engine strength (Elo)": "Сила движка (Эло)",
+ "Play on from the end of the line": "Играть дальше с конца варианта",
  "Start from the position on the board": "Начать с позиции на доске",
  "Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)": "Тренер: rsengine проверяет каждый ваш ход, и если ход губит партию, его можно взять назад (ваши часы пока стоят)",
  "Play against an engine": "Играть с движком",

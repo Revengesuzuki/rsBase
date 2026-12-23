@@ -989,6 +989,7 @@
  "Random": "Random",
  "Time (minutes + increment in seconds)": "Oras (minuto + dagdag na segundo)",
  "Engine strength (Elo)": "Lakas ng engine (Elo)",
+ "Play on from the end of the line": "Ituloy ang laro mula sa dulo ng linya",
  "Start from the position on the board": "Magsimula sa posisyong nasa board",
  "Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)": "Coach: sinusuri ng rsengine ang bawat tira mo, at kapag itinapon nito ang laro, puwede mo itong bawiin (nakahinto ang orasan mo habang ganoon)",
  "Play against an engine": "Maglaro laban sa isang engine",

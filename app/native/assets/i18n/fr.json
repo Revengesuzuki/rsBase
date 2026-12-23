@@ -1146,6 +1146,7 @@
  "Random": "Au hasard",
  "Time (minutes + increment in seconds)": "Temps (minutes + incrément en secondes)",
  "Engine strength (Elo)": "Force du moteur (Elo)",
+ "Play on from the end of the line": "Continuer à jouer depuis la fin de la ligne",
  "Start from the position on the board": "Partir de la position de l’échiquier",
  "Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)": "Coach : après chacun de vos coups rsengine le vérifie, et s’il gâche la partie vous pouvez le reprendre (votre pendule s’arrête pendant ce temps)",
  "Play against an engine": "Jouer contre un moteur",

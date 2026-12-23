@@ -989,6 +989,7 @@
  "Random": "Acak",
  "Time (minutes + increment in seconds)": "Waktu (menit + tambahan dalam detik)",
  "Engine strength (Elo)": "Kekuatan engine (Elo)",
+ "Play on from the end of the line": "Lanjut bermain dari akhir varian",
  "Start from the position on the board": "Mulai dari posisi di papan",
  "Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)": "Pelatih: setelah setiap langkah Anda, rsengine memeriksanya, dan jika langkah itu merusak partai Anda boleh menariknya kembali (jam Anda berhenti sementara itu)",
  "Play against an engine": "Main melawan engine",

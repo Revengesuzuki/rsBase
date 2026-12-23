@@ -238,6 +238,8 @@ pub struct TrainGlobal {
     /// the last finished puzzle with its moves, for "Analyze the previous puzzle", because the next puzzle comes by
     /// itself after a clean solution
     last_game: Option<Game>,
+    /// the last practised line of the repertoire and the user's colour in it, for "Play on from the end of the line"
+    last_line: Option<(Side, Game)>,
     /// the engine check of own puzzles that older versions saved without a win chance; tried once each time the app
     /// runs
     check: Option<crate::pzcheck::PzCheck>,
@@ -259,7 +261,7 @@ pub struct Dash { sum: tl::HistorySummary, retry: usize, scroll: f32 }
 impl Default for TrainGlobal {
     fn default() -> Self {
         TrainGlobal { puzzles: None, set_state: None, puzset: None, drill: None, core: Rsdb::default(), reqs: HashMap::new(), set: SetStatus::Unknown, set_count: 0, set_themes: vec![], set_openings: vec![],
-            tb_folder: None, tb_max: 0, chosen: tl::ENDGAMES[0].id.to_string(), ask: None, er: None, import: None, mine: None, eg_start: None, pending_import: None, fetch: None, temp_csv: None, dash: None, eg_hunt: None, last_game: None, check: None, check_tried: false, sight: None }
+            tb_folder: None, tb_max: 0, chosen: tl::ENDGAMES[0].id.to_string(), ask: None, er: None, import: None, mine: None, eg_start: None, pending_import: None, fetch: None, temp_csv: None, dash: None, eg_hunt: None, last_game: None, last_line: None, check: None, check_tried: false, sight: None }
     }
 }
 
@@ -366,9 +368,16 @@ impl RsApp {
         self.md.tr.puzset = None;
     }
 
+    /// The line of the repertoire on the board, once it is finished
+    fn practised_line(&self) -> Option<(Side, Game)> {
+        let Mode::Train(tr) = &self.md.mode else { return None };
+        if !tr.done || tr.p.id != "repline" { return None; }
+        Some((if tr.p.side == "b" { Side::B } else { Side::W }, self.game.clone()))
+    }
+
     fn next_puzzle(&mut self, skip: Option<String>, prefer: Option<String>) {
         self.md.shapes.clear();
-        if let Mode::Train(tr) = &self.md.mode { if tr.done && tr.eg.is_none() { self.md.tr.last_game = Some(self.game.clone()); } }
+        if let Mode::Train(tr) = &self.md.mode { if tr.done && tr.eg.is_none() { self.md.tr.last_game = Some(self.game.clone()); self.md.tr.last_line = self.practised_line(); } }
         if self.md.tr.puzset.is_some() { self.next_set_puzzle(); return; }
         let p = if let Some(d) = self.md.tr.drill.as_mut() {
             if d.queue.is_empty() {
@@ -1447,6 +1456,10 @@ impl RsApp {
                 self.set_mode_game(g);
                 self.view = View::Analysis;
             }
+            "line-play" => if let Some((c, g)) = self.practised_line().or_else(|| self.md.tr.last_line.clone()) {
+                self.md.tr.puzset = None; self.md.tr.drill = None; self.close_set();
+                self.play_from_line(c, g);
+            }
             "delete" => { let id = if let Mode::Train(tr) = &self.md.mode { tr.p.id.clone() } else { return }; self.puzzles().remove(&id); self.save_puzzles(); self.next_puzzle(None, None); }
             "exit" | "back" => self.end_training(),
             "practice" => {
@@ -1667,7 +1680,9 @@ impl RsApp {
         if idle {
             // The start page: first the puzzle set, which works without any games of the user, then the puzzles from
             // own mistakes, then the endgames
-            let mut out = vec![PItem::Minor(vec![pbtn("train-back", t("Back to analysis"), BtnKind::Ghost)])];
+            let mut first = vec![pbtn("train-back", t("Back to analysis"), BtnKind::Ghost)];
+            if self.md.tr.last_line.is_some() { first.push(pbtn("train-line-play", t("Play on from the end of the line"), BtnKind::Ghost)); }
+            let mut out = vec![PItem::Minor(first)];
             out.extend(self.study_section());
             out.extend(self.set_section());
             out.push(PItem::Section(t("From your games")));
@@ -1730,6 +1745,7 @@ impl RsApp {
                 let label = match &self.md.tr.drill { Some(d) => tv("Next ({length} left)", &[("length", &d.queue.len().to_string())]), None => t("Next puzzle") };
                 main.push(pbtn("train-next", label, BtnKind::Primary));
                 main.push(pbtn("train-analyze", t("Analyze position"), BtnKind::Normal));
+                if p.id == "repline" { minor.push(pbtn("train-line-play", t("Play on from the end of the line"), BtnKind::Ghost)); }
             }
         } else {
             main.push(pbtn("train-hint", t("Hint"), BtnKind::Normal).off(tr.busy));
