@@ -102,3 +102,8 @@ Against f9476d8 with the options off. Elo by pairs of games.
 
 Both new defaults together: bench 37315 -> 36710, bench 13 2249814 -> 1852651. The commentary and `UCI_LimitStrength`
 search without them, as with FailLowTt and CutFirst.
+
+## 23 December 2026: SPSA tuning of 13 search values (four GitHub machines, 1+0.01, 5000 pairs each)
+The four machines ended close to the values they started from (RazorBase 220 -> 213, LmrDiv 225 -> 220, the others within
+2 %), so no match was played and the defaults stay. With 5000 pairs the learning rate of 0.002 is too low to move far:
+the next run uses 0.01 and adds LdFutBase, LdFutMult and QuietSeeMult, which came with LdPrune.

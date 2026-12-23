@@ -10,6 +10,7 @@ on:
     inputs:
       tests: { description: 'Names of tests, or parts of names, separated by spaces', default: 'livetest' }
   push:
+    branches-ignore: [main]   # the branch has run them already
     paths: [app/native/src/livetest.rs, .github/workflows/live.yml]
 
 permissions:
