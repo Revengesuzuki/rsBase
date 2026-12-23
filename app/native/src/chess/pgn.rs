@@ -187,6 +187,22 @@ fn tokenize(s: &str) -> Vec<Tok> {
     toks
 }
 
+/// The moves of the main line as they are written, up to the first null move. Comments and variations are left out and
+/// no move is checked, so this is much faster than parse_game.
+pub fn mainline_sans(text: &str) -> Vec<String> {
+    let (mut out, mut depth) = (vec![], 0usize);
+    for tok in tokenize(text) {
+        match tok {
+            Tok::Open => depth += 1,
+            Tok::Close => depth = depth.saturating_sub(1),
+            Tok::Move(m) if depth == 0 => out.push(m),
+            Tok::Null | Tok::Result(_) if depth == 0 => break,
+            _ => {}
+        }
+    }
+    out
+}
+
 /// "[%clk 1:59:58]" -> "1:59:58", "0:04:07.3" -> "4:07"
 pub fn clock_text(c: &str) -> String {
     let mut it = c.split(':');

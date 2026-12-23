@@ -98,7 +98,51 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | lmrchecks | LmrChecks=1 | 12000 | +16.7 +/- 4.7 | gain, LLR +11.63; default since 23 Dec | 2026-12-23 |
 | ttcutnode | TtCutNode=1 (a TT cutoff up to depth 5 had to agree with the expected node type; code removed again) | 12000 | -2.9 +/- 4.7 | no gain, LLR -4.42 | 2026-12-23 |
 | nmpguard | NmpGuard=1, both sides with LdPrune=1 LmrChecks=1 | 12000 | +2.8 +/- 4.2 | not clear, LLR +0.21; stays off | 2026-12-23 |
+| ttrule50 | TtRule50=1, against 2.2.0 | 12000 | +0.5 +/- 4.3 | no gain; stays off | 2026-12-23 |
+| cont4_retest | Cont4=1, against 2.2.0 | 12000 | +2.5 +/- 4.6 | not clear; stays off | 2026-12-23 |
+| asp_dyn | AspDyn=1, against 2.2.0 | 12000 | +11.4 +/- 4.6 | gain; default since 23 Dec (bench 13 1852651 -> 1398601) | 2026-12-23 |
+| low_ply | LowPlyHist=1, against 2.2.0 | 12000 | -1.4 +/- 4.7 | no gain; stays off | 2026-12-23 |
+| cut_cnt | CutCnt=1, against c0b0a41 | 12000 | +3.1 +/- 4.6 | no clear gain; stays off | 2026-12-23 |
+| chk_order | ChkOrder=1, against c0b0a41 | 12000 | -18.2 +/- 4.8 | loss; stays off | 2026-12-23 |
 | ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |
 
 Both new defaults together: bench 37315 -> 36710, bench 13 2249814 -> 1852651. The commentary and `UCI_LimitStrength`
 search without them, as with FailLowTt and CutFirst.
+
+## 23 December 2026: SPSA tuning of 13 search values (four GitHub machines, 1+0.01, 5000 pairs each)
+The four machines ended close to the values they started from (RazorBase 220 -> 213, LmrDiv 225 -> 220, the others within
+2 %), so no match was played and the defaults stay. With 5000 pairs the learning rate of 0.002 is too low to move far:
+the next run uses 0.01 and adds LdFutBase, LdFutMult and QuietSeeMult, which came with LdPrune.
+
+## 23 December 2026: the playing levels (UCI_Elo) against Stockfish 16
+rsengine with a level of the old scale against Stockfish 16 (Ubuntu package) with `UCI_Elo`, 1+0.01 to 8+0.08, book off,
+`match.py`. The levels below 800 were an extension for this test: 1 ply, more root lines, a wider window, more noise.
+
+| old level | opponent | games | Elo difference | plays like |
+|---|---|---|---|---|
+| -800 | old -400 | 300 | -150 +/- 43 | 630 |
+| -400 | old 0 | 300 | -173 +/- 44 | 780 |
+| 0 | old 400 | 300 | -135 +/- 42 | 955 |
+| 400 | 1320 | 300 | -232 +/- 48 | 1090 |
+| 600 | 1320 | 300 | -96 +/- 41 | 1225 |
+| 800 | 1500 | 300 | -17 +/- 39 | 1480 |
+| 1000 | 1700 | 200 | -45 +/- 47 | 1655 |
+| 1200 | 1900 | 200 | +58 +/- 47 | 1960 |
+| 1400 | 2100 | 200 | +49 +/- 48 | 2150 |
+| 1600 | 2250 | 200 | +37 +/- 47 | 2290 |
+| 1800 | 2500 | 160 | +61 +/- 52 | 2560 |
+
+Old level 2000 gave no usable point: 28 wins and 2 losses against 2500, but 25 wins, 7 draws and 35 losses against 2700
+(both stopped early). At the top the steps of Stockfish's levels are uneven, so 2400 to 2600 are the least certain.
+
+The new scale, checked against the level of the same number:
+
+| level | games | Elo difference |
+|---|---|---|
+| 1320 | 200 | -53 +/- 48 |
+| 1600 | 200 | -5 +/- 47 |
+| 2000 | 200 | -69 +/- 48 |
+| 2400 | 160 | -46 +/- 52 |
+
+Neighbouring new levels against each other, 200 games each: 800 against 600 +171 +/- 54, 1000 against 800 +238 +/- 59,
+1200 against 1000 +115 +/- 50.

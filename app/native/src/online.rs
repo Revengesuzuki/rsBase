@@ -54,6 +54,14 @@ fn curl(url: &str, accept: &str) -> Result<String, String> {
     curl_timed(url, accept, 600)
 }
 
+pub(crate) const REFUSED: &str = "The site refused the request. A firewall or filter in this network may block it.";
+
+/// What curl's error text means: the site or a proxy answered 403, or nothing answered at all
+pub(crate) fn refused(err: &str) -> bool { err.contains(" 403") }
+pub(crate) fn no_connection(err: &str) -> bool {
+    ["Could not resolve", "Failed to connect", "Couldn't connect", "Could not connect", "Connection timed out"].iter().any(|x| err.contains(x))
+}
+
 fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> {
     if !allowed_url(url) {
         return Err("address not allowed".into());
@@ -73,7 +81,9 @@ fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> 
             "Not found (check the link or the user name)".into()
         } else if err.contains("429") {
             "The site received too many requests; try again in a minute".into()
-        } else if err.contains("Could not resolve") || err.contains("Failed to connect") {
+        } else if refused(&err) {
+            REFUSED.into()
+        } else if no_connection(&err) {
             "No internet connection, or the site cannot be reached".into()
         } else {
             format!("Download failed: {}", err.trim())

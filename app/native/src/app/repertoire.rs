@@ -350,16 +350,35 @@ impl RsApp {
         // due cards keep their order, and new ones come in random order
         let first_new = chosen.iter().position(|k| !review.cards.contains_key(k)).unwrap_or(chosen.len());
         for i in (first_new + 1..chosen.len()).rev() { let j = first_new + super::modes::rand_below(i + 1 - first_new); chosen.swap(i, j); }
+        self.rep_drill(ctx, c, &chosen.iter().filter_map(|k| Some((format!("rep|{k}"), k.clone(), by_key.get(k)?.clone()))).collect::<Vec<_>>());
+    }
+
+    /// Practises the given positions (their keys), whether they are due or not. A right answer moves a card on only
+    /// when it is due or new, as in the practice of whole lines.
+    pub(super) fn start_rep_positions(&mut self, ctx: &egui::Context, c: Side, keys: &[String]) {
+        let id = self.rep_list().active;
+        let items = self.rep().drill_positions(c);
+        let queue: Vec<(String, String, REntry)> = keys.iter().filter_map(|k| {
+            let e = items.iter().find(|e| pos_key(&e.fen) == *k)?;
+            let card = card_key(id, c, &e.fen);
+            Some((format!("repmine|{card}"), card, e.clone()))
+        }).collect();
+        if !queue.is_empty() { self.rep_drill(ctx, c, &queue); }
+    }
+
+    /// Starts a practice of positions: (id of the puzzle, key of the card, position)
+    fn rep_drill(&mut self, ctx: &egui::Context, c: Side, items: &[(String, String, REntry)]) {
+        let review = RepReview::load(self.store.get(REP_REVIEW_KEY));
         let tree = self.rep().tree(c);
         let paths = path_texts(&tree);
         let x = if c == Side::W { t("White") } else { t("Black") };
-        let queue: Vec<Puzzle> = chosen.iter().filter_map(|k| by_key.get(k).map(|e| (k, e))).map(|(k, e)| {
+        let queue: Vec<Puzzle> = items.iter().map(|(pid, k, e)| {
             let card = review.cards.get(k);
             let what = match card { None => t("New position"), Some(c) if c.wrong >= crate::trainlogic::REP_HARD => tn("Missed {n} time before", "Missed {n} times before", c.wrong as i64, &[]), Some(_) => t("Review") };
             let path = paths.get(&pos_key(&e.fen)).cloned().unwrap_or_default();
             let sub = if path.is_empty() { what } else { format!("{what} · {path}") };
             Puzzle {
-                id: format!("rep|{k}"), fen: e.fen.clone(), line: vec![e.moves[0].uci.clone()], accept: e.moves.iter().map(|m| m.uci.clone()).collect(), side: c.ch().to_string(),
+                id: pid.clone(), fen: e.fen.clone(), line: vec![e.moves[0].uci.clone()], accept: e.moves.iter().map(|m| m.uci.clone()).collect(), side: c.ch().to_string(),
                 prompt: Some(Prompt { title: tv("{x} to move: play your prepared move", &[("x", &x)]), sub }),
                 ..Default::default()
             }
@@ -372,6 +391,7 @@ impl RsApp {
 
     /// Grades a card after the first answer. Called by Training.
     pub(super) fn rep_review_grade(&mut self, puzzle_id: &str, ok: bool) {
+        if let Some(key) = puzzle_id.strip_prefix("repmine|") { self.rep_line_grade(key, ok); return; }
         let Some(key) = puzzle_id.strip_prefix("rep|") else { return };
         let mut review = RepReview::load(self.store.get(REP_REVIEW_KEY));
         review.grade(key, ok, crate::trainlogic::now_ms());
@@ -563,11 +583,14 @@ impl RsApp {
         // an empty summary still takes its gap of 10px
         if lines.is_empty() { ly += 10.0; }
         if !lines.is_empty() {
-            let sr = Rect::from_min_size(Pos2::new(right.left(), ly), Vec2::new(340.0f32.min(right.width() * 0.6), 32.0));
+            // in a narrow window the field gives way to the numbers beside it
+            let sf = gfx::font(12.5, 400);
+            let room = right.width() - 14.0 - gfx::text_width(&p, &summary, sf.clone()).ceil();
+            let sr = Rect::from_min_size(Pos2::new(right.left(), ly), Vec2::new(room.clamp(right.width() * 0.35, 340.0f32.min(right.width() * 0.6)), 32.0));
             let mut qq = self.md.rep.q.clone();
             form::text_field(&mut kit, &p, sr, "rep-search", &mut qq, &t("Filter by opening or move (e.g. Najdorf, Bb5)"), 80, false);
             if qq != self.md.rep.q { self.md.rep.q = qq; self.md.rep.scroll = 0.0; }
-            gfx::text_vcenter(&p, sr.right() + 14.0, ly, 32.0, &summary, gfx::font(12.5, 400), pal.faint);
+            gfx::text_vcenter(&p, sr.right() + 14.0, ly, 32.0, &gfx::ellipsize(&p, &summary, &sf, right.right() - sr.right() - 14.0), sf, pal.faint);
             ly += 32.0 + 10.0;
         }
         let list = Rect::from_min_max(Pos2::new(right.left(), ly), right.max);
@@ -692,7 +715,7 @@ impl RsApp {
                 // the button opens a menu; the walk through the screens scans at once
                 Some(at) => {
                     let item = |label: String, key: &'static str| Some((label, String::new(), key));
-                    self.menu = Some(super::deep::Menu { at, items: vec![item(t("Scan a database for gaps"), "gm-rep-scan"), item(t("Prepare for an opponent…"), "gm-rep-prep")] });
+                    self.menu = Some(super::deep::Menu { at, items: vec![item(t("Scan a database for gaps"), "gm-rep-scan"), item(t("My games against my repertoire"), "gm-rep-mine"), item(t("Prepare for an opponent…"), "gm-rep-prep")] });
                 }
                 None => self.start_repscan(&ctx, color),
             },

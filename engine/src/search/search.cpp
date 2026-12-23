@@ -321,6 +321,7 @@ int Engine::Worker::score_move(Move m, Move tt_move, const SearchStack* st,
     // Stockfish)
     if (Tune::LowPlyHist && st->ply < LOW_PLY)
         sc += low_ply_history[st->ply][m.from_sq() * 64 + m.to_sq()] * 4 / (1 + st->ply);
+    if (Tune::ChkOrder && !independent && pos.gives_check(m) && pos.see_ge(m, -75)) sc += Tune::ChkOrderBonus;
     return sc;
 }
 
@@ -403,6 +404,10 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
                  : (use_nnue_acc ? Eval::evaluate_nnue(pos, acc_stack.top(pos)) : Eval::evaluate_classical(pos));
         stand_pat = corrected_eval(raw_eval, ply);
         if (stand_pat >= beta) {
+            // Tune::QsBlend: the static eval is only an estimate, so return a value closer to beta
+            if (Tune::QsBlend && !independent && std::abs(stand_pat) < VALUE_MATE_IN_MAX_PLY
+                && std::abs(beta) < VALUE_MATE_IN_MAX_PLY)
+                stand_pat = Value((int(stand_pat) + int(beta)) / 2);
             if (!tt_hit) tte->save(key, TranspositionTable::value_to_tt(stand_pat, ply), raw_eval,
                                    BOUND_LOWER, 0, MOVE_NONE, engine->tt_.generation());
             return stand_pat;
@@ -459,6 +464,7 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
         }
 
         pos.do_move(m, st);
+        engine->tt_.prefetch(pos.key());
         if (use_nnue_acc) acc_stack.push(pos, st.dirty_piece);
 
         Value val = -qsearch(-beta, -alpha, ply + 1);
@@ -477,6 +483,10 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
             }
         }
     }
+
+    if (Tune::QsBlend == 2 && !independent && best_val >= beta && std::abs(best_val) < VALUE_MATE_IN_MAX_PLY
+        && std::abs(beta) < VALUE_MATE_IN_MAX_PLY)
+        best_val = Value((int(best_val) + int(beta)) / 2);
 
     Bound b = (best_val >= beta) ? BOUND_LOWER : (pv_node && best_val > orig_alpha) ? BOUND_EXACT : BOUND_UPPER;
     tte->save(key, TranspositionTable::value_to_tt(best_val, ply), raw_eval, b, 0, q_best,
@@ -532,6 +542,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     Move excluded = st_cur->excluded_move;
     Key key = pos.key();
     st_cur->threats = Tune::ThreatHist ? enemy_attacks(pos) : 0;
+    ss[ply + 2].cutoffs = 0;
+    if (Tune::CutCnt == 2) ss[ply + 1].cutoffs = 0;
 
     // 1. Transposition table probe
     bool tt_hit = false;
@@ -689,6 +701,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 st_cur->current_move = m;
                 st_cur->moved_piece = pos.piece_on(m.from_sq());
                 pos.do_move(m, pc_st);
+                engine->tt_.prefetch(pos.key());
                 if (use_nnue_acc) acc_stack.push(pos, pc_st.dirty_piece);
                 Value v = -qsearch(-pc_beta, -pc_beta + 1, ply + 1);
                 if (v >= pc_beta) {
@@ -734,6 +747,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             scores[i] = score_move(ml[i], tt_move, st_cur, prev_move, prev_piece);
     }
 
+    const CheckInfo ci = pos.check_info();
     Move quiets_searched[MAX_MOVES];
     int quiet_count = 0;
     Move captures_searched[MAX_MOVES];
@@ -774,7 +788,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             continue;
 
         bool is_cap = pos.is_capture_or_promo(m);
-        bool gives_chk = pos.gives_check(m);
+        bool gives_chk = pos.gives_check(m, ci);
 
         // 9. Pruning of quiet and losing moves at shallow depths
         if (!root_node && best_val > VALUE_MATED_IN_MAX_PLY) {
@@ -837,21 +851,24 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 // Tune::SingExt2: the move is far better than every alternative, so extend twice
                 if (Tune::SingExt2 && !pv_node && sing_val < singular_beta - 20 && st_cur->double_exts < 6)
                     extension = 2;
+                if (Tune::SingTriple && !independent && extension == 2 && !is_cap
+                    && sing_val < singular_beta - Tune::SingTripleMargin)
+                    extension = 3;
             } else if (Tune::SingExt2) {
                 if (engine->is_stopped()) return VALUE_ZERO;
                 if (singular_beta >= beta) return singular_beta;     // multi-cut
                 if (tt_val >= beta || cut_node) extension = -1;       // negative extension
             }
         }
-        ss[ply + 1].double_exts = st_cur->double_exts + (extension == 2 ? 1 : 0);
+        ss[ply + 1].double_exts = st_cur->double_exts + (extension >= 2 ? 1 : 0);
 
         st_cur->current_move = m;
         st_cur->moved_piece = pos.piece_on(m.from_sq());
         // must be read before the pawn key changes
         const int pawn_h = (Tune::PawnHist && !is_cap) ? pawn_hist(st_cur->moved_piece, m.to_sq()) : 0;
         pos.do_move(m, st);
-        if (use_nnue_acc) acc_stack.push(pos, st.dirty_piece);
         engine->tt_.prefetch(pos.key());
+        if (use_nnue_acc) acc_stack.push(pos, st.dirty_piece);
 
         Depth new_depth = depth - 1 + extension;
         Value val = VALUE_ZERO;
@@ -866,7 +883,10 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         } else {
             int R = 0;
             const bool checks = in_chk || gives_chk;
-            if (depth >= 3 && moves_searched >= 2 && !is_cap && (!checks || (Tune::LmrChecks && !independent))) {
+            const bool drop = Tune::LmrDrop && !independent;   // reductions may end in the quiescence search
+            const Depth lmr_min = drop ? 2 : 3;
+            const int   max_red = std::max(0, drop ? new_depth : new_depth - 1);
+            if (depth >= lmr_min && moves_searched >= 2 && !is_cap && (!checks || (Tune::LmrChecks && !independent))) {
                 R = lmr_table_[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)];
                 if (pv_node) R--;
                 if (cut_node) R++;   // the node is expected to fail high, so late quiet moves rarely matter
@@ -874,6 +894,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 if (checks) R--;
                 if (m == st_cur->killers[0] || m == st_cur->killers[1]) R--;
                 if (Tune::LmrTtCap && tt_cap) R++;
+                if (Tune::CutCnt && !independent && ss[ply + 1].cutoffs > 2) R++;
                 // This position was on a PV once, and its moves deserve a closer look. TtPv=2 applies it only in
                 // non-PV nodes, because PV nodes are already reduced less above.
                 if (Tune::TtPv && st_cur->tt_pv && (Tune::TtPv == 1 || !pv_node)) R--;
@@ -882,14 +903,14 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                       + cont_score(ply, pos.piece_on(m.to_sq()), m.to_sq());
                 h += pawn_h;
                 R -= h / Tune::LmrHistDiv;
-                R = std::clamp(R, 0, new_depth - 1);
-            } else if (Tune::CapLmr && depth >= 3 && moves_searched >= 3 && is_cap && !in_chk && !gives_chk && !pv_node) {
+                R = std::clamp(R, 0, max_red);
+            } else if (Tune::CapLmr && depth >= lmr_min && moves_searched >= 3 && is_cap && !in_chk && !gives_chk && !pv_node) {
                 // late captures (Tune::CapLmr): reduced a little, and less with good history
                 R = lmr_table_[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)] - 1;
                 PieceType victim = (m.type_of() == EN_PASSANT || st.captured_piece == NO_PIECE)
                                  ? PAWN : type_of(st.captured_piece);
                 R -= capture_history[pos.piece_on(m.to_sq())][m.to_sq()][victim] / 6000;
-                R = std::clamp(R, 0, std::max(0, new_depth - 1));
+                R = std::clamp(R, 0, max_red);
             }
 
             // zero-window search
@@ -934,6 +955,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 if (pv_node) pv.update(m, child_pv);
 
                 if (alpha >= beta) {
+                    st_cur->cutoffs++;
                     // beta cutoff: update killers, countermove and history
                     if (!is_cap) {
                         if (st_cur->killers[0] != m) {
@@ -973,6 +995,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                     }
                     break;
                 }
+                // Tune::AlphaRed: with a good move found, the others are less likely to be better
+                if (Tune::AlphaRed && !independent && depth >= 3 && depth <= 13 && std::abs(val) < VALUE_MATE_IN_MAX_PLY)
+                    depth -= Tune::AlphaRed;
             }
         }
     }
@@ -1046,7 +1071,8 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         Value beta  =  VALUE_INFINITE;
         Value delta = Tune::AspDelta;
         // Tune::AspDyn: the window is narrow near 0 and wider for large scores, which swing more (as in Stockfish)
-        if (Tune::AspDyn)
+        const bool asp_dyn = Tune::AspDyn && !independent;
+        if (asp_dyn)
             delta = Value(Tune::AspDelta * 3 / 5 + int(prev_score) * int(prev_score) / 10000);
         int fail_high = 0;   // Tune::AspDyn: consecutive fail highs at this depth
 
@@ -1061,7 +1087,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
 
         while (true) {
             // Tune::AspDyn: after a fail high the move is probably good enough, so confirm it a little shallower
-            const Depth search_depth = std::max(1, depth - (Tune::AspDyn ? fail_high : 0));
+            const Depth search_depth = std::max(1, depth - (asp_dyn ? fail_high : 0));
             score = alphabeta(search_depth, alpha, beta, 0, false, pv);
             engine->check_time(*this, limits);
             if (engine->is_stopped()) break;

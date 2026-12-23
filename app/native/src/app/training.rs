@@ -1427,7 +1427,7 @@ impl RsApp {
                 }
                 let Some(u) = tr.p.line.get(tr.step).cloned() else { return };
                 tr.failed = true;
-                tr.msg = t("The piece to move is marked");
+                tr.mild = true; tr.msg = t("The piece to move is marked");
                 if let Some(f) = sq_from_name(&u[0..2]) { self.md.shapes = vec![AutoShape { from: f, to: f, color: ArrowColor::Green, width: 0.0, opacity: 1.0 }]; }
                 self.line_grade(false);
             }
@@ -1928,7 +1928,7 @@ impl RsApp {
     fn endgame_section(&mut self) -> Vec<PItem> {
         let head = PItem::Section(t("Endgame practice"));
         if self.syzygy_dir().is_empty() {
-            return vec![head, PItem::Para(t("Needs the Syzygy tablebase files. They ship with rsBase in tablebases\\syzygy; another folder can be chosen in Settings → Engine."), false),
+            return vec![head, PItem::Para(crate::i18n::file_names(t("Needs the Syzygy tablebase files. They ship with rsBase in tablebases\\syzygy; another folder can be chosen in Settings → Engine.")), false),
                 PItem::Buttons(vec![pbtn("train-settings", t("Open Settings"), BtnKind::Normal)])];
         }
         let (opts, cur) = self.train_select_opts("eg-pick");

@@ -13,6 +13,7 @@ mod board;
 mod chess;
 mod commentary;
 mod crashlog;
+mod datafolder;
 mod dgt;
 mod engines;
 mod eco;
@@ -61,6 +62,7 @@ fn main() -> eframe::Result<()> {
         eprintln!("rsBase is already open");
         return Ok(());
     }
+    datafolder::arrive(&settings::data_dir());
     crashlog::install_panic_hook();
     let fixed = std::env::var("RSBASE_SIZE").ok().and_then(|s| { let (w, h) = s.split_once('x')?; Some([w.parse().ok()?, h.parse().ok()?]) });
     let icon = app::decode_png(include_bytes!("../assets/img/logo.png")).map(|img| egui::IconData { rgba: img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect(), width: img.size()[0] as u32, height: img.size()[1] as u32 });
@@ -75,6 +77,10 @@ fn main() -> eframe::Result<()> {
         Ok(Box::new(app::RsApp::new(cc)))
     }));
     if let Err(e) = &done { no_window(&e.to_string()); }
+    if let Err(e) = datafolder::finish(&settings::standard_dir(), &settings::data_dir()) {
+        crashlog::record(&mut settings::Store::load(), "app", &format!("data folder: {e}"), "");
+        settings::Store::flush();
+    }
     done
 }
 

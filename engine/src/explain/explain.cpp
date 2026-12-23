@@ -3051,12 +3051,19 @@ Effects move_effects(const Position& pos, Move m, const Position& after, Phrases
                         std::string("promosi menjadi ") + piece_name(m.promotion_type()),
                         std::string("nagpo-promote bilang ") + piece_name(m.promotion_type())) g_tr ? pn(m.promotion_type(), DAT) + " terfi eder" : std::string("promotes to a ") + piece_name(m.promotion_type()));
 
-    if (m.type_of() == CASTLING)
-        e.add(K_CASTLE, land, X8(ph.pick({"enroca y pone al rey a salvo", "enroca y conecta las torres", "enroca y saca al rey del centro"}), ph.pick({"rochiert und bringt den König in Sicherheit", "rochiert und verbindet die Türme", "bringt den König mit der Rochade aus dem Zentrum"}), ph.pick({"roque et met le roi à l'abri", "roque et relie les tours", "roque et sort le roi du centre"}), ph.pick({"рокируется и уводит короля в безопасное место", "рокируется и связывает ладьи", "рокировкой уводит короля из центра"}), ph.pick({"roca e põe o rei em segurança", "roca e conecta as torres", "roca e tira o rei do centro"}),
-                        ph.pick({"किलेबंदी करके राजा को सुरक्षित करता है", "किलेबंदी करता है और हाथियों को जोड़ता है", "किलेबंदी से राजा को केंद्र से हटाता है"}),
-                        ph.pick({"rokade dan mengamankan raja", "rokade sambil menghubungkan kedua benteng", "mengeluarkan raja dari pusat dengan rokade"}),
-                        ph.pick({"nagka-castle at naglalagay sa hari sa ligtas na lugar", "nagka-castle at nagdudugtong sa mga rook", "naglalabas ng hari mula sa gitna sa pamamagitan ng castling"})) g_tr ? ph.pick({"rok yapıp şahı güvenceye alır", "rok yapar ve kaleleri birleştirir", "rok yaparak şahı merkezden çıkarır"})
-                                   : ph.pick({"castles and brings the king to safety", "castles, connecting the rooks", "gets the king out of the center by castling"}));
+    if (m.type_of() == CASTLING) {
+        // the second text says that the rooks are connected, so nothing may stand between them
+        const Bitboard rooks = after.pieces(us, ROOK) & (us == WHITE ? 0xFFULL : 0xFFULL << 56);
+        const bool joined = popcount(rooks) == 2 && !(between_bb(lsb(rooks), msb(rooks)) & after.pieces());
+        auto say = [&](const char* safe, const char* connects, const char* leaves) {
+            return joined ? ph.pick({safe, connects, leaves}) : ph.pick({safe, leaves});
+        };
+        e.add(K_CASTLE, land, X8(say("enroca y pone al rey a salvo", "enroca y conecta las torres", "enroca y saca al rey del centro"), say("rochiert und bringt den König in Sicherheit", "rochiert und verbindet die Türme", "bringt den König mit der Rochade aus dem Zentrum"), say("roque et met le roi à l'abri", "roque et relie les tours", "roque et sort le roi du centre"), say("рокируется и уводит короля в безопасное место", "рокируется и связывает ладьи", "рокировкой уводит короля из центра"), say("roca e põe o rei em segurança", "roca e conecta as torres", "roca e tira o rei do centro"),
+                        say("किलेबंदी करके राजा को सुरक्षित करता है", "किलेबंदी करता है और हाथियों को जोड़ता है", "किलेबंदी से राजा को केंद्र से हटाता है"),
+                        say("rokade dan mengamankan raja", "rokade sambil menghubungkan kedua benteng", "mengeluarkan raja dari pusat dengan rokade"),
+                        say("nagka-castle at naglalagay sa hari sa ligtas na lugar", "nagka-castle at nagdudugtong sa mga rook", "naglalabas ng hari mula sa gitna sa pamamagitan ng castling")) g_tr ? say("rok yapıp şahı güvenceye alır", "rok yapar ve kaleleri birleştirir", "rok yaparak şahı merkezden çıkarır")
+                                   : say("castles and brings the king to safety", "castles, connecting the rooks", "castles and gets the king out of the center"));
+    }
 
     // forks and new targets of the moved piece
     std::vector<Square> tg = real_targets(after, land);

@@ -111,7 +111,7 @@ impl RsApp {
         let right_w = 330.0;
         // squares of 48px, or smaller ones when the window is too low for the board and the pieces below it
         // (164 = the frame of the dialog and its distance from the window, 102 = the pieces)
-        let cell = ((full.height() - 164.0 - 102.0 - 2.0) / 8.0).floor().clamp(36.0, 48.0);
+        let cell = ((full.height() - 164.0 - 102.0 - 2.0) / 8.0).floor().clamp(33.0, 48.0);
         let side = 8.0 * cell;
         let w = side + 2.0 + 22.0 + right_w + 44.0;
         let body_h = side + 2.0 + 10.0 + 44.0 * 2.0 + 4.0;
@@ -167,8 +167,10 @@ impl RsApp {
                 let pr = Rect::from_min_size(Pos2::new(br.left() + col as f32 * (cw + 4.0), py + row as f32 * 48.0), Vec2::new(cw, 44.0));
                 let on = d.brush == pc;
                 let r = c.kit.hit(pr, ("setup-pal", i), true).on_hover_text(if pc == 'x' { t("Erase") } else { pc.to_string() });
-                gfx::box_rect(&p, pr, 6.0, if on { pal.accent_soft } else { pal.well }, if on { pal.accent } else { pal.line });
-                if on { p.rect_stroke(pr.shrink(1.0), 5.0, egui::Stroke::new(1.0, pal.accent), egui::StrokeKind::Inside); }
+                // a light square behind the pieces, because the black ones are hard to see on the dark theme
+                let bg = if pc != 'x' { sq_light } else if on { pal.accent_soft } else { pal.well };
+                gfx::box_rect(&p, pr, 6.0, bg, if on { pal.accent } else { pal.line });
+                if on { p.rect_stroke(pr.expand(1.0), 7.0, egui::Stroke::new(2.0, pal.accent), egui::StrokeKind::Middle); }
                 if pc == 'x' { gfx::text_center(&p, pr.center(), "×", gfx::font(20.0, 400), pal.muted); }
                 else { let s = pr.height() - 4.0; piece(c.kit, &style, pc, Rect::from_center_size(pr.center(), Vec2::splat(s))); }
                 if r.clicked() { d.brush = pc; }

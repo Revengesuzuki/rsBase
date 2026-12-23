@@ -24,6 +24,14 @@ pub struct PickJob { pub kind: &'static str, pub idx: Vec<usize>, pub gids: Vec<
     /// for "copyto": the file that receives the games, and its name in the message
     pub target: String, pub label: String }
 
+impl PickJob {
+    /// Does it read the texts of the games? The other kinds send commands with the numbers of the games.
+    fn reads(&self) -> bool { matches!(self.kind, "copy" | "merge-new" | "merge-into" | "print") }
+}
+
+/// So many games are asked for before the answers come.
+const AHEAD: usize = 200;
+
 #[derive(Clone, Debug)]
 pub struct MedalsDlg { pub row: usize, pub gid: u32, pub who: String, pub on: Vec<bool> }
 
@@ -123,14 +131,16 @@ impl RsApp {
         let tok = self.db.token;
         match j.kind {
             "copy" | "merge-new" | "merge-into" | "print" => {
-                if j.texts.len() < j.gids.len() {
-                    let g = j.gids[j.texts.len()].to_string();
-                    j.busy = true;
-                    self.db.job = Some(j);
-                    if !self.db_pick_request("game", &[g], tok) { self.db.job = None; }
-                    return;
+                // several games are asked for ahead of the answers, which come in the same order; one per frame would
+                // make 200 games take seconds. `chunks` counts the games asked for.
+                while j.chunks < j.gids.len() && j.chunks < j.texts.len() + AHEAD {
+                    if !self.db_pick_request("game", &[j.gids[j.chunks].to_string()], tok) { return; }
+                    j.chunks += 1;
                 }
+                if j.texts.len() < j.gids.len() { self.db.job = Some(j); return; }
                 let all: Vec<String> = j.texts.iter().map(|s| s.trim().to_string()).collect();
+                // a game that could not be read was reported when its answer came
+                if all.iter().any(|x| x.is_empty()) { return; }
                 if j.kind == "print" { self.print_db_texts(&all); return; }
                 if j.kind != "copy" { self.merge_texts(&all, j.kind == "merge-into"); return; }
                 self.db.copy_text = Some(all.join("\n\n") + "\n");
@@ -178,7 +188,15 @@ impl RsApp {
     pub(super) fn pick_answer(&mut self, ok: Result<crate::rsdb::Reply, String>) {
         let Some(mut j) = self.db.job.take() else { return };
         j.busy = false;
-        let r = match ok { Ok(r) => r, Err(e) => { self.show_toast(&e, true); return; } };
+        let r = match ok {
+            Ok(r) => r,
+            Err(e) => {
+                self.show_toast(&e, true);
+                // the answers for the games asked for ahead still come, and must not reach the next job
+                if j.gids.is_empty() || !j.reads() { return; }
+                Default::default()
+            }
+        };
         if j.gids.is_empty() {
             // remember the numbers of the games
             for f in &r.rows {
@@ -189,7 +207,7 @@ impl RsApp {
                 self.db.rows.insert(vi, super::database::Row::new(f[2].parse().unwrap_or(0), f[3].parse().unwrap_or(0), [g(4), g(5), g(6), g(7), g(8), g(9), g(10), g(11), g(13), g(14), g(15), g(16)]));
             }
             if r.rows.is_empty() { return; }
-        } else if matches!(j.kind, "copy" | "merge-new" | "merge-into" | "print") {
+        } else if j.reads() {
             j.texts.push(r.rows.iter().map(|x| x.get(1).cloned().unwrap_or_default()).collect::<Vec<_>>().join("\n"));
         } else {
             j.done += r.info.first().and_then(|x| x.parse::<usize>().ok()).unwrap_or(0);

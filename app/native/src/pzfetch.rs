@@ -133,7 +133,7 @@ fn download_to(dst: &Path, st: &Arc<Mutex<Stage>>, cancel: &AtomicBool) -> Resul
                     let mut err = String::new();
                     if let Some(mut e) = child.stderr.take() { let _ = e.read_to_string(&mut err); }
                     let _ = std::fs::remove_file(&part);
-                    return Err(if err.contains("Could not resolve") || err.contains("Failed to connect") { "No internet connection, or database.lichess.org cannot be reached".into() } else { format!("Download failed: {}", err.trim()) });
+                    return Err(if crate::online::refused(&err) { crate::online::REFUSED.into() } else if crate::online::no_connection(&err) { "No internet connection, or database.lichess.org cannot be reached".into() } else { format!("Download failed: {}", err.trim()) });
                 }
                 break;
             }

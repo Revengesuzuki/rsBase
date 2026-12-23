@@ -27,7 +27,7 @@ pub fn begin(ctx: &Context) {
     });
 }
 
-fn on() -> bool { STATE.with_borrow(|s| s.on) }
+pub fn on() -> bool { STATE.with_borrow(|s| s.on) }
 
 /// Remembers a text painted at `at`; called by gfx.rs.
 pub fn painted(at: Rect, text: &str) {

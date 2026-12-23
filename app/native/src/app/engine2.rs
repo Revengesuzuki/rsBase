@@ -33,7 +33,7 @@ impl RsApp {
         if !self.in_analysis() && !matches!(&self.md.mode, super::modes::Mode::Play(p) if p.over) { self.show_toast(&t("Analysis is off during a game or match"), false); return; }
         let Some(entry) = self.engine2_entry() else {
             self.show_toast(&t("Choose a second UCI engine for side-by-side analysis, for example Stockfish or another rsengine build"), false);
-            self.settings_at(1);
+            self.e2.choose = Some(self.engine_list().first().map(|e| e.id.clone()).unwrap_or_default());
             return;
         };
         if !self.e2.e.running() {
@@ -235,9 +235,8 @@ impl RsApp {
             Some(2) => {
                 self.e2.choose = None;
                 self.set_job("second", &value);
-                let was = self.e2.on;
                 self.engine2_quit();
-                if was && self.engine2_entry().is_some() { if let Some(c) = self.ctx.clone() { self.toggle_engine2(&c); } }
+                if self.engine2_entry().is_some() { if let Some(c) = self.ctx.clone() { self.toggle_engine2(&c); } }
             }
             _ if close || clicked == Some(1) => self.e2.choose = None,
             _ => self.e2.choose = Some(value),

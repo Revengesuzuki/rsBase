@@ -3,7 +3,12 @@
 #include "types.hpp"
 #include <vector>
 #include <cstddef>
+#include <cstdlib>
 #include <atomic>
+#include <new>
+#ifdef __linux__
+    #include <sys/mman.h>
+#endif
 
 namespace rs {
 
@@ -58,6 +63,30 @@ struct alignas(32) TTCluster {
 };
 static_assert(sizeof(TTCluster) == 32, "a cluster must be exactly 32 bytes");
 
+// Memory for the table. On Linux it starts at a multiple of 2 MB and the kernel is asked for 2 MB pages, because a table
+// probed at random spends much of its time on address translation with the usual 4 KB pages.
+template<class T>
+struct TableAllocator {
+    using value_type = T;
+    TableAllocator() = default;
+    template<class U> TableAllocator(const TableAllocator<U>&) {}
+#ifdef __linux__
+    static constexpr size_t PAGE = size_t(2) << 20;
+    T* allocate(size_t n) {
+        const size_t bytes = (n * sizeof(T) + PAGE - 1) / PAGE * PAGE;
+        void* p = std::aligned_alloc(PAGE, bytes);
+        if (!p) throw std::bad_alloc();
+        madvise(p, bytes, MADV_HUGEPAGE);   // only a hint: without large pages the table works as before
+        return static_cast<T*>(p);
+    }
+    void deallocate(T* p, size_t) { std::free(p); }
+#else
+    T* allocate(size_t n) { return static_cast<T*>(::operator new(n * sizeof(T), std::align_val_t(alignof(T)))); }
+    void deallocate(T* p, size_t) { ::operator delete(p, std::align_val_t(alignof(T))); }
+#endif
+    bool operator==(const TableAllocator&) const { return true; }
+};
+
 class TranspositionTable {
 public:
     TranspositionTable();
@@ -83,7 +112,7 @@ public:
     }
 
 private:
-    std::vector<TTCluster> table_;
+    std::vector<TTCluster, TableAllocator<TTCluster>> table_;
     size_t cluster_count_ = 0;
     uint8_t generation_ = 0;
 };

@@ -66,8 +66,8 @@ struct Doc<'a> { g: &'a Game, o: Opts, start_ply: usize, style: &'a str }
 
 impl Doc<'_> {
     fn ply(&self, n: NodeId) -> usize { self.start_ply + self.g.ply(n) - 1 }
-    /// "23.Rxf7" / "23...Rxf7"
-    fn label(&self, n: NodeId) -> String { let p = self.ply(n); if p % 2 == 0 { format!("{}.{}", p / 2 + 1, self.g.node(n).san) } else { format!("{}...{}", p / 2 + 1, self.g.node(n).san) } }
+    /// "After 23.Rxf7" / "After 23...Rxf7"
+    fn after(&self, n: NodeId) -> String { let p = self.ply(n); tv("After {x}{san}", &[("x", &format!("{}{}", p / 2 + 1, if p % 2 == 0 { "." } else { "..." })), ("san", &self.g.node(n).san)]) }
 
     fn figure(&self, pos: &Position, last: Option<(u8, u8)>, caption: &str) -> String {
         let to_move = if pos.turn == Color::W { t("White to move") } else { t("Black to move") };
@@ -76,12 +76,12 @@ impl Doc<'_> {
     }
     fn fig_after(&self, n: NodeId) -> String {
         let nd = self.g.node(n);
-        self.figure(&nd.pos, nd.mv.map(|m| (m.from, m.to)), &format!("After {}", self.label(n)))
+        self.figure(&nd.pos, nd.mv.map(|m| (m.from, m.to)), &self.after(n))
     }
     fn quiz(&self, n: NodeId) -> Option<String> {
         let q = self.g.node(n).quiz.as_ref()?;
         let text = if q.text.is_empty() { t("Find the best move") } else { q.text.clone() };
-        Some(span("pd-quiz", &format!("Question: {text}")))
+        Some(span("pd-quiz", &format!("{}: {text}", t("Question"))))
     }
     fn move_span(&self, n: NodeId, force: bool, cls: &str) -> String {
         let nd = self.g.node(n);
@@ -127,7 +127,7 @@ impl Doc<'_> {
         let res = result_text(g.header("Result").unwrap_or(""));
         let title = format!("<h1 class=\"pd-players\">{}{}{}{}</h1>", player(get("White"), get("WhiteElo")), span("pd-dash", " – "), player(get("Black"), get("BlackElo")), if res.is_empty() { String::new() } else { span("pd-res", res) });
         let round = get("Round");
-        let where_: Vec<String> = [get("Event"), get("Site"), if round.is_empty() { String::new() } else { format!("round {round}") }, date_text(g.header("Date").unwrap_or(""))].into_iter().filter(|x| !x.is_empty()).collect();
+        let where_: Vec<String> = [get("Event"), get("Site"), if round.is_empty() { String::new() } else { format!("{} {round}", t("Round")) }, date_text(g.header("Date").unwrap_or(""))].into_iter().filter(|x| !x.is_empty()).collect();
         let main = g.mainline();
         let mut name = [get("Opening"), get("Variation")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
         let mut eco = get("ECO");
@@ -163,7 +163,8 @@ impl Doc<'_> {
             if fig || !alts.is_empty() {
                 body.push(format!("<p class=\"pd-main\">{}</p>", std::mem::take(&mut para)));
                 if fig { body.push(self.fig_after(id)); }
-                for alt in alts { let mut v = String::new(); self.inline(&mut v, alt, 1); body.push(format!("<p class=\"pd-var\">{v}</p>")); }
+                // a div, because a paragraph ends where a diagram starts, and the rest would lose its indent
+                for alt in alts { let mut v = String::new(); self.inline(&mut v, alt, 1); body.push(format!("<div class=\"pd-var\">{v}</div>")); }
                 force = true;
             }
         }
@@ -200,7 +201,8 @@ html, body, .pd-page { background: #fff !important; color: #111 !important; font
 .pd-meta { margin: 0; color: #444; font-size: 9.5pt; }
 .pd-moves p { margin: 0 0 7px; }
 .pd-main .pd-m { font-weight: 600; }
-.pd-var { margin-left: 18px !important; color: #222; font-size: 9.8pt; }
+.pd-var { margin: 0 0 7px 18px; color: #222; font-size: 9.8pt; }
+.pd-var .pd-fig { margin-left: 0; }
 .pd-sub { color: #333; }
 .pd-c { font-style: italic; color: #333; }
 .pd-quiz { font-weight: 400; text-decoration: underline; text-decoration-color: #999; text-underline-offset: 2px; }
@@ -273,7 +275,7 @@ pub fn repertoire_doc(tree: &Game, white: bool, date: &str, piece_style: &str) -
             let nd = tree.node(at);
             let p = &tree.node(nd.parent.unwrap()).pos;
             let to_move = if nd.pos.turn == Color::W { t("White to move") } else { t("Black to move") };
-            let cap = format!("After {}{}{} · {to_move}", p.fullmove, if p.turn == Color::W { "." } else { "..." }, nd.san);
+            let cap = format!("{} · {to_move}", tv("After {x}{san}", &[("x", &format!("{}{}", p.fullmove, if p.turn == Color::W { "." } else { "..." })), ("san", &nd.san)]));
             lead.push_str(&format!("<figure class=\"pd-fig\"><div class=\"pd-board\">{}</div><figcaption>{}</figcaption></figure>", diagram_svg(&nd.pos, nd.mv.map(|m| (m.from, m.to)), !white, piece_style), esc(&cap)));
         }
         let mut list = String::new();
@@ -311,7 +313,7 @@ mod tests {
         let g = parse_game("[White \"Carlsen, M.\"]\n[Black \"<Nepo>\"]\n[Result \"1-0\"]\n[Date \"2021.12.??\"]\n\n1. e4 {best by test} e5 (1... c5 2. Nf3) 2. Nf3 $220 Nc6 1-0").unwrap();
         let d = games_doc(&[g.clone()], Opts::default(), "classic");
         assert!(d.contains("&lt;Nepo&gt;"));
-        assert!(d.contains("<p class=\"pd-var\">"));
+        assert!(d.contains("<div class=\"pd-var\">"));
         assert!(d.contains("1...c5"));
         assert!(d.contains("After 2.Nf3"));
         assert!(d.contains("best by test"));

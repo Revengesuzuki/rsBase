@@ -258,8 +258,17 @@ pub fn reason_text(r: &str) -> String {
     }
 }
 
+/// The texts name files as on Windows; on other systems a path has "/" and a program no ".exe".
+pub fn file_names(text: String) -> String { if cfg!(windows) { text } else { unix_names(&text) } }
+fn unix_names(text: &str) -> String { text.replace('\\', "/").replace(".exe", "") }
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn file_names_of_other_systems() {
+        assert_eq!(super::unix_names(r"tablebases\syzygy; rsengine.exe."), "tablebases/syzygy; rsengine.");
+    }
+
     #[test]
     fn hindi_sentences_end_with_a_danda() {
         assert_eq!(super::danda("12.Nf3 e5 का प्यादा जीतता है. यह साथ ही शह देता है."), "12.Nf3 e5 का प्यादा जीतता है। यह साथ ही शह देता है।");

@@ -330,6 +330,21 @@ bool Position::is_square_attacked(Square s, Color by) const {
     return (attackers_to(s) & pieces(by)) != 0;
 }
 
+CheckInfo Position::check_info() const {
+    const Square ksq = king_square(~side_to_move_);
+    const Bitboard occ = pieces();
+    CheckInfo ci;
+    ci.squares[NO_PIECE_TYPE] = 0;
+    ci.squares[PAWN] = Bitboards::pawn_attacks_bb(~side_to_move_, ksq);
+    ci.squares[KNIGHT] = Bitboards::knight_attacks_bb(ksq);
+    ci.squares[BISHOP] = Bitboards::bishop_attacks_bb(ksq, occ);
+    ci.squares[ROOK] = Bitboards::rook_attacks_bb(ksq, occ);
+    ci.squares[QUEEN] = ci.squares[BISHOP] | ci.squares[ROOK];
+    ci.squares[KING] = 0;
+    ci.first = ci.squares[QUEEN] & occ;
+    return ci;
+}
+
 bool Position::gives_check(Move m) const {
     Square from = m.from_sq();
     Square to = m.to_sq();
@@ -675,6 +690,13 @@ int Position::see(Move m) const {
 }
 
 bool Position::see_ge(Move m, int threshold) const {
+    // see() is never above the value of the capture and never below it minus the piece that moves, so many answers
+    // need no exchange at all.
+    if (m.type_of() == NORMAL) {
+        const int cap = PIECE_VALUES[type_of(board_[m.to_sq()])];
+        if (cap < threshold) return false;
+        if (cap - PIECE_VALUES[type_of(board_[m.from_sq()])] >= threshold) return true;
+    }
     return see(m) >= threshold;
 }
 

@@ -42,6 +42,25 @@ pub fn tab_label(g: &Game) -> String {
     if is_empty(g) { t("New game") } else if g.start_fen == START_FEN { t("Analysis") } else { t("Position") }
 }
 
+/// Spreads tabs of these widths over one row, or over two when one row would cut the names. Returns the tabs of each row
+/// and the factor for their widths.
+fn tab_rows(natural: &[f32], width: f32) -> Vec<(std::ops::Range<usize>, f32)> {
+    let fit = |r: std::ops::Range<usize>| {
+        let room = width - 4.0 * (r.len() as f32 - 1.0);
+        (r.clone(), (room / natural[r].iter().sum::<f32>()).min(1.0))
+    };
+    let n = natural.len();
+    let one = fit(0..n);
+    if one.1 == 1.0 || n < 3 { return vec![one]; }
+    // the split that cuts the names least; among equals the one with the fuller first row
+    let mut best = vec![fit(0..1), fit(1..n)];
+    for k in 2..n {
+        let two = vec![fit(0..k), fit(k..n)];
+        if two[0].1.min(two[1].1) >= best[0].1.min(best[1].1) { best = two; }
+    }
+    best
+}
+
 impl RsApp {
     fn busy_reason(&self) -> Option<String> {
         if self.deep.is_some() { return Some(t("Deep Analysis is running; stop it first")); }
@@ -60,7 +79,7 @@ impl RsApp {
     pub(super) fn tabs_index(&self) -> usize { self.tabs.i }
     pub(super) fn mark_clean(&mut self) { let s = pgn::write_pgn(&self.game, true, true); self.mark_clean_as(s); }
     /// `text` is the game as it was saved
-    pub(super) fn mark_clean_as(&mut self, text: String) { let i = self.tabs.i; self.tabs.list[i].clean = Some(text); }
+    pub(super) fn mark_clean_as(&mut self, text: String) { let i = self.tabs.i; self.tabs.list[i].clean = Some(text); self.save_tabs(); }
 
     /// The numbers of the database games are no longer valid, so no open game may be written back by its number.
     pub(super) fn unlink_games(&mut self) {
@@ -73,8 +92,7 @@ impl RsApp {
 
     /// Called before another game replaces the one on the board. Opens a new tab if that game has work in it.
     pub(super) fn tab_for_open(&mut self) -> bool {
-        // training ends first, and its saved game comes back to the board
-        if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); }
+        self.end_exercise();
         if self.busy_reason().is_some() || self.reusable() { return true; }
         if self.tabs.list.len() >= MAX_TABS { self.show_toast(&tv("{MAX_TABS} games are open; close one (Ctrl+W) or open the game in this tab after saving it", &[("MAX_TABS", &MAX_TABS.to_string())]), false); return false; }
         self.store_tab();
@@ -134,10 +152,15 @@ impl RsApp {
     pub(super) fn switch_tab(&mut self, k: usize) {
         if k == self.tabs.i || k >= self.tabs.list.len() { return; }
         if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return; }
+        self.end_exercise();
         self.store_tab();
         self.show_tab(k);
         self.view = super::View::Analysis;
     }
+
+    /// Training, replay training and questions have a board of their own. They end before the tabs change, and the
+    /// game of the tab comes back to the board.
+    fn end_exercise(&mut self) { if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); } }
 
     pub(super) fn cycle_tab(&mut self, d: i64) {
         let n = self.tabs.list.len() as i64;
@@ -148,6 +171,7 @@ impl RsApp {
     pub(super) fn new_tab(&mut self) -> bool {
         if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return false; }
         if self.tabs.list.len() >= MAX_TABS { self.show_toast(&tv("{MAX_TABS} games are open; close one (Ctrl+W) to open another", &[("MAX_TABS", &MAX_TABS.to_string())]), false); return false; }
+        self.end_exercise();
         self.store_tab();
         let mut tb = Tab::new(self.flipped);
         tb.game = Some(Game::default());
@@ -165,8 +189,6 @@ impl RsApp {
         let flipped = self.flipped;
         let Ok(mut g) = Game::new(&pos.to_fen(), pos.chess960) else { return };
         g.set_header("Event", &t("Scratch board"));
-        // from a puzzle: training ends first, and its saved game goes back to its tab
-        if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); }
         if !self.new_tab() { return; }
         self.flipped = flipped;
         self.set_mode_game(g);
@@ -175,7 +197,7 @@ impl RsApp {
     pub(super) fn close_tab(&mut self, k: usize, asked: bool) {
         if k >= self.tabs.list.len() { return; }
         if self.tabs.list.len() < 2 { self.show_toast(&t("This is the only open game"), false); return; }
-        if k == self.tabs.i { if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return; } }
+        if k == self.tabs.i { if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return; } self.end_exercise(); }
         let clean = { let g = self.game_of(k); is_empty(g) || self.tabs.list[k].clean.as_deref() == Some(pgn::write_pgn(g, true, true).as_str()) };
         if !clean && !asked { self.tabs.ask_close = Some(k); return; }
         if k == self.tabs.i {
@@ -193,23 +215,26 @@ impl RsApp {
 
     pub(super) fn save_tabs(&mut self) {
         let pgns: Vec<serde_json::Value> = (0..self.tabs.list.len()).map(|k| if k == self.tabs.i { serde_json::Value::Null } else { serde_json::Value::String(pgn::write_pgn(self.game_of(k), true, true)) }).collect();
-        self.store.set("rs.tabs", &serde_json::json!({ "i": self.tabs.i, "pgns": pgns }).to_string());
+        let clean: Vec<&Option<String>> = self.tabs.list.iter().map(|tb| &tb.clean).collect();
+        self.store.set("rs.tabs", &serde_json::json!({ "i": self.tabs.i, "pgns": pgns, "clean": clean }).to_string());
     }
 
     pub(super) fn restore_tabs(&mut self) {
         let Some(v) = self.store.get("rs.tabs").and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()) else { return };
         let Some(arr) = v.get("pgns").and_then(|a| a.as_array()) else { return };
-        if arr.len() < 2 { return; }
         let mut list = vec![];
         let mut active = 0;
-        for p in arr.iter().take(MAX_TABS) {
+        for (k, p) in arr.iter().take(MAX_TABS).enumerate() {
+            let mut tb = Tab::new(false);
+            // the text the game was read from or saved as, so that a game without new moves is still known as saved
+            tb.clean = v["clean"][k].as_str().map(str::to_string);
             match p {
-                serde_json::Value::Null => { active = list.len(); list.push(Tab::new(false)); }
-                serde_json::Value::String(s) => if let Ok(mut g) = pgn::parse_game(s) { g.to_end(); let mut tb = Tab::new(false); tb.game = Some(g); list.push(tb); },
+                serde_json::Value::Null => { active = list.len(); list.push(tb); }
+                serde_json::Value::String(s) => if let Ok(mut g) = pgn::parse_game(s) { g.to_end(); tb.game = Some(g); list.push(tb); },
                 _ => {}
             }
         }
-        if list.len() < 2 { return; }
+        if !list.iter().any(|tb| tb.game.is_none()) { return; }
         self.tabs.list = list;
         self.tabs.i = active;
     }
@@ -219,39 +244,41 @@ impl RsApp {
         if self.tabs.list.len() < 2 { return 0.0; }
         let pal = self.pal;
         let p = ui.painter().clone().with_clip_rect(inner);
-        let h = 8.0 + 28.0 + 6.0;
         let labels: Vec<(String, String)> = (0..self.tabs.list.len()).map(|k| { let g = self.game_of(k); (tab_label(g), g.header("Event").unwrap_or("").to_string()) }).collect();
-        let n = labels.len();
         let add_w = 24.0;
-        let avail = inner.width() - 24.0 - add_w - 4.0 - 4.0 * (n as f32 - 1.0);
+        let width = inner.width() - 24.0 - add_w - 4.0;
         let f = |on: bool| gfx::font(12.0, if on { 600 } else { 400 });
         let natural: Vec<f32> = labels.iter().enumerate().map(|(k, l)| (10.0 + gfx::text_width(&p, &l.0, f(k == self.tabs.i)) + 3.0 + 18.0 + 5.0 + 2.0).min(180.0)).collect();
-        let sum: f32 = natural.iter().sum();
-        let scale = if sum > avail { avail / sum } else { 1.0 };
-        let mut x = inner.left() + 12.0;
+        let rows = tab_rows(&natural, width);
+        let h = 8.0 + 32.0 * rows.len() as f32 + 2.0;
+        let (mut x, mut y) = (inner.left() + 12.0, inner.top() + 8.0);
         let mut kit = Kit { ui, pal: &pal, svg: &mut self.svg };
         let mut act: Option<(usize, bool)> = None;
         let mut add = false;
         for (k, (label, ev)) in labels.iter().enumerate() {
             let on = k == self.tabs.i;
-            let w = (natural[k] * scale).max(50.0);
-            let r = Rect::from_min_size(Pos2::new(x, inner.top() + 8.0), Vec2::new(w, 28.0));
+            let row = rows.iter().position(|r| r.0.contains(&k)).unwrap_or(0);
+            if row > 0 && rows[row].0.start == k { x = inner.left() + 12.0; y += 32.0; }
+            let w = natural[k] * rows[row].1;
+            let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, 28.0));
             let resp = kit.hit(r, ("gtab", k), true);
             let tip = if !ev.is_empty() && ev != "?" { format!("{label} · {ev}") } else { label.clone() };
             if on { if pal.dark { gfx::fill_rect(&p, r, 6.0, pal.panel2); } else { gfx::box_rect(&p, r, 6.0, pal.bg, pal.line_soft); } }
             else if resp.hovered() { gfx::fill_rect(&p, r, 6.0, pal.panel2); }
-            let s = gfx::ellipsize(&p, label, &f(on), w - 10.0 - 3.0 - 18.0 - 5.0 - 2.0);
+            // a cut name gets the room of the close button until the pointer is there
+            let close = on || rows[row].1 == 1.0 || kit.ui.rect_contains_pointer(r);
+            let s = gfx::ellipsize(&p, label, &f(on), w - 10.0 - if close { 28.0 } else { 6.0 });
             gfx::text_in_line(&p, r.left() + 10.0, r.top(), 28.0, &s, f(on), if on || resp.hovered() { pal.text } else { pal.muted });
             let xr = Rect::from_min_size(Pos2::new(r.right() - 5.0 - 1.0 - 18.0, r.top() + 5.0), Vec2::splat(18.0));
             let xresp = kit.hit(xr, ("gtab-x", k), true).on_hover_text(t("Close (Ctrl+W)"));
             if xresp.hovered() { gfx::fill_rect(&p, xr, 4.0, pal.panel3); }
-            kit.icon("close", xr.center(), 12.0, if xresp.hovered() { pal.text } else { pal.faint });
+            if close { kit.icon("close", xr.center(), 12.0, if xresp.hovered() { pal.text } else { pal.faint }); }
             if xresp.clicked() { act = Some((k, true)); }
             else if resp.middle_clicked() { act = Some((k, true)); }
             else if resp.on_hover_text(tip).clicked() { act = Some((k, false)); }
             x += w + 4.0;
         }
-        let ar = Rect::from_min_size(Pos2::new(x, inner.top() + 8.0 + 2.0), Vec2::splat(24.0));
+        let ar = Rect::from_min_size(Pos2::new(x, y + 2.0), Vec2::splat(24.0));
         if kit.icon_button(ar, "gtab-add", "plus", 14.0, pal.muted, 6.0, &t("New game tab (Ctrl+T)"), true).clicked() { add = true; }
         match act { Some((k, true)) => self.close_tab(k, false), Some((k, false)) => self.switch_tab(k), None => {} }
         if add { self.new_tab(); }
@@ -277,15 +304,34 @@ impl RsApp {
 
 #[cfg(test)]
 mod tests {
-    use super::surname;
+    use super::{surname, tab_rows};
     use crate::app::RsApp;
     use crate::chess::position::START_FEN;
 
+    #[test]
+    fn many_tabs_take_two_rows_and_stay_inside() {
+        assert_eq!(tab_rows(&[100.0, 120.0, 90.0], 370.0), vec![(0..3, 1.0)]);
+        // 8 tabs at the least width of the panel
+        for (n, w) in [(4, 120.0), (5, 100.0), (8, 140.0), (8, 180.0)] {
+            let widths = vec![w; n];
+            let rows = tab_rows(&widths, 370.0);
+            assert_eq!(rows.len(), 2);
+            assert_eq!((rows[0].0.start, rows[0].0.end, rows[1].0.end), (0, rows[1].0.start, n));
+            for (r, k) in rows {
+                assert!(w * k * r.len() as f32 + 4.0 * (r.len() as f32 - 1.0) <= 370.1, "{n} tabs: too wide");
+                assert!(w * k > 80.0, "{n} tabs: no room for a name");
+            }
+        }
+    }
+
     /// The app without a window, with an empty data folder
-    fn app() -> (RsApp, std::path::PathBuf) {
+    /// The tests that use it run one after another: the folder comes from the environment, which they share.
+    fn app() -> (RsApp, std::path::PathBuf, std::sync::MutexGuard<'static, ()>) {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rsbase-tabs-test-{}", std::process::id()));
         for k in ["APPDATA", "XDG_DATA_HOME", "HOME"] { std::env::set_var(k, &dir); }
-        (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir)
+        (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir, one)
     }
 
     fn play(a: &mut RsApp, san: &str) { let at = a.game.current; let n = a.game.play_san(san, at).unwrap(); a.game.go_to(n); a.changed(true); }
@@ -293,7 +339,7 @@ mod tests {
     /// A game written back with Ctrl+R has to land on the game it came from.
     #[test]
     fn a_game_keeps_its_own_place_in_the_database() {
-        let (mut a, dir) = app();
+        let (mut a, dir, _one) = app();
         assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 *"));
         a.db.cur = Some((0, 7));
         a.mark_clean();
@@ -328,6 +374,15 @@ mod tests {
         assert!(a.open_new_game(START_FEN));
         assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (3, 0));
 
+        // Chess960: unsaved moves keep their tab, and the new game belongs to no database
+        play(&mut a, "g3");
+        a.db.cur = Some((5, 11));
+        a.new_chess960(100);
+        assert_eq!((a.tabs.list.len(), a.db.cur), (4, None));
+        a.close_tab(3, true);
+        a.switch_tab(2);
+        a.reset_board();
+
         // other games in the database: no open game may be written back by its old number
         play(&mut a, "Nf3");
         a.db.cur = Some((4, 10));
@@ -337,7 +392,66 @@ mod tests {
         assert_eq!((a.game.mainline().len(), a.db.cur), (1, None));
         a.switch_tab(0);
         assert_eq!(a.db.cur, None);
-        std::fs::remove_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Opening the same file again after a restart must not add a second tab with the same game.
+    #[test]
+    fn a_saved_game_is_still_saved_after_a_restart() {
+        let (mut a, dir, _one) = app();
+        while a.tabs.list.len() > 1 { a.close_tab(0, true); }
+        let text = "[White \"A\"]\n[Black \"B\"]\n\n1. e4 {good} (1. d4 d5) 1... e5 2. Nf3 *";
+        let restart = |a: &mut RsApp| {
+            a.changed(true);
+            a.game = crate::chess::pgn::parse_game(a.store.get("rs.current").unwrap()).unwrap();
+            a.tabs = super::Tabs::default();
+            a.restore_tabs();
+        };
+        a.reset_board();
+        assert!(a.open_pgn_text(text, ""));
+        a.mark_clean();
+        restart(&mut a);
+        assert!(a.open_pgn_text(text, ""));
+        a.mark_clean();
+        assert_eq!(a.tabs.list.len(), 1);
+        // with a new move it is unsaved work and keeps its tab
+        a.game.to_end();
+        play(&mut a, "Nc6");
+        restart(&mut a);
+        assert!(a.open_pgn_text(text, ""));
+        assert_eq!(a.tabs.list.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A puzzle or an exercise on the board must not take the place of the user's game, in the tabs or in the store.
+    #[test]
+    fn an_exercise_keeps_the_games_of_the_tabs() {
+        let (mut a, dir, _one) = app();
+        let ctx = egui::Context::default();
+        while a.tabs.list.len() > 1 { a.close_tab(0, true); } // from another test, when the folder was chosen before
+        let whites = |a: &mut RsApp| (0..a.tabs.list.len()).map(|k| { a.switch_tab(k); a.game.header("White").unwrap_or("").to_string() }).collect::<Vec<_>>();
+        assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 e5 *"));
+        assert!(a.new_tab() && a.load_pgn_text("[White \"B\"]\n\n1. d4 d5 2. c4 e6 *"));
+        a.open_training_menu(&ctx);
+        assert!(a.store.get("rs.current").unwrap().contains("1. d4 d5"), "closing the app in Training keeps the game");
+        a.switch_tab(0);
+        assert_eq!(a.game.header("White"), Some("A"));
+        a.open_analysis();
+        assert_eq!(whites(&mut a), ["A", "B"]);
+
+        // replay training: the game with the guesses is a new one, and unsaved work of the original stays in its tab
+        a.start_replay(&ctx, "w", 0, false);
+        assert!(a.store.get("rs.current").unwrap().contains("2. c4 e6"));
+        a.open_analysis();
+        assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (2, 4), "left without a guess");
+        a.start_replay(&ctx, "w", 0, false);
+        let m = a.game.pos().move_from_uci("d2d4").unwrap();
+        a.mode_user_move(&ctx, m, true);
+        a.open_analysis();
+        assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (3, 1));
+        a.switch_tab(1);
+        assert_eq!((a.game.header("White"), a.game.mainline().len()), (Some("B"), 4));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

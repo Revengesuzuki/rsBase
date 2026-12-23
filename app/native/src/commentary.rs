@@ -96,6 +96,15 @@ impl Commentary {
         self.verdict_pending = None;
     }
 
+    /// Undo took back the nodes from `len` on: what is known about them is dropped.
+    pub fn forget_from(&mut self, len: usize) {
+        self.engine.retain(|&n, _| n < len);
+        self.cache.retain(|&n, _| n < len);
+        self.verdicts.retain(|&n, _| n < len);
+        self.shown = self.shown.filter(|x| x.0 < len);
+        self.verdict_pending = self.verdict_pending.take().filter(|x| x.0 < len);
+    }
+
     /// Requests new texts once the board has been still for 180 ms.
     pub fn schedule(&mut self) { self.due = Some(Instant::now() + Duration::from_millis(180)); }
 
@@ -295,6 +304,8 @@ pub fn with_forms(cmd: &str) -> String {
 /// Splits a move text with several wordings, "text0\x1dtext1\tframe0 frame1", into the first text and (frame, text)
 /// pairs. A plain answer, or one whose number of frames does not match, gives no pairs.
 pub fn split_forms(text: &str) -> (String, Vec<(String, String)>) {
+    // nothing to say about the move: the line is trimmed when it is read, and of "\t-" only the frame is left
+    if text.trim() == "-" { return (String::new(), vec![]); }
     let Some((body, frames)) = text.split_once('\t') else { return (text.trim().to_string(), vec![]) };
     let texts: Vec<String> = body.split('\u{1d}').map(|s| s.trim().to_string()).collect();
     let frames: Vec<String> = frames.split_whitespace().map(str::to_string).collect();
@@ -841,6 +852,8 @@ pub fn is_error_label(l: &str) -> bool { matches!(l, "Inaccuracy" | "Mistake" | 
 /// VERDICT_QUIET_PLIES plies without one. `book` and `label` are the functions that the rest of the screen uses for
 /// these questions.
 pub fn verdict_line<'a>(game: &Game, cm: &'a Commentary, n: NodeId, book: &dyn Fn(NodeId) -> bool, label: &dyn Fn(NodeId) -> Option<&'static str>) -> Option<&'a str> {
+    // the mate is on the board, and a score such as +100.00 says nothing more
+    if game.node(n).pos.is_checkmate() { return None; }
     let text = |x: NodeId| cm.verdicts.get(&x).map(|v| v.text.as_str()).filter(|t| !t.is_empty());
     let event = |x: NodeId| -> bool {
         let Some(p) = game.node(x).parent else { return true };
@@ -887,22 +900,43 @@ pub fn position_text(pos_text: &str, verdict: Option<&str>) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExplainStep { SearchParent, SearchNode, Answers, Done }
 
-/// The work for the Explain dialog: short searches of the positions before and after the move, then the two texts
+/// The work for the Explain dialog: short searches of the positions before and after the move, then the two texts.
+/// `game` is a copy, so a move that is only asked about ("Why not this move?") can be played in it.
 #[derive(Debug)]
 pub struct ExplainJob {
+    pub game: Game,
     pub node: NodeId,
+    /// set for "Why not this move?"
+    pub ask: Option<WhyAsk>,
     pub step: ExplainStep,
     pub tag: u64,
     pub was_on: bool,
-    pub before: Option<(Ev, Vec<String>)>,
-    pub after: Option<(Ev, Vec<String>)>,
+    pub before: Option<NodeEngine>,
+    pub after: Option<NodeEngine>,
     pub move_text: Option<Option<String>>,
     pub pos_text: Option<Option<String>>,
 }
 
 /// What the dialog shows when it is finished
 #[derive(Debug, Clone)]
-pub struct ExplainDialog { pub node: NodeId, pub title: String, pub move_text: Option<String>, pub pos_text: Option<String> }
+pub struct ExplainDialog { pub node: NodeId, pub title: String, pub move_text: Option<String>, pub pos_text: Option<String>, pub why: Option<WhyView> }
+
+/// The move of "Why not this move?": the last one of `line`, which starts at the node `at` of the game
+#[derive(Debug, Clone, PartialEq)]
+pub struct WhyAsk { pub at: NodeId, pub line: Vec<String> }
+
+/// What the Explain dialog shows in addition for a move that is not in the game
+#[derive(Debug, Clone)]
+pub struct WhyView { pub ask: WhyAsk, pub reply: Vec<String>, pub label: Option<(&'static str, &'static str)>, pub rows: Vec<WhyRow> }
+
+/// This: the move that was asked about. Best: the engine's best move. First: the engine's first choice when the search
+/// after the move that was asked about found that one at least as good.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WhyKind { This, Best, First }
+
+/// A move with White's score and how the engine goes on
+#[derive(Debug, Clone, PartialEq)]
+pub struct WhyRow { pub kind: WhyKind, pub mv: String, pub score: String, pub cont: String }
 
 #[cfg(test)]
 mod tests {
@@ -1426,6 +1460,7 @@ mod tests {
         // a single wording ("-"), a plain answer from an older rsengine, and a number of frames that does not match
         // all give no forms
         assert_eq!(super::split_forms("1.e4 takes space in the center.\t-"), ("1.e4 takes space in the center.".to_string(), vec![]));
+        assert_eq!(super::split_forms("-"), (String::new(), vec![]));
         assert_eq!(super::split_forms("1.e4 takes space."), ("1.e4 takes space.".to_string(), vec![]));
         assert!(super::split_forms("a\u{1d}b\tx").1.is_empty());
         // "forms 1" goes right after the played move, where an older rsengine ignores it
@@ -1625,6 +1660,15 @@ mod tests {
         assert_eq!(classify(0.5, true, true, false).1, "Brilliant");
         assert_eq!(score_arg(Some(Ev::cp(35)), Side::B).as_deref(), Some("cp -35"));
         assert_eq!(score_arg(Some(Ev { cp: None, mate: Some(0) }), Side::W), None);
+    }
+
+    #[test]
+    fn undo_drops_what_is_known_about_the_moves_taken_back() {
+        let mut c = super::Commentary::default();
+        for n in 0..4 { c.engine.insert(n, super::NodeEngine { ev: Ev::cp(n as i32), pv: vec![], depth: 1, wdl: None, more: vec![] }); c.cache.insert(n, super::Cm::default()); }
+        c.shown = Some((3, std::time::Instant::now()));
+        c.forget_from(3);
+        assert_eq!((c.engine.len(), c.cache.len(), c.engine.contains_key(&3), c.shown.is_none()), (3, 3, false, true));
     }
 
     #[test]

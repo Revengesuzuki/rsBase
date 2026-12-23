@@ -73,6 +73,14 @@ pub(super) fn text_area(ui: &mut egui::Ui, layer: egui::LayerId, r: Rect, id: &'
     }).inner
 }
 
+/// Selects the text of a field that opens with a suggestion, so that typing replaces it.
+fn select_all(ctx: &egui::Context, id: egui::Id, text: &str) {
+    use egui::text::{CCursor, CCursorRange};
+    let mut st = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    st.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()))));
+    st.store(ctx, id);
+}
+
 impl RsApp {
     pub(super) fn can_edit(&self) -> bool { self.run.is_none() && self.deep.is_none() }
 
@@ -94,6 +102,15 @@ impl RsApp {
         self.game = u.game;
         self.board.cancel_anim();
         if replace { self.db.cur = u.db_cur; self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.last_sound_node = None; self.lines.clear(); }
+        else {
+            // moves entered since then are gone, and the next move gets the number of the first of them
+            let len = self.game.nodes.len();
+            self.cm.forget_from(len);
+            self.blunders.retain(|&n, _| n < len);
+            self.bc = None;
+            self.search_node = self.search_node.filter(|&n| n < len);
+            self.last_sound_node = self.last_sound_node.filter(|&n| n < len);
+        }
         self.changed(true);
     }
 
@@ -494,6 +511,9 @@ impl RsApp {
         let fen = chess960_fen(n);
         if let Ok(mut g) = Game::new(&fen, true) {
             g.set_header("Event", &format!("Chess960 #{n}"));
+            if !self.tab_for_open() { return; }
+            self.db.cur = None;
+            self.undo_for_new_game();
             self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None;
             self.game = g; self.cm.reset(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true);
             self.view = super::View::Analysis;
@@ -572,7 +592,7 @@ impl RsApp {
             let te = egui::TextEdit::singleline(&mut d.text).id(egui::Id::new("num-field")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
                 .font(gfx::font(14.0, 400)).text_color(pal.text).char_limit(4).desired_width(ir.width() - 22.0);
             let resp = cui.add_sized(ir.shrink2(Vec2::new(11.0, 8.0)).size(), te);
-            if d.focus { resp.request_focus(); d.focus = false; }
+            if d.focus { resp.request_focus(); d.focus = false; select_all(ui.ctx(), resp.id, &d.text); }
             if resp.lost_focus() && ui.ctx().input(|i| i.key_pressed(Key::Enter)) { enter = true; }
             d.text.retain(|c| c.is_ascii_digit());
             if goto {
