@@ -2707,5 +2707,8 @@
  "White is this player": "Белыми играет этот игрок",
  "Years; also year:2020 or year:>2015": "Годы; также year:2020 или year:>2015",
  "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "«{term}» не сочетается с уже заданным фильтром: {filter}. Сначала измените этот фильтр.",
- "Search terms and examples (arrow down in the field)": "Условия поиска и примеры (стрелка вниз в поле)"
+ "Search terms and examples (arrow down in the field)": "Условия поиска и примеры (стрелка вниз в поле)",
+ "Edition {i} of {n}: {dates}.": "Турнир {i} из {n}: {dates}.",
+ "Earlier edition": "Предыдущий турнир",
+ "Later edition": "Следующий турнир"
 }

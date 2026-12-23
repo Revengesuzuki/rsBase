@@ -109,6 +109,8 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | lmr_drop | LmrDrop=1, against 0ce33dc | 12000 | +9.1 +/- 4.7 | default since 2.4.0 | 2026-12-23 |
 | hindsight | Hindsight=1, against 350a50a | 12000 | -8.7 +/- 4.6 | loses; removed from the code | 2026-12-23 |
 | corr_lmr | CorrLmr=1, against 350a50a | 12000 | -1.8 +/- 4.7 | no gain; stays off | 2026-12-23 |
+| sing_triple | SingTriple=1, against 930d61d | 12000 | -5.4 +/- 4.4 | loses; stays off | 2026-12-23 |
+| cont4_6 | Cont4=1 Cont6=1, against 930d61d | 12000 | +2.5 +/- 4.5 | no clear gain; stays off | 2026-12-23 |
 | tune_2 | the averages of the second tuning run (16 values: margins, LmrBase, LmrDiv, AspDelta), against 0ce33dc | 12000 | +10.4 +/- 4.6 | gain; defaults since 23 Dec, bench 37636 -> 29357, bench 13 1398601 -> 968667. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
 | ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |
 

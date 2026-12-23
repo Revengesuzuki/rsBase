@@ -2579,5 +2579,8 @@
  "White is this player": "Beyaz bu oyuncu",
  "Years; also year:2020 or year:>2015": "Yıllar; year:2020 veya year:>2015 de olur",
  "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "“{term}” zaten seçili olan bir süzgeçle bağdaşmıyor: {filter}. Önce o süzgeci değiştirin.",
- "Search terms and examples (arrow down in the field)": "Arama terimleri ve örnekler (alanda aşağı ok)"
+ "Search terms and examples (arrow down in the field)": "Arama terimleri ve örnekler (alanda aşağı ok)",
+ "Edition {i} of {n}: {dates}.": "Turnuva {i}/{n}: {dates}.",
+ "Earlier edition": "Önceki turnuva",
+ "Later edition": "Sonraki turnuva"
 }

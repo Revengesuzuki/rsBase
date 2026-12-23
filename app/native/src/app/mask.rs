@@ -789,7 +789,7 @@ impl RsApp {
 
     pub(super) fn mask_clear(&mut self) {
         self.terms_drop();
-        self.db.mask = None; self.db.pattern = None; self.db.mq = None; self.db.pos_filter = None;
+        self.db.mask = None; self.db.pattern = None; self.db.mq = None; self.db.pos_filter = None; self.db.result = 0;
         self.db_apply_filter();
     }
 

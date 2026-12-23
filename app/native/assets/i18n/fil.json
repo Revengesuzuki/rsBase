@@ -2435,5 +2435,8 @@
  "White is this player": "Puti ang manlalarong ito",
  "Years; also year:2020 or year:>2015": "Mga taon; puwede rin ang year:2020 o year:>2015",
  "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "Hindi tugma ang “{term}” sa filter na nakatakda na: {filter}. Baguhin muna ang filter na iyon.",
- "Search terms and examples (arrow down in the field)": "Mga termino sa paghahanap at halimbawa (pababang arrow sa field)"
+ "Search terms and examples (arrow down in the field)": "Mga termino sa paghahanap at halimbawa (pababang arrow sa field)",
+ "Edition {i} of {n}: {dates}.": "Edisyon {i} ng {n}: {dates}.",
+ "Earlier edition": "Naunang edisyon",
+ "Later edition": "Susunod na edisyon"
 }

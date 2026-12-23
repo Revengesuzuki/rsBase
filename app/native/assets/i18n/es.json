@@ -2643,5 +2643,8 @@
  "White is this player": "Las blancas son este jugador",
  "Years; also year:2020 or year:>2015": "Años; también year:2020 o year:>2015",
  "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "«{term}» no es compatible con un filtro ya activo: {filter}. Cambie primero ese filtro.",
- "Search terms and examples (arrow down in the field)": "Términos de búsqueda y ejemplos (flecha abajo en el campo)"
+ "Search terms and examples (arrow down in the field)": "Términos de búsqueda y ejemplos (flecha abajo en el campo)",
+ "Edition {i} of {n}: {dates}.": "Edición {i} de {n}: {dates}.",
+ "Earlier edition": "Edición anterior",
+ "Later edition": "Edición siguiente"
 }

@@ -2498,5 +2498,8 @@
  "White is this player": "सफ़ेद से यह खिलाड़ी",
  "Years; also year:2020 or year:>2015": "साल; year:2020 या year:>2015 भी",
  "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "“{term}” पहले से लगे फ़िल्टर के साथ मेल नहीं खाता: {filter}. पहले वह फ़िल्टर बदलें.",
- "Search terms and examples (arrow down in the field)": "खोज के शब्द और उदाहरण (फ़ील्ड में नीचे तीर)"
+ "Search terms and examples (arrow down in the field)": "खोज के शब्द और उदाहरण (फ़ील्ड में नीचे तीर)",
+ "Edition {i} of {n}: {dates}.": "संस्करण {i} / {n}: {dates}.",
+ "Earlier edition": "पिछला संस्करण",
+ "Later edition": "अगला संस्करण"
 }

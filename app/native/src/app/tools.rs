@@ -76,7 +76,7 @@ impl RsApp {
             "tool-names" => { if !self.db_names_request() { self.show_toast(&t("The database core closed; reopen the database"), true); } }
             "tool-dups" => { if !self.db_dups_request(false) { self.show_toast(&t("The database core closed; reopen the database"), true); } }
             "tool-xt" => {
-                if let Some(ev) = self.db.selected.and_then(|i| self.db.rows.get(&i)).map(|r| r.event().to_string()) { self.db_event_request(ev); }
+                if let Some(ev) = self.db.selected.and_then(|i| self.db.rows.get(&i)).map(|r| (r.event().to_string(), r.date().to_string())) { self.db_event_request(ev.0, ev.1); }
             }
             "tool-interest" => { self.db.sort = ("", 1); self.db_sort_by("Interest"); self.show_toast(&t("Sacrifices, mates, changes of fortune, strong players and upsets come first; the engine is not used"), false); }
             "tool-filtered" => self.save_filtered(),

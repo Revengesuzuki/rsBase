@@ -2435,5 +2435,8 @@
  "White is this player": "Putih adalah pemain ini",
  "Years; also year:2020 or year:>2015": "Tahun; juga year:2020 atau year:>2015",
  "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "“{term}” tidak cocok dengan filter yang sudah dipasang: {filter}. Ubah filter itu dulu.",
- "Search terms and examples (arrow down in the field)": "Istilah pencarian dan contoh (panah bawah di kolom)"
+ "Search terms and examples (arrow down in the field)": "Istilah pencarian dan contoh (panah bawah di kolom)",
+ "Edition {i} of {n}: {dates}.": "Edisi {i} dari {n}: {dates}.",
+ "Earlier edition": "Edisi sebelumnya",
+ "Later edition": "Edisi berikutnya"
 }

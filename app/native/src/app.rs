@@ -668,13 +668,14 @@ impl RsApp {
     }
 
     /// Is this move theory? It is when the opening book (CC0 lines) has it or when it was played in at least two of
-    /// the titled players' games. A move that the blunder check or the engine's scores call a
-    /// blunder is not theory, because the lines of the book include traps.
-    pub(super) fn is_book(&self, n: NodeId) -> bool { self.in_theory(n) && !self.is_blunder(n) }
+    /// the titled players' games. A move that turns out badly (see spoils) is not theory, because the lines of
+    /// the book include traps, and titled players make mistakes too.
+    pub(super) fn is_book(&self, n: NodeId) -> bool { self.in_theory(n) && !self.spoils(n) }
     fn in_theory(&self, n: NodeId) -> bool { self.book.contains(&n) || self.gm_book.contains(&n) }
 
-    /// Did the blunder check find a better move, or do the scores before and after the move show a blunder?
-    pub(super) fn is_blunder(&self, n: NodeId) -> bool {
+    /// Did the blunder check find a better move, or do the scores before and after the move show a blunder? A move that
+    /// only the titled players' games have needs less, a mistake; a gambit of the opening book may cost that much.
+    pub(super) fn spoils(&self, n: NodeId) -> bool {
         if matches!(self.blunders.get(&n), Some(Some(_))) { return true; }
         let Some(p) = self.game.node(n).parent else { return false };
         // as in label_of, the engine's own first choice is never a mistake
@@ -682,7 +683,7 @@ impl RsApp {
         let ev = |x| cmt::eval_of(&self.game, &self.cm.engine, x);
         let wdl = |x| cmt::wdl_of(&self.game, &self.cm.engine, x);
         let (Some(a), Some(b)) = (ev(p), ev(n)) else { return false };
-        cmt::loss_between(a, b, wdl(p), wdl(n), self.game.node(p).pos.turn) >= crate::review::LOSS_BLUNDER
+        cmt::loss_between(a, b, wdl(p), wdl(n), self.game.node(p).pos.turn) >= if self.book.contains(&n) { crate::review::LOSS_BLUNDER } else { crate::review::LOSS_MISTAKE }
     }
 
     /// Finds out whether the current move is theory while the user steps through a game. The move and all moves

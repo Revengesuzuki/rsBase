@@ -8,7 +8,10 @@
   `bothelo:<2400`) or in the search dialog. Index files of large databases are rebuilt once.
 - Endgame practice: when you have to hold a draw, the tablebases now set you problems and no longer give the pawn away.
 - Training: "puzzles solved" counts only the solved ones.
-- A blunder in an opening trap, such as 1. f3 e5 2. g4, is no longer labelled "Book move".
+- Crosstable: rounds stored as events of their own ("X - Round 3") are joined, and a tournament held every year is split
+  into its editions.
+- A blunder in an opening trap, such as 1. f3 e5 2. g4, and a mistake that titled players have made are no longer
+  labelled "Book move". "Clear filter" also clears the choice of a result.
 - The game list shows increments with a fraction, such as 0:10+0.1. Messages about a wrong field are no longer hidden
   behind the search dialog.
 

@@ -27,7 +27,9 @@
 //                              (novelty), the database moves at that point and a sentence about it. If the game itself is
 //                              in the database (same players, same moves), it is not counted.
 //   players <order> <limit>    player index over the filtered list;  events <order> <limit>: tournament index
-//   event <name>               the games of one tournament (for the crosstable)
+//   event <name>               the games of one tournament (for the crosstable): rows White, Black, Result, WhiteElo,
+//                              BlackElo, Date. Events that differ only in a round at the end of the name ("X - Round 3")
+//                              are one tournament. end ok <name>, without the round if several were joined
 //   report <player>            player dossier: results, openings (ECO) and first moves by colour; per year (games, score,
 //                              peak and last Elo, performance) and per tournament (score, average opponent, performance)
 //   style <player>             style report: how the player's games go against the whole database (decisive games,
@@ -2891,14 +2893,44 @@ void Database::cmd_events(long id, const std::vector<std::string>& a) {
     end_ok(id, std::to_string(list.size()));
 }
 
+// "Tata Steel - Round 3", "Tata Steel (rd. 3.2)" -> "Tata Steel"; any other name stays as it is
+static std::string_view event_without_round(std::string_view name) {
+    std::string_view s = name;
+    auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    auto trim = [&](const char* set) { while (!s.empty() && std::strchr(set, s.back())) s.remove_suffix(1); };
+    trim(" )");
+    const size_t n = s.size();
+    while (!s.empty() && (digit(s.back()) || (s.back() == '.' && s.size() < n && s.size() > 1 && digit(s[s.size() - 2])))) s.remove_suffix(1);
+    if (s.size() == n) return name;
+    trim(" .");
+    size_t w = s.size();
+    while (w && std::isalpha(static_cast<unsigned char>(s[w - 1]))) --w;
+    const std::string word = fold(s.substr(w));
+    if (word != "round" && word != "rd" && word != "r" && word != "runde" && word != "ronde") return name;
+    if (!w || !std::strchr(" -:|,/(", s[w - 1])) return name;
+    s = s.substr(0, w);
+    trim(" -:|,/(");
+    return s.empty() ? name : s;
+}
+
 void Database::cmd_event(long id, const std::vector<std::string>& a) {
-    const std::string name = a.empty() ? "" : a[0];
+    const std::string name = a.empty() ? "" : a[0], base(event_without_round(name));
+    std::unordered_map<uint32_t, bool> known;   // event names seen so far: do they belong to the tournament?
+    size_t joined = 0;
     for (const Game& g : games_) {
-        if (g.deleted || pool_.str[g.event] != name) continue;
+        if (g.deleted) continue;
+        auto [it, fresh] = known.try_emplace(g.event, false);
+        if (fresh) {
+            const std::string& e = pool_.str[g.event];
+            // a name without a round stands for itself only
+            it->second = e == name || (base != name && event_without_round(e) == base);
+            joined += it->second;
+        }
+        if (!it->second) continue;
         reply(id, "xg", {clean_field(pool_.str[g.white]), clean_field(pool_.str[g.black]), res_str(g.result),
-            std::to_string(g.welo), std::to_string(g.belo)});
+            std::to_string(g.welo), std::to_string(g.belo), clean_field(pool_.str[g.date])});
     }
-    end_ok(id);
+    end_ok(id, clean_field(joined > 1 ? base : name));
 }
 
 void Database::cmd_dups(long id, const std::vector<std::string>& a) {

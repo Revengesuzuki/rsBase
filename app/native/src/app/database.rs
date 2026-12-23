@@ -55,6 +55,7 @@ impl Row {
     pub(super) fn black(&self) -> &str { &self.cells[2] }
     pub(super) fn medals(&self) -> &str { &self.cells[8] }
     pub(super) fn event(&self) -> &str { &self.cells[6] }
+    pub(super) fn date(&self) -> &str { &self.cells[7] }
     pub(super) fn set_medals(&mut self, m: String) { self.cells[8] = m; }
     /// The text of a column
     fn cell(&self, key: &str) -> String {
@@ -394,7 +395,7 @@ impl RsApp {
     pub(super) fn db_repscan_request(&mut self, c: crate::chess::position::Color, source: String) -> bool {
         self.db_request("repscan", &super::repscan::scan_args(c), Req::RepScan(c, source))
     }
-    pub(super) fn db_event_request(&mut self, ev: String) { self.db_request("event", &[ev.clone()], Req::Event(ev)); }
+    pub(super) fn db_event_request(&mut self, ev: String, date: String) { self.db_request("event", &[ev], Req::Event(date)); }
     /// Writes the first `n` games of the list to a file for the puzzle search (training.rs).
     pub(super) fn db_export_for_mine(&mut self, path: &str, n: usize) -> bool { self.db_request("export", &[path.to_string(), n.to_string()], Req::MineExport) }
     pub(super) fn db_export_request(&mut self, path: String) { self.db_request("export", &[path], Req::Export); }
@@ -728,7 +729,7 @@ impl RsApp {
                 Some("openrep") => { self.menu = None; self.db.similar = None; self.db.similar_ask = None; self.open_opening_report(None, Src::Db) }
                 _ => {}
             } }
-            if self.db.shot_xt && !self.db.events.is_empty() { self.db.shot_xt = false; let n = self.db.events[0].name.clone(); self.db_request("event", &[n.clone()], Req::Event(n)); }
+            if self.db.shot_xt && !self.db.events.is_empty() { self.db.shot_xt = false; let n = self.db.events[0].name.clone(); self.db_event_request(n, String::new()); }
             if let Some((tab, fill)) = self.db.shot_mask.take() {
                 self.shot_mask(tab, fill);
                 if std::mem::take(&mut self.db.shot_mask_apply) { if let Some(mut f) = self.db.form.take() { self.shot_mask_apply(&mut f); } }
@@ -904,7 +905,7 @@ impl RsApp {
                 (Req::Undelete, Err(e)) => { self.undelete_answer(0); self.show_toast(&e, true); }
                 (Req::Medals(row), Ok(r)) => { let m = r.info.first().cloned().unwrap_or_default(); self.medals_saved(row, m); }
                 (Req::Medals(_), Err(e)) => self.show_toast(&e, true),
-                (Req::Event(name), Ok(r)) => self.crosstable_open(name, &r.rows),
+                (Req::Event(date), Ok(r)) => self.crosstable_open(r.info.first().cloned().unwrap_or_default(), &date, &r.rows),
                 (Req::Event(_), Err(e)) => self.show_toast(&e, true),
                 (Req::Dups(rm), Ok(r)) => { let n = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0); self.dups_answer(rm, n); }
                 (Req::Dups(_), Err(e)) => self.show_toast(&e, true),
@@ -1692,7 +1693,7 @@ impl RsApp {
         });
         self.svg = svg;
         if let Some(k) = sort_click { if players { self.db.player_sort = k; } else { self.db.event_sort = k; } self.db_request_index(); }
-        if let Some(name) = table_click { self.db_request("event", &[name.clone()], Req::Event(name)); }
+        if let Some(name) = table_click { self.db_event_request(name, String::new()); }
         if let Some(name) = pick {
             if players { self.mask_pick_player(name); } else { self.mask_pick_event(name); }
             self.db.index = None;

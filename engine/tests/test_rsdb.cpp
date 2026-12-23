@@ -3,6 +3,7 @@
 #include "../src/core/zobrist.hpp"
 #include "../src/db/rsdb.hpp"
 #include "../src/db/timecontrol.hpp"
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -1251,6 +1252,28 @@ int main() {
         CHECK(wrong_list == 0, "save: the game list is the one a fresh open finds [" + shown + "]");
     }
 
+    // The crosstable of a tournament whose rounds are events of their own
+    {
+        const fs::path file = dir / "rounds.pgn";
+        {
+            std::ofstream o(file, std::ios::binary);
+            for (const char* e : {"Open - Round 1", "Open - Round 2", "Open: rd. 3.1", "Open (Round 12)", "Open", "Open 2024", "Openround 1", "Round 1", "Round 2"})
+                o << "[Event \"" << e << "\"]\n[White \"a\"]\n[Black \"b\"]\n[Date \"2024.01.02\"]\n[Result \"1-0\"]\n\n1. e4 1-0\n\n";
+        }
+        const std::vector<std::array<std::string, 3>> asks = {{"Open - Round 2", "5", "Open"}, {"Open", "1", "Open"}, {"Open 2024", "1", "Open 2024"},
+            {"Openround 1", "1", "Openround 1"}, {"Round 2", "1", "Round 2"}, {"none", "0", "none"}};
+        auto pe = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
+        std::stringstream in, out;
+        in << "1 open " << pe(file.string()) << '\n';
+        for (size_t i = 0; i < asks.size(); ++i) in << 10 + i << " event " << pe(asks[i][0]) << '\n';
+        in << "quit\n";
+        rs::db::run(in, out);
+        for (size_t i = 0; i < asks.size(); ++i) {
+            const Reply r = reply_of(out.str(), 10 + int(i));
+            CHECK(std::to_string(r.rows.size()) == asks[i][1] && r.end.size() > 3 && r.end[3] == asks[i][2], "event " + asks[i][0] + " [" + std::to_string(r.rows.size()) + (r.end.size() > 3 ? ", " + r.end[3] : "") + "]");
+            for (const auto& x : r.rows) CHECK(x.size() > 7 && x[7] == "2024.01.02", "the date of a tournament game");
+        }
+    }
     // Number of moves and an Elo range, before and after a game was deleted and brought back. The counts have to follow a
     // changed game, and the index cache has to give the same ones.
     {
