@@ -1,0 +1,69 @@
+# Plays a match between two versions or settings of rsengine, to measure whether a change to the engine helps.
+# Run by hand: Actions > match > Run workflow. Four machines play a part each, and the summary adds the games up.
+# Results that decide something go into engine/tools/sprt_results.md.
+
+name: match
+
+on:
+  workflow_dispatch:
+    inputs:
+      a_opt:  { description: 'Options of A, the candidate (Name=value, separated by spaces)', default: '' }
+      b_opt:  { description: 'Options of B', default: '' }
+      a_ref:  { description: 'Branch, tag or commit of A (empty: this branch)', default: '' }
+      b_ref:  { description: 'Branch, tag or commit of B (empty: the same as A)', default: '' }
+      tc:     { description: 'Seconds for a game + for each move', default: '1+0.01' }
+      games:  { description: 'Games for each of the four machines (an even number)', default: '3000' }
+
+run-name: "match: ${{ inputs.a_ref }} ${{ inputs.a_opt }} against ${{ inputs.b_ref }} ${{ inputs.b_opt }}, ${{ inputs.tc }}"
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      A_OPT: ${{ inputs.a_opt }}
+      B_OPT: ${{ inputs.b_opt }}
+      TC: ${{ inputs.tc }}
+      GAMES: ${{ inputs.games }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+        with: { path: tools }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+        with: { path: a, ref: '${{ inputs.a_ref }}' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+        with: { path: b, ref: '${{ inputs.b_ref || inputs.a_ref }}' }
+      - name: Build
+        run: |
+          for x in a b; do make -C $x/engine -j4 ARCH=x86-64-avx2 > /dev/null; done
+          for x in a b; do printf 'bench\nquit\n' | $x/engine/rsengine-x86-64-avx2 | tail -2; done
+      - name: Play
+        run: |
+          opt=()
+          for o in $A_OPT; do opt+=(--a-opt "$o"); done
+          for o in $B_OPT; do opt+=(--b-opt "$o"); done
+          timeout 19000 python3 tools/engine/tools/match.py --a a/engine/rsengine-x86-64-avx2 --b b/engine/rsengine-x86-64-avx2 "${opt[@]}" \
+            --games "$GAMES" --tc "$TC" --concurrency 4 --margin-ms 200 --seed "$PART" --state games.txt > match.log || true
+          tail -12 match.log
+          test -s games.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        with: { name: 'games-${{ matrix.part }}', path: games.txt }
+
+  sum:
+    needs: play
+    if: always()
+    runs-on: ubuntu-24.04
+    env:
+      NAME: "${{ inputs.a_ref }} ${{ inputs.a_opt }} (against ${{ inputs.b_ref }} ${{ inputs.b_opt }}, ${{ inputs.tc }})"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with: { path: games }
+      - run: python3 engine/tools/match_sum.py --name "$NAME" games/*/games.txt | tee -a "$GITHUB_STEP_SUMMARY"

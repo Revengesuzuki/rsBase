@@ -2,6 +2,12 @@
 
 # Changelog
 
+## Unreleased
+
+- Play: the opponent can take its opening moves from the titled players' games, the amateur games you downloaded or the
+  open database. It plays each move as often as those players did, until fewer than 10 games are left. So you practise an
+  opening against the replies you will meet.
+
 ## 2.1.0
 
 - The opening report has a section "Plans": where the pieces and pawns of the position stand 12 moves later, how they

@@ -1,11 +1,13 @@
 //! Play against an engine: the dialog, the clocks, the engine's moves, take back, resign, and the coach (rsengine
 //! checks each move of the user and offers to take a blunder back). The opponent has a process of its own, so the
-//! analysis engine keeps its settings.
+//! analysis engine keeps its settings. In the opening it can answer as the players of a database did: each move comes
+//! as often as in their games, until few games are left.
 
 use std::time::Instant;
 
 use egui::{Context, Key, Pos2, Rect, Vec2};
 
+use super::database::{Src, TreeMove};
 use super::form::{self, BtnKind};
 use super::modes::{pbtn, Eng, EngOut, Mode, Msg, PItem, Tone};
 use super::{RsApp, View};
@@ -24,6 +26,21 @@ const CUSTOM_TC: usize = 6;
 const STRENGTHS: [(&str, u32, u32); 6] = [("Full", 0, 0), ("2400", 2400, 12), ("2000", 2000, 8), ("1600", 1600, 5), ("1200", 1200, 3), ("800", 800, 1)];
 const COACH_MS: u64 = 300;
 const BLUNDER_LOSS: f64 = 0.2;
+/// The engine plays on alone from positions with fewer games than this.
+const LEAST_GAMES: u64 = 10;
+/// How long the database may take for an answer. Reading the titled players' games takes a few seconds at first.
+const OPENING_WAIT_S: u64 = 30;
+
+/// A move of the position by chance, as often as it was played. `pick` is below the number it is given. Moves that
+/// fewer than one game in 200 has are left out, unless nothing else is there.
+fn opening_move(rows: &[TreeMove], pick: impl Fn(usize) -> usize) -> Option<(String, u64, u64)> {
+    let all: u64 = rows.iter().map(|m| m.n).sum();
+    if all < LEAST_GAMES { return None; }
+    let usual: Vec<&TreeMove> = rows.iter().filter(|m| m.n * 200 >= all).collect();
+    let mut at = pick(usual.iter().map(|m| m.n as usize).sum()) as u64;
+    for m in usual { if at < m.n { return Some((m.uci.clone(), m.n, all)); } at -= m.n; }
+    None
+}
 
 /// Reads "minutes+seconds" ("25+10", "0.5+1") as (base in seconds, increment in seconds). None when it cannot be
 /// used.
@@ -37,7 +54,7 @@ pub fn parse_time_control(text: &str) -> Option<(f64, f64)> {
 }
 
 #[derive(Clone)]
-pub struct PlayAsk { color: usize, tc: usize, custom: String, st: usize, from_pos: bool, coach: bool, engine: String, choices: Vec<(String, String)>, focus: bool }
+pub struct PlayAsk { color: usize, tc: usize, custom: String, st: usize, from_pos: bool, coach: bool, opening: Option<Src>, engine: String, choices: Vec<(String, String)>, focus: bool }
 
 pub struct Check { node: NodeId, tags: [u64; 2] }
 
@@ -59,6 +76,12 @@ pub struct PlayState {
     asking: Option<NodeId>,
     takebacks: u32,
     message: String,
+    /// whose games the opponent follows in the opening, until it leaves them
+    opening: Option<Src>,
+    /// the position the database was asked about, and since when
+    asked: Option<(String, Instant)>,
+    /// how often its last move was played there
+    opening_note: String,
 }
 
 fn ix(s: Side) -> usize { if s == Side::W { 0 } else { 1 } }
@@ -77,11 +100,21 @@ impl RsApp {
         let tc = st("rs.play.tc").and_then(|v| v.parse::<usize>().ok()).unwrap_or(2).min(CUSTOM_TC);
         let list = self.engine_list();
         let choices = if list.is_empty() { vec![] } else { el::choices(&list, false) };
+        let opening = match st("rs.play.opening").as_deref() { Some("gm") => Some(Src::Gm), Some("am") => Some(Src::Am), Some("db") => Some(Src::Db), _ => None };
         let engine = self.engine_jobs().get("play").cloned().unwrap_or_else(|| el::BUILTIN.to_string());
         self.md.play_ask = Some(PlayAsk {
             color, tc, custom: st("rs.play.custom").unwrap_or_else(|| "25+10".into()), st: st("rs.play.st").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(STRENGTHS.len() - 1),
-            from_pos: false, coach: st("rs.play.coach").as_deref() == Some("1"), engine, choices, focus: false,
+            from_pos: false, coach: st("rs.play.coach").as_deref() == Some("1"), opening, engine, choices, focus: false,
         });
+    }
+
+    /// The games the opponent can follow in the opening, with their names
+    fn opening_sources(&mut self) -> Vec<(Option<Src>, String)> {
+        let mut v = vec![(None, t("Engine"))];
+        if !self.tree.gm_failed() { v.push((Some(Src::Gm), t("Titled players' games"))); }
+        if self.am_have().is_some() { v.push((Some(Src::Am), self.am_title())); }
+        if self.db.total > 0 && !matches!(self.db.kind, "gm" | "am") { v.push((Some(Src::Db), self.db.title_text().chars().take(40).collect())); }
+        v
     }
 
     /// The dialog for a new game
@@ -95,6 +128,9 @@ impl RsApp {
         let colors = vec![format!("\u{1}w{}", t("White")), format!("\u{1}r{}", t("Random")), format!("\u{1}b{}", t("Black"))];
         let tcs: Vec<String> = TIME_CONTROLS.iter().map(|x| if x.0 == "Other" { t("Other") } else { x.0.to_string() }).collect();
         let sts: Vec<String> = STRENGTHS.iter().map(|x| if x.0 == "Full" { t("Full") } else { x.0.to_string() }).collect();
+        let sources = self.opening_sources();
+        let opens: Vec<String> = sources.iter().map(|x| x.1.clone()).collect();
+        let open_hint = t("With the games of a database, the opponent plays each opening move as often as the players there did. When fewer than 10 games are left, the engine plays on.");
         let engs: Vec<String> = a.choices.iter().map(|c| c.1.clone()).collect();
         let hint = t("Below full strength rsengine thinks less deeply and sometimes picks a weaker move. The Elo levels are a rough scale and have not been measured against rated players yet. An engine without an Elo setting plays to a fixed depth instead.");
         let c1 = t("Start from the position on the board");
@@ -105,8 +141,12 @@ impl RsApp {
         h += form::seg_field_h(&form::seg_rows(&p0, &tcs, bw, true)) + 16.0;
         if a.tc == CUSTOM_TC { h += form::FIELD_H + 16.0; }
         h += form::seg_field_h(&form::seg_rows(&p0, &sts, bw, true)) + 16.0;
-        h += form::small_para_height(&p0, &pal, bw, &hint) + 16.0;
+        h += form::seg_field_h(&form::seg_rows(&p0, &opens, bw, true)) + 16.0;
         h += form::check_height(&p0, &pal, &c1, bw) + 16.0 + form::check_height(&p0, &pal, &c2, bw);
+        // a low window has no room for the two paragraphs
+        let paras = form::small_para_height(&p0, &pal, bw, &hint) + 16.0 + form::small_para_height(&p0, &pal, bw, &open_hint) + 16.0;
+        let hints = h + paras + 150.0 < full.height();
+        if hints { h += paras; }
         let title = if many { t("Play against an engine") } else { t("Play against rsengine") };
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "play-ask", &title, w, h, &[t("Engine match…"), t("Cancel"), t("Start game")]);
         let p = ui.painter().clone().with_layer_id(layer);
@@ -136,8 +176,12 @@ impl RsApp {
             let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "play-st", &t("Engine strength (Elo)"), &sts, a.st, true);
             if let Some(i) = c { a.st = i; }
             y += hh + 16.0;
-            let hp = form::small_para(&p, &pal, x, y, bw, &hint, Some(pal.faint));
-            y += hp + 16.0;
+            if hints { y += form::small_para(&p, &pal, x, y, bw, &hint, Some(pal.faint)) + 16.0; }
+            let sel = sources.iter().position(|x| x.0 == a.opening).unwrap_or(0);
+            let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "play-opening", &t("Opening moves of the opponent"), &opens, sel, true);
+            if let Some(i) = c { a.opening = sources[i].0; }
+            y += hh + 16.0;
+            if hints { y += form::small_para(&p, &pal, x, y, bw, &open_hint, Some(pal.faint)) + 16.0; }
             let (tg, hh) = form::check(&mut kit, &p, x, y, bw, "play-from", &c1, a.from_pos);
             if tg { a.from_pos = !a.from_pos; }
             y += hh + 16.0;
@@ -160,19 +204,21 @@ impl RsApp {
             self.store.set("rs.play.st", &a.st.to_string());
             self.store.set("rs.play.color", ["w", "r", "b"][a.color]);
             self.store.set("rs.play.coach", if a.coach { "1" } else { "0" });
+            let opening = a.opening.filter(|o| sources.iter().any(|x| x.0 == Some(*o)));
+            self.store.set("rs.play.opening", match opening { None => "", Some(Src::Gm) => "gm", Some(Src::Am) => "am", Some(Src::Db) => "db" });
             if many { self.set_job("play", &a.engine); }
             let human = match a.color { 0 => Side::W, 2 => Side::B, _ => if super::modes::rand_below(2) == 0 { Side::W } else { Side::B } };
             let (_, elo, depth) = STRENGTHS[a.st];
             let fen = if a.from_pos { self.game.pos().to_fen() } else { START_FEN.to_string() };
             self.md.play_ask = None;
             let ctx = ui.ctx().clone();
-            self.start_play(&ctx, human, base * 1000.0, inc * 1000.0, elo, depth, &fen, a.coach, &a.engine.clone());
+            self.start_play(&ctx, human, base * 1000.0, inc * 1000.0, elo, depth, &fen, a.coach, &a.engine.clone(), opening);
             return;
         }
         self.md.play_ask = Some(a);
     }
 
-    pub(super) fn start_play(&mut self, ctx: &Context, human: Side, base_ms: f64, inc_ms: f64, elo: u32, depth: u32, fen: &str, coach: bool, engine_id: &str) {
+    pub(super) fn start_play(&mut self, ctx: &Context, human: Side, base_ms: f64, inc_ms: f64, elo: u32, depth: u32, fen: &str, coach: bool, engine_id: &str, opening: Option<Src>) {
         let list = self.engine_list();
         let main = self.main_engine_path();
         let entry = el::resolve_id(&list, engine_id, &main).or_else(|| el::resolve_id(&list, el::BUILTIN, &main));
@@ -200,14 +246,59 @@ impl RsApp {
         if elo > 0 { g.set_header(&format!("{them}Elo"), &elo.to_string()); }
         g.set_header("TimeControl", &format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0));
         self.set_mode_game(g);
-        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, message: String::new() }));
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, message: String::new(), opening, asked: None, opening_note: String::new() }));
         self.flipped = human == Side::B;
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
         if self.game.pos().turn != human { self.engine_turn(); }
     }
 
+    /// The opponent's move: from the games it follows in the opening, or from the engine
     fn engine_turn(&mut self) {
+        let fen = self.game.node(self.last_mainline()).pos.to_fen();
+        if let Mode::Play(p) = &mut self.md.mode {
+            if p.opening.is_some() { p.asked = Some((fen, Instant::now())); return; }
+        }
+        self.engine_search();
+    }
+
+    /// Asks the database for the moves of the position and plays one of them. The opponent's clock stands meanwhile.
+    fn opening_tick(&mut self, ctx: &Context) {
+        let Mode::Play(p) = &self.md.mode else { return };
+        let (Some(src), Some((fen, since)), false) = (p.opening, p.asked.clone(), p.over) else { return };
+        let ready = match src {
+            Src::Gm => { self.gm_start_pub(ctx); if self.tree.gm_failed() { None } else { Some(self.tree.gm_is_ready()) } }
+            Src::Am => { self.am_start(ctx); if self.tree.am.error.is_empty() { Some(self.tree.am.ready) } else { None } }
+            Src::Db => if self.db.total > 0 { Some(self.db.tree_ready) } else { None },
+        };
+        let rows = match ready { None => Some(None), Some(false) => None, Some(true) => self.tree_moves(src, &fen) };
+        if rows.is_none() && since.elapsed().as_secs() < OPENING_WAIT_S { ctx.request_repaint_after(std::time::Duration::from_millis(60)); return; }
+        let found = rows.flatten().and_then(|(m, _)| opening_move(&m, super::modes::rand_below));
+        let Mode::Play(p) = &mut self.md.mode else { return };
+        p.asked = None;
+        p.last = Instant::now();
+        if let Some((uci, n, all)) = found {
+            let pct = format!("{:.0}", (n as f64 / all as f64 * 100.0).max(1.0));
+            p.opening_note = tv("The opponent’s move was played in {pct}% of {n} games.", &[("pct", &pct), ("n", &crate::i18n::format_int(all as i64))]);
+            if self.opponent_moves(ctx, &uci) { return; }
+        }
+        if let Mode::Play(p) = &mut self.md.mode { p.opening = None; p.opening_note = t("Too few games from here. The engine plays on."); }
+        self.engine_search();
+    }
+
+    /// Plays the opponent's move. False when it is not legal.
+    fn opponent_moves(&mut self, ctx: &Context, uci: &str) -> bool {
+        let last = self.last_mainline();
+        let before = self.game.node(last).pos;
+        let Some(n) = self.game.play_uci(uci, last) else { return false };
+        if let Some(m) = self.game.node(n).mv { if self.s.animate { self.board.animate(&before, &m, false, 160.0); } }
+        self.game.go_to(n);
+        self.changed(true);
+        self.after_play_move(ctx);
+        true
+    }
+
+    fn engine_search(&mut self) {
         let fen = self.game.start_fen.clone();
         let last = self.last_mainline();
         let moves: Vec<String> = self.game.path(last).iter().map(|&n| self.game.node(n).uci.clone()).collect();
@@ -286,7 +377,7 @@ impl RsApp {
             outs = p.eng.poll();
             if !p.over {
                 let now = Instant::now();
-                if p.check.is_none() && p.asking.is_none() { p.clock[ix(turn)] -= (now - p.last).as_secs_f64() * 1000.0; }
+                if p.check.is_none() && p.asking.is_none() && p.asked.is_none() { p.clock[ix(turn)] -= (now - p.last).as_secs_f64() * 1000.0; }
                 p.last = now;
                 if p.clock[ix(turn)] <= 0.0 {
                     p.clock[ix(turn)] = 0.0;
@@ -297,6 +388,7 @@ impl RsApp {
             check_tags = p.check.as_ref().map(|c| (c.node, c.tags));
         }
         if let Some((r, why)) = flag { self.finish_play(r, why); return; }
+        self.opening_tick(ctx);
         for o in outs {
             match o {
                 EngOut::Best { tag, best, .. } => {
@@ -304,17 +396,7 @@ impl RsApp {
                     if tag != p.thinking || p.over { continue; }
                     p.thinking = 0;
                     if best.is_empty() || best == "(none)" { continue; }
-                    let last = self.last_mainline();
-                    let before = self.game.node(last).pos;
-                    match self.game.play_uci(&best, last) {
-                        Some(n) => {
-                            if let Some(m) = self.game.node(n).mv { if self.s.animate { self.board.animate(&before, &m, false, 160.0); } }
-                            self.game.go_to(n);
-                            self.changed(true);
-                            self.after_play_move(ctx);
-                        }
-                        None => self.show_toast(&tv("The engine suggested an illegal move: {bestmove}", &[("bestmove", &best)]), true),
-                    }
+                    if !self.opponent_moves(ctx, &best) { self.show_toast(&tv("The engine suggested an illegal move: {bestmove}", &[("bestmove", &best)]), true); }
                 }
                 EngOut::Failed { .. } => {}
                 EngOut::Dead(m) => {
@@ -340,6 +422,7 @@ impl RsApp {
         p.over = true;
         p.eng.stop();
         p.check = None;
+        p.asked = None;
         let won = (result == "1-0" && p.human == Side::W) || (result == "0-1" && p.human == Side::B);
         let shown = reason_text(reason);
         p.message = if result == "1/2-1/2" { tv("Draw ({reason})", &[("reason", &shown)]) } else if won { tv("You won ({reason})", &[("reason", &shown)]) } else { tv("You lost ({reason})", &[("reason", &shown)]) };
@@ -363,7 +446,7 @@ impl RsApp {
 
     fn takeback(&mut self) {
         let Mode::Play(p) = &self.md.mode else { return };
-        if p.thinking != 0 || p.check.is_some() || p.over { return; }
+        if p.thinking != 0 || p.asked.is_some() || p.check.is_some() || p.over { return; }
         let human = p.human;
         let mut n = self.last_mainline();
         // back to the position before the user's last move
@@ -407,19 +490,35 @@ impl RsApp {
 
     pub(super) fn play_items(&mut self) -> Vec<PItem> {
         let Mode::Play(p) = &self.md.mode else { return vec![] };
-        let status = if p.over { p.message.clone() } else if p.check.is_some() || p.asking.is_some() { t("The coach is looking at your move…") } else if p.thinking != 0 { tv("{engName} is thinking…", &[("engName", &p.eng_name)]) } else { t("Your move") };
+        let status = if p.over { p.message.clone() } else if p.check.is_some() || p.asking.is_some() { t("The coach is looking at your move…") } else if p.asked.is_some() { t("Looking at the games…") } else if p.thinking != 0 { tv("{engName} is thinking…", &[("engName", &p.eng_name)]) } else { t("Your move") };
         let mut b = vec![];
         if p.over { b.push(pbtn("play-analyze", t("Analyze game"), BtnKind::Primary)); } else { b.push(pbtn("play-resign", t("Resign"), BtnKind::Normal)); }
-        if !p.over { b.push(pbtn("play-takeback", t("Take back"), BtnKind::Normal).off(p.thinking != 0 || p.check.is_some())); }
+        if !p.over { b.push(pbtn("play-takeback", t("Take back"), BtnKind::Normal).off(p.thinking != 0 || p.asked.is_some() || p.check.is_some())); }
         b.push(pbtn(if p.over { "play-new" } else { "play-back" }, if p.over { t("New game") } else { t("Back to analysis") }, BtnKind::Normal));
         if p.over { b.push(pbtn("play-close", t("Close"), BtnKind::Normal)); }
-        vec![PItem::Status(status, Tone::Normal), PItem::Buttons(b)]
+        let mut v = vec![PItem::Status(status, Tone::Normal)];
+        if !p.over && !p.opening_note.is_empty() { v.push(PItem::Para(p.opening_note.clone(), false)); }
+        v.push(PItem::Buttons(b));
+        v
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::database::tree_move;
+
+    #[test]
+    fn opening_moves_come_as_often_as_in_the_games() {
+        let rows = [tree_move("e2e4", 600), tree_move("d2d4", 390), tree_move("a2a3", 10), tree_move("h2h4", 4)];
+        // the 4 games of h4 are fewer than one in 200
+        let at = |i: usize| opening_move(&rows, |n| { assert_eq!(n, 1000); i }).unwrap();
+        assert_eq!(at(0), ("e2e4".into(), 600, 1004));
+        assert_eq!((at(599).0, at(600).0, at(989).0, at(990).0, at(999).0), ("e2e4".into(), "d2d4".into(), "d2d4".into(), "a2a3".into(), "a2a3".into()));
+        assert_eq!(opening_move(&[tree_move("e2e4", 9)], |_| 0), None);
+        assert_eq!(opening_move(&[], |_| 0), None);
+    }
+
     #[test]
     fn time_controls() {
         assert_eq!(parse_time_control("25+10"), Some((1500.0, 10.0)));

@@ -1,0 +1,56 @@
+# Tunes the numbers in the search of rsengine (engine/tools/spsa_params.txt) with SPSA. Run by hand: Actions > tune.
+# Four machines tune on their own, with other random steps, and the summary gives the average of their values. The
+# result is a suggestion: match.yml has to show that it beats the defaults before they change.
+
+name: tune
+
+on:
+  workflow_dispatch:
+    inputs:
+      tc:     { description: 'Seconds for a game + for each move', default: '1+0.01' }
+      pairs:  { description: 'Pairs of games for each of the four machines', default: '5000' }
+
+permissions:
+  contents: read
+
+jobs:
+  tune:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      TC: ${{ inputs.tc }}
+      PAIRS: ${{ inputs.pairs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - run: make -C engine -j4 ARCH=x86-64-avx2 > /dev/null
+      - name: Tune
+        run: |
+          timeout 19000 python3 engine/tools/spsa.py --engine engine/rsengine-x86-64-avx2 --state state.json \
+            --pairs "$PAIRS" --tc "$TC" --concurrency 4 --margin-ms 200 > tune.log || true
+          grep -E '^pair [0-9]*00/' tune.log | tail -5
+          python3 engine/tools/spsa.py --engine engine/rsengine-x86-64-avx2 --state state.json --pairs "$PAIRS" --status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        with: { name: 'state-${{ matrix.part }}', path: state.json }
+
+  average:
+    needs: tune
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with: { path: states }
+      - run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, json
+          runs = [json.load(open(f)) for f in sorted(glob.glob('states/*/state.json'))]
+          print('| parameter | average | the machines |\n|---|---|---|')
+          mean = {n: round(sum(r['theta'][n] for r in runs) / len(runs)) for n in runs[0]['names']}
+          for n, v in mean.items():
+              print(f"| {n} | {v} | {', '.join(str(round(r['theta'][n])) for r in runs)} |")
+          print('\nPairs:', ', '.join(str(r['k']) for r in runs))
+          print('\nOptions for match.yml: ' + ' '.join(f'{n}={v}' for n, v in mean.items()))
+          PY

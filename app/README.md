@@ -377,7 +377,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 
 - **Play:** timed games against rsengine (1+0, 3+2, 5+3, 10+0, 15+10, 30+0, or any minutes + increment under "Other"),
   strength in Elo (full, 2400, 2000, 1600, 1200, 800; a depth limit for engines without `UCI_Elo`), from the starting
-  position or the position on the board, take back, resign, one-click analysis when the game ends. **Coach** (a box in the
+  position or the position on the board, take back, resign, one-click analysis when the game ends. **Opening moves of the
+  opponent**: from the engine, or from the titled players' games, your amateur games or the open database. Then each move
+  comes as often as the players there chose it (moves below one game in 200 are left out), the panel says how often, and
+  the engine takes over when fewer than 10 games are left; the opponent's clock stands meanwhile. **Coach** (a box in the
   play dialog): after each of your moves rsengine checks it at full strength for 0.6 s while your clock stops; when the
   move gives away 20% of the winning chance or more you may take it back. The game's Annotator tag records how many moves
   were taken back.

@@ -1,0 +1,59 @@
+# The downloads of the app against the real sites (Lichess, Chess.com): the amateur games of the opening tree,
+# "Get new games", broadcasts, puzzles and endgame tables. ci.yml tests them with sample answers only.
+# Runs by hand, and when the tests themselves change.
+
+name: live
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [app/native/src/livetest.rs, .github/workflows/live.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: real downloads (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      max-parallel: 1   # one after the other, so that the sites see one user at a time
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      RSBASE_LIVE_DIR: ${{ github.workspace }}/live
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - name: Linux libraries for the window and sound
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libgl1-mesa-dev libwayland-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Download from the real sites
+        working-directory: app/native
+        run: |
+          set -o pipefail
+          cargo test --release --locked livetest -- --ignored --nocapture --test-threads=1 2>&1 | tee live.log
+      - name: Summary
+        if: always()
+        run: |
+          { echo '```'; grep -aE '^(test |amateur|rare|lichess|chesscom|broadcasts|round|puzzles|tables|titled|failures|error)|panicked|FAILED|test result' app/native/live.log || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: The database core reads the downloaded games
+        if: always() && runner.os == 'Linux'
+        run: |
+          make -C engine -j4 ARCH=x86-64-avx2 > /dev/null
+          exe=$(ls engine/rsengine*x86-64-avx2* | head -1)
+          for d in amateur rare; do
+            f=$(ls live/$d/*.pgn | head -1); [ -n "$f" ] || exit 1
+            cp "$f" /tmp/$d.pgn
+            printf 'rsdb\n1 open /tmp/%s.pgn\n2 openrep rnbqkbnr%%2Fpppppppp%%2F8%%2F8%%2F8%%2F8%%2FPPPPPPPP%%2FRNBQKBNR%%20w%%20KQkq%%20-%%200%%201\nquit\n' $d | "$exe" > /tmp/$d.out
+            { echo '```'; echo "$d"; grep -m 12 -aP '^(1\tend|2\t(mv|error))' /tmp/$d.out | cut -c1-160; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          done
