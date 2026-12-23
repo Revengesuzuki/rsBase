@@ -156,10 +156,10 @@ pub fn describe_backup(keys: &BTreeMap<String, String>) -> String {
     if keys.contains_key("rsbase.puzzles") { let n = count("rsbase.puzzles"); parts.push(if n > 0 { tv("training puzzles ({n})", &[("n", &n.to_string())]) } else { t("training puzzles") }); }
     if keys.contains_key("rs.engines.v1") { parts.push(t("engine list")); }
     if keys.contains_key("rs.endgames.v1") { parts.push(t("endgame progress")); }
-    if keys.contains_key("rs.puzzleSet.v1") { parts.push(t("puzzle set progress")); }
+    if keys.contains_key("rs.puzzleSet.v1") || crate::app::DATA_FILES.iter().any(|f| keys.contains_key(f.0)) { parts.push(t("puzzle set progress")); }
     if keys.contains_key("rsbase.library") || keys.contains_key("rsbase.recent") { parts.push(t("database list")); }
-    // the extra repertoires and the list of their names are counted above
-    let named = keys.contains_key("rsbase.repertoires") as i64 + reps.len().saturating_sub(1) as i64;
+    // the extra repertoires and the list of their names are counted above, and the history belongs to the puzzle set
+    let named = crate::app::DATA_FILES.iter().filter(|f| keys.contains_key(f.0)).count() as i64 + keys.contains_key("rsbase.repertoires") as i64 + reps.len().saturating_sub(1) as i64;
     let other = keys.len() as i64 - parts.len() as i64 - named;
     if other > 0 { parts.push(tn("{n} other item", "{n} other items", other, &[])); }
     parts.join(", ")

@@ -304,6 +304,9 @@
  "New variation": "Новый вариант",
  "Nothing to explain here yet. Go to a move first.": "Здесь пока нечего объяснять. Сначала перейдите к ходу.",
  "Nothing to undo": "Нечего отменять",
+ "goes on as after {moves}": "далее как после {moves}",
+ "Nothing to redo": "Нечего повторять",
+ "Redo": "Повторить",
  "Could not undo": "Не удалось отменить",
  "An engine match is running; stop it first": "Идёт матч движков; сначала остановите его",
  "Finish or stop the game first": "Сначала закончите или остановите партию",
@@ -2753,5 +2756,13 @@
  "No internet connection, or the site cannot be reached": "Нет подключения к интернету, или сайт недоступен",
  "Not found (check the link or the user name)": "Не найдено (проверьте ссылку или имя пользователя)",
  "Engine file not found": "Файл движка не найден",
- "Could not read the engine file": "Не удалось прочитать файл движка"
+ "Could not read the engine file": "Не удалось прочитать файл движка",
+ "Rename": "Переименовать",
+ "There is already a search with the name {name}": "Поиск с именем {name} уже есть",
+ "The list has no room for these saved searches: {names}.": "В списке нет места для этих сохранённых поисков: {names}.",
+ "Undo the last deletion": "Отменить последнее удаление",
+ "Ctrl+Z (in the list)": "Ctrl+Z (в списке)",
+ "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (в репертуаре)",
+ "Undo / print the repertoire": "Отменить / напечатать репертуар",
+ "{n} saved search": ["{n} сохранённый поиск", "{n} сохранённых поиска", "{n} сохранённых поисков"]
 }

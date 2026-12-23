@@ -301,6 +301,9 @@
  "New variation": "Nouvelle variante",
  "Nothing to explain here yet. Go to a move first.": "Rien à expliquer ici pour l’instant. Allez d’abord à un coup.",
  "Nothing to undo": "Rien à annuler",
+ "goes on as after {moves}": "suite comme après {moves}",
+ "Nothing to redo": "Rien à rétablir",
+ "Redo": "Rétablir",
  "Could not undo": "Impossible d’annuler",
  "An engine match is running; stop it first": "Un match de moteurs est en cours ; arrêtez-le d’abord",
  "Finish or stop the game first": "Terminez ou arrêtez d’abord la partie",
@@ -2689,5 +2692,13 @@
  "No internet connection, or the site cannot be reached": "Pas de connexion internet, ou le site est injoignable",
  "Not found (check the link or the user name)": "Introuvable (vérifiez le lien ou le nom d’utilisateur)",
  "Engine file not found": "Fichier du moteur introuvable",
- "Could not read the engine file": "Impossible de lire le fichier du moteur"
+ "Could not read the engine file": "Impossible de lire le fichier du moteur",
+ "Rename": "Renommer",
+ "There is already a search with the name {name}": "Il existe déjà une recherche nommée {name}",
+ "The list has no room for these saved searches: {names}.": "La liste n’a plus de place pour ces recherches enregistrées : {names}.",
+ "Undo the last deletion": "Annuler la dernière suppression",
+ "Ctrl+Z (in the list)": "Ctrl+Z (dans la liste)",
+ "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (dans Répertoire)",
+ "Undo / print the repertoire": "Annuler / imprimer le répertoire",
+ "{n} saved search": ["{n} recherche enregistrée", "{n} recherches enregistrées"]
 }

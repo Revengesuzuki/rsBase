@@ -79,8 +79,9 @@ pub struct MatchAsk { a: usize, b: usize, tc: usize, n: usize, op: usize, opts: 
 #[derive(Clone)]
 pub struct TourAsk { on: Vec<bool>, tc: usize, n: usize, op: usize, opts: Vec<(String, String)> }
 
+/// `stopped`: by the user. Games can also be missing because an engine crashed.
 #[derive(Clone)]
-pub struct TourTable { names: Vec<String>, table: Table, played: usize, total: usize, pgns: Vec<String> }
+pub struct TourTable { names: Vec<String>, table: Table, played: usize, total: usize, stopped: bool, pgns: Vec<String> }
 
 /// The message after a match: the score, the Elo difference and the last ten results
 fn match_done_msg(la: &str, lb: &str, score: f64, played: usize, wdl: (u32, u32, u32), results: &[String]) -> Msg {
@@ -98,7 +99,7 @@ impl TourTable {
         let results = ["1-0", "1/2-1/2", "0-1", "1/2-1/2", "1-0"];
         let mut k = 0;
         for w in 0..names.len() { for b in 0..names.len() { if w != b { table.add(w, b, results[k % results.len()]); k += 1; } } }
-        TourTable { names, table, played: k, total: k, pgns: vec![] }
+        TourTable { names, table, played: k, total: k, stopped: false, pgns: vec![] }
     }
 }
 
@@ -477,7 +478,7 @@ impl RsApp {
         if self.game.header("Result").is_some_and(|r| r != "*") { self.mark_clean(); }
         let pgn_text = m.pgns.join("\n\n") + "\n";
         if m.tour {
-            self.md.table = Some(TourTable { names: m.names.clone(), table: m.table.clone(), played: m.played, total: m.total, pgns: m.pgns.clone() });
+            self.md.table = Some(TourTable { names: m.names.clone(), table: m.table.clone(), played: m.played, total: m.total, stopped: m.stop, pgns: m.pgns.clone() });
             return;
         }
         let (la, lb) = (m.eng[0].as_ref().map(|e| e.label.clone()).unwrap_or_else(|| m.names[0].clone()), m.eng[1].as_ref().map(|e| e.label.clone()).unwrap_or_else(|| m.names[1].clone()));
@@ -654,7 +655,7 @@ impl RsApp {
         let w = 860.0f32.min(full.width() - 40.0);
         let p0 = ui.painter().clone();
         let h = form::XT_HEAD_H + body_rows.len() as f32 * form::XT_ROW_H + 14.0 + form::small_para_height(&p0, &pal, w - 42.0, &note);
-        let title = if tt.played < tt.total { t("Tournament stopped") } else { t("Tournament finished") };
+        let title = if tt.stopped { t("Tournament stopped") } else { t("Tournament finished") };
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "tour-table", &title, w, h, &[t("Close"), t("Open games in database")]);
         let p = ui.painter().clone().with_layer_id(layer);
         let widths = form::xt_widths(&p, &head, &body_rows);

@@ -2,6 +2,23 @@
 
 # Changelog
 
+## 2.7.0
+
+- Redo with Ctrl+Shift+Z. Move symbols and arrows are undo steps of their own.
+- Backups hold the puzzle history and the list of puzzles already shown too, and merging a backup also brings saved
+  searches. A backup from another computer finds the files in the rsBase folder, and its settings for threads and hash
+  are limited to this computer.
+- Saved searches can be renamed.
+- Printed diagrams show arrows and coloured squares, and a set-up position without moves can be printed. The printed
+  repertoire says where a line goes on after a transposition.
+- After T the next move becomes a variation without a question, as the shortcut list says. Ctrl+N and Ctrl+O work on
+  every screen, and F10 while the list of databases is shown.
+- Fixed: practising the repertoire showed another puzzle when Training was already open.
+- Fixed: skipping after a wrong move did not count as a miss.
+- Fixed: "Insert" lost training questions and comments on later moves.
+- An opening book that cannot be read no longer replaces the book on the screen.
+- Live analysis asks a finished round for changes every five minutes only.
+
 ## 2.6.0
 
 - Databases read PGN files with figurines and with German piece letters, also in the opening tree and in all searches.

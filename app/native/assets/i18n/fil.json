@@ -281,6 +281,9 @@
  "New variation": "Bagong variation",
  "Nothing to explain here yet. Go to a move first.": "Wala pang maipapaliwanag dito. Pumunta muna sa isang tira.",
  "Nothing to undo": "Walang maa-undo",
+ "goes on as after {moves}": "nagpapatuloy tulad ng pagkatapos ng {moves}",
+ "Nothing to redo": "Walang maire-redo",
+ "Redo": "I-redo",
  "An engine match is running; stop it first": "May tumatakbong laban ng mga engine; itigil muna ito",
  "Finish or stop the game first": "Tapusin o itigil muna ang laro",
  "Board reset to the starting position. Ctrl+Z brings the game back.": "Ibinalik ang board sa panimulang posisyon. Ibinabalik ng Ctrl+Z ang laro.",
@@ -2481,5 +2484,13 @@
  "No internet connection, or the site cannot be reached": "Walang koneksyon sa internet, o hindi maabot ang site",
  "Not found (check the link or the user name)": "Hindi nakita (tingnan ang link o ang username)",
  "Engine file not found": "Hindi nakita ang file ng engine",
- "Could not read the engine file": "Hindi mabasa ang file ng engine"
+ "Could not read the engine file": "Hindi mabasa ang file ng engine",
+ "Rename": "Palitan ang pangalan",
+ "There is already a search with the name {name}": "May paghahanap na sa pangalang {name}",
+ "The list has no room for these saved searches: {names}.": "Walang lugar sa listahan para sa mga naka-save na paghahanap na ito: {names}.",
+ "Undo the last deletion": "I-undo ang huling pagbura",
+ "Ctrl+Z (in the list)": "Ctrl+Z (sa listahan)",
+ "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (sa Repertoire)",
+ "Undo / print the repertoire": "I-undo / i-print ang repertoire",
+ "{n} saved search": ["{n} naka-save na paghahanap"]
 }

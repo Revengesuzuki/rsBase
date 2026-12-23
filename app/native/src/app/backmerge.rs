@@ -1,6 +1,6 @@
-//! Merges a backup of another computer into the data of this one: repertoires, review dates, own puzzles and training
-//! results. Nothing here is removed. Settings, engines, open tabs and the list of databases stay as they are, because
-//! they belong to the computer.
+//! Merges a backup of another computer into the data of this one: repertoires, review dates, own puzzles, training
+//! results and saved searches. Nothing here is removed. Other settings, engines, open tabs and the list of databases
+//! stay as they are, because they belong to the computer.
 //!
 //! Merging the same backup twice changes nothing the second time. So counts are never added up: a counter that is 40
 //! here and 50 there becomes 50, because both may contain the same 40.
@@ -16,8 +16,13 @@ use super::repline::clean_note;
 use crate::chess::position::Color as Side;
 use crate::i18n::{t, tn, tv};
 use crate::patterns::{Study, STUDY_KEY};
+use crate::pattern::SavedSearch;
+use super::mask::MAX_SAVED;
+use super::training::DATA_FILES;
 use crate::trainlogic::{EgEntry, Puzzle, PuzzleStore, RepCard, RepReview, SetState, BOX_DAYS, PUZZLES_KEY, REP_REVIEW_KEY};
 
+/// The settings in a backup
+pub const SETTINGS_KEY: &str = "rs.settings.v1";
 const EG_KEY: &str = "rs.endgames.v1";
 const SET_KEY: &str = "rs.puzzleSet.v1";
 const STREAK_KEY: &str = "rs.streak.best.v1";
@@ -38,6 +43,9 @@ pub struct Gain {
     /// puzzles of both computers that were trained later on the other one
     pub trained: usize,
     pub results: usize,
+    pub searches: usize,
+    /// saved searches for which the list has no room
+    pub searches_out: Vec<String>,
     /// repertoires for which the list has no room
     pub left_out: Vec<String>,
     /// moves for which a repertoire has no room
@@ -45,7 +53,7 @@ pub struct Gain {
 }
 
 impl Gain {
-    pub fn is_empty(&self) -> bool { self.repertoires + self.moves + self.notes + self.cards + self.puzzles + self.trained + self.results == 0 }
+    pub fn is_empty(&self) -> bool { self.repertoires + self.moves + self.notes + self.cards + self.puzzles + self.trained + self.results + self.searches == 0 }
     pub fn text(&self) -> String {
         let mut v = vec![];
         if self.repertoires > 0 { v.push(tn("{n} new repertoire", "{n} new repertoires", self.repertoires as i64, &[])); }
@@ -55,6 +63,7 @@ impl Gain {
         if self.puzzles > 0 { v.push(tn("{n} puzzle", "{n} puzzles", self.puzzles as i64, &[])); }
         if self.trained > 0 { v.push(tn("{n} puzzle result", "{n} puzzle results", self.trained as i64, &[])); }
         if self.results > 0 { v.push(tn("{n} training record", "{n} training records", self.results as i64, &[])); }
+        if self.searches > 0 { v.push(tn("{n} saved search", "{n} saved searches", self.searches as i64, &[])); }
         v.join(", ")
     }
 }
@@ -223,12 +232,47 @@ fn merge_results(mine: &Keys, theirs: &Keys, out: &mut Keys, g: &mut Gain) {
     if n > 0 { write(out, STUDY_KEY, &study); g.results += n; }
 }
 
+/// The saved searches with a name that is new here. The other settings stay.
+fn merge_searches(mine: &Keys, theirs: &Keys, out: &mut Keys, g: &mut Gain) {
+    let get = |k: &Keys| k.get(SETTINGS_KEY).map(|s| crate::settings::Settings::parse(s).0);
+    let Some(from) = get(theirs) else { return };
+    let mut to = get(mine).unwrap_or_default();
+    for s in from.searches {
+        if to.searches.iter().any(|x: &SavedSearch| x.name.to_lowercase() == s.name.to_lowercase()) { continue; }
+        if to.searches.len() >= MAX_SAVED { g.searches_out.push(s.name); continue; }
+        to.searches.push(s);
+        g.searches += 1;
+    }
+    to.searches.sort_by_key(|x| x.name.to_lowercase());
+    if g.searches > 0 { write(out, SETTINGS_KEY, &to); }
+}
+
+/// The attempts at the puzzle set and the list of the puzzles shown: the lines of both computers, each once, the
+/// attempts in the order of their time
+fn merge_files(mine: &Keys, theirs: &Keys, out: &mut Keys, g: &mut Gain) {
+    for (key, file) in DATA_FILES {
+        let Some(from) = theirs.get(key) else { continue };
+        let mut lines: Vec<&str> = mine.get(key).map(|s| s.lines().collect()).unwrap_or_default();
+        let had: std::collections::HashSet<&str> = lines.iter().copied().collect();
+        let new: Vec<&str> = from.lines().filter(|l| !l.trim().is_empty() && !had.contains(l)).collect();
+        if new.is_empty() { continue; }
+        lines.extend(&new);
+        if file == crate::trainlogic::HISTORY_FILE {
+            g.trained += new.len();
+            lines.sort_by_cached_key(|l| serde_json::from_str::<crate::trainlogic::Attempt>(l).map_or(0, |a| a.t as i64));
+        }
+        out.insert(key.into(), lines.join("\n") + "\n");
+    }
+}
+
 /// The keys that change, with their new values, and what the backup brings
 pub fn merge(mine: &Keys, theirs: &Keys) -> (Keys, Gain) {
     let (mut out, mut g) = (Keys::new(), Gain::default());
     if theirs.keys().any(|k| k == FIRST_KEY || k.starts_with("rsbase.repertoire.")) { merge_repertoires(mine, theirs, &mut out, &mut g); }
     merge_puzzles(mine, theirs, &mut out, &mut g);
     merge_results(mine, theirs, &mut out, &mut g);
+    merge_searches(mine, theirs, &mut out, &mut g);
+    merge_files(mine, theirs, &mut out, &mut g);
     (out, g)
 }
 
@@ -237,6 +281,7 @@ pub fn question(when: &str, g: &Gain) -> Vec<String> {
     let mut v = vec![tv("Backup from {when}. It adds: {gain}.", &[("when", when), ("gain", &g.text())]),
         t("Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.")];
     if !g.left_out.is_empty() { v.push(tv("The list has no room for these repertoires: {names}.", &[("names", &g.left_out.join(", "))])); }
+    if !g.searches_out.is_empty() { v.push(tv("The list has no room for these saved searches: {names}.", &[("names", &g.searches_out.join(", "))])); }
     if g.no_room > 0 { v.push(super::repertoire::left_out_text(g.no_room)); }
     v
 }
@@ -328,6 +373,24 @@ mod tests {
         assert_eq!((set.rating, set.games, set.theme.as_str()), (1700, 50, ""));
         // what belongs to the computer stays
         assert!(!out.contains_key("rs.settings.v1") && !out.contains_key("rs.tabs"));
+    }
+
+    #[test]
+    fn saved_searches_and_the_puzzle_history_meet() {
+        let set = |names: &[&str], theme: &str| js(&crate::settings::Settings { theme: theme.into(), searches: names.iter().map(|n| SavedSearch { name: n.to_string(), position: true, ..Default::default() }).collect(), ..Default::default() });
+        let at = |id: &str, t: u32| format!(r#"{{"id":"{id}","t":{t}}}"#);
+        let (hist, seen) = (DATA_FILES[0].0, DATA_FILES[1].0);
+        let a = keys(&[(SETTINGS_KEY, set(&["Tal", "carlsbad"], "dark")), (hist, format!("{}\n{}\n", at("p", 1), at("q", 5))), (seen, "p\nq\n".into())]);
+        let b = keys(&[(SETTINGS_KEY, set(&["Carlsbad", "Rook endings"], "light")), (hist, format!("{}\n{}\n", at("p", 1), at("r", 3))), (seen, "p\nr\n".into())]);
+        let (out, g) = merge(&a, &b);
+        assert_eq!((g.searches, g.trained), (1, 1));
+        let s = crate::settings::Settings::parse(&out[SETTINGS_KEY]).0;
+        assert_eq!((s.theme.as_str(), s.searches.iter().map(|x| x.name.as_str()).collect::<Vec<_>>()), ("dark", vec!["carlsbad", "Rook endings", "Tal"]));
+        assert_eq!(crate::trainlogic::parse_history(&out[hist]).iter().map(|x| x.id.clone()).collect::<Vec<_>>(), ["p", "r", "q"]);
+        assert_eq!(out[seen], "p\nq\nr\n");
+        assert!(merge(&apply(&a, &out), &b).1.is_empty());
+        let full = keys(&[(SETTINGS_KEY, set(&(0..MAX_SAVED).map(|_| "x").collect::<Vec<_>>(), "dark"))]);
+        assert_eq!(merge(&full, &b).1.searches_out, ["Carlsbad", "Rook endings"]);
     }
 
     #[test]

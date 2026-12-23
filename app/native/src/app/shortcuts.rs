@@ -105,7 +105,7 @@ impl RsApp {
             "comment" => { let n = self.game.current; self.edit_comment(n, false); }
             "diagram" => { let n = self.game.current; self.toggle_diagram(n); }
             "undo" => self.undo(),
-            "newGame" => { self.open_new_game(START_FEN); }
+            "newGame" => if self.open_new_game(START_FEN) { self.view = View::Analysis; },
             "open" => self.open_pgn_file(ctx),
             "savePgn" => self.save_game(),
             "copyPgn" => { ctx.copy_text(pgn::write_pgn(&self.game, true, true)); self.show_toast(&t("PGN copied"), false); }
@@ -115,7 +115,7 @@ impl RsApp {
             "threat" => self.show_threat(ctx),
             "novelty" => self.find_novelty(),
             "saveDb" => self.save_to_db(),
-                        "viewDatabase" => self.view = View::Database,
+            "viewDatabase" => self.view = View::Database,
             "viewSettings" => self.view = View::Settings,
             other => self.run_more_action(ctx, other),
         }

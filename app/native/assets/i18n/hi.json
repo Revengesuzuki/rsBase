@@ -283,6 +283,9 @@
  "New variation": "नया वेरिएशन",
  "Nothing to explain here yet. Go to a move first.": "यहाँ अभी समझाने को कुछ नहीं है। पहले किसी चाल पर जाएँ।",
  "Nothing to undo": "पूर्ववत करने को कुछ नहीं",
+ "goes on as after {moves}": "आगे वैसे ही जैसे {moves} के बाद",
+ "Nothing to redo": "फिर से करने को कुछ नहीं",
+ "Redo": "फिर से करें",
  "An engine match is running; stop it first": "इंजन मैच चल रहा है; पहले उसे रोकें",
  "Finish or stop the game first": "पहले बाज़ी पूरी करें या रोकें",
  "Board reset to the starting position. Ctrl+Z brings the game back.": "बोर्ड शुरुआती स्थिति में आ गया। Ctrl+Z बाज़ी वापस लाता है।",
@@ -2544,5 +2547,13 @@
  "No internet connection, or the site cannot be reached": "इंटरनेट कनेक्शन नहीं है, या साइट तक पहुँचा नहीं जा सकता",
  "Not found (check the link or the user name)": "नहीं मिला (लिंक या उपयोगकर्ता नाम जाँचें)",
  "Engine file not found": "इंजन की फ़ाइल नहीं मिली",
- "Could not read the engine file": "इंजन की फ़ाइल पढ़ी नहीं जा सकी"
+ "Could not read the engine file": "इंजन की फ़ाइल पढ़ी नहीं जा सकी",
+ "Rename": "नाम बदलें",
+ "There is already a search with the name {name}": "{name} नाम की खोज पहले से है",
+ "The list has no room for these saved searches: {names}.": "सूची में इन सहेजी गई खोजों के लिए जगह नहीं है: {names}।",
+ "Undo the last deletion": "पिछला हटाना वापस लें",
+ "Ctrl+Z (in the list)": "Ctrl+Z (सूची में)",
+ "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (रेपर्टॉयर में)",
+ "Undo / print the repertoire": "वापस लें / रेपर्टॉयर प्रिंट करें",
+ "{n} saved search": ["{n} सहेजी गई खोज", "{n} सहेजी गई खोजें"]
 }

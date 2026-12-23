@@ -301,6 +301,9 @@
  "New variation": "Nova variante",
  "Nothing to explain here yet. Go to a move first.": "Ainda não há nada a explicar aqui. Vá primeiro para um lance.",
  "Nothing to undo": "Nada para desfazer",
+ "goes on as after {moves}": "continua como após {moves}",
+ "Nothing to redo": "Nada para refazer",
+ "Redo": "Refazer",
  "Could not undo": "Não deu para desfazer",
  "An engine match is running; stop it first": "Um match de motores está em andamento; pare-o primeiro",
  "Finish or stop the game first": "Termine ou pare a partida primeiro",
@@ -2689,5 +2692,13 @@
  "No internet connection, or the site cannot be reached": "Sem conexão com a internet, ou o site não pode ser acessado",
  "Not found (check the link or the user name)": "Não encontrado (verifique o link ou o nome de usuário)",
  "Engine file not found": "Arquivo do motor não encontrado",
- "Could not read the engine file": "Não foi possível ler o arquivo do motor"
+ "Could not read the engine file": "Não foi possível ler o arquivo do motor",
+ "Rename": "Renomear",
+ "There is already a search with the name {name}": "Já existe uma busca com o nome {name}",
+ "The list has no room for these saved searches: {names}.": "Não há lugar na lista para estas buscas salvas: {names}.",
+ "Undo the last deletion": "Desfazer a última exclusão",
+ "Ctrl+Z (in the list)": "Ctrl+Z (na lista)",
+ "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (em Repertório)",
+ "Undo / print the repertoire": "Desfazer / imprimir o repertório",
+ "{n} saved search": ["{n} busca salva", "{n} buscas salvas"]
 }

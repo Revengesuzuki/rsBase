@@ -85,7 +85,7 @@ impl RsApp {
     pub(super) fn unlink_games(&mut self) {
         self.db.cur = None;
         for tb in &mut self.tabs.list { tb.db_cur = None; }
-        for u in self.ed.undo.iter_mut().chain(self.tabs.list.iter_mut().flat_map(|tb| &mut tb.undo)) { u.db_cur = None; }
+        for u in self.ed.undo.iter_mut().chain(&mut self.ed.redo).chain(self.tabs.list.iter_mut().flat_map(|tb| &mut tb.undo)) { u.db_cur = None; }
         if let Some(s) = &mut self.md.saved { s.db_cur = None; }
         if let super::modes::Mode::Quiz(q) = &mut self.md.mode { q.db_cur = None; }
     }
@@ -487,6 +487,71 @@ pub(super) mod tests {
         restart(&mut a);
         assert!(a.open_pgn_text(text, ""));
         assert_eq!(a.tabs.list.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A backup carries the puzzle history and the saved searches to an empty installation.
+    #[test]
+    fn a_backup_holds_the_training_files() {
+        let (mut a, dir, _one) = app();
+        let ctx = egui::Context::default();
+        let file = dir.join("backup.json");
+        std::env::set_var("RSBASE_BACKUP", &file);
+        let data = crate::settings::data_dir();
+        let text = "{\"id\":\"p\",\"t\":1.0,\"won\":true}\n";
+        std::fs::write(data.join("puzzle_history.jsonl"), text).unwrap();
+        std::fs::write(data.join("puzzles_seen.txt"), "p\n").unwrap();
+        a.s.searches = vec![crate::pattern::SavedSearch { name: "Tal".into(), position: true, ..Default::default() }];
+        a.store.set("rs.streak.best.v1", "12");
+        a.save_backup();
+        for f in ["puzzle_history.jsonl", "puzzles_seen.txt"] { std::fs::remove_file(data.join(f)).unwrap(); }
+        a.s.searches.clear();
+        a.store.remove("rs.streak.best.v1");
+        // merged into an empty installation, then restored over one with other data
+        a.pick_backup(true);
+        a.do_merge();
+        assert_eq!((a.s.searches.len(), a.store.get("rs.streak.best.v1")), (1, Some("12")));
+        assert_eq!(std::fs::read_to_string(data.join("puzzle_history.jsonl")).unwrap(), text);
+        std::fs::write(data.join("puzzles_seen.txt"), "q\n").unwrap();
+        a.s.searches.clear();
+        a.pick_backup(false);
+        a.do_restore(&ctx);
+        assert_eq!((a.s.searches.len(), std::fs::read_to_string(data.join("puzzles_seen.txt")).unwrap().as_str()), (1, "p\n"));
+        assert!(!a.store.keys().iter().any(|k| super::super::DATA_FILES.iter().any(|f| f.0 == k)));
+        std::env::remove_var("RSBASE_BACKUP");
+        a.engine.quit();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A saved search gets another name and keeps its place in the list and what it searches for.
+    #[test]
+    fn a_saved_search_can_be_renamed() {
+        let (mut a, dir, _one) = app();
+        a.s.searches = ["Ivory", "Tal"].map(|n| crate::pattern::SavedSearch { name: n.into(), position: true, ..Default::default() }).to_vec();
+        a.rename_search("Ivory", " Zugzwang  now ");
+        assert_eq!(a.s.searches.iter().map(|x| (x.name.as_str(), x.position)).collect::<Vec<_>>(), [("Tal", true), ("Zugzwang now", true)]);
+        // a name that is taken is refused
+        a.rename_search("Tal", "zugzwang now");
+        assert_eq!(a.s.searches[0].name, "Tal");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// T goes one move back, and the next move becomes a variation without the question.
+    #[test]
+    fn after_t_the_next_move_is_a_variation() {
+        let (mut a, dir, _one) = app();
+        assert!(a.load_pgn_text("1. e4 e5 *"));
+        a.game.to_end();
+        a.s.new_move_dialog = true;
+        let go = |a: &mut RsApp, u: &str| { let m = a.game.pos().move_from_uci(u).unwrap(); a.play_move(m, true); };
+        a.more_key(egui::Key::T, egui::Modifiers::NONE);
+        go(&mut a, "c7c5");
+        assert!(a.ed.new_move.is_none());
+        assert_eq!((a.game.mainline().len(), a.game.node(a.game.current).san.as_str()), (2, "c5"));
+        // Backspace asks
+        a.more_key(egui::Key::Backspace, egui::Modifiers::NONE);
+        go(&mut a, "e7e6");
+        assert!(a.ed.new_move.take().is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

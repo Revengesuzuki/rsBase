@@ -301,6 +301,9 @@
  "New variation": "Neue Variante",
  "Nothing to explain here yet. Go to a move first.": "Hier gibt es noch nichts zu erklären. Gehen Sie zuerst zu einem Zug.",
  "Nothing to undo": "Nichts rückgängig zu machen",
+ "goes on as after {moves}": "weiter wie nach {moves}",
+ "Nothing to redo": "Nichts zu wiederholen",
+ "Redo": "Wiederholen",
  "Could not undo": "Rückgängig machen fehlgeschlagen",
  "An engine match is running; stop it first": "Ein Engine-Match läuft; zuerst stoppen",
  "Finish or stop the game first": "Zuerst die Partie beenden oder stoppen",
@@ -2689,5 +2692,13 @@
  "No internet connection, or the site cannot be reached": "Keine Internetverbindung, oder die Seite ist nicht erreichbar",
  "Not found (check the link or the user name)": "Nicht gefunden (Link oder Benutzernamen prüfen)",
  "Engine file not found": "Engine-Datei nicht gefunden",
- "Could not read the engine file": "Die Engine-Datei konnte nicht gelesen werden"
+ "Could not read the engine file": "Die Engine-Datei konnte nicht gelesen werden",
+ "Rename": "Umbenennen",
+ "There is already a search with the name {name}": "Es gibt schon eine Suche mit dem Namen {name}",
+ "The list has no room for these saved searches: {names}.": "In der Liste ist kein Platz für diese gespeicherten Suchen: {names}.",
+ "Undo the last deletion": "Das letzte Löschen rückgängig machen",
+ "Ctrl+Z (in the list)": "Strg+Z (in der Liste)",
+ "Ctrl+Z / Ctrl+P (in Repertoire)": "Strg+Z / Strg+P (im Repertoire)",
+ "Undo / print the repertoire": "Rückgängig / Repertoire drucken",
+ "{n} saved search": ["{n} gespeicherte Suche", "{n} gespeicherte Suchen"]
 }

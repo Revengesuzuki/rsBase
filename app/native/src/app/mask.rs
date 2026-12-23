@@ -14,7 +14,7 @@ use crate::widgets::Kit;
 
 const TABS: [&str; 5] = ["Game data", "Material", "Pawn structure", "Pieces", "Annotations and moves"];
 /// The list has to fit into its drop-down.
-const MAX_SAVED: usize = 20;
+pub const MAX_SAVED: usize = 20;
 const LINE: f32 = 13.5 * 1.45;
 const HINT: f32 = 12.0 * 1.45;
 
@@ -31,6 +31,8 @@ pub struct MaskForm {
     text: String, nags: BTreeSet<u8>, man_color: char, man_piece: char, man_sq: String, sac: u32, theme: String, tside: String, beauty: u32,
     /// the names of the saved searches, the one that was picked last, and the name typed for a new one
     saved: Vec<String>, picked: String, naming: Option<String>, naming_shown: bool,
+    /// the name that is typed is a new one for the picked search
+    renaming: bool,
     /// the open drop-down (key of the field, its box)
     open: Option<(&'static str, Rect)>,
     scroll: f32,
@@ -65,7 +67,7 @@ impl MaskForm {
             rev: p.rev, hold: if p.hold > 1 { p.hold.to_string() } else { String::new() },
             text: q.text.clone(), nags: q.nags.iter().copied().collect(), man_color, man_piece,
             man_sq: q.man.chars().skip(1).collect::<String>().replace('-', " "), sac: q.sac, theme: q.theme.clone(), tside: q.tside.clone(), beauty: q.beauty,
-            saved: vec![], picked: String::new(), naming: None, naming_shown: false,
+            saved: vec![], picked: String::new(), naming: None, naming_shown: false, renaming: false,
             open: None, scroll: 0.0, content_h: 640.0, focus: true, before: String::new(), leave: String::new(),
         }
     }
@@ -315,6 +317,7 @@ impl RsApp {
     fn mask_save(&mut self, f: &mut MaskForm) {
         let name: String = f.naming.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
         if name.is_empty() { return; }
+        if f.renaming { self.mask_rename(f, name); return; }
         let Some(mut s) = self.mask_read(f) else { return };
         if s.is_empty() { self.show_toast(&t("There is nothing to save yet; fill in a field first"), true); return; }
         s.name = name.clone();
@@ -328,6 +331,25 @@ impl RsApp {
         f.naming = None;
         self.show_toast(&tv("Search saved: {name}", &[("name", &name)]), false);
         f.picked = name;
+    }
+
+    /// Gives the picked search another name. What it searches for stays, whatever the fields hold now.
+    fn mask_rename(&mut self, f: &mut MaskForm, name: String) {
+        let list = &mut self.s.searches;
+        let Some(i) = list.iter().position(|x| x.name == f.picked) else { f.naming = None; return };
+        if list.iter().enumerate().any(|(k, x)| k != i && x.name.to_lowercase() == name.to_lowercase()) { self.show_toast(&tv("There is already a search with the name {name}", &[("name", &name)]), true); return; }
+        list[i].name = name.clone();
+        list.sort_by_key(|x| x.name.to_lowercase());
+        f.saved = list.iter().map(|x| x.name.clone()).collect();
+        self.s.save();
+        f.naming = None;
+        f.picked = name;
+    }
+
+    #[cfg(test)]
+    pub(super) fn rename_search(&mut self, old: &str, new: &str) {
+        let mut f = MaskForm { picked: old.into(), naming: Some(new.into()), renaming: true, ..MaskForm::new(None, None, None, false) };
+        self.mask_save(&mut f);
     }
 
     fn mask_forget(&mut self, f: &mut MaskForm) {
@@ -444,7 +466,7 @@ impl RsApp {
             // ---- the saved searches: the list, and a field for the name of a new one
             {
                 let save_w = c.ghost_w(&t("Save this search…"));
-                let del_w = if f.picked.is_empty() { 0.0 } else { c.ghost_w(&t("Delete")) + 6.0 };
+                let del_w = if f.picked.is_empty() { 0.0 } else { c.ghost_w(&t("Delete")) + c.ghost_w(&t("Rename")) + 12.0 };
                 if let Some(name) = f.naming.as_mut() {
                     let (ok, no) = (t("Save"), t("Cancel"));
                     let (ow, nw) = (c.ghost_w(&ok), c.ghost_w(&no));
@@ -460,9 +482,11 @@ impl RsApp {
                         let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new((w - save_w - del_w - 6.0).max(120.0), 32.0));
                         if c.select(r, "saved", &f.label_of("saved"), f.open.is_some_and(|o| o.0 == "saved")) { open_req = Some("saved"); f.open = Some(("saved", r)); }
                         gx = r.right() + 6.0;
-                        if !f.picked.is_empty() { if c.ghost(gx, y + 2.0, "srch-del", &t("Delete")) { forget = true; } gx += del_w; }
+                        if !f.picked.is_empty() { if c.ghost(gx, y + 2.0, "srch-ren", &t("Rename")) { (f.naming, f.renaming) = (Some(f.picked.clone()), true); }
+                            if c.ghost(gx + c.ghost_w(&t("Rename")) + 6.0, y + 2.0, "srch-del", &t("Delete")) { forget = true; }
+                            gx += del_w; }
                     }
-                    if c.ghost(gx, y + 2.0, "srch-save", &t("Save this search…")) { f.naming = Some(f.picked.clone()); }
+                    if c.ghost(gx, y + 2.0, "srch-save", &t("Save this search…")) { (f.naming, f.renaming) = (Some(f.picked.clone()), false); }
                     y += 32.0 + 12.0;
                 }
             }

@@ -603,6 +603,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     st_cur->threats = Tune::ThreatHist ? enemy_attacks(pos) : 0;
     ss[ply + 2].cutoffs = 0;
     if (Tune::CutCnt == 2) ss[ply + 1].cutoffs = 0;
+    if (Tune::KillClear && !independent) ss[ply + 2].killers[0] = ss[ply + 2].killers[1] = MOVE_NONE;
 
     // 1. Transposition table probe
     bool tt_hit = false;
@@ -1142,6 +1143,18 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         update_cont_history(ply - 1, ss[ply - 1].moved_piece, pm.to_sq(), bonus);
     }
 
+    // Tune::PvHist: a quiet move that is best without a cutoff is learned as well
+    if (Tune::PvHist && !independent && best_val > orig_alpha && best_val < beta && !excluded.is_ok()
+        && best_move.is_ok() && !pos.is_capture_or_promo(best_move)) {
+        const int bonus = depth * depth * mg.HistBonusMult;
+        for (int q = 0; q < quiet_count; ++q) {
+            const Move x = quiets_searched[q];
+            const int b = x == best_move ? bonus : -bonus;
+            update_history(pos.side_to_move(), st_cur->threats, x, b);
+            update_cont_history(ply, pos.piece_on(x.from_sq()), x.to_sq(), b);
+        }
+    }
+
     if (Tune::FailLowTt && !independent && best_val <= orig_alpha) best_move = MOVE_NONE;
 
     // 12. Save to the transposition table. MultiPV searches for further lines are skipped, because their best move
@@ -1152,6 +1165,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 :                            BOUND_UPPER;
         tte->save(key, TranspositionTable::value_to_tt(best_val, ply),
                   raw_eval, b, depth, best_move, engine->tt_.generation(), st_cur->tt_pv);
+        if (Tune::TtAge && !independent) tte->refresh(engine->tt_.generation());
     }
 
     // Correction history: learn how far the search result was from the static eval. Skipped when the result is only a

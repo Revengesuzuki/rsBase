@@ -106,15 +106,18 @@ fn sections() -> Vec<String> {
     ["Engine", "Engines", "Training", "Appearance", "Sound", "DGT board", "Your data", "Your shortcuts", "Shortcuts", "Engine log"].iter().map(|s| t(s)).collect()
 }
 
+/// for tests in the window, where the file dialog cannot be used: the backup file to write or read
+fn test_backup() -> Option<std::path::PathBuf> { std::env::var_os("RSBASE_BACKUP").map(Into::into) }
+
 /// The list of shortcuts
 pub fn shortcut_groups() -> Vec<(String, Vec<(String, String)>)> {
     let g = |title: &str, rows: &[(&str, &str)]| (t(title), rows.iter().map(|(k, d)| (t(k), t(d))).collect::<Vec<_>>());
     vec![
         g("Navigation", &[("→  /  Space", "Next move"), ("←  /  Backspace", "Previous move"), ("Home / End", "Start / end of the game"), ("↑ ↓", "Switch between variations at this point"), ("M", "Leave the variation"), ("T", "One move back (the next move becomes a variation)"), ("Ctrl+G", "Go to move number"), ("Ctrl+K  /  /", "Type a move"), ("*", "Autoplay / stop"), ("Page Up / Down", "Scroll the notation"), ("Ctrl+F  /  F", "Flip board"), ("Ctrl+Tab  /  Ctrl+Shift+Tab", "Next / previous game tab"), ("Ctrl+T", "New game tab"), ("Ctrl+W", "Close the game tab"), ("Tab", "Notation / tree / info tab")]),
         g("Entering moves", &[("Ctrl + move", "Add as a variation without asking"), ("Shift + move", "Overwrite the next move without asking"), ("Enter", "Play the engine’s best move"), ("Ctrl+Space", "Add the engine’s best line as a variation")]),
-        g("Editing", &[("Ctrl+A", "Comment after the move"), ("Ctrl+Shift+A", "Comment before the move"), ("Shift+1 … 6  /  ! ?", "Move annotation: !  ?  !!  ??  !?  ?!"), ("Alt+1 … 8", "Position: =  ∞  ⩲  ⩱  ±  ∓  +−  −+"), ("Shift+0 / Alt+0", "Clear move / position annotation"), ("Ctrl+Y", "Delete variation"), ("Del", "Delete this move and the rest"), ("]", "Cut following moves"), ("[", "Cut previous moves"), ("Ctrl+Shift+Y", "Remove all variations and comments"), ("Ctrl+Alt+Y", "Delete all arrows and colored squares"), ("Ctrl+Z", "Undo"), ("Right-click + drag", "Draw an arrow (Shift red, Alt blue, Ctrl yellow)"), ("Right-click", "Color a square")]),
+        g("Editing", &[("Ctrl+A", "Comment after the move"), ("Ctrl+Shift+A", "Comment before the move"), ("Shift+1 … 6  /  ! ?", "Move annotation: !  ?  !!  ??  !?  ?!"), ("Alt+1 … 8", "Position: =  ∞  ⩲  ⩱  ±  ∓  +−  −+"), ("Shift+0 / Alt+0", "Clear move / position annotation"), ("Ctrl+Y", "Delete variation"), ("Del", "Delete this move and the rest"), ("]", "Cut following moves"), ("[", "Cut previous moves"), ("Ctrl+Shift+Y", "Remove all variations and comments"), ("Ctrl+Alt+Y", "Delete all arrows and colored squares"), ("Ctrl+Z", "Undo"), ("Ctrl+Shift+Z", "Redo"), ("Right-click + drag", "Draw an arrow (Shift red, Alt blue, Ctrl yellow)"), ("Right-click", "Color a square")]),
         g("Engine", &[("Alt+F2", "Engine on / off"), ("Alt+F3", "Second engine on / off (side-by-side analysis)"), ("+ / −", "More / fewer lines"), ("X", "Show the threat"), ("E", "Explain the last move and the position"), ("Shift+E", "Why not this move?"), ("Shift+F6", "Find the novelty (against the open database)"), ("Ctrl+Shift+F", "Search the database for the board position"), ("Ctrl+Alt+C", "Classify the opening (ECO and name)")]),
-        g("Game and database", &[("Ctrl+N", "New game"), ("Ctrl+O", "Open PGN"), ("Ctrl+S", "Save to database"), ("Ctrl+R", "Update the game in the database"), ("Ctrl+Shift+S", "Save as PGN file"), ("Ctrl+P", "Print the game, PDF or HTML file"), ("F10 / Ctrl+F10", "Next / previous game in the list"), ("Ctrl+C", "Copy PGN"), ("Ctrl+Shift+C", "Copy FEN"), ("Ctrl+V", "Paste FEN or PGN"), ("Ctrl+F (in the list)", "Advanced game search"), ("Ctrl+P / Ctrl+T (in the list)", "Player / tournament index"), ("Ctrl+L (in the list)", "Back to the game list"), ("Ctrl+click / Shift+click (in the list)", "Pick several games"), ("Ctrl+A (in the list)", "Pick all games"), ("Ctrl+C (in the list)", "Copy the picked games as PGN"), ("Del (in the list)", "Delete the picked games"), ("F1", "This list")]),
+        g("Game and database", &[("Ctrl+N", "New game"), ("Ctrl+O", "Open PGN"), ("Ctrl+S", "Save to database"), ("Ctrl+R", "Update the game in the database"), ("Ctrl+Shift+S", "Save as PGN file"), ("Ctrl+P", "Print the game, PDF or HTML file"), ("F10 / Ctrl+F10", "Next / previous game in the list"), ("Ctrl+C", "Copy PGN"), ("Ctrl+Shift+C", "Copy FEN"), ("Ctrl+V", "Paste FEN or PGN"), ("Ctrl+F (in the list)", "Advanced game search"), ("Ctrl+P / Ctrl+T (in the list)", "Player / tournament index"), ("Ctrl+L (in the list)", "Back to the game list"), ("Ctrl+click / Shift+click (in the list)", "Pick several games"), ("Ctrl+A (in the list)", "Pick all games"), ("Ctrl+C (in the list)", "Copy the picked games as PGN"), ("Del (in the list)", "Delete the picked games"), ("Ctrl+Z (in the list)", "Undo the last deletion"), ("Ctrl+Z / Ctrl+P (in Repertoire)", "Undo / print the repertoire"), ("F1", "This list")]),
     ]
 }
 
@@ -299,8 +302,8 @@ impl RsApp {
     fn apply_text(&mut self, ctx: &egui::Context, key: &str, v: &str) {
         match key {
             "threads" | "hash" => {
-                let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4);
-                let (min, max, cur) = if key == "threads" { (1, cores, self.s.threads) } else { (16, 4096, self.s.hash) };
+                use crate::settings::{cores, HASH_MB};
+                let (min, max, cur) = if key == "threads" { (1, cores(), self.s.threads) } else { (HASH_MB.0, HASH_MB.1, self.s.hash) };
                 let n = v.trim().parse::<f64>().map(|x| x.round() as i64).unwrap_or(cur as i64).clamp(min as i64, max as i64) as u32;
                 if key == "threads" { self.s.threads = n; } else { self.s.hash = n; }
                 self.s.save();
@@ -346,12 +349,18 @@ impl RsApp {
         self.store.get("rsbase.puzzles").and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()).map(|v| match v { serde_json::Value::Array(a) => a.len(), serde_json::Value::Object(o) => o.get("items").and_then(|i| i.as_array()).map_or(o.len(), |a| a.len()), _ => 0 }).unwrap_or(0)
     }
 
-    fn save_backup(&mut self) {
-        let sj = serde_json::to_string(&self.s).unwrap_or_else(|_| "{}".into());
-        let b = crashlog::collect_backup(&self.store, &sj);
+    /// Everything a backup holds: the store, the settings and the files with training data
+    fn backup_data(&self) -> serde_json::Value {
+        let mut b = crashlog::collect_backup(&self.store, &self.s.to_backup());
+        if let Some(keys) = b["keys"].as_object_mut() { for (k, v) in Self::read_data_files() { keys.insert(k, serde_json::Value::String(v)); } }
+        b
+    }
+
+    pub(super) fn save_backup(&mut self) {
+        let b = self.backup_data();
         let day = b["created"].as_str().unwrap_or("").chars().take(10).collect::<String>();
         let name = tv("rsBase backup {day}.json", &[("day", &day)]);
-        let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name(&name).save_file() else { return };
+        let Some(p) = test_backup().or_else(|| rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name(&name).save_file()) else { return };
         let keys: BTreeMap<String, String> = b["keys"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
         match crate::settings::write_atomic(&p, serde_json::to_string_pretty(&b).unwrap_or_default()) {
             Ok(_) => self.show_toast(&tv("Saved: {describeBackup}", &[("describeBackup", &crashlog::describe_backup(&keys))]), false),
@@ -359,19 +368,19 @@ impl RsApp {
         }
     }
 
-    /// The store as a map, for the merge
-    fn own_keys(&self) -> BTreeMap<String, String> { self.store.keys().into_iter().filter_map(|k| { let v = self.store.get(&k)?.to_string(); Some((k, v)) }).collect() }
+    /// The data of this computer as in a backup, for the merge
+    fn own_keys(&self) -> BTreeMap<String, String> { self.backup_data()["keys"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default() }
 
     /// Chooses a backup file and asks before it replaces the data (`merge`: before it is added to the data)
-    fn pick_backup(&mut self, merge: bool) {
-        let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else { return };
+    pub(super) fn pick_backup(&mut self, merge: bool) {
+        let Some(p) = test_backup().or_else(|| rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file()) else { return };
         let txt = match std::fs::read(&p) { Ok(b) if b.len() <= 50 * 1024 * 1024 => String::from_utf8_lossy(&b).to_string(), Ok(_) => { self.show_toast(&t("The file is too large for an rsBase backup."), true); return; } Err(e) => { self.show_toast(&tv("Could not open: {message}", &[("message", &crate::i18n::io_err(&e))]), true); return; } };
         match crashlog::parse_backup(&txt) {
             Ok(parsed) => {
                 let when = if parsed.created.len() >= 19 { format!("{} {} UTC", &parsed.created[..10], &parsed.created[11..16]) } else { t("an unknown date") };
                 if merge {
                     let (_, gain) = backmerge::merge(&self.own_keys(), &parsed.keys);
-                    if gain.is_empty() && gain.left_out.is_empty() { self.show_toast(&t("This backup has nothing that is not already here."), false); return; }
+                    if gain.is_empty() && gain.left_out.is_empty() && gain.searches_out.is_empty() { self.show_toast(&t("This backup has nothing that is not already here."), false); return; }
                     let text = backmerge::question(&when, &gain);
                     self.set_ui.restore = Some(parsed);
                     self.set_ui.confirm = Some((t("Merge a backup"), text, "merge".into()));
@@ -386,31 +395,39 @@ impl RsApp {
         }
     }
 
-    fn do_merge(&mut self) {
+    pub(super) fn do_merge(&mut self) {
         let Some(p) = self.set_ui.restore.take() else { return };
         // counted again, because the data may have changed since the question
         let (changes, gain) = backmerge::merge(&self.own_keys(), &p.keys);
-        for (k, v) in &changes { self.store.set(k, v); }
+        for (k, v) in &changes {
+            if k == backmerge::SETTINGS_KEY { self.s.searches = crate::settings::Settings::parse(v).0.searches; self.s.save(); }
+            else if !super::DATA_FILES.iter().any(|f| f.0 == k) { self.store.set(k, v); }
+        }
+        let files = self.write_data_files(&changes);
         self.md.tr.puzzles = None;
         self.md.tr.set_state = None;
         self.rep_reload();
+        if let Err(e) = files { self.show_toast(&crate::settings::save_failed(&e), true); return; }
         self.show_toast(&tv("Merged: {gain}", &[("gain", &gain.text())]), false);
     }
 
-    fn do_restore(&mut self, ctx: &egui::Context) {
+    pub(super) fn do_restore(&mut self, ctx: &egui::Context) {
         let Some(p) = self.set_ui.restore.take() else { return };
         if let Some(why) = self.busy_reason() { self.show_toast(&why, true); return; }
         if self.db_list_at_risk() { self.db_ask_list("stay"); return; }   // the restore closes the open list
         self.end_exercise();
         let settings_json = p.keys.get("rs.settings.v1").cloned();
         let rest: BTreeMap<String, String> = p.keys.into_iter().filter(|(k, _)| k != "rs.settings.v1").collect();
+        // the files first: when they cannot be written, nothing else has changed
+        if let Err(e) = self.write_data_files(&rest) { self.show_toast(&crate::settings::save_failed(&e), true); return; }
+        let rest = rest.into_iter().filter(|(k, _)| !super::DATA_FILES.iter().any(|f| f.0 == k)).collect();
         self.store.replace_own(&rest);
         self.md.tr.puzzles = None;
         self.rep_reload();
         self.md.tr.set_state = None;
-        if let Some(sj) = settings_json {
-            if serde_json::from_str::<serde_json::Value>(&sj).is_ok_and(|v| v.is_object()) { self.s = crate::settings::Settings::parse(&sj).0; self.s.search_mode = "AlphaBeta".into(); self.s.multipv = self.s.multipv.clamp(1, 5); self.s.save(); }
-        }
+        if let Some(s) = settings_json.and_then(|sj| crate::settings::Settings::from_backup(&sj)) { self.s = s; self.s.save(); }
+        // the fields of this screen still hold the old numbers and names
+        self.set_ui.bufs.clear();
         // all screens start again with the restored data
         self.pal = Palette::for_theme(&self.s.theme);
         self.apply_style(ctx);

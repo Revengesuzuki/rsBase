@@ -23,6 +23,7 @@ mod repmine;
 mod repscan;
 mod dossier;
 mod backmerge;
+pub use training::DATA_FILES;
 mod openrep;
 mod print;
 mod similar;
@@ -44,7 +45,7 @@ mod training;
 mod replay;
 mod quiz;
 mod playout;
-mod repertoire;
+pub mod repertoire;
 pub(crate) mod repforest;
 mod prep;
 mod repline;
@@ -277,6 +278,7 @@ impl RsApp {
     pub(super) fn changed_struct_pub(&mut self) { self.changed(true); }
 
     fn changed(&mut self, structure: bool) {
+        if structure { self.ed.redo.clear(); }
         // a game was loaded, pasted or started while the page of the first start was shown
         if structure && self.frame > 0 { self.welcome_done(); }
         if let Some(c) = &self.ctx {
@@ -314,6 +316,7 @@ impl RsApp {
     }
 
     fn step(&mut self, forward: bool) {
+        self.ed.vary_at = None;
         let cur = self.game.current;
         let target = if forward { self.game.node(cur).children.first().copied() } else { self.game.node(cur).parent };
         let Some(target) = target else { return };
@@ -603,6 +606,9 @@ impl RsApp {
             if k == Key::F3 && m.alt && !m.ctrl && !m.shift { self.toggle_engine2(ctx); continue; }
             if k == Key::P && (m.ctrl || m.command) && !m.alt && !m.shift && self.view == View::Repertoire { self.md.rep.print_ask = true; continue; }
             if k == Key::Z && (m.ctrl || m.command) && !m.alt && !m.shift && self.view == View::Repertoire { self.rep_undo(); continue; }
+            // these two work on every screen, and the game then shows on the board
+            if k == Key::O && (m.ctrl || m.command) && !m.alt && !m.shift { self.open_pgn_file(ctx); continue; }
+            if k == Key::N && (m.ctrl || m.command) && !m.alt && !m.shift { if self.open_new_game(START_FEN) { self.view = View::Analysis; } continue; }
             if self.view != View::Analysis { continue; }
             if self.ed.autoplay.is_some() && !star { self.ed.autoplay = None; }
             if self.edit_key(k, m) { if m.shift && !m.ctrl { nag_key = true; } continue; }
@@ -616,10 +622,8 @@ impl RsApp {
                 (Key::ArrowDown, false, _, false) => self.sibling(1),
                 (Key::F, true, false, false) => self.flip(),
                 (Key::F2, false, false, true) => { let c = ctx.clone(); self.toggle_engine(&c, None); }
-                (Key::O, true, false, false) => self.open_pgn_file(ctx),
                 (Key::S, true, true, false) => self.save_game(),
                 (Key::C, true, true, false) => self.run_action(ctx, "copyFen"),
-                (Key::N, true, false, false) => { self.open_new_game(START_FEN); }
                 (Key::Escape, _, _, _) => self.board.clear_selection(),
                 (Key::E, false, false, false) => self.explain_current(ctx),
                 (Key::E, false, true, false) => self.why_start(ctx),
@@ -1128,7 +1132,7 @@ impl RsApp {
                     if !self.in_analysis() { self.mode_user_move(&c, m, dragged); }
                     else if self.play_move(m, dragged) { self.blunder_check(&c); }
                 }
-                BoardEvent::Shapes(sh) => { let c = self.game.current; self.game.node_mut(c).shapes = sh; self.changed(true); }
+                BoardEvent::Shapes(sh) => { let c = self.game.current; if self.in_analysis() { self.snapshot(); } self.game.node_mut(c).shapes = sh; self.changed(true); }
                 BoardEvent::Select(s) => self.assisted_hints(s),
                 BoardEvent::Square(s) => self.sight_click(s),
             }

@@ -281,6 +281,9 @@
  "New variation": "Variasi baru",
  "Nothing to explain here yet. Go to a move first.": "Belum ada yang bisa dijelaskan di sini. Buka sebuah langkah dulu.",
  "Nothing to undo": "Tidak ada yang bisa diurungkan",
+ "goes on as after {moves}": "berlanjut seperti setelah {moves}",
+ "Nothing to redo": "Tidak ada yang bisa diulangi",
+ "Redo": "Ulangi",
  "An engine match is running; stop it first": "Pertandingan engine sedang berjalan; hentikan dahulu",
  "Finish or stop the game first": "Selesaikan atau hentikan permainan dahulu",
  "Board reset to the starting position. Ctrl+Z brings the game back.": "Papan dikembalikan ke posisi awal. Ctrl+Z mengembalikan partainya.",
@@ -2481,5 +2484,13 @@
  "No internet connection, or the site cannot be reached": "Tidak ada koneksi internet, atau situs tidak dapat dihubungi",
  "Not found (check the link or the user name)": "Tidak ditemukan (periksa tautan atau nama pengguna)",
  "Engine file not found": "Berkas engine tidak ditemukan",
- "Could not read the engine file": "Berkas engine tidak dapat dibaca"
+ "Could not read the engine file": "Berkas engine tidak dapat dibaca",
+ "Rename": "Ganti nama",
+ "There is already a search with the name {name}": "Sudah ada pencarian dengan nama {name}",
+ "The list has no room for these saved searches: {names}.": "Daftar tidak punya tempat untuk pencarian tersimpan ini: {names}.",
+ "Undo the last deletion": "Batalkan penghapusan terakhir",
+ "Ctrl+Z (in the list)": "Ctrl+Z (di daftar)",
+ "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (di Repertoar)",
+ "Undo / print the repertoire": "Batalkan / cetak repertoar",
+ "{n} saved search": ["{n} pencarian tersimpan"]
 }

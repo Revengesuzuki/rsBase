@@ -306,6 +306,9 @@ impl Game {
                     Node::new(Some(dst), dp.apply(&mv), Some(mv), dp.to_san(&mv), dp.to_uci(&mv))
                 };
                 c.comment = self.nodes[s].comment.clone();
+                c.pre_comment = self.nodes[s].pre_comment.clone();
+                c.quiz = self.nodes[s].quiz.clone();
+                c.other = self.nodes[s].other.clone();
                 c.nags = self.nodes[s].nags.clone();
                 c.shapes = self.nodes[s].shapes.clone();
                 c.clock = self.nodes[s].clock.clone();
@@ -376,5 +379,15 @@ mod tests {
         g.unfold_current();
         assert!(!g.node(sicilian).folded, "the variation around the current move opens");
         assert!(g.node(inner).folded, "its own variation may stay folded");
+    }
+
+    #[test]
+    fn an_inserted_move_keeps_the_annotations_behind_it() {
+        let mut g = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 {[%quiz 2 0 Why?] note [%emt 0:00:12]} *").unwrap();
+        let at = g.mainline()[0];
+        let m = g.node(at).pos.move_from_san("c5").unwrap();
+        g.add_move(&m, super::AddHow::Insert, at);
+        let nf3 = g.node(*g.mainline().last().unwrap());
+        assert_eq!((nf3.san.as_str(), nf3.comment.as_str(), nf3.quiz.is_some(), nf3.other.len()), ("Nf3", "note", true, 1));
     }
 }

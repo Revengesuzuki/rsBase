@@ -413,10 +413,7 @@ impl RsApp {
                 ..Default::default()
             }
         }).collect();
-        let total = queue.len();
-        self.md.tr.drill = Some(super::training::Drill { queue, total, solved: 0, retry: false, study: String::new() });
-        self.md.tr.puzset = None;
-        self.start_training(ctx, None);
+        self.start_drill(ctx, queue);
     }
 
     /// Grades a card after the first answer. Called by Training.
@@ -862,7 +859,7 @@ impl RsApp {
         let text = games.iter().map(|g| pgn::write_pgn(g, true, true)).collect::<Vec<_>>().join("\n");
         match std::fs::write(&path, text) {
             Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &path.to_string_lossy())]), false),
-            Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &e.to_string())]), true),
+            Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
         }
     }
 

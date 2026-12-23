@@ -298,6 +298,9 @@
  "New variation": "Yeni varyant",
  "Nothing to explain here yet. Go to a move first.": "Burada henüz açıklanacak bir şey yok. Önce bir hamleye gidin.",
  "Nothing to undo": "Geri alınacak bir şey yok",
+ "goes on as after {moves}": "devamı {moves} sonrasındaki gibi",
+ "Nothing to redo": "Yinelenecek bir şey yok",
+ "Redo": "Yinele",
  "Could not undo": "Geri alınamadı",
  "An engine match is running; stop it first": "Bir motor maçı çalışıyor; önce onu durdurun",
  "Finish or stop the game first": "Önce oyunu bitirin ya da durdurun",
@@ -2625,5 +2628,13 @@
  "No internet connection, or the site cannot be reached": "İnternet bağlantısı yok ya da siteye ulaşılamıyor",
  "Not found (check the link or the user name)": "Bulunamadı (bağlantıyı ya da kullanıcı adını kontrol edin)",
  "Engine file not found": "Motor dosyası bulunamadı",
- "Could not read the engine file": "Motor dosyası okunamadı"
+ "Could not read the engine file": "Motor dosyası okunamadı",
+ "Rename": "Yeniden adlandır",
+ "There is already a search with the name {name}": "{name} adında bir arama zaten var",
+ "The list has no room for these saved searches: {names}.": "Listede bu kayıtlı aramalar için yer yok: {names}.",
+ "Undo the last deletion": "Son silmeyi geri al",
+ "Ctrl+Z (in the list)": "Ctrl+Z (listede)",
+ "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (Repertuvarda)",
+ "Undo / print the repertoire": "Geri al / repertuvarı yazdır",
+ "{n} saved search": ["{n} kayıtlı arama"]
 }

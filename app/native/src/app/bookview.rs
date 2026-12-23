@@ -19,7 +19,7 @@ const ROW_H: f32 = 34.0;
 const ROWS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum BookReq { Open, Moves, Set, Save }
+pub enum BookReq { New, Open, Moves, Set, Save }
 
 #[derive(Clone, Debug, PartialEq)]
 struct Row { uci: String, san: String, weight: u32, text: String }
@@ -27,6 +27,8 @@ struct Row { uci: String, san: String, weight: u32, text: String }
 #[derive(Clone)]
 pub struct BookView {
     path: String,
+    /// the book that stays when the next one cannot be opened
+    before: String,
     /// the ChessBase book these moves were read from, while they have no Polyglot file of their own
     from: String,
     /// the positions from the start of the line; the last one is shown
@@ -72,14 +74,14 @@ impl RsApp {
         let path = if !self.s.book_file.is_empty() { self.s.book_file.clone() } else { super::shipped_book(&self.engine.path) };
         // for tests: the book to show, as "Open…" would pick it
         let path = std::env::var("RSBASE_BOOK").unwrap_or(path);
-        let want = if path.is_empty() { Some(BookReq::Moves) } else { Some(BookReq::Open) };
-        self.book_view = Some(BookView { path, from: String::new(), line: vec![(*self.game.pos(), String::new())], rows: vec![], entries: 0, positions: 0, add: String::new(),
+        let want = if path.is_empty() { Some(BookReq::New) } else { Some(BookReq::Open) };
+        self.book_view = Some(BookView { path, before: String::new(), from: String::new(), line: vec![(*self.game.pos(), String::new())], rows: vec![], entries: 0, positions: 0, add: String::new(),
             note: String::new(), err: false, dirty: false, closing: false, want, scroll: 0.0 });
         self.ensure_core();
     }
 
     fn book_send(&mut self, r: BookReq, args: &[&str]) {
-        let cmd = match r { BookReq::Open => "bookopen", BookReq::Moves => "bookmoves", BookReq::Set => "bookset", BookReq::Save => "booksave" };
+        let cmd = match r { BookReq::New => "booknew", BookReq::Open => "bookopen", BookReq::Moves => "bookmoves", BookReq::Set => "bookset", BookReq::Save => "booksave" };
         match self.md.tr.core.request(cmd, args) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::Book(r)); }
             None => { if let Some(b) = self.book_view.as_mut() { b.say(t("The database core closed"), true); } }
@@ -99,11 +101,18 @@ impl RsApp {
     pub(super) fn book_answer(&mut self, r: BookReq, rep: Result<Reply, String>) {
         let Some(b) = self.book_view.as_mut() else { return };
         match rep {
-            Err(e) => { b.say(crate::i18n::t_err(&e), true); if r == BookReq::Open { b.path.clear(); } if r != BookReq::Save { self.book_moves(); } }
+            Err(e) => { b.say(crate::i18n::t_err(&e), true); // the core keeps the book it had. Without one before this in the dialog it starts empty.
+                match r {
+                    BookReq::Open => { b.path = std::mem::take(&mut b.before); if b.path.is_empty() { self.book_send(BookReq::New, &[]); } else { self.book_moves(); } }
+                    BookReq::Set => self.book_moves(),
+                    _ => {}
+                }
+            }
             Ok(rep) => {
                 let num = |i: usize| rep.info.get(i).and_then(|x| x.parse().ok()).unwrap_or(0);
                 (b.entries, b.positions) = (num(0), num(1));
                 match r {
+                    BookReq::New => { b.dirty = false; self.book_moves(); }
                     BookReq::Open => {
                         b.dirty = false;
                         // A ChessBase book was converted in memory. It has no file of its own yet, so "Save" asks
@@ -143,7 +152,7 @@ impl RsApp {
             match self.md.tr.core.state {
                 State::Ready => {
                     let path = { let b = self.book_view.as_mut().unwrap(); b.want = None; b.path.clone() };
-                    if w == BookReq::Open { self.book_send(BookReq::Open, &[&path]); } else { self.book_moves(); }
+                    if w == BookReq::Open { self.book_send(BookReq::Open, &[&path]); } else { self.book_send(BookReq::New, &[]); }
                 }
                 State::Failed => { let b = self.book_view.as_mut().unwrap(); b.want = None; b.say(t("The database core closed"), true); }
                 _ => {}
@@ -263,7 +272,7 @@ impl RsApp {
                 if let Some(f) = rfd::FileDialog::new().add_filter("Polyglot, ChessBase", &["bin", "ctg", "BIN", "CTG"]).pick_file() {
                     let f = f.to_string_lossy().to_string();
                     if let Some(b) = self.book_view.as_mut() {
-                        b.path = f.clone();
+                        b.before = std::mem::replace(&mut b.path, f.clone());
                         if f.to_ascii_lowercase().ends_with(".ctg") { b.say(t("Reading the ChessBase book…"), false); } else { b.note.clear(); }
                     }
                     self.book_send(BookReq::Open, &[&f]);
