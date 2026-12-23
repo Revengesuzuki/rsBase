@@ -875,7 +875,7 @@ impl RsApp {
                 });
             }
             gap!();
-            y += hint_block(&mut c, cx, y, cw, &t("Not in the backup: your PGN databases (they are your own files) and \"My analysed games\" and the puzzle set file, which are in the app’s data folder:"));
+            y += hint_block(&mut c, cx, y, cw, &t("Not in the backup: your PGN databases (they are your own files) and \"My analysed games\", \"Games against the engine\" and the puzzle set file, which are in the app’s data folder:"));
             gap!();
             let fs = gfx::ellipsize(&p, &data_folder, &gfx::mono(12.0), cw);
             gfx::text_in_line(&p, cx, y, HINT, &fs, gfx::mono(12.0), pal.faint);

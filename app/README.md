@@ -169,7 +169,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 <br>
 
 - **Databases in three groups** (Database start page): **My analysed games** (every game analysed with "Analyze game"
-  is saved automatically in the app's data folder), **Your databases** (PGN files you added; removing one from the list
+  is saved automatically in the app's data folder; finished games against the engine that are not analysed yet stand
+  below it in a list of their own), **Your databases** (PGN files you added; removing one from the list
   never deletes the file) and **Titled players' games** (286,060 over-the-board games from 2020 to 2026 in which both players hold a FIDE
   title, Lichess broadcast archive, CC BY-SA 4.0). "Update from Lichess" in the head of that group adds the games
   published since: the dialog says up to which month the database goes and which two addresses it will connect to,
@@ -405,7 +406,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   the engine takes over when fewer than 10 games are left; the opponent's clock stands meanwhile. **Coach** (a box in the
   play dialog): after each of your moves rsengine checks it at full strength for 0.6 s while your clock stops; when the
   move gives away 20% of the winning chance or more you may take it back. The game's Annotator tag records how many moves
-  were taken back.
+  were taken back. The running game is stored after each move: when rsBase was closed or crashed, "Continue the last
+  game" in the play dialog goes on with it, with the clocks of the last move.
 - **Engine match:** two engines play a series of games (time control, number of games, random ECO openings, colors alternate),
   with a live score table and Elo difference.
 - **Engine tournament** (Engine match dialog → Tournament…, with 3 or more engines in the list): a round robin, every
@@ -447,10 +449,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   progress, your shortcuts, the engine list, open tabs and the database list live in the app's storage. "Save a backup…"
   writes them to one `.json` file; "Restore a backup…" reads one back (after showing what it holds) and restarts the
   screens. "Merge a backup…" adds the backup of another computer to the data here instead: repertoires (matched by their
-  names) with notes and review dates, own puzzles, the study list, endgame results, records and the puzzle rating with
-  more games. Nothing is removed, of two reviews of one position the later one counts, and what was deleted on only one
+  names) with notes and review dates, own puzzles, the study list, endgame results, records, today's daily puzzle, the
+  repeated puzzle set and the puzzle rating with more games. Nothing is removed, of two reviews of one position the later one counts, and what was deleted on only one
   computer comes back. Settings, engines and the database list stay. Only rsBase's own keys are read or
-  written. PGN files, "My analysed games" and the puzzle set file are files of their own and are not in the backup.
+  written. PGN files, "My analysed games", "Games against the engine" and the puzzle set file are files of their own and are not in the backup.
 - **Data folder** (Settings → Your data → "Move the data…"): copies everything rsBase keeps to another folder and uses it
   from the next start on; the old folder stays as a copy. A folder that already holds data of rsBase is used as it is. When
   the folder gets another path, for example a USB drive another letter, rsBase corrects the paths inside its files. When

@@ -216,7 +216,7 @@ impl RsApp {
         Store::on_save_error(move || ctx.request_repaint());
         let mut game = Game::default();
         // restore the last game
-        if let Some(txt) = store.get("rs.current") { if let Ok(g) = pgn::parse_game(txt) { game = g; } }
+        if let Some(txt) = store.get("rs.current") { if let Ok(mut g) = pgn::parse_game(txt) { tabs::go_to_place(&mut g, store.get(tabs::PLACE_KEY)); game = g; } }
         if let Ok(p) = std::env::var("RSBASE_PGN") { if let Ok(txt) = std::fs::read_to_string(p) { if let Ok(g) = pgn::parse_game(&txt) { game = g; } } }
         let pal = Palette::for_theme(&s.theme);
         let shots = std::env::var("RSBASE_SHOTS").ok().map(|x| tour::shots(&x)).unwrap_or_default();
@@ -287,7 +287,7 @@ impl RsApp {
             c.request_repaint();
             if self.board_drawn == self.frame { c.request_discard("the position changed after the board was drawn"); }
         }
-        if structure { self.store.set("rs.current", &pgn::write_pgn(self.md.own_game().unwrap_or(&self.game), true, true)); self.book_for = usize::MAX; }
+        if structure { self.store.set("rs.current", &pgn::write_pgn(self.md.own_game().unwrap_or(&self.game), true, true)); self.save_place(); self.book_for = usize::MAX; }
         self.board.clear_selection();
         self.scroll_to_current = true;
         self.move_sound();
@@ -903,7 +903,7 @@ impl eframe::App for RsApp {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.db_leave(); self.quit_mode_engines(); self.e2.e.quit(); self.engine.quit(); self.s.save(); self.save_tabs(); Store::flush(); self.set_ui.dgt.disconnect(); }
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.db_leave(); self.save_play(); self.quit_mode_engines(); self.e2.e.quit(); self.engine.quit(); self.s.save(); self.save_tabs(); Store::flush(); self.set_ui.dgt.disconnect(); }
 }
 
 impl RsApp {

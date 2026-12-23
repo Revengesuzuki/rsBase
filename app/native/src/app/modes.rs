@@ -70,6 +70,8 @@ pub struct ModeState {
     pub tr: super::training::TrainGlobal,
     /// the action that follows after "Resign and go on"
     pub after_leave: Option<String>,
+    /// the user has agreed to close the window during a game against the engine
+    pub play_quit: bool,
     /// the games of the last match, or of a position that was played out, for "Open games in database": (title, PGN)
     pub results_pgn: Option<(String, String)>,
     pub po_results: Option<super::playout::PlayoutResults>,
@@ -557,7 +559,7 @@ impl RsApp {
         if act.is_empty() { return; }
         match act {
             "analysis" => self.open_analysis(),
-            "quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            "quit" => { self.md.play_quit = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
             "play-dialog" => self.start_play_dialog(),
             "training" => self.open_training_menu(ctx),
             "replay-dialog" => self.start_replay_dialog(),

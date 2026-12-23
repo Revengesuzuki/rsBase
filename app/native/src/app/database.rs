@@ -124,8 +124,9 @@ pub struct DbState {
     reread_wait: Option<Instant>,
     /// the file that already has a backup from this session: one before the first change is enough
     backed_up: String,
-    /// games to store in "My analysed games" once the changes to that open list are in its file
-    pub(super) mine_after: Vec<(String, String)>,
+    /// games to store in "My analysed games" or "Games against the engine" once the changes to that open list are in its
+    /// file (list, text, id)
+    pub(super) mine_after: Vec<(&'static str, String, String)>,
     /// the window may close: nothing is unsaved, or the user chose not to save
     pub allow_close: bool,
     /// the Backups dialog
@@ -158,9 +159,9 @@ pub struct DbState {
     pub cur: Option<(usize, u32)>,
     /// the game sent to the database, until the core has answered
     put_text: Option<String>,
-    /// number of games in "My analysed games", read when the start page is first drawn
-    pub mine_count: Option<usize>,
-    /// "My analysed games" is open and has changed, so it must be read again
+    /// number of games in "My analysed games" and in "Games against the engine", read when the start page is drawn
+    pub mine_count: Option<(usize, usize)>,
+    /// "My analysed games" or "Games against the engine" is open and has changed, so it must be read again
     pub reopen_mine: bool,
     /// open this game of the view when its rows have arrived (F10 / F11 beyond the rows fetched so far)
     open_after_rows: Option<usize>,
@@ -654,6 +655,14 @@ impl RsApp {
         self.db.status.clear();
     }
 
+    /// The file of the open list is gone: the start page takes the place of the list.
+    pub(super) fn db_forget_open(&mut self) {
+        self.unlink_games();
+        self.tree.forget(Src::Db);
+        self.db.total = 0; self.db.view = 0; self.db.path.clear(); self.db.kind = ""; self.db.tree_ready = false; self.db.at_home = true;
+        self.db.status.clear();
+    }
+
     /// The report that the box "Reading the games…" waits for: whether there is one, and giving it up
     pub(super) fn db_report_waits(&self) -> bool {
         matches!(self.db.or_job, Some(super::openrep::OrJob::Wait(..) | super::openrep::OrJob::Report(..))) || self.db.reqs.values().any(is_report)
@@ -835,7 +844,7 @@ impl RsApp {
     /// Reads the replies and events of the database core and of the process for the titled players' games. Call it
     /// every frame.
     pub(super) fn db_pump(&mut self, ctx: &egui::Context) {
-        if std::mem::take(&mut self.db.reopen_mine) { let mp = super::mygames::my_games_path().to_string_lossy().to_string(); let home = self.db.at_home; self.db_open(ctx, &mp, "mine"); self.db.at_home = home; }
+        if std::mem::take(&mut self.db.reopen_mine) { let (path, kind, home) = (self.db.path.clone(), self.db.kind, self.db.at_home); self.db_open(ctx, &path, kind); self.db.at_home = home; }
         if std::mem::take(&mut self.db.shot_orgm) { self.open_opening_report(Some(ctx), Src::Gm); }
         if self.db.total > 0 && self.db.view > 0 {
             if let Some(m) = self.db.shot_index.take() { self.db_toggle_index(m); }
@@ -963,7 +972,7 @@ impl RsApp {
             match (req, rep) {
                 (Req::Open(p, kind, t0), Ok(r)) => {
                     if kind == "user" { self.add_library(&p); }
-                    let title = match kind { "mine" => t("My analysed games"), "gm" => t("Titled players' games"), "am" => self.am_title(), "clip" => t("Clip database"), _ => base_name(&p) };
+                    let title = match kind { "mine" => t("My analysed games"), "played" => t("Games against the engine"), "gm" => t("Titled players' games"), "am" => self.am_title(), "clip" => t("Clip database"), _ => base_name(&p) };
                     let n = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                     self.db_opened(p, kind, title, n, t0);
                     // the core found changes of a session that ended before they were in the file (a crash)
@@ -1218,9 +1227,9 @@ impl RsApp {
             // heading "Databases" with the count next to it on the same baseline
             let hr = gfx::text_in_line(&p, inner_l, y, 26.4, &t("Databases"), gfx::font(22.0, 600), pal.text);
             let clip_n = self.db.clip_count.unwrap_or(0);
-            if self.db.mine_count.is_none() { self.db.mine_count = Some(super::mygames::count()); }
-            let mine_n = self.db.mine_count.unwrap_or(0);
-            let n_db = lib.len() as i64 + gm_games.is_some() as i64 + (clip_n > 0) as i64 + (mine_n > 0) as i64;
+            if self.db.mine_count.is_none() { self.db.mine_count = Some((super::mygames::count("mine"), super::mygames::count("played"))); }
+            let (mine_n, played_n) = self.db.mine_count.unwrap_or((0, 0));
+            let n_db = lib.len() as i64 + gm_games.is_some() as i64 + (clip_n > 0) as i64 + (mine_n > 0) as i64 + (played_n > 0) as i64;
             gfx::text_in_line(&p, hr.right() + 12.0, y + 7.0, 18.125, &tn("{n} database", "{n} databases", n_db, &[]), gfx::font(12.5, 400), pal.faint);
             if let Some(s) = &opening {
                 let bl = t("Cancel");
@@ -1357,6 +1366,10 @@ impl RsApp {
             } else {
                 none_line(&mut kit, &mut y, "user", &[(t("Empty for now. Every game you analyse with “Analyze game” is saved here automatically."), None)], &mut act);
             }
+            if played_n > 0 {
+                let open_tag = self.db.total > 0 && self.db.kind == "played";
+                item(&mut kit, &mut y, "played", "play", &t("Games against the engine"), &t("Finished games that are not in My analysed games yet"), Some(played_n as i64), open_tag, &[("save", t("Export as a PGN file"), "export-played")], &mut act, "open-played");
+            }
             y += 20.0;
             // 2. your databases
             let (add, down, new) = (t("Import PGN or ChessBase file"), t("Download games"), if syncing { t("Downloading…") } else { t("Get new games") });
@@ -1417,6 +1430,7 @@ impl RsApp {
             Some(("sync-one", p)) => self.sync_start(Some(&p)),
             Some(("export-user", p)) => { let name = format!("{} (export)", base_name(&p).trim_end_matches(".pgn").trim_end_matches(".PGN")); self.export_db_file(&p, &name); }
             Some(("export-mine", _)) => { let mp = super::mygames::my_games_path().to_string_lossy().to_string(); self.export_db_file(&mp, &t("My analysed games")); }
+            Some(("export-played", _)) => { let pp = super::mygames::played_path().to_string_lossy().to_string(); self.export_db_file(&pp, &t("Games against the engine")); }
             Some(("export-clip", _)) => { let cp = super::rowmenu::clip_path(); self.export_db_file(&cp, &t("Clip database")); }
             Some(("export-gm", _)) => { match self.gm_db_path() { Some(p) => self.export_db_file(&p, &t("Titled players 2020-2026")), None => self.show_toast(&t("The titled players' games need the rsengine database core"), true) } }
             Some(("open-user", p)) => {
@@ -1436,6 +1450,9 @@ impl RsApp {
             Some(("remove", p)) => self.remove_library(&p),
             Some(("open-mine", _)) => {
                 if self.db.total > 0 && self.db.kind == "mine" { self.db.at_home = false; } else { let mp = super::mygames::my_games_path().to_string_lossy().to_string(); self.db_open(ctx, &mp, "mine"); }
+            }
+            Some(("open-played", _)) => {
+                if self.db.total > 0 && self.db.kind == "played" { self.db.at_home = false; } else { let pp = super::mygames::played_path().to_string_lossy().to_string(); self.db_open(ctx, &pp, "played"); }
             }
             Some(("open-clip", _)) => {
                 if self.db.total > 0 && self.db.kind == "clip" { self.db.at_home = false; } else { let cp = super::rowmenu::clip_path(); self.db_open(ctx, &cp, "clip"); }

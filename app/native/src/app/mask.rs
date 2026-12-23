@@ -313,8 +313,9 @@ impl RsApp {
         if let Some(f) = self.db.form.as_mut() { f.saved = names; }
     }
 
-    /// Saves what the dialog searches for under the name that was typed. The same name again replaces the old search.
-    fn mask_save(&mut self, f: &mut MaskForm) {
+    /// Saves what the dialog searches for under the name that was typed. A search that has the name already is replaced
+    /// only after a question (`replace`: the answer was yes).
+    fn mask_save(&mut self, f: &mut MaskForm, replace: bool) {
         let name: String = f.naming.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
         if name.is_empty() { return; }
         if f.renaming { self.mask_rename(f, name); return; }
@@ -324,6 +325,13 @@ impl RsApp {
         let list = &mut self.s.searches;
         let old = list.iter().position(|x| x.name.to_lowercase() == name.to_lowercase());
         if old.is_none() && list.len() >= MAX_SAVED { self.show_toast(&tv("Up to {n} searches can be saved; delete one first", &[("n", &MAX_SAVED.to_string())]), true); return; }
+        if let (Some(i), false) = (old, replace) {
+            self.db.confirm = Some(super::tools::Confirm {
+                key: "search-replace", title: t("Replace the saved search?"), ok: t("Replace"), alt: None,
+                text: tv("There is already a search with the name {name}. It would then search for what the dialog holds now.", &[("name", &list[i].name)]),
+            });
+            return;
+        }
         match old { Some(i) => list[i] = s, None => list.push(s) }
         list.sort_by_key(|x| x.name.to_lowercase());
         f.saved = list.iter().map(|x| x.name.clone()).collect();
@@ -331,6 +339,13 @@ impl RsApp {
         f.naming = None;
         self.show_toast(&tv("Search saved: {name}", &[("name", &name)]), false);
         f.picked = name;
+    }
+
+    /// The answer to "Replace the saved search?". After Cancel the name can be changed.
+    pub(super) fn mask_replace_answer(&mut self, yes: bool) {
+        let Some(mut f) = self.db.form.take() else { return };
+        if yes { self.mask_save(&mut f, true); } else { f.naming_shown = false; }
+        self.db.form = Some(f);
     }
 
     /// Gives the picked search another name. What it searches for stays, whatever the fields hold now.
@@ -349,7 +364,15 @@ impl RsApp {
     #[cfg(test)]
     pub(super) fn rename_search(&mut self, old: &str, new: &str) {
         let mut f = MaskForm { picked: old.into(), naming: Some(new.into()), renaming: true, ..MaskForm::new(None, None, None, false) };
-        self.mask_save(&mut f);
+        self.mask_save(&mut f, false);
+    }
+
+    /// Saves a search for a player in the open dialog, as the user does with the name field
+    #[cfg(test)]
+    pub(super) fn save_search(&mut self, name: &str, white: &str) {
+        let mut f = MaskForm { white: white.into(), naming: Some(name.into()), ..MaskForm::new(None, None, None, false) };
+        self.mask_save(&mut f, false);
+        self.db.form = Some(f);
     }
 
     fn mask_forget(&mut self, f: &mut MaskForm) {
@@ -434,6 +457,8 @@ impl RsApp {
         let pal = self.pal;
         let buttons = [t("Reset"), t("Cancel"), t("Search")];
         let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "mask", &t("Search games"), 600.0, f.content_h, &buttons);
+        // a click beside the question about a taken name is not meant for this dialog
+        if self.db.confirm.is_some() { close = false; }
         let popup_open = f.open.is_some();
         if close && popup_open { close = false; if ui.ctx().input(|i| i.key_pressed(Key::Escape)) { f.open = None; } }
         if close && f.naming.is_some() && ui.ctx().input(|i| i.key_pressed(Key::Escape)) { close = false; f.naming = None; }
@@ -793,7 +818,7 @@ impl RsApp {
         }
         if let Some(m) = toast { self.show_toast(&m, true); }
         f.naming_shown = name_focus && f.naming.is_some();
-        if save { self.mask_save(&mut f); }
+        if save { self.mask_save(&mut f, false); }
         if drop_name { f.naming = None; }
         if forget { self.mask_forget(&mut f); }
         if close {

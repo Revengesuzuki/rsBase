@@ -66,10 +66,8 @@ net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue
 # 1+0.01 the clock ended 4.5 % of the searches in the middle of an iteration, and in every sixth of these a better move
 # was already found and thrown away. PartialIter plays it (+3.9 +/- 3.9). A bench does not show it, because its depth is
 # fixed. CountAll (+1.7 +/- 4.5) and LmrCont (+2.9 +/- 4.4) were not clear, PvPrune (-1.7 +/- 4.5) gained nothing.
-# The ideas that were slightly positive, together at a longer time control:
-small_gains: PartialIter=1 CountAll=1 LmrCont=1 CapFut=1 QsEvade=1 NmpTtCap=1
-# after two captures in a quiescence node only recaptures, promotions and checks
-qs_count: QsCount=2
+# The ideas that were slightly positive won together at 3+0.03 (+9.8 +/- 5.7) and are defaults: PartialIter, CountAll,
+# LmrCont, CapFut, QsEvade and NmpTtCap. QsCount (-1.1 +/- 4.4) and PvHist (+3.9 +/- 4.5) stay off.
 # smaller reverse futility margin (by a third of RfpMargin) when the opponent's last move raised the eval
 opp_worse: OppWorse=33
 # internal iterative reduction also when the TT entry is more than four plies shallower
@@ -79,7 +77,5 @@ iir_tt: IirTt=4
 hist_age: HistAge=75
 # a node forgets the killer moves of its grandchildren, which come from another part of the tree
 kill_clear: KillClear=1
-# a quiet move that raises alpha without a cutoff gets a history bonus, the other quiet moves a malus
-pv_hist: PvHist=1
 # a deeper TT entry that is kept counts as used by the current search, so that it is not replaced early
 tt_age: TtAge=1

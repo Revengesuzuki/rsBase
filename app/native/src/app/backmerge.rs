@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde_json::Value;
 
 use super::repertoire::{Repertoire, MAX_POSITIONS};
 use super::replist::{data_key, RepList, FIRST_KEY, LIST_KEY};
@@ -26,6 +27,9 @@ pub const SETTINGS_KEY: &str = "rs.settings.v1";
 const EG_KEY: &str = "rs.endgames.v1";
 const SET_KEY: &str = "rs.puzzleSet.v1";
 const STREAK_KEY: &str = "rs.streak.best.v1";
+const DAILY_KEY: &str = "rs.daily.v1";
+const HIDDEN_KEY: &str = "rs.hidden.v1";
+const CYCLE_KEY: &str = "rs.cycle.v1";
 /// Records of the form (day, best of the day, best ever)
 const DAY_BESTS: [&str; 2] = ["rs.timed.v1", "rs.sight.v1"];
 
@@ -177,7 +181,7 @@ fn merge_puzzles(mine: &Keys, theirs: &Keys, out: &mut Keys, g: &mut Gain) {
     if g.puzzles + g.trained > 0 { out.insert(PUZZLES_KEY.into(), to.to_json()); }
 }
 
-fn merge_results(mine: &Keys, theirs: &Keys, out: &mut Keys, g: &mut Gain) {
+fn merge_results(mine: &Keys, theirs: &Keys, today: &str, out: &mut Keys, g: &mut Gain) {
     // endgames
     let mut eg: BTreeMap<String, EgEntry> = read(mine, EG_KEY).unwrap_or_default();
     let mut n = 0;
@@ -214,6 +218,29 @@ fn merge_results(mine: &Keys, theirs: &Keys, out: &mut Keys, g: &mut Gain) {
 
     let streak = |k: &Keys| k.get(STREAK_KEY).and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0);
     if streak(theirs) > streak(mine) { out.insert(STREAK_KEY.into(), streak(theirs).to_string()); g.results += 1; }
+
+    // the daily puzzle of today, solved when either computer has it solved; the mark of an earlier day has no use
+    let daily = |k: &Keys| read::<(String, bool)>(k, DAILY_KEY).filter(|d| d.0 == today);
+    if let Some(b) = daily(theirs) {
+        let a = daily(mine);
+        let new = (b.0, b.1 || a.as_ref().is_some_and(|a| a.1));
+        if a.as_ref() != Some(&new) { write(out, DAILY_KEY, &new); g.results += 1; }
+    }
+
+    // the hidden board: level, counts and row belong together, so the record with more puzzles counts
+    let tried = |k: &Keys| read::<Value>(k, HIDDEN_KEY).and_then(|v| v["tried"].as_u64()).unwrap_or(0);
+    if tried(theirs) > tried(mine) { out.insert(HIDDEN_KEY.into(), theirs[HIDDEN_KEY].clone()); g.results += 1; }
+
+    // the repeated set: there is room for one. The same set goes on where more passes are done. Another set comes only
+    // when no pass is finished here.
+    let cycle = |k: &Keys| read::<Value>(k, CYCLE_KEY).and_then(|v| {
+        let ids: Option<Vec<String>> = v["set"].as_array()?.iter().map(|x| x["id"].as_str().map(String::from)).collect();
+        Some((ids.filter(|i| !i.is_empty())?, v["times"].as_array().map_or(0, |a| a.len())))
+    });
+    if let Some((set, passes)) = cycle(theirs) {
+        let brings = match cycle(mine) { None => true, Some((own, n)) => passes > n && (n == 0 || own == set) };
+        if brings { out.insert(CYCLE_KEY.into(), theirs[CYCLE_KEY].clone()); g.results += 1; }
+    }
 
     // the study list of the week: what was solved on either computer is solved
     let list = |k: &Keys| crate::patterns::load(k.get(STUDY_KEY).map(|s| s.as_str()), crate::trainlogic::now_ms());
@@ -270,7 +297,7 @@ pub fn merge(mine: &Keys, theirs: &Keys) -> (Keys, Gain) {
     let (mut out, mut g) = (Keys::new(), Gain::default());
     if theirs.keys().any(|k| k == FIRST_KEY || k.starts_with("rsbase.repertoire.")) { merge_repertoires(mine, theirs, &mut out, &mut g); }
     merge_puzzles(mine, theirs, &mut out, &mut g);
-    merge_results(mine, theirs, &mut out, &mut g);
+    merge_results(mine, theirs, &crate::trainlogic::today_utc(), &mut out, &mut g);
     merge_searches(mine, theirs, &mut out, &mut g);
     merge_files(mine, theirs, &mut out, &mut g);
     (out, g)
@@ -373,6 +400,34 @@ mod tests {
         assert_eq!((set.rating, set.games, set.theme.as_str()), (1700, 50, ""));
         // what belongs to the computer stays
         assert!(!out.contains_key("rs.settings.v1") && !out.contains_key("rs.tabs"));
+    }
+
+    #[test]
+    fn the_daily_mark_the_hidden_board_and_the_repeated_set_meet() {
+        let get = |mine: &[(&str, &str)], theirs: &[(&str, &str)]| {
+            let k = |v: &[(&str, &str)]| v.iter().map(|(k, s)| (k.to_string(), s.to_string())).collect::<Keys>();
+            let (mine, theirs, mut out, mut g) = (k(mine), k(theirs), Keys::new(), Gain::default());
+            merge_results(&mine, &theirs, "2026-12-23", &mut out, &mut g);
+            assert_eq!(g.results, out.len());
+            let mut again = Keys::new();
+            merge_results(&apply(&mine, &out), &theirs, "2026-12-23", &mut again, &mut g);
+            assert!(again.is_empty(), "{again:?}");
+            out.into_values().next()
+        };
+        let (won, lost, old) = (r#"["2026-12-23",true]"#, r#"["2026-12-23",false]"#, r#"["2026-12-22",true]"#);
+        let daily = |a, b| get(&[(DAILY_KEY, a)], &[(DAILY_KEY, b)]);
+        assert_eq!((daily(old, lost).as_deref(), daily(lost, won).as_deref(), daily(won, lost), daily(won, won)), (Some(lost), Some(won), None, None));
+        assert_eq!((get(&[], &[(DAILY_KEY, old)]), get(&[], &[(DAILY_KEY, won)]).as_deref()), (None, Some(won)));
+
+        let (few, many) = (r#"{"level":1500,"solved":4,"tried":5,"row":4}"#, r#"{"level":1300,"solved":4,"tried":12,"row":0}"#);
+        assert_eq!((get(&[(HIDDEN_KEY, few)], &[(HIDDEN_KEY, many)]).as_deref(), get(&[(HIDDEN_KEY, many)], &[(HIDDEN_KEY, few)])), (Some(many), None));
+        assert_eq!(get(&[], &[(HIDDEN_KEY, few)]).as_deref(), Some(few));
+
+        let set = |id: &str, times: &str| format!(r#"{{"set":[{{"id":"{id}","fen":"","first":"","line":[],"rating":1200}}],"times":[{times}]}}"#);
+        let cycle = |a: &str, b: &str| get(&[(CYCLE_KEY, a)], &[(CYCLE_KEY, b)]);
+        let (a0, a1, a2, b1, b2) = (set("a", ""), set("a", "[9000,50]"), set("a", "[9000,50],[4000,55]"), set("b", "[8000,40]"), set("b", "[8000,40],[3000,41]"));
+        assert_eq!((cycle(&a1, &a2), cycle(&a2, &a1), cycle(&a1, &b2), cycle(&a0, &b1)), (Some(a2.clone()), None, None, Some(b1)));
+        assert_eq!((get(&[], &[(CYCLE_KEY, &a0)]), cycle(&a1, r#"{"set":[]}"#), cycle(&a1, "7")), (Some(a0), None, None));
     }
 
     #[test]

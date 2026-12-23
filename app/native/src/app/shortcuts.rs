@@ -164,6 +164,6 @@ mod tests {
     #[test]
     fn the_list_names_the_keys_of_the_game_list() {
         let all: Vec<String> = crate::app::settings_view::shortcut_groups().into_iter().flat_map(|g| g.1).map(|x| x.0).collect();
-        for k in ["F11 / Ctrl+F11", "↑ ↓ (in the list)", "Page Up / Down (in the list)", "Home / End (in the list)", "Enter (in the list)", "Esc (in the list)"] { assert!(all.iter().any(|x| x == k), "{k}"); }
+        for k in [&crate::i18n::keys("F11 / Ctrl+F11".into()), "↑ ↓ (in the list)", "Page Up / Down (in the list)", "Home / End (in the list)", "Enter (in the list)", "Esc (in the list)"] { assert!(all.iter().any(|x| x == k), "{k}"); }
     }
 }

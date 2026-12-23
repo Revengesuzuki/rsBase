@@ -198,6 +198,7 @@ impl RsApp {
         match (c.key, answer) {
             ("dups", 1) => { self.db_dups_request(true); }
             ("unsaved", a) => self.db_unsaved_answer(a, &ctx),
+            ("search-replace", a) => self.mask_replace_answer(a == 1),
             ("listfile", a) => self.db_list_answer(a, &ctx),
             _ => {}
         }

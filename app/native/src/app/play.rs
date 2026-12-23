@@ -1,7 +1,8 @@
 //! Play against an engine: the dialog, the clocks, the engine's moves, take back, resign, and the coach (rsengine
 //! checks each move of the user and offers to take a blunder back). The opponent has a process of its own, so the
 //! analysis engine keeps its settings. In the opening it can answer as the players of a database did: each move comes
-//! as often as in their games, until few games are left.
+//! as often as in their games, until few games are left. The running game is stored after each move, so that it can be
+//! continued when rsBase was closed or crashed.
 
 use std::time::Instant;
 
@@ -25,6 +26,8 @@ const CUSTOM_TC: usize = 6;
 /// (label, UCI_Elo, depth for an engine without UCI_Elo)
 const STRENGTHS: [(&str, u32, u32); 7] = [("Full", 0, 0), ("2400", 2400, 12), ("2000", 2000, 8), ("1600", 1600, 5), ("1200", 1200, 3), ("800", 800, 1), ("600", 600, 1)];
 const COACH_MS: u64 = 300;
+/// The running game (SavedPlay)
+const GAME_KEY: &str = "rs.play.game";
 const BLUNDER_LOSS: f64 = 0.2;
 /// The engine plays on alone from positions with fewer games than this.
 const LEAST_GAMES: u64 = 10;
@@ -64,14 +67,56 @@ pub fn tc_tag(base_ms: f64, inc_ms: f64) -> String { format!("{}+{}", base_ms / 
 
 #[derive(Clone)]
 pub struct PlayAsk { color: usize, tc: usize, custom: String, st: usize, from_pos: bool, coach: bool, opening: Option<Src>, engine: String, choices: Vec<(String, String)>, focus: bool,
+    /// what is said about the game that can be continued; None when there is none
+    resume: Option<String>,
     /// opened for the end of a line of the repertoire: the colour is that of the line and is not remembered
     line: bool }
 
 pub struct Check { node: NodeId, tags: [u64; 2] }
 
+/// A running game as it is stored after each move
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct SavedPlay {
+    pgn: String,
+    /// the half-moves that were on the board when the game started
+    start: usize,
+    /// "w" or "b"
+    human: String,
+    /// what is left on the clocks and the increment, in milliseconds
+    clock: [f64; 2],
+    inc: f64,
+    engine: String,
+    eng_name: String,
+    elo: u32,
+    depth: u32,
+    coach: bool,
+    takebacks: u32,
+    opening: String,
+    score: Option<(Option<i32>, Option<i32>)>,
+    /// the opponent has declined a draw in the last position
+    declined: bool,
+}
+
+impl SavedPlay {
+    /// The stored game with its board. None when there is none, or nothing of it can be played on.
+    fn read(text: Option<&str>) -> Option<(SavedPlay, Game)> {
+        let s: SavedPlay = serde_json::from_str(text?).ok()?;
+        let mut g = crate::chess::pgn::parse_game(&s.pgn).ok()?;
+        g.current = g.root;
+        g.to_end();
+        let ok = s.start < g.mainline().len() && g.outcome(g.current).is_none() && s.clock.iter().all(|&c| c > 0.0) && s.inc >= 0.0;
+        ok.then_some((s, g))
+    }
+    fn side(&self) -> Side { if self.human == "b" { Side::B } else { Side::W } }
+}
+
+fn src_key(s: Option<Src>) -> &'static str { match s { None => "", Some(Src::Gm) => "gm", Some(Src::Am) => "am", Some(Src::Db) => "db" } }
+fn src_of(k: &str) -> Option<Src> { match k { "gm" => Some(Src::Gm), "am" => Some(Src::Am), "db" => Some(Src::Db), _ => None } }
+
 pub struct PlayState {
     pub eng: Eng,
     pub eng_name: String,
+    engine_id: String,
     pub human: Side,
     inc: f64,
     depth: u32,
@@ -128,11 +173,11 @@ impl RsApp {
         let tc = st("rs.play.tc").and_then(|v| v.parse::<usize>().ok()).unwrap_or(2).min(CUSTOM_TC);
         let list = self.engine_list();
         let choices = if list.is_empty() { vec![] } else { el::choices(&list, false) };
-        let opening = match st("rs.play.opening").as_deref() { Some("gm") => Some(Src::Gm), Some("am") => Some(Src::Am), Some("db") => Some(Src::Db), _ => None };
+        let opening = src_of(st("rs.play.opening").as_deref().unwrap_or(""));
         let engine = self.engine_jobs().get("play").cloned().unwrap_or_else(|| el::BUILTIN.to_string());
         self.md.play_ask = Some(PlayAsk {
             color, tc, custom: st("rs.play.custom").unwrap_or_else(|| "25+10".into()), st: st("rs.play.st").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(STRENGTHS.len() - 1),
-            from_pos: false, coach: st("rs.play.coach").as_deref() == Some("1"), opening, engine, choices, focus: false, line: false,
+            from_pos: false, coach: st("rs.play.coach").as_deref() == Some("1"), opening, engine, choices, focus: false, resume: self.resume_text(), line: false,
         });
     }
 
@@ -151,7 +196,7 @@ impl RsApp {
         self.mark_clean();
         self.flipped = human == Side::B;
         self.start_play_dialog();
-        if let Some(a) = &mut self.md.play_ask { a.color = if human == Side::W { 0 } else { 2 }; a.from_pos = true; a.line = true; }
+        if let Some(a) = &mut self.md.play_ask { a.color = if human == Side::W { 0 } else { 2 }; a.from_pos = true; a.line = true; a.resume = None; }
     }
 
     /// The games the opponent can follow in the opening, with their names
@@ -182,6 +227,8 @@ impl RsApp {
         let c1 = t("Start from the position on the board");
         let c2 = t("Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)");
         let mut h = 0.0;
+        let go_on = [(t("Continue the last game"), BtnKind::Normal, true, None)];
+        if let Some(text) = &a.resume { h += form::small_para_height(&p0, &pal, bw, text) + 8.0 + 32.0 + 16.0; }
         if many { h += form::seg_field_h(&form::seg_rows(&p0, &engs, bw, true)) + 16.0; }
         h += form::seg_field_h(&form::seg_rows(&p0, &colors, bw, false)) + 16.0;
         h += form::seg_field_h(&form::seg_rows(&p0, &tcs, bw, true)) + 16.0;
@@ -200,11 +247,18 @@ impl RsApp {
         let p = p.with_clip_rect(clip);
         let mut svg = std::mem::take(&mut self.svg);
         let mut enter = false;
+        let mut resume = false;
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
             cui.set_clip_rect(clip);
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
             let (x, mut y) = (body.left(), body.top() - sy);
+            if let Some(text) = &a.resume {
+                y += form::small_para(&p, &pal, x, y, bw, text, Some(pal.text)) + 8.0;
+                let (c, hh) = form::btn_row(&mut kit, &p, x, y, bw, "play-resume", &go_on);
+                resume = c.is_some();
+                y += hh + 16.0;
+            }
             if many {
                 let sel = a.choices.iter().position(|c| c.0 == a.engine).unwrap_or(0);
                 let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "play-eng", &t("Engine"), &engs, sel, true);
@@ -239,6 +293,7 @@ impl RsApp {
         }
         self.svg = svg;
         let enter = enter || ui.ctx().input(|i| i.key_pressed(Key::Enter)) && !ui.ctx().egui_wants_keyboard_input();
+        if resume { self.md.play_ask = None; let c = ui.ctx().clone(); self.continue_play(&c); return; }
         if close || clicked == Some(1) { self.md.play_ask = None; return; }
         if clicked == Some(0) { self.md.play_ask = None; let c = ui.ctx().clone(); self.start_match_dialog(&c); return; }
         if clicked == Some(2) || enter {
@@ -255,7 +310,7 @@ impl RsApp {
             if !a.line { self.store.set("rs.play.color", ["w", "r", "b"][a.color]); }
             self.store.set("rs.play.coach", if a.coach { "1" } else { "0" });
             let opening = a.opening.filter(|o| sources.iter().any(|x| x.0 == Some(*o)));
-            self.store.set("rs.play.opening", match opening { None => "", Some(Src::Gm) => "gm", Some(Src::Am) => "am", Some(Src::Db) => "db" });
+            self.store.set("rs.play.opening", src_key(opening));
             if many { self.set_job("play", &a.engine); }
             let human = match a.color { 0 => Side::W, 2 => Side::B, _ => if super::modes::rand_below(2) == 0 { Side::W } else { Side::B } };
             let (_, elo, depth) = STRENGTHS[a.st];
@@ -271,25 +326,15 @@ impl RsApp {
     }
 
     pub(super) fn start_play(&mut self, ctx: &Context, human: Side, base_ms: f64, inc_ms: f64, elo: u32, depth: u32, (fen, before): (String, Vec<String>), coach: bool, engine_id: &str, opening: Option<Src>) {
-        let list = self.engine_list();
-        let main = self.main_engine_path();
+        let (list, main) = (self.engine_list(), self.main_engine_path());
         let entry = el::resolve_id(&list, engine_id, &main).or_else(|| el::resolve_id(&list, el::BUILTIN, &main));
-        let Some(entry) = entry else { self.show_toast(&t("engine file not found"), true); return };
-        if entry.path.is_empty() { self.show_toast(&t("engine file not found"), true); return; }
-        let mut opts: Vec<(String, String)> = if entry.builtin { self.engine_opts().into_iter().filter(|(k, _)| k != "OwnBook" && k != "Language").collect() } else { entry.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect() };
-        // The book is used only at full strength, because weaker levels should play their own moves. It belongs to
-        // rsengine.
-        opts.push(("OwnBook".into(), if entry.builtin && self.s.play_book && elo == 0 { "true" } else { "false" }.into()));
-        opts.push(("UCI_LimitStrength".into(), if elo > 0 { "true" } else { "false" }.into()));
-        if elo > 0 { opts.push(("UCI_Elo".into(), elo.to_string())); }
-        let eng = match Eng::start(&entry.path, opts, ctx) {
-            Ok(e) => e,
-            Err(m) => { self.show_toast(&tv("Could not start {name}: {message}", &[("name", &entry.name), ("message", &crate::i18n::t_err(&m))]), true); return; }
-        };
+        let Some((entry, eng)) = self.opponent_start(ctx, entry, elo) else { return };
         let Ok(mut g) = Game::new(&fen, false) else { return };
         // a game with unsaved work keeps its tab
         if !self.tab_for_open() { return; }
         self.leave_modes();
+        // the new game takes the place of the one that could be continued
+        self.store.remove(GAME_KEY);
         self.engines_off(ctx);
         let mut at = g.root;
         for u in &before { match g.play_uci(u, at) { Some(n) => at = n, None => break } }
@@ -303,11 +348,75 @@ impl RsApp {
         g.set_header("TimeControl", &tc_tag(base_ms, inc_ms));
         self.set_mode_game(g);
         self.game.go_to(at);
-        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new(), score: None, declined: None }));
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, engine_id: entry.id.clone(), human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new(), score: None, declined: None }));
         self.flipped = human == Side::B;
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
         if self.game.pos().turn != human { self.engine_turn(); }
+    }
+
+    /// Starts the opponent's engine with its options. None when it cannot be started, and a message says why.
+    fn opponent_start(&mut self, ctx: &Context, entry: Option<el::Entry>, elo: u32) -> Option<(el::Entry, Eng)> {
+        let Some(entry) = entry else { self.show_toast(&t("engine file not found"), true); return None };
+        if entry.path.is_empty() { self.show_toast(&t("engine file not found"), true); return None; }
+        let mut opts: Vec<(String, String)> = if entry.builtin { self.engine_opts().into_iter().filter(|(k, _)| k != "OwnBook" && k != "Language").collect() } else { entry.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect() };
+        // The book is used only at full strength, because weaker levels should play their own moves. It belongs to
+        // rsengine.
+        opts.push(("OwnBook".into(), if entry.builtin && self.s.play_book && elo == 0 { "true" } else { "false" }.into()));
+        opts.push(("UCI_LimitStrength".into(), if elo > 0 { "true" } else { "false" }.into()));
+        if elo > 0 { opts.push(("UCI_Elo".into(), elo.to_string())); }
+        let eng = match Eng::start(&entry.path, opts, ctx) {
+            Ok(e) => e,
+            Err(m) => { self.show_toast(&tv("Could not start {name}: {message}", &[("name", &entry.name), ("message", &crate::i18n::t_err(&m))]), true); return None; }
+        };
+        Some((entry, eng))
+    }
+
+    /// Stores the running game for "Continue the last game". A game without a move of its own is not worth it.
+    pub(super) fn save_play(&mut self) {
+        let Mode::Play(p) = &self.md.mode else { return };
+        if p.over { return; }
+        let last = self.last_mainline();
+        if last == p.start { self.store.remove(GAME_KEY); return; }
+        let s = SavedPlay {
+            pgn: crate::chess::pgn::write_pgn(&self.game, true, true), start: self.game.path(p.start).len(), human: p.human.ch().to_string(), clock: p.clock, inc: p.inc,
+            engine: p.engine_id.clone(), eng_name: p.eng_name.clone(), elo: p.elo, depth: p.depth, coach: p.coach, takebacks: p.takebacks, opening: src_key(p.opening).into(),
+            score: p.score, declined: p.declined == Some(last),
+        };
+        if let Ok(text) = serde_json::to_string(&s) { self.store.set(GAME_KEY, &text); }
+    }
+
+    /// What the dialog says about the game that can be continued
+    fn resume_text(&self) -> Option<String> {
+        let (s, g) = SavedPlay::read(self.store.get(GAME_KEY))?;
+        Some(tv("Your last game against {engName} is not finished: move {n}, {clock} left on your clock. A new game takes its place.",
+            &[("engName", &s.eng_name), ("n", &g.pos().fullmove.to_string()), ("clock", &super::modes::fmt_clock(s.clock[ix(s.side())]))]))
+    }
+
+    /// Goes on with the stored game: in the tab that still holds it, otherwise as a game that is opened.
+    fn continue_play(&mut self, ctx: &Context) {
+        let Some((s, g)) = SavedPlay::read(self.store.get(GAME_KEY)) else { return };
+        if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return; }
+        let entry = el::resolve_id(&self.engine_list(), &s.engine, &self.main_engine_path());
+        let Some((_, mut eng)) = self.opponent_start(ctx, entry, s.elo) else { return };
+        self.end_exercise();
+        match self.tab_with(&s.pgn) {
+            Some(k) => self.switch_tab(k),
+            None => if !self.tab_for_open() { eng.quit(); return; }
+        }
+        self.leave_modes();
+        self.engines_off(ctx);
+        let (human, last) = (s.side(), g.current);
+        let start = if s.start == 0 { g.root } else { g.mainline()[s.start - 1] };
+        self.set_mode_game(g);
+        self.game.go_to(last);
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name: s.eng_name, engine_id: s.engine, human, inc: s.inc, depth: s.depth, elo: s.elo, clock: s.clock, over: false, last: Instant::now(), thinking: 0, coach: s.coach, check: None, asking: None, takebacks: s.takebacks, start, message: String::new(), opening: src_of(&s.opening), asked: None, opening_note: String::new(), score: s.score, declined: s.declined.then_some(last) }));
+        self.changed(true);
+        self.flipped = human == Side::B;
+        self.view = View::Analysis;
+        self.tab = super::SideTab::Notation;
+        // the user's last move has no answer yet, and the coach may not have seen it
+        if self.game.pos().turn != human { if s.coach { self.coach_check(ctx, last); } else { self.engine_turn(); } }
     }
 
     /// The opponent's move: from the games it follows in the opening, or from the engine
@@ -383,6 +492,8 @@ impl RsApp {
         if p.over { return; }
         p.clock[ix(mover)] += p.inc;
         if let Some(o) = out { self.finish_play(o.result, o.reason); return; }
+        self.save_play();
+        let Mode::Play(p) = &self.md.mode else { return };
         let (human, coach) = (p.human, p.coach);
         if turn != human {
             if coach && mover == human { self.coach_check(ctx, last); } else { self.engine_turn(); }
@@ -482,6 +593,7 @@ impl RsApp {
         let Mode::Play(p) = &mut self.md.mode else { return };
         if p.over { return; }
         p.over = true;
+        let start = p.start;
         p.eng.stop();
         p.check = None;
         p.asked = None;
@@ -490,6 +602,8 @@ impl RsApp {
         p.message = if result == "1/2-1/2" { tv("Draw ({reason})", &[("reason", &shown)]) } else if won { tv("You won ({reason})", &[("reason", &shown)]) } else { tv("You lost ({reason})", &[("reason", &shown)]) };
         self.game.set_header("Result", result);
         self.game.set_header("Termination", reason);
+        self.store.remove(GAME_KEY);
+        if self.last_mainline() != start { self.save_played_game(); }
         self.changed(true);
     }
 
@@ -507,19 +621,29 @@ impl RsApp {
         if takes_draw(p.score, plies, pos.board.iter().filter(|&&x| x != 0).count()) { self.finish_play("1/2-1/2", "agreement"); return; }
         p.declined = Some(last);
         let text = tv("{engName} declines the draw", &[("engName", &p.eng_name)]);
+        self.save_play();
         self.show_toast(&text, false);
     }
 
     /// A game with moves in it is running, so it is not left without a question.
     fn game_at_stake(&self) -> bool { matches!(&self.md.mode, Mode::Play(p) if !p.over && self.last_mainline() != p.start) }
 
-    /// Called every frame: a window that is asked to close during a game asks first. True when it did.
+    /// Called every frame: a window that is asked to close during a game asks first. The game can be continued later.
+    /// True when it asked.
     pub(super) fn play_guard_close(&mut self, ctx: &Context) -> bool {
         if !ctx.input(|i| i.viewport().close_requested()) || !self.game_at_stake() || std::env::var_os("RSBASE_SHOTS").is_some() { return false; }
+        // already answered; the database may have a question of its own and then close the window itself
+        if std::mem::take(&mut self.md.play_quit) || self.db.allow_close { return false; }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         self.view = View::Analysis;
-        self.confirm_leave_game("quit");
+        self.confirm_close_game();
         true
+    }
+
+    fn confirm_close_game(&mut self) {
+        let Mode::Play(p) = &self.md.mode else { return };
+        let text = tv("Your game against {engName} is still running. rsBase keeps it with the clocks as they are when it closes. To go on later, open the dialog for a new game and choose “{button}”.", &[("engName", &p.eng_name), ("button", &t("Continue the last game"))]);
+        self.md.msg = Some(Msg { key: "leave", title: t("Close rsBase?"), paras: vec![(text, false)], buttons: vec![(t("Keep playing"), "play-stay".into()), (t("Close rsBase"), "quit".into())], width: 460.0, close_act: "play-stay".into() });
     }
 
     /// Ends the opponent's process together with the game.
@@ -544,6 +668,7 @@ impl RsApp {
         self.changed(true);
         // the score belongs to a move that is gone
         if let Mode::Play(p) = &mut self.md.mode { p.score = None; p.declined = None; }
+        self.save_play();
         // when the engine's first move from the start position is taken back, the engine has to move again
         if self.game.node(n).pos.turn != human { self.engine_turn(); }
     }
@@ -557,6 +682,11 @@ impl RsApp {
             "back" | "close" => self.end_play_mode(),
             "new" => self.start_play_dialog(),
             "analyze" => { self.end_play_mode(); self.analyze_game_click(); }
+            // the question about closing took the place of a question of the coach, which comes again
+            "stay" => {
+                let Mode::Play(p) = &mut self.md.mode else { return };
+                if let (Some(node), false) = (p.asking.take(), p.over) { self.coach_check(ctx, node); }
+            }
             "coach-on" => {
                 if let Mode::Play(p) = &mut self.md.mode { p.asking = None; p.check = None; p.last = Instant::now(); }
                 self.engine_turn();
@@ -576,6 +706,7 @@ impl RsApp {
                     self.game.go_to(parent);
                     self.game.set_header("Annotator", &format!("rsBase coach ({tb} move{} taken back)", if tb == 1 { "" } else { "s" }));
                     self.changed(true);
+                    self.save_play();
                 }
             }
             _ => { let _ = ctx; }
@@ -712,6 +843,85 @@ mod tests {
         assert_eq!((a.game.header("Result"), a.game.header("Termination")), (Some("1/2-1/2"), Some("agreement")));
         a.play_act(&ctx, "back");
         assert!(a.md.mode.is_analysis());
+        a.quit_mode_engines();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A game that was running when the program ended goes on with its moves, clocks and opponent, in its own tab.
+    #[cfg(unix)]
+    #[test]
+    fn a_running_game_can_be_continued_after_a_restart() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        let restart = |a: &mut RsApp| {
+            a.quit_mode_engines();
+            crate::settings::Store::flush();
+            *a = RsApp::new(&eframe::CreationContext::_new_kittest(Default::default()));
+            a.ctx = Some(ctx.clone());
+            a.s.engine_path = "/bin/cat".into();
+        };
+        restart(&mut a);
+        while a.tabs_count() > 1 { a.close_tab(0, true); }
+        a.reset_board();
+        assert!(a.resume_text().is_none());
+        a.start_play(&ctx, Side::B, 60000.0, 5000.0, 1600, 5, (START_FEN.into(), vec!["e2e4".into(), "e7e5".into()]), false, el::BUILTIN, Some(Src::Gm));
+        assert!(a.store.get(GAME_KEY).is_none(), "nothing was played yet");
+        for u in ["g1f3", "b8c6"] {
+            let n = a.game.play_uci(u, a.last_mainline()).unwrap();
+            a.game.go_to(n);
+            a.changed(true);
+            if let Mode::Play(p) = &mut a.md.mode { p.clock[ix(if u == "g1f3" { Side::W } else { Side::B })] -= 20000.0; p.score = Some((Some(12), None)); }
+            a.after_play_move(&ctx);
+        }
+        // the user looks at an earlier move when the program crashes
+        a.game.go_to(a.game.root);
+        restart(&mut a);
+        assert!(a.md.mode.is_analysis() && a.resume_text().is_some_and(|x| x.contains("move 3") && x.contains("0:45")), "{:?}", a.resume_text());
+        assert_eq!(a.game.mainline().len(), 4);
+        // another tab has the board meanwhile
+        assert!(a.new_tab());
+        a.continue_play(&ctx);
+        assert_eq!((a.tabs_index(), a.game.mainline().len(), a.game.current == a.last_mainline(), a.flipped), (0, 4, true, true));
+        let Mode::Play(p) = &a.md.mode else { panic!() };
+        assert_eq!((p.human, p.inc, p.elo, p.depth, p.clock, p.opening, p.score), (Side::B, 5000.0, 1600, 5, [45000.0, 45000.0], Some(Src::Gm), Some((Some(12), None))));
+        assert!(p.asked.is_some(), "it is the turn of the opponent");
+        // the move that is taken back is gone from the stored game too
+        if let Mode::Play(p) = &mut a.md.mode { p.asked = None; }
+        a.play_act(&ctx, "takeback");
+        assert_eq!((a.game.mainline().len(), SavedPlay::read(a.store.get(GAME_KEY)).unwrap().1.mainline().len()), (3, 3));
+        a.play_resign();
+        assert!(a.store.get(GAME_KEY).is_none() && a.resume_text().is_none());
+        a.play_act(&ctx, "back");
+
+        // the coach had not answered yet, and the board shows something else than the game: it gets a tab of its own
+        a.reset_board();
+        a.start_play(&ctx, Side::W, 60000.0, 0.0, 0, 0, (START_FEN.into(), vec![]), true, el::BUILTIN, None);
+        let n = a.game.play_uci("d2d4", a.game.current).unwrap();
+        a.game.go_to(n);
+        a.changed(true);
+        a.after_play_move(&ctx);
+        restart(&mut a);
+        let n = a.game.play_uci("d7d5", a.game.current).unwrap();
+        a.game.go_to(n);
+        a.changed(true);
+        let tabs = a.tabs_index();
+        a.continue_play(&ctx);
+        assert!(matches!(&a.md.mode, Mode::Play(p) if p.check.is_some() && !p.over));
+        assert_eq!((a.game.mainline().len(), a.tabs_index() > tabs), (1, true));
+        // closing keeps it, and "Keep playing" brings the question of the coach back
+        if let Mode::Play(p) = &mut a.md.mode { p.check = None; p.asking = Some(p.start + 1); }
+        a.confirm_close_game();
+        a.play_act(&ctx, "stay");
+        assert!(matches!(&a.md.mode, Mode::Play(p) if p.check.is_some() && p.asking.is_none()));
+        // an engine that is gone is not replaced by another one
+        let text = a.store.get(GAME_KEY).unwrap().replace("\"engine\":\"builtin\"", "\"engine\":\"gone\"").replace("\"engine\":\"rsengine\"", "\"engine\":\"gone\"");
+        a.play_resign();
+        a.play_act(&ctx, "back");
+        a.store.set(GAME_KEY, &text);
+        a.continue_play(&ctx);
+        assert!(a.md.mode.is_analysis() && a.store.get(GAME_KEY).is_some());
+        // a stored text that cannot be used offers nothing
+        for bad in ["", "{", "{}", &text.replace("1. d4", "1. d5")] { assert!(SavedPlay::read(Some(bad)).is_none(), "{bad}"); }
         a.quit_mode_engines();
         let _ = std::fs::remove_dir_all(dir);
     }
