@@ -13,9 +13,9 @@ use crate::i18n::t;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope { Any, Board, Edit }
 
-pub const ACTIONS: [(&str, &str, Scope); 41] = [
+pub const ACTIONS: [(&str, &str, Scope); 42] = [
     ("next", "Next move", Scope::Board), ("prev", "Previous move", Scope::Board), ("start", "Start of the game", Scope::Board), ("end", "End of the game", Scope::Board),
-    ("varUp", "Previous variation at this point", Scope::Board), ("varDown", "Next variation at this point", Scope::Board), ("exitVar", "Leave the variation", Scope::Board),
+    ("varUp", "Previous variation at this point", Scope::Board), ("varDown", "Next variation at this point", Scope::Board), ("exitVar", "Leave the variation", Scope::Board), ("fold", "Fold or unfold the variation (on the main line: all)", Scope::Board),
     ("goto", "Go to move number", Scope::Board), ("typeMove", "Type a move", Scope::Board), ("autoplay", "Autoplay / stop", Scope::Board), ("flip", "Flip board", Scope::Board),
     ("engine", "Engine on / off", Scope::Board), ("engine2", "Second engine on / off", Scope::Board), ("threat", "Show the threat", Scope::Board),
     ("explain", "Explain the move and the position", Scope::Board), ("bestMove", "Play the engine’s best move", Scope::Edit),
@@ -87,6 +87,7 @@ impl RsApp {
             "varUp" => self.sibling(-1),
             "varDown" => self.sibling(1),
             "exitVar" => { let _ = self.more_key(Key::M, Modifiers::NONE); }
+            "fold" => match self.game.variation_start(self.game.current) { Some(h) => self.toggle_fold(h), None => self.toggle_fold_all() },
             "goto" => { let _ = self.more_key(Key::G, Modifiers::CTRL); }
             "typeMove" => self.open_typed_move(),
             "autoplay" => self.toggle_autoplay(),

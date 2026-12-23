@@ -2514,5 +2514,11 @@
  "Amateur games from Lichess…": "Партии любителей с Lichess…",
  "What do players of your strength play?": "Что играют шахматисты вашей силы?",
  "Download amateur games from Lichess": "Скачать партии любителей с Lichess",
- "No game of these amateurs reached this position.": "Ни одна партия этих любителей не дошла до этой позиции."
+ "No game of these amateurs reached this position.": "Ни одна партия этих любителей не дошла до этой позиции.",
+ "Fold variation": "Свернуть вариант",
+ "Unfold variation": "Развернуть вариант",
+ "Fold all variations": "Свернуть все варианты",
+ "Unfold all variations": "Развернуть все варианты",
+ "Fold or unfold the variation (on the main line: all)": "Свернуть или развернуть вариант (на главной линии: все)",
+ "{n} hidden move; click to unfold": ["{n} скрытый ход; щёлкните, чтобы развернуть", "{n} скрытых хода; щёлкните, чтобы развернуть", "{n} скрытых ходов; щёлкните, чтобы развернуть"]
 }

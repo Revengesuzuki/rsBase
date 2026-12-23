@@ -45,11 +45,13 @@ pub struct Node {
     /// Comment commands rsBase has no use for (`[%emt 0:00:12]`, a program's own marks), as they stood in the file.
     /// They are not shown, and are written back so that the file keeps them.
     pub other: Vec<String>,
+    /// The variation that starts with this move is folded in the notation. Not written to the PGN.
+    pub folded: bool,
 }
 
 impl Node {
     fn new(parent: Option<NodeId>, pos: Position, mv: Option<Move>, san: String, uci: String) -> Self {
-        Node { parent, pos, mv, san, uci, children: vec![], comment: String::new(), pre_comment: String::new(), nags: vec![], eval: None, shapes: vec![], clock: String::new(), quiz: None, other: vec![] }
+        Node { parent, pos, mv, san, uci, children: vec![], comment: String::new(), pre_comment: String::new(), nags: vec![], eval: None, shapes: vec![], clock: String::new(), quiz: None, other: vec![], folded: false }
     }
 }
 
@@ -200,6 +202,32 @@ impl Game {
         None
     }
 
+    /// How many moves the variation from this move on has, with the variations inside it
+    pub fn moves_after(&self, id: NodeId) -> usize {
+        let mut stack = self.nodes[id].children.clone();
+        let mut n = 0;
+        while let Some(x) = stack.pop() { n += 1; stack.extend(&self.nodes[x].children); }
+        n
+    }
+
+    /// The first moves of all variations that have something to fold
+    pub fn foldable(&self) -> Vec<NodeId> {
+        let mut out = vec![];
+        let mut stack = vec![self.root];
+        while let Some(x) = stack.pop() {
+            let kids = &self.nodes[x].children;
+            out.extend(kids.iter().skip(1).copied().filter(|&k| !self.nodes[k].children.is_empty()));
+            stack.extend(kids);
+        }
+        out
+    }
+
+    /// Opens the folded variations around the current move, so that it is always visible
+    pub fn unfold_current(&mut self) {
+        let mut x = self.current;
+        while let Some(p) = self.nodes[x].parent { self.nodes[p].folded = false; x = p; }
+    }
+
     /// Ctrl+Y: deletes the whole variation that contains the node
     pub fn delete_variation(&mut self, id: NodeId) -> bool {
         let Some(v) = self.variation_start(id) else { return false };
@@ -328,5 +356,25 @@ impl Game {
     pub fn start_ply(&self) -> usize {
         let rp = &self.nodes[self.root].pos;
         (rp.fullmove as usize - 1) * 2 + if rp.turn == super::position::Color::B { 1 } else { 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variations_can_be_folded() {
+        let mut g = crate::chess::pgn::parse_game("1. e4 e5 (1... c5 2. Nf3 d6 (2... Nc6 3. d4) 3. d4) (1... e6) 2. Nf3 *").unwrap();
+        let heads = g.foldable();
+        assert_eq!(heads.len(), 2, "1...e6 has nothing to fold");
+        let sicilian = heads.iter().copied().find(|&h| g.node(h).san == "c5").unwrap();
+        let inner = heads.iter().copied().find(|&h| g.node(h).san == "Nc6").unwrap();
+        assert_eq!((g.moves_after(sicilian), g.moves_after(inner)), (5, 1));
+        for &h in &heads { g.node_mut(h).folded = true; }
+        g.current = inner;
+        g.unfold_current();
+        assert!(!g.node(sicilian).folded, "the variation around the current move opens");
+        assert!(g.node(inner).folded, "its own variation may stay folded");
     }
 }

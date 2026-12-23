@@ -61,12 +61,22 @@ jobs:
           - { os: windows-latest, name: windows-x64, archs: "x86-64-avx2 x86-64-avx512" }
           - { os: macos-15,       name: macos-arm64, archs: "armv8" }
           - { os: macos-15-intel, name: macos-x64,   archs: "x86-64-avx2" }
-          - { os: ubuntu-22.04,   name: linux-x64,   archs: "x86-64-avx2 x86-64-avx512" }
+          - { os: ubuntu-24.04,   name: linux-x64,   archs: "x86-64-avx2 x86-64-avx512", container: "ubuntu:22.04" }
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}   # none for Windows and macOS
     env:
       # the engine and the app must run on the minimum macOS (11), not only on the runner's version
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
+      # The programs ask for the glibc they were built with, so the Linux builds run in the oldest Ubuntu that rsBase
+      # supports, whatever the runner has. The image comes without compilers.
+      - name: Tools for the container (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: /
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl file g++ git make python3 sudo xz-utils zip
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
@@ -242,7 +252,7 @@ jobs:
       - name: Start the packed app (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y xvfb libxkbcommon-x11-0 libgl1-mesa-dri libegl1
+          sudo apt-get install -y xvfb xauth libxkbcommon-x11-0 libgl1-mesa-dri libegl1
           export HOME=$(mktemp -d)
           RSBASE_ENGINE_ON=1 RSBASE_SHOTS="$PWD/start.png" timeout 120 xvfb-run -a -s "-screen 0 1400x900x24" pkg/rsBase/rsbase
           [ "$(stat -c %s start.png)" -gt 20000 ] || { echo "ERROR: no picture of the window"; exit 1; }

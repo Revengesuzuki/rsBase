@@ -2,6 +2,16 @@
 
 # Changelog
 
+## Unreleased
+
+- Variations in the notation can be folded. A longer variation has an arrow in front of it; folded, it shows its first
+  move and how many moves are hidden. The menu of a move folds one variation or all of them, and Settings → Your
+  shortcuts can put it on a key. A variation opens by itself when you go to a move in it. The PGN does not change.
+- On the Mac, shortcuts are shown with Cmd and Option. Before, rsBase wrote Ctrl and Alt there too, although Cmd worked.
+- The menu of a move fits into a low window.
+- The Linux packages are built in an Ubuntu 22.04 container, because GitHub removes its Ubuntu 22.04 machines in April
+  2027. They run on the same systems as before.
+
 ## 2.0.0
 
 - Moves, the repertoire and training results are saved in the background. Before, the window waited for the disk after

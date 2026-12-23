@@ -2316,5 +2316,11 @@
  "Amateur games from Lichess…": "Lichess से शौकिया बाज़ियाँ…",
  "What do players of your strength play?": "आपके स्तर के खिलाड़ी क्या खेलते हैं?",
  "Download amateur games from Lichess": "Lichess से शौकिया बाज़ियाँ डाउनलोड करें",
- "No game of these amateurs reached this position.": "इन शौकिया खिलाड़ियों की कोई बाज़ी इस स्थिति तक नहीं पहुँची।"
+ "No game of these amateurs reached this position.": "इन शौकिया खिलाड़ियों की कोई बाज़ी इस स्थिति तक नहीं पहुँची।",
+ "Fold variation": "वेरिएशन समेटें",
+ "Unfold variation": "वेरिएशन खोलें",
+ "Fold all variations": "सभी वेरिएशन समेटें",
+ "Unfold all variations": "सभी वेरिएशन खोलें",
+ "Fold or unfold the variation (on the main line: all)": "वेरिएशन समेटें या खोलें (मुख्य लाइन पर: सभी)",
+ "{n} hidden move; click to unfold": ["{n} छिपी चाल; खोलने के लिए क्लिक करें", "{n} छिपी चालें; खोलने के लिए क्लिक करें"]
 }

@@ -2264,5 +2264,11 @@
  "Amateur games from Lichess…": "Mga laro ng amateur mula sa Lichess…",
  "What do players of your strength play?": "Ano ang nilalaro ng mga kasinglakas mo?",
  "Download amateur games from Lichess": "Mag-download ng mga laro ng amateur mula sa Lichess",
- "No game of these amateurs reached this position.": "Walang laro ng mga amateur na ito ang umabot sa posisyong ito."
+ "No game of these amateurs reached this position.": "Walang laro ng mga amateur na ito ang umabot sa posisyong ito.",
+ "Fold variation": "Itiklop ang variation",
+ "Unfold variation": "Ibuka ang variation",
+ "Fold all variations": "Itiklop ang lahat ng variation",
+ "Unfold all variations": "Ibuka ang lahat ng variation",
+ "Fold or unfold the variation (on the main line: all)": "Itiklop o ibuka ang variation (sa main line: lahat)",
+ "{n} hidden move; click to unfold": ["{n} nakatagong tira; i-click para ibuka"]
 }

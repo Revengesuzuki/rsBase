@@ -836,7 +836,7 @@ impl RsApp {
                     let ry = y + row as f32 * 37.0;
                     let combo = user_keys.iter().find(|k| k.1 == *id).map(|k| k.0.clone()).unwrap_or_default();
                     let rec = recording.as_deref() == Some(*id);
-                    let bl = if rec { t("Press a key…") } else if combo.is_empty() { t("Set key") } else { combo.clone() };
+                    let bl = if rec { t("Press a key…") } else if combo.is_empty() { t("Set key") } else { crate::i18n::keys(combo.clone()) };
                     let bw = (gfx::text_width(&p, &bl, gfx::font(12.5, 500)) + 22.0).max(96.0).ceil();
                     let rw = if combo.is_empty() { 0.0 } else { gfx::text_width(&p, &t("Remove"), gfx::font(12.5, 500)) + 22.0 + 8.0 };
                     let lw = colw - bw - rw - 8.0;
@@ -1288,7 +1288,7 @@ pub fn popup(ui: &mut egui::Ui, full: Rect, pal: &Palette, anchor: Rect, opts: &
 pub fn paint_shortcut_list(c: &mut Ctx, x: f32, y: f32, w: f32, mine: &[(String, String)]) -> f32 {
     let pal = c.pal;
     let mut groups = shortcut_groups();
-    if !mine.is_empty() { groups.insert(0, (t("Your shortcuts"), mine.iter().map(|(k, id)| (k.clone(), super::shortcuts::action_label(id))).collect())); }
+    if !mine.is_empty() { groups.insert(0, (t("Your shortcuts"), mine.iter().map(|(k, id)| (crate::i18n::keys(k.clone()), super::shortcuts::action_label(id))).collect())); }
     let cols = ((w + 28.0) / (310.0 + 28.0)).floor().max(1.0) as usize;
     let colw = (w - 28.0 * (cols as f32 - 1.0)) / cols as f32;
     let kf = gfx::mono(11.0);

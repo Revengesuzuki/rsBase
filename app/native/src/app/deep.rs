@@ -12,7 +12,7 @@ use crate::chess::game::NodeId;
 use crate::chess::position::{Color as Side, Position, START_FEN};
 use crate::engine::{self, Go, Info, Job};
 use crate::gfx;
-use crate::i18n::{t, tn, tv};
+use crate::i18n::{keys, t, tn, tv};
 use crate::theme;
 use crate::widgets::Kit;
 
@@ -351,7 +351,8 @@ impl RsApp {
     /// Paints an open menu. It is at least 236px wide; the items have 7/10 padding, and the separators have margins
     /// of 5px.
     pub(super) fn paint_menu(&mut self, ui: &mut egui::Ui, full: Rect) {
-        let Some(m) = self.menu.clone() else { return };
+        let Some(mut m) = self.menu.clone() else { return };
+        for (_, k, _) in m.items.iter_mut().flatten() { *k = keys(std::mem::take(k)); }
         let pal = self.pal;
         let layer = crate::overflow::layer(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("game-menu")));
         let p = ui.painter().clone().with_layer_id(layer);

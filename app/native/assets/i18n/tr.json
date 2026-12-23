@@ -2408,5 +2408,11 @@
  "Amateur games from Lichess…": "Lichess'ten amatör oyunları…",
  "What do players of your strength play?": "Sizin gücünüzdeki oyuncular ne oynuyor?",
  "Download amateur games from Lichess": "Lichess'ten amatör oyunları indirin",
- "No game of these amateurs reached this position.": "Bu amatörlerin hiçbir oyunu bu konuma ulaşmadı."
+ "No game of these amateurs reached this position.": "Bu amatörlerin hiçbir oyunu bu konuma ulaşmadı.",
+ "Fold variation": "Varyantı katla",
+ "Unfold variation": "Varyantı aç",
+ "Fold all variations": "Tüm varyantları katla",
+ "Unfold all variations": "Tüm varyantları aç",
+ "Fold or unfold the variation (on the main line: all)": "Varyantı katla ya da aç (ana hatta: hepsini)",
+ "{n} hidden move; click to unfold": ["{n} gizli hamle; açmak için tıklayın"]
 }

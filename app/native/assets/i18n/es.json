@@ -2461,5 +2461,11 @@
  "Amateur games from Lichess…": "Partidas de aficionados de Lichess…",
  "What do players of your strength play?": "¿Qué juegan los jugadores de tu nivel?",
  "Download amateur games from Lichess": "Descargar partidas de aficionados de Lichess",
- "No game of these amateurs reached this position.": "Ninguna partida de estos aficionados llegó a esta posición."
+ "No game of these amateurs reached this position.": "Ninguna partida de estos aficionados llegó a esta posición.",
+ "Fold variation": "Plegar la variante",
+ "Unfold variation": "Desplegar la variante",
+ "Fold all variations": "Plegar todas las variantes",
+ "Unfold all variations": "Desplegar todas las variantes",
+ "Fold or unfold the variation (on the main line: all)": "Plegar o desplegar la variante (en la línea principal: todas)",
+ "{n} hidden move; click to unfold": ["{n} jugada oculta; clic para desplegar", "{n} jugadas ocultas; clic para desplegar"]
 }

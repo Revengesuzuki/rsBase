@@ -2264,5 +2264,11 @@
  "Amateur games from Lichess…": "Partai amatir dari Lichess…",
  "What do players of your strength play?": "Apa yang dimainkan pemain setingkat Anda?",
  "Download amateur games from Lichess": "Unduh partai amatir dari Lichess",
- "No game of these amateurs reached this position.": "Tidak ada partai para amatir ini yang mencapai posisi ini."
+ "No game of these amateurs reached this position.": "Tidak ada partai para amatir ini yang mencapai posisi ini.",
+ "Fold variation": "Lipat variasi",
+ "Unfold variation": "Buka variasi",
+ "Fold all variations": "Lipat semua variasi",
+ "Unfold all variations": "Buka semua variasi",
+ "Fold or unfold the variation (on the main line: all)": "Lipat atau buka variasi (di varian utama: semua)",
+ "{n} hidden move; click to unfold": ["{n} langkah tersembunyi; klik untuk membuka"]
 }
