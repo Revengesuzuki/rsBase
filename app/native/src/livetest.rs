@@ -120,19 +120,31 @@ fn lichess_account() { account("lichess", "thibault", ""); }
 #[ignore]
 fn chesscom_account() { account("chesscom", "erik", ""); }
 
+/// GitHub's machines share their addresses, so Lichess may already have had enough of this one. Its rule is to wait a
+/// minute, which is also what the app tells the user.
+fn patient(f: impl Fn() -> Result<String, String>) -> String {
+    for _ in 0..3 {
+        match f() {
+            Err(m) if m.contains("too many requests") => { println!("{m}"); std::thread::sleep(Duration::from_secs(65)); }
+            r => return r.unwrap(),
+        }
+    }
+    f().unwrap()
+}
+
 #[test]
 #[ignore]
 fn lichess_pages() {
-    let top: serde_json::Value = serde_json::from_str(&online::broadcast_top().unwrap()).unwrap();
+    let top: serde_json::Value = serde_json::from_str(&patient(online::broadcast_top)).unwrap();
     let past = top["past"]["currentPageResults"].as_array().expect("finished broadcasts");
     println!("broadcasts: {} active, {} finished", top["active"].as_array().map_or(0, |a| a.len()), past.len());
     let (tour, round) = (past[0]["tour"]["id"].as_str().unwrap(), past[0]["round"]["id"].as_str().unwrap());
-    assert!(online::live_fetch("tour", tour).unwrap().contains(round));
-    assert!(online::live_fetch("info", round).unwrap().contains(tour));
-    let pgn = online::live_fetch("round", round).unwrap();
+    assert!(patient(|| online::live_fetch("tour", tour)).contains(round));
+    assert!(patient(|| online::live_fetch("info", round)).contains(tour));
+    let pgn = patient(|| online::live_fetch("round", round));
     println!("round {round}: {} games", split_games(&pgn).len());
     assert!(!split_games(&pgn).is_empty());
-    let t: serde_json::Value = serde_json::from_str(&online::tablebase("8/8/8/8/8/4k3/4p3/4K3 w - - 0 1").unwrap()).unwrap();
+    let t: serde_json::Value = serde_json::from_str(&patient(|| online::tablebase("8/8/8/8/8/4k3/4p3/4K3 w - - 0 1"))).unwrap();
     assert_eq!(t["category"].as_str(), Some("draw"));
 }
 
