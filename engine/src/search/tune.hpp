@@ -110,14 +110,12 @@ extern int PawnHist;                        // 1: a quiet history by pawn struct
                                             // (as in Stockfish)
 extern int FutHist, FutHistDiv;             // 1: futility margin + (history + continuation history) / FutHistDiv
 
-// Off by default, not measured yet.
+// On by default; the searches of the commentary and of UCI_LimitStrength go without them.
 extern int LdPrune, LdFutBase, LdFutMult;   // 1: futility and SEE pruning of quiet moves go by the depth that is left
                                             // after the late move reduction, so that late moves are also pruned
                                             // further from the leaves (as in Stockfish)
 extern int LmrChecks;                       // 1: quiet moves that give check or leave check are reduced too, one ply
                                             // less than the others
-extern int TtCutNode;                       // 1: up to depth 5 a TT cutoff has to agree with what the node is expected
-                                            // to do: fail high in a cut node, fail low in the others (as in Stockfish)
 const std::vector<Param>& params();
 // Sets a parameter by name, ignoring case. Returns false if the name is unknown.
 bool set(const std::string& name, const std::string& value);

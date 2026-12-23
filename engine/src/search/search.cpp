@@ -548,8 +548,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     if (!excluded.is_ok()) st_cur->tt_pv = pv_node || (tt_hit && tte->is_pv());
 
     if (!pv_node && tt_hit && !excluded.is_ok() && tt_depth >= depth
-        && (!Tune::TtRule50 || pos.rule50_count() < 90)
-        && (!Tune::TtCutNode || depth > 5 || cut_node == (tt_val >= beta))) {
+        && (!Tune::TtRule50 || pos.rule50_count() < 90)) {
         if ((tt_bound == BOUND_EXACT)
             || (tt_bound == BOUND_LOWER && tt_val >= beta)
             || (tt_bound == BOUND_UPPER && tt_val <= alpha)) {
@@ -803,7 +802,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             }
 
             // the same two prunings by the depth left after the reduction (Tune::LdPrune)
-            if (Tune::LdPrune && !pv_node && !in_chk && !is_cap && !gives_chk && moves_searched > 0) {
+            if (Tune::LdPrune && !independent && !pv_node && !in_chk && !is_cap && !gives_chk && moves_searched > 0) {
                 const int h = hist(pos.side_to_move(), st_cur->threats, m)
                             + cont_score(ply, pos.piece_on(m.from_sq()), m.to_sq());
                 const int ld = std::max(0, depth - 1 + h / Tune::LmrHistDiv
@@ -867,7 +866,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         } else {
             int R = 0;
             const bool checks = in_chk || gives_chk;
-            if (depth >= 3 && moves_searched >= 2 && !is_cap && (!checks || Tune::LmrChecks)) {
+            if (depth >= 3 && moves_searched >= 2 && !is_cap && (!checks || (Tune::LmrChecks && !independent))) {
                 R = lmr_table_[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)];
                 if (pv_node) R--;
                 if (cut_node) R++;   // the node is expected to fail high, so late quiet moves rarely matter

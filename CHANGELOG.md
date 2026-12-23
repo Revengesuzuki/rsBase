@@ -18,6 +18,9 @@
   fails when no code reads a setting.
 - Page Up and Page Down scroll the notation, and Ctrl+mouse wheel over it changes its text size. The F1 list and the README
   already promised both.
+- rsengine is stronger. Late quiet moves are pruned by the depth that is left after their reduction (+23 Elo), and quiet
+  moves with check are reduced a little too (+17 Elo). Each was measured alone in 12,000 fast games against the version
+  before; the two together are still being measured.
 - The downloads from Lichess and Chess.com are now tested against the real sites, not only with sample files.
 
 ## 2.1.0
