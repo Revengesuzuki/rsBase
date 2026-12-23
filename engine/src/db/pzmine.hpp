@@ -15,7 +15,8 @@
 
 namespace rs::db {
 
-struct MineStats { uint64_t games = 0, positions = 0, puzzles = 0; };
+// `too_short` counts the games that end within the first six moves. Those moves are not searched.
+struct MineStats { uint64_t games = 0, positions = 0, puzzles = 0, too_short = 0; };
 
 // One puzzle and the game it came from
 struct MinedPuzzle {

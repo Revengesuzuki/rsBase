@@ -4,7 +4,7 @@
 #include "../core/position.hpp"
 #include "../core/tt.hpp"
 #include "../core/timeman.hpp"
-#include "../eval/nnue.hpp"
+#include "../eval/eval.hpp"
 #include "../tb/syzygy.hpp"
 #include "tune.hpp"
 #include <atomic>
@@ -24,9 +24,16 @@ struct RelaxedCounter {
 };
 
 struct PVLine {
-    Move moves[MAX_PLY];
+    union { Move moves[MAX_PLY]; };   // left unset until length says otherwise, because every node makes such a line
     int  length = 0;
 
+    PVLine() {}
+    PVLine(const PVLine& o) { *this = o; }
+    PVLine& operator=(const PVLine& o) {
+        length = o.length;
+        std::copy(o.moves, o.moves + o.length, moves);
+        return *this;
+    }
     void clear() { length = 0; }
     void update(Move m, const PVLine& child) {
         moves[0] = m;
@@ -44,6 +51,7 @@ struct SearchStack {
     Piece moved_piece = NO_PIECE;   // piece that made current_move, for the continuation history
     int   double_exts = 0;          // double extensions on the path to this node (capped)
     int   check_exts = 0;           // check extensions on the path to this node (capped by Tune::CheckExtMax)
+    int   reduction = 0;            // plies by which current_move is reduced right now, for Tune::Hindsight
     int   cutoffs = 0;              // nodes at this ply that failed high, for Tune::CutCnt
     bool  tt_pv = false;            // this node is or was on a principal variation (Tune::TtPv)
     Bitboard threats = 0;           // squares attacked by the opponent of the side to move (Tune::ThreatHist, otherwise
@@ -106,6 +114,8 @@ private:
         Position pos;
         NNUE::AccumulatorStack acc_stack;
         bool use_nnue_acc = false;
+        Eval::EvalCache eval_cache;
+        Value evaluate();   // the evaluation of pos, from eval_cache if possible
         const SearchLimits* limits = nullptr;
         std::vector<Move> root_excluded;   // MultiPV: root moves already used by earlier lines
         std::vector<Move> root_allowed;    // Syzygy: only these root moves may be played (empty = all)
@@ -153,6 +163,8 @@ private:
         Value best_score = VALUE_ZERO;
         Depth completed_depth = 0;
         bool independent = false;          // SearchOptions::independent_lines of this search
+        Tune::Margins mg = {};             // the margins and the LMR table that belong to it
+        const int (*lmr_table)[MAX_MOVES] = nullptr;
         int  nmp_verify_ply = -1;          // Tune::NmpGuard: the ply of a running verification search
         Depth root_depth = 0;              // depth of the current iteration (for Tune::CheckExt)
         PVLine root_pv;
@@ -172,8 +184,19 @@ private:
         void update_low_ply(int ply, Move m, int bonus);
         void update_capture_history(Piece pc, Square to, PieceType captured, int bonus);
         void update_cont_history(int ply, Piece pc, Square to, int bonus);
-        int  cont_score(int ply, Piece pc, Square to) const;
-        int  score_move(Move m, Move tt_move, const SearchStack* st, Move prev_move, Piece prev_piece) const;
+        // The continuation history tables of the earlier moves that count at one node, looked up once per node
+        struct ContRows {
+            const ContHist* row[4];
+            int n = 0;
+            int score(Piece pc, Square to) const {
+                int sc = 0;
+                for (int i = 0; i < n; ++i) sc += (*row[i])[pc][to];
+                return sc;
+            }
+        };
+        ContRows cont_rows(int ply) const;
+        int  score_move(Move m, Move tt_move, const SearchStack* st, Move prev_move, Piece prev_piece,
+                        const ContRows& cont) const;
 
         Value qsearch(Value alpha, Value beta, int ply);
         Value alphabeta(Depth depth, Value alpha, Value beta, int ply, bool cut_node, PVLine& pv);
@@ -208,7 +231,7 @@ private:
     Value tb_shown_score(Move m, Value searched) const;
     bool clear_histories_ = true;   // the workers and their histories are kept between moves
 
-    static int lmr_table_[MAX_PLY][MAX_MOVES];
+    static int lmr_tables_[2][MAX_PLY][MAX_MOVES];   // [1]: for searches with independent_lines
     static void init_tables();
 public:
     static void rebuild_lmr_table();   // call after LmrBase or LmrDiv changed

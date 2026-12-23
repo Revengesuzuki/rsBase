@@ -81,8 +81,10 @@ struct TableAllocator {
     }
     void deallocate(T* p, size_t) { std::free(p); }
 #else
-    T* allocate(size_t n) { return static_cast<T*>(::operator new(n * sizeof(T), std::align_val_t(alignof(T)))); }
-    void deallocate(T* p, size_t) { ::operator delete(p, std::align_val_t(alignof(T))); }
+    // at least a whole cache line, so that SIMD code never reads across two lines
+    static constexpr std::align_val_t ALIGN{alignof(T) > 64 ? alignof(T) : 64};
+    T* allocate(size_t n) { return static_cast<T*>(::operator new(n * sizeof(T), ALIGN)); }
+    void deallocate(T* p, size_t) { ::operator delete(p, ALIGN); }
 #endif
     bool operator==(const TableAllocator&) const { return true; }
 };

@@ -97,12 +97,17 @@ fn games_in_state(db: &str) -> Option<i64> {
 }
 
 impl RsApp {
-    /// The number of games in the titled players' database, for the start page
-    pub(super) fn td_games(&mut self) -> i64 {
-        if self.db.kind == "gm" && self.db.total > 0 { return self.db.total as i64; }
-        if self.db.td.games.is_none() { self.db.td.games = Some(self.gm_db_path().and_then(|p| games_in_state(&p)).unwrap_or(super::database::GM_GAMES)); }
-        self.db.td.games.unwrap_or(super::database::GM_GAMES)
+    /// The number of games in the titled players' database, for the start page. None: its file is not there.
+    pub(super) fn td_games(&mut self) -> Option<i64> {
+        if self.db.kind == "gm" && self.db.total > 0 { return Some(self.db.total as i64); }
+        if self.gm_missing().is_some() { return None; }
+        let path = self.gm_db_path()?;
+        if self.db.td.games.is_none() { self.db.td.games = Some(games_in_state(&path).unwrap_or(super::database::GM_GAMES)); }
+        self.db.td.games
     }
+
+    /// Where the file with the titled players' games should be, when it is not there
+    pub(super) fn gm_missing(&self) -> Option<String> { self.gm_db_path().filter(|p| !std::path::Path::new(p).is_file()) }
 
     /// After games were deleted: the number for the start page, when that file is the titled players' database
     pub(super) fn td_count(&mut self, path: &str, n: usize) { if self.gm_db_path().as_deref() == Some(path) { self.db.td.games = Some(n as i64); } }
@@ -124,6 +129,7 @@ impl RsApp {
         self.db.td.hidden = false;
         if self.db.td.step != Step::Closed { return; }
         let Some(engine) = self.engine_path_for_db() else { self.show_toast(&t("Database files need the rsengine database core"), true); return };
+        if let Some(p) = self.gm_missing() { self.show_toast(&tv("The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.", &[("path", &p)]), true); return; }
         self.gm_make_writable();
         let c = ctx.clone();
         let mut td = TdState { step: Step::Asking, games: self.db.td.games, ..Default::default() };

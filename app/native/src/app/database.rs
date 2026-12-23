@@ -77,7 +77,7 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), Save, SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
+enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
 
 /// Requests made by the jobs of the Tools menu (batch analysis, engine conformity)
 #[derive(Clone, Copy, Debug)]
@@ -115,6 +115,11 @@ pub struct DbState {
     pub marked: BTreeSet<usize>,
     pub search: String,
     last_search: String,
+    /// the typed terms in use, the message about a term that cannot be read, and the help list with the row that the
+    /// arrow keys have reached (terms.rs)
+    pub typed: crate::query::Typed,
+    pub term_err: Option<String>,
+    pub term_help: Option<Option<usize>>,
     pub result: usize,
     result_open: bool,
     /// the menu of time controls; the number of games with a medal (the Medals column appears only when there are
@@ -300,7 +305,11 @@ impl RsApp {
     /// Opens the titled players' games that ship with rsBase.
     pub(super) fn db_open_gm(&mut self, ctx: &egui::Context) {
         self.gm_make_writable();
-        match self.gm_db_path() { Some(p) => self.db_open(ctx, &p, "gm"), None => self.show_toast(&t("The titled players' games need the rsengine database core"), true) }
+        match self.gm_db_path() {
+            Some(p) if !std::path::Path::new(&p).is_file() => self.show_toast(&tv("The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.", &[("path", &p)]), true),
+            Some(p) => self.db_open(ctx, &p, "gm"),
+            None => self.show_toast(&t("The titled players' games need the rsengine database core"), true),
+        }
     }
 
     /// rsBase can run from a place it must not write to: a .dmg, the read-only copy that macOS makes of a downloaded
@@ -423,9 +432,10 @@ impl RsApp {
 
     fn filter_args(&self) -> Vec<String> {
         let mut a = vec![];
-        let q = self.db.search.trim();
+        let q = &self.db.typed.plain;
+        let result = self.mask_in_use().1;
         if !q.is_empty() { a.push(format!("q={q}")); }
-        if self.db.result > 0 { a.push(format!("res={}", RESULTS[self.db.result])); }
+        if result > 0 { a.push(format!("res={}", RESULTS[result])); }
         a.extend(self.mask_args());
         a
     }
@@ -545,6 +555,7 @@ impl RsApp {
     }
 
     pub(super) fn db_apply_filter(&mut self) {
+        self.terms_read();
         self.db.marked.clear();
         self.db.rows.clear();
         self.db.pages.clear();
@@ -736,8 +747,10 @@ impl RsApp {
         if self.db.want_open.is_some() && self.db.be.state == State::Off { self.db_backend(ctx); }
         // the start page lists the clip database once it has games (the core counts them without opening the file)
         if self.db.at_home || self.db.total == 0 {
+            let cp = super::rowmenu::clip_path();
+            // after a start no database has been opened yet, so the core that counts may still be off
+            if self.db.clip_count.is_none() && self.view == View::Database && self.db.be.state == State::Off && std::path::Path::new(&cp).is_file() { self.db_backend(ctx); }
             if self.db.clip_count.is_none() && !self.db.clip_asked && self.db.be.ready() {
-                let cp = super::rowmenu::clip_path();
                 self.db.clip_asked = self.db_request("filecount", &[cp], Req::FileCount);
             }
         }
@@ -805,7 +818,7 @@ impl RsApp {
                 (Req::OpenText(label, t0), Ok(r)) => {
                     let n: usize = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                     self.db_opened(String::new(), "online", label, n, t0);
-                    self.show_toast(&tn("{n} game downloaded", "{n} games downloaded", n as i64, &[]), false);
+                    self.show_toast(&tn("{n} game opened", "{n} games opened", n as i64, &[]), false);
                     if self.jobs.round_ask == 1 { self.jobs.round_ask = 2; }
                 }
                 (Req::OpenText(_, _), Err(e)) => { self.jobs.round_ask = 0; self.show_toast(&tv("Could not open: {message}", &[("message", &e)]), true); self.db.status.clear(); }
@@ -930,8 +943,9 @@ impl RsApp {
                     self.db.tree_ready = false;
                     self.db_apply_filter();
                 }
-                (Req::Save, Ok(_)) => self.show_toast(&t("Database saved"), false),
-                (Req::Save, Err(e)) => self.show_toast(&e, true),
+                // the new file is one of the user's databases from now on
+                (Req::SaveAs(p), Ok(_)) => { self.add_library(&p); self.show_toast(&t("Database saved"), false); }
+                (Req::SaveAs(_), Err(e)) => self.show_toast(&e, true),
                 (Req::TreeAsk, Ok(_)) => if !self.db.tree_ready { self.tree_is_ready(); },
                 (Req::Tree(fen), r) => {
                     let v = r.ok().map(|r| (parse_tree(&r.rows), r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0)));
@@ -1015,7 +1029,7 @@ impl RsApp {
             let clip_n = self.db.clip_count.unwrap_or(0);
             if self.db.mine_count.is_none() { self.db.mine_count = Some(super::mygames::count()); }
             let mine_n = self.db.mine_count.unwrap_or(0);
-            let n_db = lib.len() as i64 + 1 + (clip_n > 0) as i64 + (mine_n > 0) as i64;
+            let n_db = lib.len() as i64 + gm_games.is_some() as i64 + (clip_n > 0) as i64 + (mine_n > 0) as i64;
             gfx::text_in_line(&p, hr.right() + 12.0, y + 7.0, 18.125, &tn("{n} database", "{n} databases", n_db, &[]), gfx::font(12.5, 400), pal.faint);
             y += 26.4 + 4.0 + 20.0;
             // a group: a line, the title with its buttons, and the content
@@ -1172,7 +1186,9 @@ impl RsApp {
             // 3. titled players' games
             group_head(&mut kit, &mut y, &t("Titled players' games"), &[("refresh", &td_button, "update-gm")], &mut act);
             let gm_open = self.db.total > 0 && self.db.kind == "gm";
-            item(&mut kit, &mut y, "gm", "trophy", &t("Titled players, 2020–2026"), &t("Over-the-board games, both players titled · feeds the opening tree"), Some(gm_games), gm_open, &[("save", t("Export as a PGN file"), "export-gm")], &mut act, "open-gm");
+            let gm_export = [("save", t("Export as a PGN file"), "export-gm")];
+            let (gm_detail, gm_acts) = if gm_games.is_some() { (t("Over-the-board games, both players titled · feeds the opening tree"), &gm_export[..]) } else { (t("The file is missing. Unpack or install rsBase again to get it back."), &[][..]) };
+            item(&mut kit, &mut y, "gm", "trophy", &t("Titled players, 2020–2026"), &gm_detail, gm_games, gm_open, gm_acts, &mut act, "open-gm");
             y += 20.0;
             // 4. amateur games
             group_head(&mut kit, &mut y, &t("Amateur games"), &[("download", &am_button, "am-dialog")], &mut act);
@@ -1275,17 +1291,27 @@ impl RsApp {
                     "filter" => {
                         gfx::box_rect(&p, *r, 6.0, pal.well, pal.line_soft);
                         kit.icon("search", Pos2::new(r.left() + 9.0 + 8.0, r.center().y), 16.0, pal.muted);
-                        let er = Rect::from_min_max(Pos2::new(r.left() + 32.0, r.top() + 6.0), Pos2::new(r.right() - 10.0, r.bottom() - 6.0));
+                        let er = Rect::from_min_max(Pos2::new(r.left() + 32.0, r.top() + 6.0), Pos2::new(r.right() - 34.0, r.bottom() - 6.0));
                         let mut cui = kit.ui.new_child(egui::UiBuilder::new().max_rect(er));
                         let te = egui::TextEdit::singleline(&mut self.db.search).id(egui::Id::new("db-search")).frame(egui::Frame::NONE)
                             .font(gfx::font(14.0, 400)).text_color(pal.text).hint_text(egui::RichText::new(t("Search player, event, ECO")).color(pal.faint)).desired_width(er.width()).char_limit(200).margin(egui::Margin::ZERO);
                         let resp = cui.add_sized(er.size(), te);
                         if resp.changed() { search_changed = true; }
+                        if self.db.term_help.is_none() && resp.has_focus() && ctx.input(|i| i.key_pressed(Key::ArrowDown)) { self.db.term_help = Some(None); }
+                        let hr = Rect::from_center_size(Pos2::new(r.right() - 17.0, r.center().y), Vec2::splat(24.0));
+                        let resp = kit.hit(hr, "db-terms", true);
+                        let c = if resp.hovered() || self.db.term_help.is_some() { pal.text } else { pal.muted };
+                        p.circle_stroke(hr.center(), 8.0, egui::Stroke::new(1.3, c));
+                        gfx::text_center(&p, hr.center(), "?", gfx::font(12.0, 600), c);
+                        crate::a11y::label(&resp, &t("Search terms and examples (arrow down in the field)"));
+                        if resp.clicked() { self.db.term_help = if self.db.term_help.is_some() { None } else { Some(None) }; self.db.result_open = false; self.db.speed_open = false; }
+                        resp.on_hover_text(t("Search terms and examples (arrow down in the field)"));
                     }
                     "result" => {
                         let resp = kit.hit(*r, "db-res", true);
                         gfx::box_rect(&p, *r, 6.0, if resp.hovered() { pal.panel2 } else { pal.well }, pal.line_soft);
-                        let label = if self.db.result == 0 { t("All results") } else if self.db.result == 3 { "½-½".into() } else { RESULTS[self.db.result].to_string() };
+                        let result = self.mask_in_use().1;
+                        let label = if result == 0 { t("All results") } else if result == 3 { "½-½".into() } else { RESULTS[result].to_string() };
                         gfx::text_in_line(&p, r.left() + 11.0, r.top(), 32.0, &label, gfx::fit_font(&p, &label, &[14.0, 13.0, 12.0], 400, r.width() - 40.0), pal.text);
                         kit.icon("caret", Pos2::new(r.right() - 10.0 - 7.0, r.center().y), 14.0, pal.muted);
                         if resp.clicked() { self.db.result_open = !self.db.result_open; self.db.speed_open = false; }
@@ -1294,8 +1320,8 @@ impl RsApp {
                         let resp = kit.hit(*r, "db-speed", true);
                         gfx::box_rect(&p, *r, 6.0, if resp.hovered() { pal.panel2 } else { pal.well }, pal.line_soft);
                         let f = gfx::font(14.0, 400);
-                        let on = self.db.mask.as_ref().map(|m| m.speeds.as_slice()).unwrap_or(&[]);
-                        let label = if on.is_empty() { t("All speeds") } else { crate::pattern::speed_names(on) };
+                        let on = self.mask_in_use().0.map(|m| m.speeds).unwrap_or_default();
+                        let label = if on.is_empty() { t("All speeds") } else { crate::pattern::speed_names(&on) };
                         gfx::text_in_line(&p, r.left() + 11.0, r.top(), 32.0, &gfx::ellipsize(&p, &label, &f, r.width() - 40.0), f, pal.text);
                         kit.icon("caret", Pos2::new(r.right() - 10.0 - 7.0, r.center().y), 14.0, pal.muted);
                         if resp.clicked() { self.db.speed_open = !self.db.speed_open; self.db.result_open = false; }
@@ -1321,7 +1347,7 @@ impl RsApp {
             }
         }
         // ---- the filters in use, as small labels
-        let mut tb_bottom = tb_bottom;
+        let mut tb_bottom = self.terms_message(&p, area, tb_bottom);
         let chips: Vec<String> = self.mask_chips();
         if !chips.is_empty() {
             let cf = gfx::font(12.0, 400);
@@ -1480,7 +1506,7 @@ impl RsApp {
             Some("openpgn") => self.db_pick_file(ctx),
             Some("save") => {
                 let name = if self.db.kind == "user" { base_name(&self.db.path) } else if self.db.title.to_lowercase().ends_with(".pgn") { self.db.title.clone() } else { format!("{}.pgn", self.db.title) };
-                if let Some(pth) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(&name).save_file() { let s = pth.to_string_lossy().to_string(); self.db_request("export", &[s], Req::Save); }
+                if let Some(pth) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(&name).save_file() { let s = pth.to_string_lossy().to_string(); self.db_request("export", &[s.clone()], Req::SaveAs(s)); }
             }
             Some("players") => self.db_toggle_index("players"),
             Some("events") => self.db_toggle_index("events"),
@@ -1491,15 +1517,17 @@ impl RsApp {
             Some(key) => { if let Some(c) = COLS.iter().find(|c| c.0 == key) { self.db_sort_by(c.0); } }
             None => {}
         }
-        // the menu of results
+        // the menu of results; the Escape that closes a menu does nothing else
+        let menu_was_open = self.db.result_open || self.db.speed_open;
         if self.db.result_open {
             if let Some((_, r)) = rects.iter().find(|x| x.0 == "result") { self.db_result_menu(ui, *r); }
         }
+        if let Some((_, r)) = rects.iter().find(|x| x.0 == "filter") { self.terms_help(ui, *r); }
         if self.db.speed_open {
             if let Some((_, r)) = rects.iter().find(|x| x.0 == "speed") { self.db_speed_menu(ui, *r); }
         }
         // keys: ↑/↓ move, Enter opens, Ctrl+A selects all
-        if self.db.focus_list && !super::typing(ctx) && !crate::wheel::dialog_open(ctx) && !self.db.result_open && !self.db.speed_open && self.db.form.is_none() && self.db.confirm.is_none() && self.db.copy_to.is_none() && self.db.names.is_none() && self.menu.is_none() && self.db.dossier.is_none() && self.db.dossier_ask.is_none() && !self.jobs.any() {
+        if self.db.focus_list && !super::typing(ctx) && !crate::wheel::dialog_open(ctx) && !menu_was_open && !self.db.result_open && !self.db.speed_open && self.db.term_help.is_none() && self.db.form.is_none() && self.db.confirm.is_none() && self.db.copy_to.is_none() && self.db.names.is_none() && self.menu.is_none() && self.db.dossier.is_none() && self.db.dossier_ask.is_none() && !self.jobs.any() {
             super::free_keys(ctx);
             // Ctrl+C arrives as a copy event and never as a key
             if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) { self.pick_start("copy"); }
@@ -1685,15 +1713,16 @@ impl RsApp {
         gfx::shadow(&p, r, 8.0, pal.shadow_a);
         gfx::box_rect(&p, r, 8.0, if pal.dark { theme::rgb(0x26, 0x24, 0x1f) } else { pal.menu_bg }, pal.line);
         let mut pick = None;
+        let cur = self.mask_in_use().1;
         let cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(r));
         for (i, o) in opts.iter().enumerate() {
             let ir = Rect::from_min_size(Pos2::new(r.left() + 6.0, r.top() + 6.0 + i as f32 * item_h), Vec2::new(r.width() - 12.0, item_h));
             let resp = cui.interact(ir, egui::Id::new(("db-res-o", i)), egui::Sense::click()); crate::a11y::named(&resp);
-            if resp.hovered() || i == self.db.result { gfx::fill_rect(&p, ir, 4.0, if i == self.db.result { pal.accent_soft } else { pal.panel2 }); }
+            if resp.hovered() || i == cur { gfx::fill_rect(&p, ir, 4.0, if i == cur { pal.accent_soft } else { pal.panel2 }); }
             gfx::text_in_line(&p, ir.left() + 10.0, ir.top(), item_h, o, gfx::font(13.0, 400), pal.text);
             if resp.clicked() { pick = Some(i); }
         }
-        if let Some(i) = pick { close = true; if i != self.db.result { self.db.result = i; self.db_apply_filter(); } }
+        if let Some(i) = pick { close = true; if i != cur { self.terms_to_mask(); self.db.result = i; self.db_apply_filter(); } }
         if close { self.db.result_open = false; }
     }
 
@@ -1714,7 +1743,7 @@ impl RsApp {
         let close = back.clicked() && !r.contains(back.interact_pointer_pos().unwrap_or(r.center())) || ui.ctx().input(|i| i.key_pressed(Key::Escape));
         gfx::shadow(&p, r, 8.0, pal.shadow_a);
         gfx::box_rect(&p, r, 8.0, if pal.dark { theme::rgb(0x26, 0x24, 0x1f) } else { pal.menu_bg }, pal.line);
-        let on: Vec<String> = self.db.mask.as_ref().map(|m| m.speeds.clone()).unwrap_or_default();
+        let on: Vec<String> = self.mask_in_use().0.map(|m| m.speeds).unwrap_or_default();
         let mut pick: Option<&str> = None;
         let cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(r));
         for (i, (k, o)) in opts.iter().enumerate() {
@@ -1726,6 +1755,7 @@ impl RsApp {
             if resp.clicked() { pick = Some(k); }
         }
         if let Some(k) = pick {
+            self.terms_to_mask();
             let m = self.db.mask.get_or_insert_with(Default::default);
             if k.is_empty() { m.speeds.clear(); }
             else if let Some(i) = m.speeds.iter().position(|x| x == k) { m.speeds.remove(i); }

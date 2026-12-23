@@ -1,4 +1,35 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "Nawawala ang file. I-unpack o i-install muli ang rsBase para maibalik ito.",
+ "Rated puzzles from Lichess, after one download": "Mga puzzle ng Lichess na may rating, pagkatapos ng isang download",
+ "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Nawawala ang file ng mga laro ng mga titled player: {path}. I-unpack o i-install muli ang rsBase para maibalik ito.",
+ "The first 6 moves are skipped.": "Nilalaktawan ang unang 6 na tira.",
+ "{n} game was left out because it ends within the first 6 moves.": [
+  "{n} laro ang hindi isinama dahil natapos ito sa unang 6 na tira."
+ ],
+ "Am I getting better?": "Humuhusay ba ako?",
+ "Two periods can be compared only for one player. Give the player's name before the report starts.": "Maihahambing lang ang dalawang panahon para sa isang manlalaro. Ibigay ang pangalan ng manlalaro bago simulan ang ulat.",
+ "Too few games for a statement: at least {n} analysed games with a full date are needed, and there are {k}.": "Masyadong kaunti ang laro para may masabi: kailangan ng hindi bababa sa {n} nasuring laro na may buong petsa, at {k} ang narito.",
+ "All errors": "Lahat ng pagkakamali",
+ "Clearly better: {list}": "Malinaw na mas mahusay: {list}",
+ "Clearly worse: {list}": "Malinaw na mas mahina: {list}",
+ "No clear change between the older and the newer games.": "Walang malinaw na pagbabago sa pagitan ng mga luma at bagong laro.",
+ "rarer": "mas madalang",
+ "more frequent": "mas madalas",
+ "better": "mas mahusay",
+ "worse": "mas mahina",
+ "no clear change": "walang malinaw na pagbabago",
+ "too few games": "masyadong kaunti ang laro",
+ "Errors are mistakes and blunders per game, counted in the games where such a position came up. A change is called clear when the two averages are more than {x} standard errors apart, which depends on how much the single games differ, and when there are at least {n} games on each side. Opponents and time controls also change these figures. Click a line to see the games behind it.": "Ang binibilang ay mga pagkakamali at blunder bawat laro, sa mga larong nagkaroon ng ganoong posisyon. Malinaw ang pagbabago kapag mahigit {x} standard error ang agwat ng dalawang average, na depende sa kung gaano nagkakaiba ang bawat laro, at kapag may hindi bababa sa {n} laro sa bawat panig. Binabago rin ng mga kalaban at time control ang mga numerong ito. Mag-click sa isang linya para makita ang mga laro sa likod nito.",
+ "{n} game without a full date is left out.": [
+  "Hindi isinama ang {n} laro na walang buong petsa."
+ ],
+ "Change": "Pagbabago",
+ "Newer games": "Mga bagong laro",
+ "Older games": "Mga lumang laro",
+ "none": "wala",
+ "Open the game": "Buksan ang laro",
+ "Show the games behind it": "Ipakita ang mga laro sa likod nito",
+ "With {n} or more dated games it also compares the newer half with the older half. To include the latest games, sort the list by date, newest first.": "Kapag may {n} o higit pang larong may petsa, inihahambing din nito ang mas bagong kalahati sa mas lumang kalahati. Para makasama ang mga pinakabagong laro, ayusin ang listahan ayon sa petsa, pinakabago muna.",
  "First choice": "Unang pili",
  "Why not this move?": "Bakit hindi ang tirang ito?",
  "Why not {move}?": "Bakit hindi {move}?",
@@ -1700,7 +1731,7 @@
  "Titled players 2020-2026": "Mga manlalarong may titulo 2020-2026",
  "Back to the puzzle menu": "Bumalik sa menu ng puzzle",
  "Made from the mistakes in the games you analyse.": "Gawa mula sa mga pagkakamali sa mga larong sinusuri mo.",
- "Needs the Syzygy tablebase files. They ship with rsBase in tablebases\\syzygy; another folder can be chosen in Settings → Engine.": "Kailangan ang mga Syzygy tablebase file. Kasama ang mga ito ng rsBase sa tablebases\\syzygy; puwedeng pumili ng ibang folder sa Mga Setting → Engine.",
+ "Needs the Syzygy tablebase files. The small download of rsBase does not contain them; they can be downloaded in Settings → Engine, or a folder chosen there.": "Kailangan ang mga Syzygy tablebase file. Wala ang mga ito sa maliit na download ng rsBase; puwedeng i-download sa Mga Setting → Engine, o pumili roon ng folder.",
  "Analyze the previous puzzle": "Suriin ang nakaraang puzzle",
  "Back to the live move": "Bumalik sa live na tira",
  "Best {n}": "Pinakamataas {n}",
@@ -1977,8 +2008,8 @@
  "{n} database": [
   "{n} database"
  ],
- "{n} game downloaded": [
-  "{n} laro ang na-download"
+ "{n} game opened": [
+  "{n} laro ang nabuksan"
  ],
  "{n} game found": [
   "{n} laro ang nakita"
@@ -2371,5 +2402,30 @@
  ],
  "{n} training record": [
   "{n} rekord ng pagsasanay"
- ]
+ ],
+ " (both)": " (pareho)",
+ "A value has to follow the colon without a space.": "Dapat may halagang kasunod ang tutuldok nang walang puwang.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "Apat na digit ang taon, tulad ng year:2015, year:2015-2020 o year:>2015.",
+ "At least one player above this Elo": "Kahit isang manlalaro na mas mataas sa Elo na ito",
+ "Black is this player; words with a space stand in quotation marks": "Itim ang manlalarong ito; nasa panipi ang mga salitang may puwang",
+ "Both players above this Elo": "Parehong manlalaro na mas mataas sa Elo na ito",
+ "Cannot read “{term}”.": "Hindi mabasa ang “{term}”.",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "Mula A00 hanggang E99 ang mga ECO code, tulad ng eco:B90 o eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "Mahahanap lang ang Elo mula sa isang numero pataas, tulad ng elo:>2600 o elo:>=2600.",
+ "It cannot stand beside “{other}”.": "Hindi ito puwedeng isama sa “{other}”.",
+ "One of the players, with either color": "Isa sa mga manlalaro, alinmang kulay",
+ "Opening codes; eco:B9 means the same": "Mga code ng opening; pareho ang kahulugan ng eco:B9",
+ "Possible are: {list}.": "Puwede ang: {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "Pinaliliit ng mga terminong may tutuldok ang listahan, at dapat totoo ang lahat. Hinahanap ng mga salitang walang tutuldok ang manlalaro, torneo at ECO. I-click ang isang halimbawa para ilagay ito sa field.",
+ "The closing quotation mark is missing.": "Kulang ang pansarang panipi.",
+ "The rest of the search is in use.": "Ginagamit ang natitirang bahagi ng paghahanap.",
+ "The range ends before it begins.": "Natatapos ang saklaw bago ito magsimula.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "Puwedeng 1-0, 0-1 o 1/2-1/2 ang resulta.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "Ang resulta: 1-0, 0-1 o 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "Walang paghahanap ayon sa “{name}”. Puwede ang: {list}. Ilagay sa panipi ang teksto para hanapin ito nang eksakto.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "Time control: bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "Puti ang manlalarong ito",
+ "Years; also year:2020 or year:>2015": "Mga taon; puwede rin ang year:2020 o year:>2015",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "Hindi tugma ang “{term}” sa filter na nakatakda na: {filter}. Baguhin muna ang filter na iyon.",
+ "Search terms and examples (arrow down in the field)": "Mga termino sa paghahanap at halimbawa (pababang arrow sa field)"
 }

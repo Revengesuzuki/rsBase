@@ -133,10 +133,12 @@ pub fn filter_args(mask: Option<&Mask>, pos: Option<&str>, pt: Option<&Pattern>,
 pub fn chips(mask: Option<&Mask>, pos: bool, pt: Option<&Pattern>, mq: Option<&MoveQuery>) -> Vec<String> {
     let mut out = vec![];
     if let Some(m) = mask {
-        let who = [m.white.as_str(), m.black.as_str()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(if m.any_color { " / " } else { " – " });
-        if !m.white.is_empty() || !m.black.is_empty() { out.push(tv("Player: {who}{x}", &[("who", &who), ("x", &if m.any_color { t(" (either color)") } else { String::new() })])); }
+        let who = [m.white.as_str(), m.black.as_str()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" / ");
+        if !m.any_color {
+            for (side, n) in [(t("White"), &m.white), (t("Black"), &m.black)] { if !n.is_empty() { out.push(format!("{side}: {n}")); } }
+        } else if !m.white.is_empty() || !m.black.is_empty() { out.push(tv("Player: {who}{x}", &[("who", &who), ("x", &t(" (either color)"))])); }
         if !m.event.is_empty() { out.push(tv("Event: {event}", &[("event", &m.event)])); }
-        if m.elo_min > 0 { out.push(tv("Elo ≥ {eloMin}{x}", &[("eloMin", &m.elo_min.to_string()), ("x", if m.elo_both { " (both)" } else { "" })])); }
+        if m.elo_min > 0 { out.push(tv("Elo ≥ {eloMin}{x}", &[("eloMin", &m.elo_min.to_string()), ("x", &if m.elo_both { t(" (both)") } else { String::new() })])); }
         if m.year_from > 0 || m.year_to > 0 {
             let f = |y: u32| if y > 0 { y.to_string() } else { "…".into() };
             out.push(tv("Year: {yearFrom}–{yearTo}", &[("yearFrom", &f(m.year_from)), ("yearTo", &f(m.year_to))]));

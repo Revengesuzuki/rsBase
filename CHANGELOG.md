@@ -2,6 +2,36 @@
 
 # Changelog
 
+## 2.4.0
+
+- "Am I getting better?" in the error report (Database > Tools > Error report): the newer half of your games is compared
+  with the older half in results, accuracy, errors in each phase and recurring mistakes. A difference counts only when it
+  is larger than chance explains; otherwise the line says "no clear change". A click on a line shows the games behind it.
+- The commentary names what a line really wins: a knight for a pawn is "a piece for a pawn" and no longer "two pawns". It
+  speaks of compensation only when there is something to compensate with, so no more for a bare king, in drawn endings or
+  when the material comes back at once.
+- The printout of the repertoire contains your notes and every opening. Printed moves use the piece letters of your
+  language.
+- "Find puzzles" says how many games were too short to search. A training question at the start position is shown in the
+  notation. A game against the engine can no longer start from a finished position.
+- The first page and Endgame practice say what the small download lacks and how to get it. "Language and engine settings"
+  on the first page opens at the language.
+- The search field over the game list understands terms such as `white:carlsen eco:B90-B99 year:2015-2020 elo:>2600
+  result:1-0`. The "?" in the field lists all of them with examples you can click. A term that cannot be read is named in
+  a message. The labels over the list say which colour a player has.
+- Corrections in the database and its tools. The start page says when the titled players' file is missing instead of
+  showing a number of games. The clip database is listed right after a start. A list saved with "Save as..." appears under
+  "Your databases". The Escape that closes a menu no longer leaves the game list.
+- Restoring a backup brings back its open games too. Engines with the same name get a number, so tables and PGN files tell
+  them apart.
+- rsengine is stronger: 16 pruning and reduction values were tuned in 40,000 games played by the engine against itself,
+  and the new values gave +10 Elo (error margin 5) in 12,000 other fast games. Late moves may now be reduced down to the
+  capture search, which gave +9 Elo (error margin 5) in another 12,000. The two were measured separately. The playing
+  levels and the commentary keep the search they were measured with.
+- rsengine searches about 10% more positions per second with the same result: it remembers evaluations within a search,
+  checks captures for lost material only when their turn comes, and keeps the net's weights in large memory pages on
+  Linux.
+
 ## 2.3.0
 
 - Play: the Elo levels now fit their numbers. In games against Stockfish's Elo levels the old 800 played like 1480 and the

@@ -4,6 +4,7 @@
 //! training core) provides the puzzle set and the tablebases. It is independent of the analysis engine.
 
 use crate::patterns::{self, Pattern, Study};
+use crate::progress::{self, Answer, Behind, Verdict, What};
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,13 @@ use crate::trainlogic::{self as tl, MoveRec, Probe, Puzzle, PuzzleStore, SetStat
 use crate::widgets::Kit;
 
 const PUZZLE_FILE: &str = "Puzzles.rspz";
+
+/// The puzzle set: one that the user imported comes first, otherwise the one that ships in databases\. None if there
+/// is neither, as in the small download.
+pub(super) fn puzzle_file() -> Option<String> {
+    let own = crate::settings::data_dir().join(PUZZLE_FILE);
+    if own.is_file() { Some(own.to_string_lossy().to_string()) } else { engine::included_database_path(PUZZLE_FILE) }
+}
 /// The ids of the puzzles of the set that were already played, one per line, written by the core (pzseen / pzmark)
 const SEEN_FILE: &str = "puzzles_seen.txt";
 const SET_KEY: &str = "rs.puzzleSet.v1";
@@ -199,8 +207,15 @@ pub struct MineRun { file: std::path::PathBuf, nodes: u64, count: usize, done: u
 pub struct MistakesAsk { report: bool, mine: bool, names: String, count: usize, ms: u64, puzzles: bool, open: Option<&'static str>, focus: bool }
 
 #[derive(Clone)]
-pub struct ErDlg { rep: tl::ErrorReport, added: usize, scroll: f32, pats: Vec<Pattern>, open: Option<usize> }
-impl ErDlg { pub fn new(rep: tl::ErrorReport, added: usize) -> Self { ErDlg { pats: patterns::find(&rep), rep, added, scroll: 0.0, open: None } } }
+pub struct ErDlg { rep: tl::ErrorReport, added: usize, scroll: f32, pats: Vec<Pattern>, open: Option<usize>, periods: Answer, row_open: Option<usize> }
+impl ErDlg {
+    pub fn new(mut rep: tl::ErrorReport, added: usize) -> Self {
+        let pats = patterns::find(&rep);
+        let periods = progress::compare(&rep, &pats);
+        rep.played.clear();
+        ErDlg { pats, rep, added, scroll: 0.0, open: None, periods, row_open: None }
+    }
+}
 
 /// What Training keeps between puzzles and after it is left
 pub struct TrainGlobal {
@@ -272,19 +287,75 @@ impl TrainGlobal {
 /// An error in the tables of the error report: the mark, the move, the players and the win chance it cost
 fn err_row(x: &tl::Worst) -> Vec<Cell> { vec![cell(if x.severity == "blunder" { "??" } else { "?" }), lcell(format!("{}{} {}", x.rec.move_no, if x.rec.mover == Side::W { "." } else { "…" }, local_san(&x.rec.san))), lcell(format!("{} – {}", x.white, x.black)), cell(format!("−{}%", (x.rec.loss * 100.0).round()))] }
 
+/// The games behind a line of the comparison of two periods, and where each of them opens
+fn behind_rows(b: &Behind) -> (Vec<Vec<Cell>>, Vec<(u32, i64)>) {
+    match b {
+        Behind::Errors(v) => v.iter().map(|(d, w)| { let mut c = err_row(w); c.insert(0, lcell(d)); (c, (w.gid, w.rec.ply as i64)) }).unzip(),
+        Behind::Games(v) => v.iter().map(|g| (vec![lcell(&g.date), cell(crate::printdoc::result_text(&g.result)), lcell(format!("{} – {}", g.white, g.black)), cell(g.accuracy.map(|a| format!("{a:.1}%")).unwrap_or_default())], (g.gid, 0))).unzip(),
+    }
+}
+
+/// The comparison of two periods as it stands in the report. A line without games behind it has None in `behind`.
+struct PeriodsText { say: String, note: String, head: Vec<Cell>, rows: Vec<Vec<Cell>>, behind: Vec<Option<[Behind; 2]>> }
+
+fn periods_text(a: &Answer, eco_name: &dyn Fn(&str) -> String) -> PeriodsText {
+    let least = 2 * progress::MIN_GAMES;
+    let only = |say: String| PeriodsText { say, note: String::new(), head: vec![], rows: vec![], behind: vec![] };
+    let (pr, undated) = match a {
+        Answer::NoPlayer => return only(t("Two periods can be compared only for one player. Give the player's name before the report starts.")),
+        Answer::TooFew { dated } => return only(tv("Too few games for a statement: at least {n} analysed games with a full date are needed, and there are {k}.", &[("n", &least.to_string()), ("k", &dated.to_string())])),
+        Answer::Compared(p, undated) => (p, *undated),
+    };
+    let name = |w: &What| match w { What::Score => t("Result"), What::Accuracy => t("Accuracy"), What::Errors => t("All errors"), What::Key(k) => patterns::title(k, &eco_name(k)) };
+    let list = |v: Verdict| pr.rows.iter().filter(|r| r.verdict == v).map(|r| name(&r.what)).collect::<Vec<_>>().join(" · ");
+    let mut say = vec![];
+    let (better, worse) = (list(Verdict::Better), list(Verdict::Worse));
+    if !better.is_empty() { say.push(tv("Clearly better: {list}", &[("list", &better)])); }
+    if !worse.is_empty() { say.push(tv("Clearly worse: {list}", &[("list", &worse)])); }
+    if say.is_empty() { say.push(t("No clear change between the older and the newer games.")); }
+    let mut rows = vec![vec![lcell(t("Games")), cell(pr.periods[0].games.to_string()), cell(pr.periods[1].games.to_string()), cell("")]];
+    let mut behind = vec![None];
+    for r in &pr.rows {
+        let errors = !matches!(r.what, What::Score | What::Accuracy);
+        let val = |i: usize| {
+            let m = r.means[i];
+            if m.n == 0 { return "–".to_string(); }
+            match r.what {
+                What::Score => { let [w, d, l] = pr.periods[i].wdl; format!("{:.0}% (+{w} ={d} −{l})", m.mean * 100.0) }
+                What::Accuracy => format!("{:.1}%", m.mean),
+                _ => tv("{n} per game", &[("n", &format!("{:.2}", m.mean))]),
+            }
+        };
+        let (word, clear) = match (r.verdict, errors) {
+            (Verdict::Better, true) => (t("rarer"), true), (Verdict::Worse, true) => (t("more frequent"), true),
+            (Verdict::Better, false) => (t("better"), true), (Verdict::Worse, false) => (t("worse"), true),
+            (Verdict::Unclear, _) => (t("no clear change"), false), (Verdict::TooFew, _) => (t("too few games"), false),
+        };
+        rows.push(vec![Cell { text: name(&r.what), left: true, bold: clear }, cell(val(0)), cell(val(1)), Cell { text: word, left: false, bold: clear }]);
+        behind.push(Some(r.behind.clone()));
+    }
+    let mut note = tv("Errors are mistakes and blunders per game, counted in the games where such a position came up. A change is called clear when the two averages are more than {x} standard errors apart, which depends on how much the single games differ, and when there are at least {n} games on each side. Opponents and time controls also change these figures. Click a line to see the games behind it.", &[("x", &format!("{:.1}", progress::CLEAR)), ("n", &progress::MIN_GAMES.to_string())]);
+    if undated > 0 { note += " "; note += &tn("{n} game without a full date is left out.", "{n} games without a full date are left out.", undated as i64, &[]); }
+    let head = |i: usize| cell(format!("{} – {}", pr.periods[i].from, pr.periods[i].to));
+    PeriodsText { say: say.join("\n"), note, head: vec![lcell(""), head(0), head(1), cell(t("Change"))], rows, behind }
+}
+
+/// Where the errors open: the game and the move
+fn places(v: &[tl::Worst]) -> Vec<(u32, i64)> { v.iter().map(|w| (w.gid, w.rec.ply as i64)).collect() }
+
 /// Such a table without a head. A click on a row asks for the game at that move. Returns the height.
 #[allow(clippy::too_many_arguments)]
-fn err_table(ui: &mut egui::Ui, p: &egui::Painter, pal: &crate::theme::Palette, x: f32, y: f32, clip: Rect, id: &'static str, rows: &[Vec<Cell>], errs: &[tl::Worst], open: &mut Option<(u32, i64)>) -> f32 {
-    let hd = [cell(""), cell(""), cell(""), cell("")];
+fn err_table(ui: &mut egui::Ui, p: &egui::Painter, pal: &crate::theme::Palette, x: f32, y: f32, clip: Rect, id: &'static str, rows: &[Vec<Cell>], at: &[(u32, i64)], open: &mut Option<(u32, i64)>) -> f32 {
+    let hd = vec![cell(""); rows.first().map_or(0, Vec::len)];
     let ww = form::xt_widths(p, &hd, rows);
     let h = form::paint_xt(p, pal, x, y - form::XT_HEAD_H, &ww, &hd, rows) - form::XT_HEAD_H;
-    for (i, wr) in errs.iter().take(rows.len()).enumerate() {
+    for (i, to) in at.iter().take(rows.len()).enumerate() {
         let rr = Rect::from_min_size(Pos2::new(x, y + i as f32 * form::XT_ROW_H), Vec2::new(ww.iter().sum(), form::XT_ROW_H));
         if !clip.intersects(rr) { continue; }
-        let resp = ui.interact(rr.intersect(clip), egui::Id::new((id, i)), egui::Sense::click()).on_hover_text(t("Open the game at this move"));
+        let resp = ui.interact(rr.intersect(clip), egui::Id::new((id, i)), egui::Sense::click()).on_hover_text(if to.1 > 0 { t("Open the game at this move") } else { t("Open the game") });
         crate::a11y::named(&resp);
         if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-        if resp.clicked() { *open = Some((wr.gid, wr.rec.ply as i64)); }
+        if resp.clicked() { *open = Some(*to); }
     }
     h
 }
@@ -1001,9 +1072,7 @@ impl RsApp {
         if self.md.tr.core.state == State::Starting { ctx.request_repaint_after(Duration::from_millis(60)); }
         // a set that should be loaded when the core is running
         if self.md.tr.core.ready() && self.md.tr.set == SetStatus::Loading && !self.md.tr.reqs.values().any(|r| matches!(r, CoreReq::PzOpen | CoreReq::PzInfo)) {
-            // a set that the user imported comes first, otherwise the one that ships in databases\
-            let own = crate::settings::data_dir().join(PUZZLE_FILE);
-            let path = if own.is_file() { own.to_string_lossy().to_string() } else { engine::included_database_path(PUZZLE_FILE).unwrap_or_else(|| own.to_string_lossy().to_string()) };
+            let path = puzzle_file().unwrap_or_else(|| crate::settings::data_dir().join(PUZZLE_FILE).to_string_lossy().to_string());
             if let Some(id) = self.md.tr.core.request("pzopen", &[&path]) { self.md.tr.reqs.insert(id, CoreReq::PzOpen); }
         }
         // an endgame that was chosen while the core was starting
@@ -1120,7 +1189,11 @@ impl RsApp {
                             let games: i64 = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                             let added = self.puzzles().add(list);
                             if added > 0 { self.save_puzzles(); }
-                            self.show_toast(&tn("{n} game searched, {puzzles}", "{n} games searched, {puzzles}", games, &[("puzzles", &tn("{n} new puzzle", "{n} new puzzles", added as i64, &[]))]), false);
+                            let mut text = tn("{n} game searched, {puzzles}", "{n} games searched, {puzzles}", games, &[("puzzles", &tn("{n} new puzzle", "{n} new puzzles", added as i64, &[]))]);
+                            // the first 6 moves are not searched, so games that end there are left out (FIRST_PLY in pzmine.cpp)
+                            let short: i64 = r.info.get(2).and_then(|x| x.parse().ok()).unwrap_or(0);
+                            if short > 0 { text = format!("{text}. {}", tn("{n} game was left out because it ends within the first 6 moves.", "{n} games were left out because they end within the first 6 moves.", short, &[])); }
+                            self.show_toast(&text, false);
                             if added > 0 { if let Some(c) = self.ctx.clone() { self.start_training(&c, None); } }
                         }
                         Err(e) => self.show_toast(&crate::i18n::t_err(&e), true),
@@ -1517,7 +1590,7 @@ impl RsApp {
                 } else { self.start_endgame(&id, &name, &fen); }
             }
             "eg-other" => self.set_idle(),
-            "settings" => { self.view = View::Settings; }
+            "settings" => self.settings_at(0),
             _ => {
                 if let Some(k) = a.strip_prefix("study-") { let k = k.to_string(); self.study_start(&k); }
                 else if let Some(k) = a.strip_prefix("unstudy-") { let v: Vec<Study> = self.study_list().into_iter().filter(|s| s.key != k).collect(); self.study_save(&v); }
@@ -1643,14 +1716,16 @@ impl RsApp {
             &[rec("cxd5", 0.02, 9, "opening", "1:20:10"), rec("Qc2", 0.12, 14, "middlegame", "0:55:02"), rec("Rxd5", 0.31, 27, "middlegame", "0:04:40"), rec("Kf2", 0.08, 41, "endgame", "0:00:25")]);
         rep.add_game("Averyverylongname, Rameshbabu", "Longfamilyname, Alexander", Some(("B90".into(), "Sicilian Defense: Najdorf Variation, English Attack".into())), Some(71.0), 2,
             &[rec("Be3", 0.01, 6, "opening", "1:28:00"), rec("g4", 0.22, 17, "middlegame", "0:31:15"), rec("Nd5", 0.45, 24, "middlegame", "0:02:05")]);
-        for g in 3..9 {
-            let mut m = rec("Nd5", 0.2 + g as f64 / 100.0, 14, "middlegame", "0:00:31");
-            m.facts = patterns::Facts { kind: "tactic", ending: "", fast: true };
+        for g in 3..29 {
+            let mut m = rec("Nd5", if g < 14 { 0.2 + g as f64 / 100.0 } else { 0.0 }, 14, "middlegame", "0:00:31");
+            m.facts = patterns::Facts { kind: if g < 14 { "tactic" } else { "" }, ending: "", fast: true };
             let calm: Vec<MoveRec> = (0..12).map(|i| rec("Kf2", 0.0, 30 + i, "endgame", "0:10:00")).chain((0..4).map(|i| rec("Be3", 0.0, 10 + i, "middlegame", "0:10:00"))).collect();
             rep.add_game("Longfamilyname, Alexander", "Double-Barrelled, Maxime", Some(("D37".into(), "Queen's Gambit Declined: Harrwitz Attack, Main Line".into())), Some(80.0), g, &[vec![m], calm].concat());
+            rep.add_played(true, &format!("2026.{:02}.10", 1 + g / 3), "", if g % 3 == 0 { "1-0" } else { "0-1" });
         }
         let mut d = ErDlg::new(rep, 3);
         d.open = Some(0);
+        d.row_open = Some(3);
         self.md.tr.er = Some(d);
     }
 
@@ -1928,7 +2003,7 @@ impl RsApp {
     fn endgame_section(&mut self) -> Vec<PItem> {
         let head = PItem::Section(t("Endgame practice"));
         if self.syzygy_dir().is_empty() {
-            return vec![head, PItem::Para(crate::i18n::file_names(t("Needs the Syzygy tablebase files. They ship with rsBase in tablebases\\syzygy; another folder can be chosen in Settings → Engine.")), false),
+            return vec![head, PItem::Para(t("Needs the Syzygy tablebase files. The small download of rsBase does not contain them; they can be downloaded in Settings → Engine, or a folder chosen there."), false),
                 PItem::Buttons(vec![pbtn("train-settings", t("Open Settings"), BtnKind::Normal)])];
         }
         let (opts, cur) = self.train_select_opts("eg-pick");
@@ -2064,8 +2139,8 @@ impl RsApp {
         let n = self.db.view;
         let counts: Vec<(String, String)> = [10usize, 25, 50, 100, 200].iter().map(|c| (c.to_string(), if a.report { tv("First {k} games of the list", &[("k", &c.to_string())]) } else { tv("First {n} games of the list", &[("n", &c.to_string())]) })).collect();
         let speeds = if a.mine { vec![("150".to_string(), t("Quick")), ("400".to_string(), t("Thorough"))] } else { vec![("150".to_string(), t("Quick (0.15 s per move)")), ("400".to_string(), t("Thorough (0.4 s per move)"))] };
-        let note = if a.report { tv("Uses the current filter ({count}). Finds where the player loses points: by phase, by opening, when winning or losing and in time trouble.", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]) }
-            else if a.mine { tv("Uses the current filter ({count}). Looks for positions where one move wins and no other does, whoever played them, and adds them to your puzzles.", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]) }
+        let note = if a.report { tv("Uses the current filter ({count}). Finds where the player loses points: by phase, by opening, when winning or losing and in time trouble.", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]) + " " + &tv("With {n} or more dated games it also compares the newer half with the older half. To include the latest games, sort the list by date, newest first.", &[("n", &(2 * progress::MIN_GAMES).to_string())]) }
+            else if a.mine { tv("Uses the current filter ({count}). Looks for positions where one move wins and no other does, whoever played them, and adds them to your puzzles.", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]) + " " + &t("The first 6 moves are skipped.") }
             else { tv("Uses the current filter ({count}). Only your moves become puzzles; if no name matches, both sides are used. The first 5 moves are skipped.", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]) };
         let ck = t("Also add the mistakes to training");
         let h = if a.mine { 0.0 } else { form::FIELD_H + 14.0 } + form::FIELD_H + 14.0 + if a.report { form::check_height(&p0, &pal, &ck, iw) + 12.0 } else { 0.0 } + form::small_para_height(&p0, &pal, iw, &note);
@@ -2147,7 +2222,15 @@ impl RsApp {
         let eco_name = |key: &str| -> String { key.strip_prefix("eco:").and_then(|x| x.get(..3)).and_then(|e| rep.openings.iter().find(|o| o.eco == e)).map(|o| o.name.clone()).unwrap_or_default() };
         let tbl = |rows: usize| form::XT_HEAD_H + rows as f32 * form::XT_ROW_H;
         let sec_head = 18.0 + 8.0;
-        let mut body_h = 52.0 + 14.0 + f_h + 14.0 + sec_head + tbl(phase_rows.len()) + 14.0 + sec_head + tbl(sit_rows.len());
+        let pg = periods_text(&d.periods, &eco_name);
+        let pg_open = d.row_open.and_then(|i| pg.rows.get(i).and(pg.behind.get(i)?.as_ref())).map(|b| [behind_rows(&b[1]), behind_rows(&b[0])]);
+        const CAP_H: f32 = 24.0;
+        let pg_open_h = |v: &[(Vec<Vec<Cell>>, Vec<(u32, i64)>); 2]| v.iter().map(|x| CAP_H + x.0.len() as f32 * form::XT_ROW_H).sum::<f32>() + 14.0;
+        let say_g = gfx::galley_lines(&p0, &pg.say, gfx::font(13.5, 400), pal.text, iw - 4.0, lh);
+        let say_h = say_g.rows.len() as f32 * lh;
+        let mut pg_h = sec_head + say_h;
+        if !pg.rows.is_empty() { pg_h += 8.0 + tbl(pg.rows.len()) + 8.0 + form::small_para_height(&p0, &pal, iw - 4.0, &pg.note) + pg_open.as_ref().map(pg_open_h).unwrap_or(0.0); }
+        let mut body_h = 52.0 + 14.0 + pg_h + 14.0 + f_h + 14.0 + sec_head + tbl(phase_rows.len()) + 14.0 + sec_head + tbl(sit_rows.len());
         if !weak_rows.is_empty() { body_h += 14.0 + sec_head + weak_rows.len() as f32 * form::XT_ROW_H; }
         if !worst_rows.is_empty() { body_h += 14.0 + sec_head + worst_rows.len() as f32 * form::XT_ROW_H; }
         let added_note = if d.added > 0 { tv("{count} added to training.", &[("count", &tn("{n} new puzzle", "{n} new puzzles", d.added as i64, &[]))]) } else { String::new() };
@@ -2171,6 +2254,48 @@ impl RsApp {
         y += 52.0 + 14.0;
         let mut open_game = None;
         let section = |y: &mut f32, title: &str| { gfx::text_in_line(&p, x, *y, 18.0, title, gfx::font(13.0, 600), pal.text); *y += sec_head; };
+        section(&mut y, &t("Am I getting better?"));
+        gfx::paint_lines(&p, x, y, lh, 13.5, say_g, pal.text);
+        y += say_h;
+        if !pg.rows.is_empty() {
+            y += 8.0;
+            let mut ww = form::xt_widths(&p, &pg.head, &pg.rows);
+            // the names take what the figures leave
+            let names = iw - 4.0 - ww[1..].iter().sum::<f32>();
+            ww[0] = ww[0].min(names);
+            let rows: Vec<Vec<Cell>> = pg.rows.iter().map(|r| { let mut r = r.clone(); r[0].text = gfx::ellipsize(&p, &r[0].text, &gfx::font(13.0, if r[0].bold { 700 } else { 400 }), ww[0] - 16.0); r }).collect();
+            // the table is cut below the line that is open
+            let cut = d.row_open.filter(|_| pg_open.is_some()).map_or(rows.len(), |i| i + 1);
+            let mut row_y = vec![];
+            let h1 = form::paint_xt(&p, &pal, x, y, &ww, &pg.head, &rows[..cut]);
+            row_y.extend((0..cut).map(|i| y + form::XT_HEAD_H + i as f32 * form::XT_ROW_H));
+            y += h1;
+            if let Some(v) = &pg_open {
+                for (k, (cells, at)) in v.iter().enumerate() {
+                    let cap = if k == 0 { t("Newer games") } else { t("Older games") };
+                    let cap = if cells.is_empty() { format!("{cap}: {}", t("none")) } else { cap };
+                    gfx::text_in_line(&p, x + 20.0, y + 4.0, 18.0, &cap, gfx::font(12.0, 600), pal.muted);
+                    y += CAP_H;
+                    if !cells.is_empty() { y += err_table(ui, &p, &pal, x + 20.0, y, body, if k == 0 { "er-newer" } else { "er-older" }, cells, at, &mut open_game); }
+                }
+                y += 14.0;
+                if cut < rows.len() {
+                    row_y.extend((0..rows.len() - cut).map(|i| y + i as f32 * form::XT_ROW_H));
+                    y += form::paint_xt(&p, &pal, x, y - form::XT_HEAD_H, &ww, &vec![cell(""); ww.len()], &rows[cut..]) - form::XT_HEAD_H;
+                }
+            }
+            for (i, ry) in row_y.into_iter().enumerate() {
+                let rr = Rect::from_min_size(Pos2::new(x, ry), Vec2::new(ww.iter().sum(), form::XT_ROW_H));
+                if pg.behind[i].is_none() || !body.intersects(rr) { continue; }
+                let resp = ui.interact(rr.intersect(body), egui::Id::new(("er-period", i)), egui::Sense::click()).on_hover_text(t("Show the games behind it"));
+                crate::a11y::named(&resp);
+                if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+                if resp.clicked() { d.row_open = if d.row_open == Some(i) { None } else { Some(i) }; }
+            }
+            y += 8.0;
+            y += form::small_para(&p, &pal, x, y, iw - 4.0, &pg.note, None);
+        }
+        y += 14.0;
         section(&mut y, &t("Recurring mistakes"));
         if n_pats == 0 { let h = none_g.rows.len() as f32 * lh; gfx::paint_lines(&p, x, y, lh, 13.5, none_g, pal.text); y += h; }
         let on_list: Vec<String> = self.study_list().into_iter().map(|s| s.key).collect();
@@ -2192,7 +2317,7 @@ impl RsApp {
                 gfx::text_in_line(&p, x, y + 20.0, 18.0, &gfx::ellipsize(&p, &pt.detail(), &gfx::font(12.0, 400), tw), gfx::font(12.0, 400), pal.muted);
                 y += PAT_H;
                 if d.open == Some(i) && !ex_rows.is_empty() {
-                    y += err_table(kit.ui, &p, &pal, x, y, body, "er-ex", &ex_rows, &pt.examples, &mut open_game) + 10.0;
+                    y += err_table(kit.ui, &p, &pal, x, y, body, "er-ex", &ex_rows, &places(&pt.examples), &mut open_game) + 10.0;
                 }
             }
         }
@@ -2215,7 +2340,7 @@ impl RsApp {
         if !worst_rows.is_empty() {
             y += 14.0;
             section(&mut y, &t("Biggest errors"));
-            y += err_table(ui, &p, &pal, x, y, body, "er-row", &worst_rows, d.rep.worst(), &mut open_game);
+            y += err_table(ui, &p, &pal, x, y, body, "er-row", &worst_rows, &places(d.rep.worst()), &mut open_game);
         }
         if !added_note.is_empty() { y += 12.0; gfx::text_in_line(&p, x, y, 18.0, &added_note, gfx::font(12.0, 400), pal.muted); }
         if let Some((gid, ply)) = open_game { self.md.tr.er = None; self.db_open_gid(gid, ply); self.view = View::Analysis; return; }

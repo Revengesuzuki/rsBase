@@ -138,6 +138,12 @@ pub fn new_engine_id(list: &[Entry], name: &str) -> String {
     format!("engine-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0))
 }
 
+/// The name, or "name (2)", "name (3)" when another engine has it: the lists, the tables and the PGN show only names
+pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) { return name.to_string(); }
+    (2..).map(|i| format!("{name} ({i})")).find(|n| !taken(n)).unwrap_or_default()
+}
+
 /// Adds a file to the list, or finds it there. Err holds the message for the user.
 pub fn add_engine(list: &[Entry], path: &str, name: &str) -> Result<(Vec<Entry>, Entry), String> {
     if path.is_empty() || path.len() > MAX_PATH || path.chars().any(|c| (c as u32) < 0x20) { return Err(t("Invalid engine path")); }
@@ -146,6 +152,7 @@ pub fn add_engine(list: &[Entry], path: &str, name: &str) -> Result<(Vec<Entry>,
     let mut nm = clean_name(name);
     if nm.is_empty() { nm = engine_label("", path); }
     if nm.is_empty() { nm = "Engine".into(); }
+    let nm = free_name(&nm, |n| list.iter().any(|e| e.name == n));
     let e = Entry { id: new_engine_id(list, &nm), name: nm, path: path.to_string(), options: BTreeMap::new(), builtin: false };
     let mut l = list.to_vec();
     l.push(e.clone());
@@ -245,6 +252,9 @@ mod tests {
         assert_eq!(j["play"], BUILTIN);
         assert_eq!(j["matchB"], "");
         let (l2, e) = add_engine(&l, "/d/stockfish.exe", "").unwrap();
+        let (l3, second) = add_engine(&l2, "/other/engine", &e.name).unwrap();
+        let (_, third) = add_engine(&l3, "/third/engine", &e.name).unwrap();
+        assert_eq!((second.name, third.name), (format!("{} (2)", e.name), format!("{} (3)", e.name)));
         assert_eq!(e.id, "stockfish-2");
         assert_eq!(l2.len(), 2);
         let (l3, j3, ch) = migrate(&[], &normalize_jobs(&BTreeMap::new(), &[]), "/e/komodo");

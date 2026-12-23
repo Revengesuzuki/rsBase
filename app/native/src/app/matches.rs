@@ -249,7 +249,7 @@ impl RsApp {
         let per = TOUR_GAMES[a.n];
         let count = if k < 3 { t("Pick at least 3 engines (for 2, use a match).") } else { tv("{k} engines, {count}. Every engine meets every other; each opening is played twice with colours reversed. Two engines play at a time, sharing the cores.", &[("k", &k.to_string()), ("count", &tn("{n} game", "{n} games", (k * (k - 1) / 2 * per) as i64, &[]))]) };
         // the check boxes for the engines next to each other, wrapped into rows of 20px
-        let check_w = |l: &str| (15.0 + 8.0 + crate::gfx::text_width(&p0, l, crate::gfx::font(13.5, 400))).ceil();
+        let check_w = |l: &str| (15.0 + 8.0 + 18.0 + crate::gfx::text_width(&p0, l, crate::gfx::font(13.5, 400))).ceil();
         let check_rows = { let (mut x, mut rows) = (0.0f32, 1); for o in &a.opts { let cw = check_w(&o.1); if x > 0.0 && x + cw > bw { rows += 1; x = 0.0; } x += cw; } rows };
         let checks_h = check_rows as f32 * 20.0;
         let fh = |o: &[String], wrap: bool| form::seg_field_h(&form::seg_rows(&p0, o, bw, wrap)) + 16.0;
@@ -266,7 +266,7 @@ impl RsApp {
             for (i, o) in a.opts.iter().enumerate() {
                 let cw = check_w(&o.1);
                 if cx > x && cx + cw > x + bw { cx = x; y += 20.0; }
-                let (tg, _) = form::check(&mut kit, &p, cx, y, cw + 1.0, &format!("tour-e{i}"), &o.1, a.on[i]);
+                let (tg, _) = form::check(&mut kit, &p, cx, y, cw - 17.0, &format!("tour-e{i}"), &o.1, a.on[i]);
                 if tg { a.on[i] = !a.on[i]; }
                 cx += cw;
             }
@@ -367,9 +367,11 @@ impl RsApp {
         // the names of the engines, once they have sent them
         for (k, idx) in [(0usize, i), (1usize, j)] {
             if m.names[idx].is_empty() { let n = m.eng[k].as_ref().map(|e| e.short_name()).unwrap_or_default(); m.names[idx] = if n.is_empty() { t("Engine") } else { n }; }
+            // a tournament of engines with the same name (two versions, or one engine with other options)
+            if m.tour { let n = m.names[idx].clone(); m.names[idx] = el::free_name(&n, |x| m.names.iter().enumerate().any(|(o, y)| o != idx && y == x)); }
         }
         let (mut la, mut lb) = (m.names[i].clone(), m.names[j].clone());
-        if la == lb { if m.tour { lb = format!("{lb} (2)"); } else { la = format!("{la} (A)"); lb = format!("{lb} (B)"); } }
+        if la == lb { la = format!("{la} (A)"); lb = format!("{lb} (B)"); }
         if let Some(e) = m.eng[0].as_mut() { e.label = la; }
         if let Some(e) = m.eng[1].as_mut() { e.label = lb; }
         if m.gi % 2 == 0 {
@@ -576,7 +578,7 @@ impl RsApp {
         let op = m.opening.as_ref().map(|o| format!("  ·  {} {}", o.0, o.1)).unwrap_or_default();
         let line = if m.running { tv("{side} is thinking…{x}", &[("side", &thinking), ("x", &op)]) } else if m.phase == Phase::Starting { t("Starting…") } else { m.status.clone() };
         if m.tour {
-            let top = m.table.standings().iter().take(5).map(|r| format!("{} {}", if m.names[r.0].is_empty() { "?".into() } else { m.names[r.0].clone() }, fmt_points(r.1))).collect::<Vec<_>>().join(" · ");
+            let top = m.table.standings().iter().take(5).map(|r| format!("{} {}", if m.names[r.0].is_empty() { tv("Engine {n}", &[("n", &(r.0 + 1).to_string())]) } else { m.names[r.0].clone() }, fmt_points(r.1))).collect::<Vec<_>>().join(" · ");
             return vec![
                 PItem::Status(tv("Engine tournament · game {min}/{total}", &[("min", &(m.played + usize::from(m.running)).min(m.total).to_string()), ("total", &m.total.to_string())]), Tone::Normal),
                 PItem::Para(if m.played > 0 { top } else { t("No game finished yet") }, true),

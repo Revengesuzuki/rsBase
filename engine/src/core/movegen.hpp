@@ -6,9 +6,10 @@
 namespace rs {
 
 struct MoveList {
-    Move moves[MAX_MOVES];
+    union { Move moves[MAX_MOVES]; };   // in a union, so that a new list does not fill all 256 entries with zeros
     int  count = 0;
 
+    MoveList() {}
     void push(Move m) { moves[count++] = m; }
     int  size() const { return count; }
     bool empty() const { return count == 0; }

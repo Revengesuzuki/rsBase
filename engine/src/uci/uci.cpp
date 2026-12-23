@@ -670,7 +670,7 @@ void Interface::process_line_unchecked(const std::string& line) {
         db::MineStats st;
         std::string err;
         if (!db::mine_puzzles(in, csv, nodes ? nodes : 100000, std::cout, st, err)) rs::out() << "info string " << err << std::endl;
-        else rs::out() << "info string pzmine: " << st.games << " games, " << st.positions << " positions, " << st.puzzles << " puzzles in " << csv << std::endl;
+        else rs::out() << "info string pzmine: " << st.games << " games, " << st.positions << " positions, " << st.puzzles << " puzzles in " << csv << ", " << st.too_short << " games too short" << std::endl;
     } else if (cmd == "selfplay") {
         cmd_selfplay(is);
     } else if (cmd == "train") {

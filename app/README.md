@@ -221,6 +221,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 <summary><b>Searches and reports</b> &nbsp;From the search mask and the Tools menu.</summary>
 <br>
 
+- **Search by typing** (field over the game list): plain words search names and events as before; terms such as
+  `white:carlsen eco:B90-B99 year:2015-2020 elo:>2600 result:1-0` narrow the list by colour, opening, year, minimum
+  rating (`elo` for one player, `bothelo` for both), result, event, speed or medal. "?" in the field lists all terms with examples.
 - **Material and pawn structure search** (search mask, Ctrl+F, as in ChessBase): pieces per side as a number or a
   range (with quick choices such as rook endgame, bishop against knight, queens off), and a small pawn board where
   each square can require a white or black pawn or forbid one; typical structures (isolated queen's pawn, hanging
@@ -264,6 +267,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   trouble, moves played too fast). Each needs at least five different games and lists them. One click puts a pattern on
   the study list of the week at the top of Training, with up to ten of its positions. The result of every game is kept
   in `analysis-cache.txt` in the data folder, so the same games give the same findings and only new ones are searched.
+  **"Am I getting better?"** compares the newer half of the dated games with the older half: results, accuracy, errors in
+  each phase and every recurring mistake, with one click to the games. It needs at least 10 dated games in each half, and
+  calls a change clear only when the averages are more than 2.5 standard errors apart.
 - **Analyze games** (Database → Tools, as ChessBase's database analysis): the engine goes through the first 10–1,000
   games of the list (current filter and sort) at 0.2–2 s per position, from the last move back, and writes an
   evaluation after every move (`[%eval]`), ?! ? ?? on the mistakes with its own line as a variation, the Annotator tag

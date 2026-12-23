@@ -446,16 +446,142 @@ std::vector<Move> parse_line(const Position& start, const std::vector<std::strin
 using Motif::LineMaterial;
 using Motif::line_material;
 
-std::string material_words(int cp) {
-    int a = std::abs(cp);
-    if (a >= 750) return L("the queen", "vezir", "la dama", "die Dame", "la dame", "ферзя", "a dama", "वज़ीर", "menteri", "reyna");
-    if (a >= 600) return L("a rook and more", "kaleden fazla materyal", "más que una torre", "mehr als einen Turm", "plus qu'une tour", "больше ладьи", "mais que uma torre", "हाथी से ज़्यादा मटीरियल", "lebih dari satu benteng", "higit sa isang rook");
-    if (a >= 450) return L("a rook", "kale", "una torre", "einen Turm", "une tour", "ладью", "uma torre", "एक हाथी", "satu benteng", "isang rook");
-    if (a >= 280) return L("a piece", "bir taş", "una pieza", "eine Figur", "une pièce", "фигуру", "uma peça", "एक मोहरा", "satu perwira", "isang piyesa");
-    if (a >= 180) return L("two pawns", "iki piyon", "dos peones", "zwei Bauern", "deux pions", "две пешки", "dois peões", "दो प्यादे", "dua bidak", "dalawang pawn");
-    if (a >= 150) return L("the exchange", "kalite", "la calidad", "die Qualität", "la qualité", "качество", "a qualidade", "एक्सचेंज", "kualitas", "exchange");
-    if (a >= 80) return L("a pawn", "bir piyon", "un peón", "einen Bauern", "un pion", "пешку", "um peão", "एक प्यादा", "satu bidak", "isang pawn");
+// "a piece" given for one or two pawns: "a piece for a pawn". Empty for any other number.
+std::string amount_for_pawns(const std::string& what, int k) {
+    if (k < 1 || k > 2) return "";
+    const bool one = k == 1;
+    switch (g_l) {
+        case TR: return std::string(one ? "bir piyona" : "iki piyona") + " karşılık " + what;
+        case ES: return what + (one ? " por un peón" : " por dos peones");
+        case DE: return what + (one ? " für einen Bauern" : " für zwei Bauern");
+        case FR: return what + (one ? " contre un pion" : " contre deux pions");
+        case RU: return what + (one ? " за пешку" : " за две пешки");
+        case PT: return what + (one ? " por um peão" : " por dois peões");
+        case HI: return (one ? "एक प्यादे के बदले " : "दो प्यादों के बदले ") + what;
+        case ID: return what + (one ? " untuk satu bidak" : " untuk dua bidak");
+        case FIL: return what + (one ? " kapalit ng isang pawn" : " kapalit ng dalawang pawn");
+        default: return what + (one ? " for a pawn" : " for two pawns");
+    }
+}
+
+// The material one side is ahead by, from the piece counts: "a piece", "the exchange", "a rook for a pawn". Empty
+// when the mix has no short name; the comparison is then not put into words.
+std::string amount_words(const int net_in[PIECE_TYPE_NB], int sign) {
+    int P = sign * net_in[PAWN], M = sign * (net_in[KNIGHT] + net_in[BISHOP]), R = sign * net_in[ROOK], Q = sign * net_in[QUEEN];
+    auto pawns = [](int k) -> std::string {
+        if (k == 1) return L("a pawn", "bir piyon", "un peón", "einen Bauern", "un pion", "пешку", "um peão", "एक प्यादा", "satu bidak", "isang pawn");
+        if (k == 2) return L("two pawns", "iki piyon", "dos peones", "zwei Bauern", "deux pions", "две пешки", "dois peões", "दो प्यादे", "dua bidak", "dalawang pawn");
+        if (k == 3) return L("three pawns", "üç piyon", "tres peones", "drei Bauern", "trois pions", "три пешки", "três peões", "तीन प्यादे", "tiga bidak", "tatlong pawn");
+        return "";
+    };
+    const std::string piece = L("a piece", "bir taş", "una pieza", "eine Figur", "une pièce", "фигуру", "uma peça", "एक मोहरा", "satu perwira", "isang piyesa");
+    const std::string rook = L("a rook", "bir kale", "una torre", "einen Turm", "une tour", "ладью", "uma torre", "एक हाथी", "satu benteng", "isang rook");
+    const std::string queen = L("a queen", "bir vezir", "una dama", "eine Dame", "une dame", "ферзя", "uma dama", "वज़ीर", "menteri", "reyna");
+    const std::string exch = L("the exchange", "kalite", "una calidad", "eine Qualität", "une qualité", "качество", "uma qualidade", "एक्सचेंज", "kualitas", "exchange");
+    if (!M && !R && !Q) return P > 0 ? pawns(P) : "";
+    if (Q == 1 && !R && !M) return P >= 0 ? (P == 0 ? queen : "") : amount_for_pawns(queen, -P);
+    if (R == 1 && M == -1 && !Q) return P == 0 ? exch : "";
+    if (R == 1 && !M && !Q) return P == 0 ? rook : amount_for_pawns(rook, -P);
+    if (M == 1 && !R && !Q) return P == 0 ? piece : amount_for_pawns(piece, -P);
     return "";
+}
+
+// What a side has won, from the change of the piece counts: "a piece for a pawn", "the exchange and a pawn", "the
+// queen for a rook". `promos`: pawns the side promoted on the way. A mix without a short name is "material".
+std::string net_words(const int net[PIECE_TYPE_NB], int promos) {
+    const int M = net[KNIGHT] + net[BISHOP], R = net[ROOK], Q = net[QUEEN];
+    const bool new_queen = promos > 0 && Q == 1;
+    const int P = net[PAWN] + (new_queen ? promos : 0);   // the pawn that became the queen was not given up
+    const std::string any = L("material", "materyal", "material", "Material", "du matériel", "материал", "material", "मटीरियल", "materi", "materyal");
+    if (!P && !M && !R && !Q) return any;
+    if (!P) {
+        if (Q == 1 && !new_queen && R == -1 && !M) return L("the queen for a rook", "bir kaleye karşılık vezir", "la dama por una torre", "die Dame für einen Turm", "la dame contre une tour", "ферзя за ладью", "a dama por uma torre", "एक हाथी के बदले वज़ीर", "menteri untuk satu benteng", "reyna kapalit ng isang rook");
+        if (Q == 1 && !new_queen && !R && M == -1) return L("the queen for a piece", "bir taşa karşılık vezir", "la dama por una pieza", "die Dame für eine Figur", "la dame contre une pièce", "ферзя за фигуру", "a dama por uma peça", "एक मोहरे के बदले वज़ीर", "menteri untuk satu perwira", "reyna kapalit ng isang piyesa");
+        if (M == 2 && R == -1 && !Q) return L("two pieces for a rook", "bir kaleye karşılık iki taş", "dos piezas por una torre", "zwei Figuren für einen Turm", "deux pièces contre une tour", "две фигуры за ладью", "duas peças por uma torre", "एक हाथी के बदले दो मोहरे", "dua perwira untuk satu benteng", "dalawang piyesa kapalit ng isang rook");
+        if (M == 2 && !R && !Q) return L("two pieces", "iki taş", "dos piezas", "zwei Figuren", "deux pièces", "две фигуры", "duas peças", "दो मोहरे", "dua perwira", "dalawang piyesa");
+    }
+    std::string what;
+    if (Q == 1 && !R && !M) {
+        const int one[PIECE_TYPE_NB] = {0, 0, 0, 0, 0, 1};
+        what = new_queen ? amount_words(one, 1) : std::string(L("the queen", "vezir", "la dama", "die Dame", "la dame", "ферзя", "a dama", "वज़ीर", "menteri", "reyna"));
+    } else if (!Q && R == 1 && !M) what = L("a rook", "kale", "una torre", "einen Turm", "une tour", "ладью", "uma torre", "एक हाथी", "satu benteng", "isang rook");
+    else if (!Q && !R && M == 1) what = L("a piece", "bir taş", "una pieza", "eine Figur", "une pièce", "фигуру", "uma peça", "एक मोहरा", "satu perwira", "isang piyesa");
+    else if (!Q && R == 1 && M == -1) what = L("the exchange", "kalite", "la calidad", "die Qualität", "la qualité", "качество", "a qualidade", "एक्सचेंज", "kualitas", "exchange");
+    else if (Q || R || M) return any;
+    if (P == 0) return what;
+    if (P < 0) {
+        const std::string t = what.empty() ? what : amount_for_pawns(what, -P);
+        return t.empty() ? any : t;
+    }
+    const int pawns_only[PIECE_TYPE_NB] = {0, P};
+    const std::string pw = amount_words(pawns_only, 1);
+    if (pw.empty()) return any;
+    return what.empty() ? pw : join_list({what, pw});
+}
+
+// The words for a gain of `cp` by `side` along `line`, played from `start`. The piece counts are read at the first
+// ply from `from` on where the balance has changed by `cp`. The value alone does not say what was won: a knight for a
+// pawn is worth about two pawns.
+std::string gain_words(const Position& start, const std::vector<Move>& line, Color side, int cp, size_t from = 0) {
+    if (cp < 80) return "";
+    Position p = start;
+    std::deque<StateInfo> st;
+    int c0[PIECE_TYPE_NB] = {}, net[PIECE_TYPE_NB] = {}, promos = 0;
+    auto count = [&](int out[PIECE_TYPE_NB]) {
+        for (int pt = PAWN; pt <= QUEEN; ++pt) out[pt] = popcount(p.pieces(side, PieceType(pt))) - popcount(p.pieces(~side, PieceType(pt)));
+    };
+    count(c0);
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i].type_of() == PROMOTION && p.side_to_move() == side) ++promos;
+        st.emplace_back();
+        p.do_move(line[i], st.back());
+        if (i + 1 < from) continue;
+        int now[PIECE_TYPE_NB] = {}, v = 0;
+        count(now);
+        for (int pt = PAWN; pt <= QUEEN; ++pt) { net[pt] = now[pt] - c0[pt]; v += net[pt] * VAL[pt]; }
+        if (v == cp) return net_words(net, promos);
+    }
+    std::fill(std::begin(net), std::end(net), 0);
+    return net_words(net, 0);
+}
+
+// The exchange that starts with the capture `m`: each side takes back on the same square with its cheapest piece as
+// long as that does not lose material
+std::vector<Move> exchange_line(const Position& pos, Move m) {
+    std::vector<Move> line{m};
+    Position p = pos;
+    std::deque<StateInfo> st;
+    st.emplace_back();
+    p.do_move(m, st.back());
+    for (;;) {
+        MoveList ml;
+        MoveGen::generate_legal(p, ml, true);
+        Move next;
+        for (Move x : ml)
+            if (x.to_sq() == m.to_sq() && p.see(x) >= 0 &&
+                (!next.is_ok() || VAL[type_of(p.piece_on(x.from_sq()))] < VAL[type_of(p.piece_on(next.from_sq()))])) next = x;
+        if (!next.is_ok()) return line;
+        line.push_back(next);
+        st.emplace_back();
+        p.do_move(next, st.back());
+    }
+}
+
+// What the capture `m` wins by the exchanges on its square. Taking and being taken back can end in several ways, so
+// the words name the balance at the end of the exchange.
+std::string capture_words(const Position& pos, Move m) {
+    const std::vector<Move> line = exchange_line(pos, m);
+    const Color us = pos.side_to_move();
+    Position p = pos;
+    std::deque<StateInfo> st;
+    for (Move x : line) { st.emplace_back(); p.do_move(x, st.back()); }
+    int v = 0;
+    for (int pt = PAWN; pt <= QUEEN; ++pt)
+        v += VAL[pt] * (popcount(p.pieces(us, PieceType(pt))) - popcount(p.pieces(~us, PieceType(pt))) -
+                        popcount(pos.pieces(us, PieceType(pt))) + popcount(pos.pieces(~us, PieceType(pt))));
+    const std::string w = gain_words(pos, line, us, v, line.size());
+    const int none[PIECE_TYPE_NB] = {};
+    return w.empty() ? net_words(none, 0) : w;
 }
 
 // ---------------------------------------------------------------- board facts
@@ -733,6 +859,25 @@ Bitboard isolated_pawns(const Position& pos, Color c) {
 
 bool no_pieces(const Position& pos, Color c) { return !(pos.pieces(c) & ~pos.pieces(PAWN) & ~pos.pieces(KING)); }
 bool bare_king(const Position& pos, Color c) { return popcount(pos.pieces(c)) == 1; }
+
+// Side c has more material and still little chance to win: no pawns and less than a rook more in pieces (rook and
+// knight against rook, rook against bishop), a lone minor piece or two knights, or a wrong bishop with its rook's
+// pawns. An even score then comes from the kind of ending and is no compensation for the other side.
+bool cannot_use_lead(const Position& pos, Color c) {
+    const Bitboard minors = pos.pieces(c) & (pos.pieces(KNIGHT) | pos.pieces(BISHOP)), pw = pos.pieces(c, PAWN);
+    if (pos.pieces(c, ROOK) || pos.pieces(c, QUEEN)) {
+        int lead = 0;
+        for (int pt = KNIGHT; pt <= QUEEN; ++pt) lead += VAL[pt] * (popcount(pos.pieces(c, PieceType(pt))) - popcount(pos.pieces(~c, PieceType(pt))));
+        return !pw && lead < 400;
+    }
+    if (!pw) return popcount(minors) <= 1 || !pos.pieces(c, BISHOP) || material(pos, c) - material(pos, ~c) + VAL[PAWN] * popcount(pos.pieces(~c, PAWN)) < 400;
+    if (popcount(minors) != 1 || !pos.pieces(c, BISHOP)) return false;
+    // the bishop does not control the corner where all pawns promote
+    const bool a = !(pw & ~FileABB), h = !(pw & ~FileHBB);
+    if (!a && !h) return false;
+    const Square promo = make_square(a ? FILE_A : FILE_H, c == WHITE ? RANK_8 : RANK_1), b = lsb(pos.pieces(c, BISHOP));
+    return ((int(file_of(b)) + int(rank_of(b))) & 1) != ((int(file_of(promo)) + int(rank_of(promo))) & 1);
+}
 
 // Rule of the square: can the defending king stop the passed pawn on s without help, by reaching the promotion square
 // or taking the pawn in time? The double step of a pawn on its second rank is taken into account.
@@ -3230,7 +3375,7 @@ done_disc:
             bool dup = false;
             for (Square gs : e.good_sq) if (gs == t.to_sq()) dup = true;
             for (auto& c : e.good) if (c.find(sq(t.to_sq())) != std::string::npos) dup = true;
-            const std::string mw = material_words(g1).empty() ? std::string(L("material", "materyal", "material", "Material", "du matériel", "материал", "material", "मटीरियल", "materi", "materyal")) : material_words(g1);
+            const std::string mw = capture_words(q, t);
             if (!dup)
                 e.add(K_THREAT, t.to_sq(), X8(std::string(ph.pick({"amenaza ", "prepara "})) + san(q, t) + ", que gana " + mw, std::string(ph.pick({"droht ", "plant "})) + san(q, t) + ", was " + mw + " gewinnt", std::string(ph.pick({"menace ", "prépare "})) + san(q, t) + ", qui gagne " + mw, std::string(ph.pick({"угрожает ходом ", "готовит "})) + san(q, t) + ", выигрывая " + mw, std::string(ph.pick({"ameaça ", "prepara "})) + san(q, t) + ", que ganha " + mw,
                         mw + " जीतने के लिए " + san(q, t) + ph.pick({" की धमकी देता है", " की तैयारी करता है"}),
@@ -3754,44 +3899,6 @@ QuietEnd quiet_end(const Position& start, const std::vector<Move>& line, Color s
     return r;
 }
 
-// The material one side is ahead by, from the piece counts: "a piece", "the exchange", "a rook for a pawn". Empty
-// when the mix has no short name; the comparison is then not put into words.
-std::string amount_words(const int net_in[PIECE_TYPE_NB], int sign) {
-    int P = sign * net_in[PAWN], M = sign * (net_in[KNIGHT] + net_in[BISHOP]), R = sign * net_in[ROOK], Q = sign * net_in[QUEEN];
-    auto pawns = [](int k) -> std::string {
-        if (k == 1) return L("a pawn", "bir piyon", "un peón", "einen Bauern", "un pion", "пешку", "um peão", "एक प्यादा", "satu bidak", "isang pawn");
-        if (k == 2) return L("two pawns", "iki piyon", "dos peones", "zwei Bauern", "deux pions", "две пешки", "dois peões", "दो प्यादे", "dua bidak", "dalawang pawn");
-        if (k == 3) return L("three pawns", "üç piyon", "tres peones", "drei Bauern", "trois pions", "три пешки", "três peões", "तीन प्यादे", "tiga bidak", "tatlong pawn");
-        return "";
-    };
-    auto for_pawns = [](const std::string& what, int k) -> std::string {
-        if (k < 1 || k > 2) return "";
-        const bool one = k == 1;
-        switch (g_l) {
-            case TR: return std::string(one ? "bir piyona" : "iki piyona") + " karşılık " + what;
-            case ES: return what + (one ? " por un peón" : " por dos peones");
-            case DE: return what + (one ? " für einen Bauern" : " für zwei Bauern");
-            case FR: return what + (one ? " contre un pion" : " contre deux pions");
-            case RU: return what + (one ? " за пешку" : " за две пешки");
-            case PT: return what + (one ? " por um peão" : " por dois peões");
-            case HI: return (one ? "एक प्यादे के बदले " : "दो प्यादों के बदले ") + what;
-            case ID: return what + (one ? " untuk satu bidak" : " untuk dua bidak");
-            case FIL: return what + (one ? " kapalit ng isang pawn" : " kapalit ng dalawang pawn");
-            default: return what + (one ? " for a pawn" : " for two pawns");
-        }
-    };
-    const std::string piece = L("a piece", "bir taş", "una pieza", "eine Figur", "une pièce", "фигуру", "uma peça", "एक मोहरा", "satu perwira", "isang piyesa");
-    const std::string rook = L("a rook", "bir kale", "una torre", "einen Turm", "une tour", "ладью", "uma torre", "एक हाथी", "satu benteng", "isang rook");
-    const std::string queen = L("a queen", "bir vezir", "una dama", "eine Dame", "une dame", "ферзя", "uma dama", "वज़ीर", "menteri", "reyna");
-    const std::string exch = L("the exchange", "kalite", "una calidad", "eine Qualität", "une qualité", "качество", "uma qualidade", "एक्सचेंज", "kualitas", "exchange");
-    if (!M && !R && !Q) return P > 0 ? pawns(P) : "";
-    if (Q == 1 && !R && !M) return P >= 0 ? (P == 0 ? queen : "") : for_pawns(queen, -P);
-    if (R == 1 && M == -1 && !Q) return P == 0 ? exch : "";
-    if (R == 1 && !M && !Q) return P == 0 ? rook : for_pawns(rook, -P);
-    if (M == 1 && !R && !Q) return P == 0 ? piece : for_pawns(piece, -P);
-    return "";
-}
-
 // "White is down a piece" / "material is level", as the main clause after "After <line>"
 std::string material_state(Color us, const QuietEnd& q, bool only) {
     const bool level = std::abs(q.delta) < 80;
@@ -4073,7 +4180,7 @@ std::string say_why_not(const Position& pos, Move c, const std::vector<Move>& fu
             default: return cs + " runs into mate: " + line + ".";
         }
     }
-    const std::string mw = material_words(r.loss);
+    const std::string mw = gain_words(pos, full, ~us, r.loss, full.size());
     if (mw.empty()) return "";
     if (was)
         switch (g_l) {
@@ -4456,7 +4563,10 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
             for (Kind k : eff.good_kind)
                 if (k == K_ATTACK || k == K_THREAT || k == K_MATE_THREAT || k == K_FORK || k == K_CHECK || k == K_DISC_CHECK ||
                     k == K_DISC_ATTACK || k == K_PIN || k == K_SKEWER || k == K_PROMO) covered = true;
-            const std::string mw = material_words(tb.gain);
+            Position pass_pos = pos;
+            StateInfo pass_st;
+            if (pos.side_to_move() == us) pass_pos.do_null_move(pass_st);
+            const std::string mw = gain_words(pass_pos, tb.line, them, tb.gain, tb.line.size());
             // The move itself has to answer the threat. A check only puts it off by one move, and a threatened
             // capture counts as stopped only when it is gone or no longer wins by the exchange count. A
             // counter-threat elsewhere does not stop it.
@@ -4505,6 +4615,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         full.insert(full.end(), reply.begin(), reply.end());
         LineMaterial lm = line_material(pos, full, them, 7);
         const LineMaterial whole = lm;
+        const std::string won_words = gain_words(pos, full, them, lm.delta, lm.settle);
         if (lm.settle) lm.settle -= 1;   // plies of the reply line to show
         std::string rs = numbered(after, r, fm_after, true);
         std::string what;
@@ -4518,8 +4629,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
                         side(them) + " ay magma-mate sa loob ng " + n + ": " + line) g_tr ? side(them) + " " + line + " ile " + n + " hamlede mat eder"
                         : std::string(side_name(them)) + " mates in " + n + ": " + line;
         } else if (lm.delta >= 80 && lm.settle >= 1) {
-            std::string mw = material_words(lm.delta);
-            if (mw.empty()) mw = L("material", "materyal", "material", "Material", "du matériel", "материал", "material", "मटीरियल", "materi", "materyal");
+            const std::string& mw = won_words;
             std::string line = line_san(after, fm_after, reply, std::max<size_t>(1, lm.settle));
             const bool fork = !re.good_kind.empty() && re.good_kind[0] == K_FORK;
             line_shown = true;
@@ -4741,7 +4851,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         const Move b = best[0];
         const std::string bs = numbered(pos, b, fm, true);
         LineMaterial lm = line_material(pos, best, us, 7);
-        const std::string mw = lm.delta >= 80 && lm.settle >= 1 ? material_words(lm.delta) : std::string();
+        const std::string mw = lm.delta >= 80 && lm.settle >= 1 ? gain_words(pos, best, us, lm.delta, lm.settle) : std::string();
         const std::string head = L("The opponent's last move was a mistake, and ", "Rakibin son hamlesi bir hataydı ve ",
                                    "La última jugada del rival fue un error, y ", "Der letzte Zug des Gegners war ein Fehler, und ",
                                    "Le dernier coup adverse était une erreur, et ", "Последний ход соперника был ошибкой, и ",
@@ -4832,7 +4942,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
                         ", na may mate sa loob ng " + n + ": " + line) g_tr ? "; " + line + " ile " + n + " hamlede mat vardı" : ", with mate in " + n + ": " + line;
         } else if (lm.delta >= 80 && lm.settle > 1) {
             bool behind = material(pos, us) < material(pos, them) - 50;
-            const std::string mw = material_words(lm.delta).empty() ? std::string(L("material", "materyal", "material", "Material", "du matériel", "материал", "material", "मटीरियल", "materi", "materyal")) : material_words(lm.delta);
+            const std::string mw = gain_words(pos, best, us, lm.delta, lm.settle);
             const std::string line = line_san(pos, fm, best, lm.settle);
             s += X8(std::string(behind ? ", que recuperaba " : ", que ganaba ") + mw + " tras " + line, std::string(", was nach ") + line + " " + mw + (behind ? " zurückgewann" : " gewann"), std::string(behind ? ", qui regagnait " : ", qui gagnait ") + mw + " après " + line, std::string(behind ? ", отыгрывая " : ", выигрывая ") + mw + " после " + line, std::string(behind ? ", que recuperava " : ", que ganhava ") + mw + " depois de " + line,
                         ", " + line + " के बाद " + mw + (behind ? " वापस जीतते हुए" : " जीतते हुए"),
@@ -4968,7 +5078,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
             full.insert(full.end(), reply.begin(), reply.end());
             LineMaterial won = line_material(pos, full, us, 9, true);
             LineMaterial now = line_material(pos, {m}, us, 1);
-            const std::string mw = material_words(won.delta);
+            const std::string mw = gain_words(pos, full, us, won.delta, won.settle);
             if (won.settle >= 3 && won.delta >= now.delta + 80 && !mw.empty()) {
                 // the gain comes after the opponent's reply: show the line up to the move that wins it
                 const std::string line = line_san(after, fm_after, reply, won.settle - 1);
@@ -5666,7 +5776,7 @@ bool key_piece(const Position& pos, KeyPiece& out) {
 std::string say_key_piece(const Position& pos, const KeyPiece& k, int fm) {
     const Color def = color_of(pos.piece_on(k.s));
     const PieceType pt = type_of(pos.piece_on(k.s));
-    const std::string line = line_san(k.q, fm, k.line, k.line.size()), mw = material_words(k.gain), p = piece_on_sq(pos, k.s);
+    const std::string line = line_san(k.q, fm, k.line, k.line.size()), mw = gain_words(k.q, k.line, ~def, k.gain, k.line.size()), p = piece_on_sq(pos, k.s);
     switch (g_l) {
         case TR: return "Kilit savunmacı " + sides(def) + " " + sqc(k.s, LOC) + "ki " + pn(pt, POSS) + ": o olmasa " + line + (k.mate ? " mat ederdi." : " ile " + side(~def) + " " + mw + " kazanırdı.");
         case ES: return capitalize(p) + " es el defensor clave " + sides(def) + ": sin él, " + line + (k.mate ? " sería mate." : " ganaría " + mw + ".");
@@ -6214,11 +6324,16 @@ pins_done:
     // opening.
     std::string compensation;
     const char* comp_key = "";
-    if (eval_white.known && !eval_white.mate && !pos.in_check() && !stm_wins_now) {
+    const std::string known_draw = draw_reason(pos);
+    if (eval_white.known && !eval_white.mate && !pos.in_check() && !stm_wins_now && known_draw.empty()) {
         Position q = pos; StateInfo sq0; q.do_null_move(sq0);
         const bool quiet = !best_winning_capture(q).is_ok();
         for (Color c : {WHITE, BLACK}) {
             if (!quiet || material(pos, c) - material(pos, ~c) > -80) continue;
+            if (bare_king(pos, c) || cannot_use_lead(pos, ~c)) continue;
+            // the material comes back at once, through a tactic or in the engine's line
+            if (c == stm && Facts::threat_of(pos, c).found) continue;
+            if (const QuietEnd qe = quiet_end(pos, parse_line(pos, pv), c, 8, Q_MATERIAL); qe.ok && qe.delta >= 80) continue;
             const int score = c == WHITE ? eval_white.v : -eval_white.v;
             if (score < 0 && verdict_band(score, pos) > 0) continue;
             int net[PIECE_TYPE_NB] = {};
@@ -6240,7 +6355,11 @@ pins_done:
                     const std::string k = x.k;
                     if (k == "king" && (opening_phase(pos) < 10 || no_pieces(pos, c))) continue;
                     if ((k == "mobility" || k == "pieces") && no_pieces(pos, c)) continue;
-                    if (k == "passed" && !passed_pawns(pos, c)) continue;
+                    if (k == "passed") {   // a passed pawn that is still on its own half is no compensation yet
+                        bool far = false;
+                        for (Bitboard b = passed_pawns(pos, c); b; ) far |= relative_rank(c, pop_lsb(b)) >= RANK_5;
+                        if (!far) continue;
+                    }
                     if (!top || x.v > top->v) top = &x;
                 }
                 if (top) {
@@ -6274,6 +6393,9 @@ pins_done:
                         why = L("more space", "daha fazla alan", "más espacio", "mehr Raum", "plus d'espace", "больше пространства", "mais espaço", "ज़्यादा जगह", "ruang yang lebih luas", "mas maraming espasyo");
                 }
             }
+            // With few pieces left an even score without such a reason means that the ending is drawn, for instance by
+            // a fortress. The side with less material has nothing for it.
+            if (why.empty() && opening_phase(pos) < 14) continue;
             const std::string tail = why.empty() ? std::string(L(" for it", "", "", "", "", "", "", "", "", "")) : std::string(g_l == FR ? " : " : ": ") + why;
             switch (g_l) {
                 case TR: compensation = side(c) + " " + amount + " eksik ama karşılığı var" + tail + "."; break;

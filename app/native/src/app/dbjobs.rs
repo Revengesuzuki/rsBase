@@ -184,7 +184,7 @@ impl RsApp {
         let ms = saved["ms"].as_u64().filter(|m| TIMES.iter().any(|x| x.0 == *m)).unwrap_or(500);
         let sel = self.db.selected.and_then(|i| self.db.rows.get(&i));
         let quick: Vec<String> = sel.map(|r| vec![r.white().to_string(), r.black().to_string()]).unwrap_or_default().into_iter().filter(|x| !x.is_empty() && x != "?").collect();
-        let mask_name = self.db.mask.as_ref().map(|m| if !m.white.is_empty() { m.white.clone() } else { m.black.clone() }).unwrap_or_default();
+        let mask_name = self.mask_player();
         let name = if !mask_name.is_empty() { mask_name } else { saved["name"].as_str().unwrap_or("").to_string() };
         self.jobs.conf_ask = Some(ConfAsk { name, count, ms, quick, steps, open: None, focus: true });
     }
@@ -577,6 +577,9 @@ impl RsApp {
                     let g = r.game.as_ref().unwrap();
                     let step = if matches!(r.kind, Kind::Mistakes { .. }) && !r.quick { format!(" · {}", t("second look")) } else { String::new() };
                     r.detail = format!("{} – {}: {}{step}", g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"), tv("position {n} / {length}", &[("n", &(r.k + 1).to_string()), ("length", &len.to_string())]));
+                    // the bar moves with every position; the quick look at a game counts as half of it
+                    let part = r.k as f32 / len as f32 * if r.quick { 0.5 } else { 1.0 };
+                    r.progress = r.progress.max((r.gi as f32 + part) / r.gids.len() as f32);
                     if let Some(ev) = batch::outcome_ev(g, n) {
                         r.found.insert(n, Found { ev, pv: vec![], wdl: None });
                         r.choices.insert(n, Choices { lines: vec![], legal: 0, ev: Some(ev) });
@@ -673,6 +676,11 @@ impl RsApp {
                     let last = nodes[(nodes.len() - 1).min(30)];
                     let op = crate::eco::classify_node(g, last).map(|o| (o.eco, o.name));
                     rep.add_game(g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"), op, own, gid, &recs);
+                    if let [side] = sides[..] {
+                        let h = |k: &str| g.header(k).unwrap_or("");
+                        let date = if crate::progress::full_date(h("Date")).is_empty() { h("UTCDate") } else { h("Date") };
+                        rep.add_played(side == Side::W, date, h("UTCTime"), h("Result"));
+                    }
                 }
                 let pz: Vec<tl::MoveRec> = recs.into_iter().filter(|x| x.ply > 10).collect();
                 let list = if *puzzles { tl::extract_puzzles(&pz, &g.headers, sides, tl::now_ms()) } else { vec![] };

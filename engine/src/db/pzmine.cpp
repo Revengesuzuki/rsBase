@@ -125,7 +125,7 @@ bool mine_puzzles(const std::string& pgn, const MineOptions& opt, const std::fun
     auto game = [&](const std::string& text) {
         for (const PGNGame& g : PGN::parse_string(text)) {
             if (full()) return;
-            if (g.moves.size() < size_t(FIRST_PLY)) continue;
+            if (g.moves.size() <= size_t(FIRST_PLY)) { ++st.too_short; progress(st.games + st.too_short); continue; }
             ++st.games;
             miner->new_game();
             Position pos;
@@ -244,7 +244,7 @@ bool mine_puzzles(const std::string& pgn, const MineOptions& opt, const std::fun
                 found(z);
                 ++st.puzzles;
             }
-            progress(st.games);
+            progress(st.games + st.too_short);
         }
     };
 

@@ -11,11 +11,12 @@
 #include <cmath>
 #include <cstring>
 #include <algorithm>
+#include <utility>
 #include <mutex>
 
 namespace rs::Search {
 
-int Engine::lmr_table_[MAX_PLY][MAX_MOVES];
+int Engine::lmr_tables_[2][MAX_PLY][MAX_MOVES];
 
 namespace {
 std::once_flag g_tables_once;
@@ -30,6 +31,18 @@ constexpr int MVV_LVA[PIECE_TYPE_NB][PIECE_TYPE_NB] = {
     {0, 505, 504, 503, 502, 501, 500}, // Queen victim
     {0, 605, 604, 603, 602, 601, 600}  // King victim
 };
+
+// The scores of captures in the search: the base plus the victim, the attacker and the capture history. That sum is
+// between -2048 and 28000, so CAPTURE_SPAN separates captures from the killer moves below them.
+constexpr int GOOD_CAPTURE = 1'000'000, BAD_CAPTURE = -500'000, CAPTURE_SPAN = 50'000;
+
+// The first of the highest scores in [from, n)
+inline int best_score_index(const int* scores, int from, int n) {
+    int at = from;
+    for (int j = from + 1; j < n; ++j)
+        if (scores[j] > scores[at]) at = j;
+    return at;
+}
 } // anonymous namespace
 
 void Engine::init_tables() {
@@ -37,15 +50,12 @@ void Engine::init_tables() {
 }
 
 void Engine::rebuild_lmr_table() {
-    const double base = Tune::LmrBase / 100.0, div = Tune::LmrDiv / 100.0;
-    for (int d = 0; d < MAX_PLY; ++d) {
-        for (int m = 0; m < MAX_MOVES; ++m) {
-            if (d == 0 || m == 0) {
-                lmr_table_[d][m] = 0;
-            } else {
-                lmr_table_[d][m] = static_cast<int>(base + std::log(double(d)) * std::log(double(m)) / div);
-            }
-        }
+    for (int t = 0; t < 2; ++t) {
+        const double base = (t ? Tune::INDEPENDENT_LMR_BASE : Tune::LmrBase) / 100.0;
+        const double div = (t ? Tune::INDEPENDENT_LMR_DIV : Tune::LmrDiv) / 100.0;
+        for (int d = 0; d < MAX_PLY; ++d)
+            for (int m = 0; m < MAX_MOVES; ++m)
+                lmr_tables_[t][d][m] = d == 0 || m == 0 ? 0 : static_cast<int>(base + std::log(double(d)) * std::log(double(m)) / div);
     }
 }
 
@@ -266,16 +276,16 @@ void Engine::Worker::update_capture_history(Piece pc, Square to, PieceType captu
 
 // Continuation history relative to the move made `back` plies ago (1 = the opponent's last move, 2 = our own move
 // before that). `ply` is the ply of the current node.
-int Engine::Worker::cont_score(int ply, Piece pc, Square to) const {
-    int sc = 0;
+Engine::Worker::ContRows Engine::Worker::cont_rows(int ply) const {
+    ContRows rows;
     for (int back : {1, 2, 4, 6}) {
         if ((back == 4 && !Tune::Cont4) || (back == 6 && !Tune::Cont6)) continue;
         if (ply - back < 0) break;
         const SearchStack& prev = ss[ply - back];
         if (!prev.current_move.is_ok() || prev.moved_piece == NO_PIECE) continue;
-        sc += cont_history[prev.moved_piece][prev.current_move.to_sq()][pc][to];
+        rows.row[rows.n++] = &cont_history[prev.moved_piece][prev.current_move.to_sq()];
     }
-    return sc;
+    return rows;
 }
 
 void Engine::Worker::update_cont_history(int ply, Piece pc, Square to, int bonus) {
@@ -295,7 +305,7 @@ void Engine::Worker::update_cont_history(int ply, Piece pc, Square to, int bonus
 }
 
 int Engine::Worker::score_move(Move m, Move tt_move, const SearchStack* st,
-                               Move prev_move, Piece prev_piece) const {
+                               Move prev_move, Piece prev_piece, const ContRows& cont) const {
     if (m == tt_move) return 2'000'000;
 
     if (pos.is_capture(m) || m.type_of() == PROMOTION) {
@@ -303,9 +313,8 @@ int Engine::Worker::score_move(Move m, Move tt_move, const SearchStack* st,
         PieceType attacker = type_of(pos.piece_on(m.from_sq()));
         int mvv_lva = MVV_LVA[victim][attacker];
         if (m.type_of() == PROMOTION) mvv_lva += PIECE_VALUES[m.promotion_type()];
-        bool good_see = pos.see_ge(m, 0);
         int ch = capture_history[pos.piece_on(m.from_sq())][m.to_sq()][victim];
-        return (good_see ? 1'000'000 : -500'000) + mvv_lva * 16 + ch / 8;
+        return GOOD_CAPTURE + mvv_lva * 16 + ch / 8;   // the move loop finds out whether the capture is a good one
     }
 
     if (m == st->killers[0]) return 900'000;
@@ -315,7 +324,7 @@ int Engine::Worker::score_move(Move m, Move tt_move, const SearchStack* st,
         return 800'000;
 
     int sc = hist(pos.side_to_move(), st->threats, m)
-           + cont_score(st->ply, pos.piece_on(m.from_sq()), m.to_sq());
+           + cont.score(pos.piece_on(m.from_sq()), m.to_sq());
     if (Tune::PawnHist) sc += pawn_hist(pos.piece_on(m.from_sq()), m.to_sq());
     // Tune::LowPlyHist: near the root, moves that worked in earlier iterations of this search count extra (as in
     // Stockfish)
@@ -365,13 +374,22 @@ static void extend_kbnk_pv(Position& pos, PVLine& line) {
     while (n > 0) pos.undo_move(line.moves[--n]);
 }
 
+Value Engine::Worker::evaluate() {
+    const Key k = Eval::EvalCache::key_of(pos);
+    Value v;
+    if (eval_cache.probe(k, v)) return v;
+    v = use_nnue_acc ? Eval::evaluate_nnue(pos, acc_stack.top(pos)) : Eval::evaluate_classical(pos);
+    eval_cache.store(k, v);
+    return v;
+}
+
 Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
     nodes++;
     if (limits) engine->check_time(*this, *limits);
     if (ply > seldepth) seldepth = ply;
     if (engine->is_stopped()) return VALUE_ZERO;
     if (ply >= MAX_PLY - 1)
-        return use_nnue_acc ? Eval::evaluate_nnue(pos, acc_stack.top(pos)) : Eval::evaluate_classical(pos);
+        return evaluate();
 
     if (pos.is_draw(ply)) return draw_value();
     if (Value kv; kbnk_value(pos, ply, draw_value(), kv)) return kv;
@@ -401,7 +419,7 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
     if (!in_chk) {
         raw_eval = (tt_hit && tte->eval() != VALUE_NONE)
                  ? tte->eval()
-                 : (use_nnue_acc ? Eval::evaluate_nnue(pos, acc_stack.top(pos)) : Eval::evaluate_classical(pos));
+                 : evaluate();
         stand_pat = corrected_eval(raw_eval, ply);
         if (stand_pat >= beta) {
             // Tune::QsBlend: the static eval is only an estimate, so return a value closer to beta
@@ -445,9 +463,7 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
     StateInfo st;
 
     for (int i = 0; i < ml.size(); ++i) {
-        int best_idx = i;
-        for (int j = i + 1; j < ml.size(); ++j)
-            if (scores[j] > scores[best_idx]) best_idx = j;
+        const int best_idx = best_score_index(scores, i, ml.size());
         std::swap(ml.moves[i], ml.moves[best_idx]);
         std::swap(scores[i], scores[best_idx]);
 
@@ -456,7 +472,7 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
         if (!in_chk) {
             // delta pruning
             PieceType victim = (m.type_of() == EN_PASSANT) ? PAWN : type_of(pos.piece_on(m.to_sq()));
-            int delta = PIECE_VALUES[victim] + (m.type_of() == PROMOTION ? 800 : 0) + Tune::QsDeltaMargin;
+            int delta = PIECE_VALUES[victim] + (m.type_of() == PROMOTION ? 800 : 0) + mg.QsDeltaMargin;
             if (stand_pat + delta < alpha) continue;
 
             // skip losing captures
@@ -528,7 +544,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     if (!root_node) {
         if (pos.is_draw(ply)) return draw_value();
         if (ply >= MAX_PLY - 1)
-            return use_nnue_acc ? Eval::evaluate_nnue(pos, acc_stack.top(pos)) : Eval::evaluate_classical(pos);
+            return evaluate();
 
         // mate distance pruning
         alpha = std::max(alpha, mated_in(ply));
@@ -554,6 +570,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     Value tt_val = tt_hit ? TranspositionTable::value_from_tt(tte->value(), ply) : VALUE_NONE;
     Depth tt_depth = tt_hit ? tte->depth() : -1;
     Bound tt_bound = tt_hit ? tte->bound() : BOUND_NONE;
+    // read once: the searches that start again from this node (singular extension, null move verification) see 0
+    const int prior_reduction = ply > 0 ? std::exchange(ss[ply - 1].reduction, 0) : 0;
     // True if the node is on a principal variation now or was when this position was stored. The singular extension
     // search keeps the flag of the node it belongs to. Always stored in the TT, but used for reductions only with
     // Tune::TtPv.
@@ -606,7 +624,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     if (!in_chk) {
         raw_eval = (tt_hit && tte->eval() != VALUE_NONE)
                  ? tte->eval()
-                 : (use_nnue_acc ? Eval::evaluate_nnue(pos, acc_stack.top(pos)) : Eval::evaluate_classical(pos));
+                 : evaluate();
         static_eval = corrected_eval(raw_eval, ply);
     }
     st_cur->static_eval = static_eval;
@@ -629,6 +647,16 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             update_history(~pos.side_to_move(), ss[ply - 1].threats, pm, bonus);
         }
     }
+    // Tune::Hindsight: the move that led here was reduced before its static eval was known. If the eval shows that the
+    // move did not cost its side anything, the reduction was too large. If it shows a clear loss, a smaller depth is
+    // enough to refute the move.
+    if (Tune::Hindsight && !independent && !in_chk && prior_reduction >= 2 && !excluded.is_ok()
+        && ss[ply - 1].static_eval != VALUE_NONE) {
+        const int drop = int(ss[ply - 1].static_eval) + int(static_eval);   // what the opponent's move cost it
+        if (prior_reduction >= 3 && drop <= 0) depth++;
+        else if (depth >= 2 && drop > Tune::HindsightMargin) depth--;
+    }
+
     // The eval used for pruning. With Tune::TtEval, a TT score whose bound points the right way is a better estimate.
     Value eval = static_eval;
     if (Tune::TtEval && !in_chk && tt_hit && tt_val != VALUE_NONE && std::abs(tt_val) < VALUE_MATE_IN_MAX_PLY
@@ -638,14 +666,14 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     // 4. Reverse futility pruning (static null move pruning)
     if (!pv_node && !in_chk && !excluded.is_ok() && depth <= Tune::RfpDepth
         && std::abs(beta) < VALUE_MATE_IN_MAX_PLY) {
-        int rfp_margin = (depth - (improving ? 1 : 0)) * Tune::RfpMargin;
+        int rfp_margin = (depth - (improving ? 1 : 0)) * mg.RfpMargin;
         if (eval - rfp_margin >= beta)
             return Tune::RfpBlend ? Value((int(eval) + int(beta)) / 2) : eval;
     }
 
     // 5. Razoring
     if (!pv_node && !in_chk && !excluded.is_ok() && depth <= Tune::RazorDepth
-        && eval + Tune::RazorBase + Tune::RazorMult * depth < alpha) {
+        && eval + mg.RazorBase + mg.RazorMult * depth < alpha) {
         Value qval = qsearch(alpha, beta, ply);
         if (qval <= alpha) return qval;
     }
@@ -654,7 +682,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     if (!pv_node && !in_chk && !excluded.is_ok() && depth >= Tune::NmpMinDepth
         && eval >= beta && pos.has_non_pawn_material(pos.side_to_move())
         && (ply == 0 || ss[ply - 1].current_move != MOVE_NULL) && ply != nmp_verify_ply) {
-        int R = Tune::NmpBase + depth / Tune::NmpDepthDiv + std::min((eval - beta) / Tune::NmpEvalDiv, 3);
+        int R = Tune::NmpBase + depth / Tune::NmpDepthDiv + std::min((eval - beta) / mg.NmpEvalDiv, 3);
         StateInfo null_st;
         st_cur->current_move = MOVE_NULL;
         st_cur->moved_piece = NO_PIECE;
@@ -687,7 +715,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     // 6b. ProbCut: a good capture whose shallow search beats beta by a wide margin will very likely beat it at full
     //     depth too.
     if (Tune::ProbCut) {
-        const Value pc_beta = Value(std::min(int(beta) + Tune::ProbCutMargin - (improving ? 50 : 0), int(VALUE_MATE_IN_MAX_PLY) - 1));
+        const Value pc_beta = Value(std::min(int(beta) + mg.ProbCutMargin - (improving ? 50 : 0), int(VALUE_MATE_IN_MAX_PLY) - 1));
         if (!pv_node && !in_chk && !excluded.is_ok() && depth >= 5
             && std::abs(beta) < VALUE_MATE_IN_MAX_PLY
             && !(tt_hit && tt_depth >= depth - 3 && tt_val != VALUE_NONE && tt_val < pc_beta)) {
@@ -730,6 +758,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     Piece prev_piece = (prev_move.is_ok()) ? pos.piece_on(prev_move.to_sq()) : NO_PIECE;
     const bool tt_cap = tt_move.is_ok() && pos.is_capture_or_promo(tt_move);
 
+    const ContRows cont = cont_rows(ply);
     MoveList ml;
     int scores[MAX_MOVES];
     // Tune::TtMoveFirst: search a legal TT move before generating the other moves
@@ -744,7 +773,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             return in_chk ? mated_in(ply) : VALUE_DRAW;
         }
         for (int i = 0; i < ml.size(); ++i)
-            scores[i] = score_move(ml[i], tt_move, st_cur, prev_move, prev_piece);
+            scores[i] = score_move(ml[i], tt_move, st_cur, prev_move, prev_piece, cont);
     }
 
     const CheckInfo ci = pos.check_info();
@@ -766,15 +795,19 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             MoveGen::generate_legal(pos, rest);
             for (Move rm : rest)
                 if (rm != tt_move) {
-                    scores[ml.size()] = score_move(rm, tt_move, st_cur, prev_move, prev_piece);
+                    scores[ml.size()] = score_move(rm, tt_move, st_cur, prev_move, prev_piece, cont);
                     ml.push(rm);
                 }
         }
         if (i >= ml.size()) break;
         // selection sort, one step per move
-        int best_idx = i;
-        for (int j = i + 1; j < ml.size(); ++j)
-            if (scores[j] > scores[best_idx]) best_idx = j;
+        int best_idx = best_score_index(scores, i, ml.size());
+        // Whether a capture loses material is only computed when its turn comes. A losing one goes behind the quiet
+        // moves, and the next best move is taken. The order is that of testing all captures beforehand.
+        while (scores[best_idx] > GOOD_CAPTURE - CAPTURE_SPAN && ml[best_idx] != tt_move && !pos.see_ge(ml[best_idx], 0)) {
+            scores[best_idx] += BAD_CAPTURE - GOOD_CAPTURE;
+            best_idx = best_score_index(scores, i, ml.size());
+        }
         std::swap(ml.moves[i], ml.moves[best_idx]);
         std::swap(scores[i], scores[best_idx]);
 
@@ -801,37 +834,37 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             // history pruning (Tune::HistPrune)
             if (Tune::HistPrune && !pv_node && !in_chk && !is_cap && !gives_chk && depth <= 4 && moves_searched > 0) {
                 int h = hist(pos.side_to_move(), st_cur->threats, m)
-                      + cont_score(ply, pos.piece_on(m.from_sq()), m.to_sq());
+                      + cont.score(pos.piece_on(m.from_sq()), m.to_sq());
                 if (h < -Tune::HistPruneMult * depth) continue;
             }
 
             // Futility pruning. With Tune::FutHist a move with good history gets a larger margin and a bad one a
             // smaller.
             if (!pv_node && !in_chk && !is_cap && !gives_chk && depth <= Tune::FutDepth) {
-                int futility_margin = Tune::FutMult * depth + Tune::FutBase;
+                int futility_margin = mg.FutMult * depth + mg.FutBase;
                 if (Tune::FutHist)
                     futility_margin += (hist(pos.side_to_move(), st_cur->threats, m)
-                                        + cont_score(ply, pos.piece_on(m.from_sq()), m.to_sq())) / Tune::FutHistDiv;
+                                        + cont.score(pos.piece_on(m.from_sq()), m.to_sq())) / Tune::FutHistDiv;
                 if (eval + futility_margin <= alpha) continue;
             }
 
             // the same two prunings by the depth left after the reduction (Tune::LdPrune)
             if (Tune::LdPrune && !independent && !pv_node && !in_chk && !is_cap && !gives_chk && moves_searched > 0) {
                 const int h = hist(pos.side_to_move(), st_cur->threats, m)
-                            + cont_score(ply, pos.piece_on(m.from_sq()), m.to_sq());
-                const int ld = std::max(0, depth - 1 + h / Tune::LmrHistDiv
-                                           - lmr_table_[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)]);
-                if (ld <= 7 && depth <= 12 && eval + Tune::LdFutBase + Tune::LdFutMult * ld <= alpha) continue;
-                if (depth <= 12 && !pos.see_ge(m, -Tune::QuietSeeMult * ld * ld)) continue;
+                            + cont.score(pos.piece_on(m.from_sq()), m.to_sq());
+                const int ld = std::max(0, depth - 1 + h / mg.LmrHistDiv
+                                           - lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)]);
+                if (ld <= 7 && depth <= 12 && eval + mg.LdFutBase + mg.LdFutMult * ld <= alpha) continue;
+                if (depth <= 12 && !pos.see_ge(m, -mg.QuietSeeMult * ld * ld)) continue;
             }
 
             // bad captures
-            if (!pv_node && depth <= Tune::SeeCapDepth && is_cap && !pos.see_ge(m, -Tune::SeeCapMargin * depth))
+            if (!pv_node && depth <= Tune::SeeCapDepth && is_cap && !pos.see_ge(m, -mg.SeeCapMargin * depth))
                 continue;
 
             // quiet moves that hang the moved piece (Tune::QuietSee)
             if (Tune::QuietSee && !pv_node && !in_chk && !is_cap && !gives_chk && depth <= 6
-                && !pos.see_ge(m, -Tune::QuietSeeMult * depth * depth))
+                && !pos.see_ge(m, -mg.QuietSeeMult * depth * depth))
                 continue;
         }
 
@@ -887,7 +920,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             const Depth lmr_min = drop ? 2 : 3;
             const int   max_red = std::max(0, drop ? new_depth : new_depth - 1);
             if (depth >= lmr_min && moves_searched >= 2 && !is_cap && (!checks || (Tune::LmrChecks && !independent))) {
-                R = lmr_table_[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)];
+                R = lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)];
                 if (pv_node) R--;
                 if (cut_node) R++;   // the node is expected to fail high, so late quiet moves rarely matter
                 if (improving) R--;
@@ -895,18 +928,21 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 if (m == st_cur->killers[0] || m == st_cur->killers[1]) R--;
                 if (Tune::LmrTtCap && tt_cap) R++;
                 if (Tune::CutCnt && !independent && ss[ply + 1].cutoffs > 2) R++;
+                // A large correction means that the static eval, which the pruning relies on, is unreliable here.
+                if (Tune::CorrLmr && !independent && !in_chk
+                    && std::abs(int(static_eval) - int(raw_eval)) >= Tune::CorrLmrMin) R--;
                 // This position was on a PV once, and its moves deserve a closer look. TtPv=2 applies it only in
                 // non-PV nodes, because PV nodes are already reduced less above.
                 if (Tune::TtPv && st_cur->tt_pv && (Tune::TtPv == 1 || !pv_node)) R--;
                 // the move has been played on pos, so the mover is ~side_to_move and its piece stands on to_sq
                 int h = hist(~pos.side_to_move(), st_cur->threats, m)
-                      + cont_score(ply, pos.piece_on(m.to_sq()), m.to_sq());
+                      + cont.score(pos.piece_on(m.to_sq()), m.to_sq());
                 h += pawn_h;
-                R -= h / Tune::LmrHistDiv;
+                R -= h / mg.LmrHistDiv;
                 R = std::clamp(R, 0, max_red);
             } else if (Tune::CapLmr && depth >= lmr_min && moves_searched >= 3 && is_cap && !in_chk && !gives_chk && !pv_node) {
                 // late captures (Tune::CapLmr): reduced a little, and less with good history
-                R = lmr_table_[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)] - 1;
+                R = lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)] - 1;
                 PieceType victim = (m.type_of() == EN_PASSANT || st.captured_piece == NO_PIECE)
                                  ? PAWN : type_of(st.captured_piece);
                 R -= capture_history[pos.piece_on(m.to_sq())][m.to_sq()][victim] / 6000;
@@ -914,7 +950,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             }
 
             // zero-window search
+            st_cur->reduction = R;
             val = -alphabeta(new_depth - R, -alpha - 1, -alpha, ply + 1, true, child_pv);
+            st_cur->reduction = 0;
 
             // The reduced search beat alpha: search again at full depth, or with Tune::LmrDeeper one ply more or
             // less.
@@ -1048,8 +1086,11 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
 
 void Engine::Worker::iterative_deepening(const SearchLimits& limits, const SearchOptions& opts, bool silent) {
     independent = opts.independent_lines;
+    mg = Tune::margins(independent);
+    lmr_table = lmr_tables_[independent];
     this->limits = &limits;
     use_nnue_acc = Eval::needs_nnue_accumulator();
+    eval_cache.clear();
     if (use_nnue_acc)
         acc_stack.reset(pos);
     int max_depth = (limits.depth > 0) ? std::min(limits.depth, MAX_PLY - 4) : (MAX_PLY - 4);
@@ -1069,11 +1110,11 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         const uint64_t iter_start_nodes = nodes;
         Value alpha = -VALUE_INFINITE;
         Value beta  =  VALUE_INFINITE;
-        Value delta = Tune::AspDelta;
+        Value delta = mg.AspDelta;
         // Tune::AspDyn: the window is narrow near 0 and wider for large scores, which swing more (as in Stockfish)
         const bool asp_dyn = Tune::AspDyn && !independent;
         if (asp_dyn)
-            delta = Value(Tune::AspDelta * 3 / 5 + int(prev_score) * int(prev_score) / 10000);
+            delta = Value(mg.AspDelta * 3 / 5 + int(prev_score) * int(prev_score) / 10000);
         int fail_high = 0;   // Tune::AspDyn: consecutive fail highs at this depth
 
         // aspiration window from depth 4 on
@@ -1185,7 +1226,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                     }
                     // The best move of the previous iteration that has no line yet is the likely answer. It is
                     // searched first, in a window around its previous score.
-                    Value lo = -VALUE_INFINITE, hi = VALUE_INFINITE, step = Tune::AspDelta;
+                    Value lo = -VALUE_INFINITE, hi = VALUE_INFINITE, step = mg.AspDelta;
                     root_hint = MOVE_NONE;
                     for (const auto& [old_score, old_move] : root_lines) {
                         if (opts.independent_lines) break;

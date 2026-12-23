@@ -132,6 +132,9 @@ impl Repertoire {
         g
     }
 
+    /// Writes the notes into a tree as comments
+    pub fn put_notes(&self, g: &mut Game) { for nd in &mut g.nodes { nd.comment = self.note(&nd.pos.to_fen()).to_string(); } }
+
     /// Everything one side has, for a PGN file: the tree from the start position without a limit, then a game for each
     /// position that no line from there reaches (lines from a set-up position, or behind a removed move)
     pub fn games(&self, c: Side) -> Vec<Game> {
@@ -150,7 +153,7 @@ impl Repertoire {
             self.grow(c, &mut g, root, &mut seen, &mut left);
             if !g.node(root).children.is_empty() { out.push(g); }
         }
-        for g in &mut out { for nd in &mut g.nodes { nd.comment = self.note(&nd.pos.to_fen()).to_string(); } }
+        for g in &mut out { self.put_notes(g); }
         out
     }
 }
@@ -852,7 +855,8 @@ impl RsApp {
             gfx::paint_lines(&p, body.left(), body.top(), 19.575, 13.5, g, self.pal.text);
             form::small_para(&p, &self.pal, body.left(), body.top() + gh + 14.0, body.width(), &b, Some(self.pal.faint));
             if let Some(i) = clicked.filter(|&i| i > 0) {
-                let tree = self.rep().tree(color);
+                let mut tree = self.rep().tree(color);
+                self.rep().put_notes(&mut tree);
                 let doc = crate::printdoc::repertoire_doc(&tree, color == Side::W, &super::modes::today().replace('.', "-"), &self.s.piece_style);
                 let title = tv("Repertoire {side}", &[("side", &name)]);
                 self.doc_out(&title, &doc, i == 2);
@@ -930,6 +934,15 @@ mod tests {
         assert_eq!(r.size(Side::W), 1);
         let doc = crate::printdoc::repertoire_doc(&back.tree(Side::W), true, "2026-12-12", "classic");
         assert!(doc.contains("White repertoire") && doc.contains("1.e4 e5"));
+        // the notes are printed once each, and a black move after a note gets its number
+        r.add_line(Side::W, &[steps[0].clone(), (after.to_fen(), "c7c5".into(), "c5".into()), steps[1].clone()]);
+        r.set_note(&pos_key(START_FEN), "start & go");
+        r.set_note(&pos_key(&after.to_fen()), "best <by> test");
+        let mut tree = r.tree(Side::W);
+        r.put_notes(&mut tree);
+        let doc = crate::printdoc::repertoire_doc(&tree, true, "2026-12-12", "classic");
+        assert_eq!((doc.matches("start &amp; go").count(), doc.matches("best &lt;by&gt; test").count()), (1, 1));
+        assert!(doc.contains("1.e4 <span class=\"pd-c\">best &lt;by&gt; test</span> 1...c5") && doc.contains("1.e4 e5"));
     }
 
     /// Random lines with transpositions, more than the screen shows, come back from PGN without a loss.

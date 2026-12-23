@@ -1,4 +1,37 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "Die Datei fehlt. Entpacken oder installieren Sie rsBase neu, um sie zurückzubekommen.",
+ "Rated puzzles from Lichess, after one download": "Bewertete Aufgaben von Lichess, nach einmaligem Download",
+ "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Die Datei mit den Partien der Titelträger fehlt: {path}. Entpacken oder installieren Sie rsBase neu, um sie zurückzubekommen.",
+ "The first 6 moves are skipped.": "Die ersten 6 Züge werden übersprungen.",
+ "{n} game was left out because it ends within the first 6 moves.": [
+  "{n} Partie wurde ausgelassen, weil sie in den ersten 6 Zügen endet.",
+  "{n} Partien wurden ausgelassen, weil sie in den ersten 6 Zügen enden."
+ ],
+ "Am I getting better?": "Werde ich besser?",
+ "Two periods can be compared only for one player. Give the player's name before the report starts.": "Zwei Zeiträume lassen sich nur für einen Spieler vergleichen. Geben Sie den Namen des Spielers an, bevor der Bericht beginnt.",
+ "Too few games for a statement: at least {n} analysed games with a full date are needed, and there are {k}.": "Zu wenige Partien für eine Aussage: Nötig sind mindestens {n} analysierte Partien mit vollständigem Datum, vorhanden sind {k}.",
+ "All errors": "Alle Fehler",
+ "Clearly better: {list}": "Deutlich besser: {list}",
+ "Clearly worse: {list}": "Deutlich schlechter: {list}",
+ "No clear change between the older and the newer games.": "Keine klare Veränderung zwischen den älteren und den neueren Partien.",
+ "rarer": "seltener",
+ "more frequent": "häufiger",
+ "better": "besser",
+ "worse": "schlechter",
+ "no clear change": "keine klare Veränderung",
+ "too few games": "zu wenige Partien",
+ "Errors are mistakes and blunders per game, counted in the games where such a position came up. A change is called clear when the two averages are more than {x} standard errors apart, which depends on how much the single games differ, and when there are at least {n} games on each side. Opponents and time controls also change these figures. Click a line to see the games behind it.": "Gezählt werden Fehler und grobe Fehler pro Partie, und zwar in den Partien, in denen eine solche Stellung vorkam. Eine Veränderung gilt als deutlich, wenn die beiden Mittelwerte mehr als {x} Standardfehler auseinanderliegen, was davon abhängt, wie stark sich die einzelnen Partien unterscheiden, und wenn es auf jeder Seite mindestens {n} Partien gibt. Auch Gegner und Bedenkzeiten verändern diese Zahlen. Klicken Sie auf eine Zeile, um die Partien dahinter zu sehen.",
+ "{n} game without a full date is left out.": [
+  "{n} Partie ohne vollständiges Datum bleibt außen vor.",
+  "{n} Partien ohne vollständiges Datum bleiben außen vor."
+ ],
+ "Change": "Veränderung",
+ "Newer games": "Neuere Partien",
+ "Older games": "Ältere Partien",
+ "none": "keine",
+ "Open the game": "Partie öffnen",
+ "Show the games behind it": "Die Partien dahinter zeigen",
+ "With {n} or more dated games it also compares the newer half with the older half. To include the latest games, sort the list by date, newest first.": "Ab {n} Partien mit Datum vergleicht er auch die neuere Hälfte mit der älteren. Damit die letzten Partien dabei sind, sortieren Sie die Liste nach Datum, neueste zuerst.",
  "First choice": "Erste Wahl",
  "Why not this move?": "Warum nicht dieser Zug?",
  "Why not {move}?": "Warum nicht {move}?",
@@ -1491,9 +1524,9 @@
  "The user name must be 2-30 characters (letters, digits, _ and -).": "Der Benutzername muss 2–30 Zeichen haben (Buchstaben, Ziffern, _ und -).",
  "Downloading… Chess.com games are fetched month by month, so this can take a while.": "Lade herunter… Chess.com-Partien werden Monat für Monat geholt, das kann dauern.",
  "Downloading…": "Lade herunter…",
- "{n} game downloaded": [
-  "{n} Partie heruntergeladen",
-  "{n} Partien heruntergeladen"
+ "{n} game opened": [
+  "{n} Partie geöffnet",
+  "{n} Partien geöffnet"
  ],
  "{beTotal} games read in {round} ms. Building the opening tree…": "{beTotal} Partien in {round} ms gelesen. Eröffnungsbaum wird aufgebaut…",
  "{length} games read in {round} ms.": "{length} Partien in {round} ms gelesen.",
@@ -2073,7 +2106,7 @@
  "Titled players 2020-2026": "Titelträger 2020-2026",
  "Back to the puzzle menu": "Zurück zum Aufgabenmenü",
  "Made from the mistakes in the games you analyse.": "Entstehen aus den Fehlern in den Partien, die Sie analysieren.",
- "Needs the Syzygy tablebase files. They ship with rsBase in tablebases\\syzygy; another folder can be chosen in Settings → Engine.": "Benötigt die Syzygy-Tabellen. Sie liegen rsBase in tablebases\\syzygy bei; ein anderer Ordner lässt sich unter Einstellungen → Engine wählen.",
+ "Needs the Syzygy tablebase files. The small download of rsBase does not contain them; they can be downloaded in Settings → Engine, or a folder chosen there.": "Benötigt die Syzygy-Tabellen. Der kleine Download von rsBase enthält sie nicht; unter Einstellungen → Engine lassen sie sich herunterladen, oder Sie wählen dort einen Ordner.",
  "Analyze the previous puzzle": "Vorherige Aufgabe analysieren",
  "Back to the live move": "Zurück zum Live-Zug",
  "Best {n}": "Bestwert {n}",
@@ -2577,5 +2610,30 @@
  "{n} training record": [
   "{n} Trainingswert",
   "{n} Trainingswerte"
- ]
+ ],
+ " (both)": " (beide)",
+ "A value has to follow the colon without a space.": "Nach dem Doppelpunkt muss ohne Leerzeichen ein Wert folgen.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "Ein Jahr hat vier Ziffern, wie in year:2015, year:2015-2020 oder year:>2015.",
+ "At least one player above this Elo": "Mindestens ein Spieler über dieser Elo",
+ "Black is this player; words with a space stand in quotation marks": "Schwarz ist dieser Spieler; Wörter mit Leerzeichen stehen in Anführungszeichen",
+ "Both players above this Elo": "Beide Spieler über dieser Elo",
+ "Cannot read “{term}”.": "„{term}“ ist nicht lesbar.",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "ECO-Codes gehen von A00 bis E99, wie in eco:B90 oder eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "Elo lässt sich nur ab einer Zahl aufwärts suchen, wie in elo:>2600 oder elo:>=2600.",
+ "It cannot stand beside “{other}”.": "Das kann nicht neben „{other}“ stehen.",
+ "One of the players, with either color": "Einer der Spieler, mit beliebiger Farbe",
+ "Opening codes; eco:B9 means the same": "Eröffnungscodes; eco:B9 bedeutet dasselbe",
+ "Possible are: {list}.": "Möglich sind: {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "Begriffe mit Doppelpunkt grenzen die Liste ein, und alle müssen zutreffen. Wörter ohne Doppelpunkt suchen Spieler, Turnier und ECO. Klicken Sie auf ein Beispiel, um es in das Feld zu setzen.",
+ "The closing quotation mark is missing.": "Das schließende Anführungszeichen fehlt.",
+ "The rest of the search is in use.": "Der Rest der Suche gilt.",
+ "The range ends before it begins.": "Der Bereich endet, bevor er beginnt.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "Das Ergebnis kann 1-0, 0-1 oder 1/2-1/2 sein.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "Das Ergebnis: 1-0, 0-1 oder 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "Eine Suche nach „{name}“ gibt es nicht. Möglich sind: {list}. Setzen Sie den Text in Anführungszeichen, um ihn wörtlich zu suchen.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "Bedenkzeit: bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "Weiß ist dieser Spieler",
+ "Years; also year:2020 or year:>2015": "Jahre; auch year:2020 oder year:>2015",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "„{term}“ passt nicht zu einem Filter, der schon gesetzt ist: {filter}. Ändern Sie zuerst diesen Filter.",
+ "Search terms and examples (arrow down in the field)": "Suchbegriffe und Beispiele (Pfeil nach unten im Feld)"
 }

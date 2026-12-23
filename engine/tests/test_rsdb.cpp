@@ -977,21 +977,22 @@ int main() {
             o << "[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 *\n\n"
                  "[Event \"Cup\"]\n[White \"Reti\"]\n[Black \"Tartakower\"]\n[Date \"1910.01.01\"]\n[Result \"1-0\"]\n\n"
                  "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Qd3 e5 6. dxe5 Qa5+ 7. Bd2 Qxe5 8. O-O-O Nxe4 9. Qd8+ Kxd8 10. Bg5+ Kc7 11. Bd8# 1-0\n\n"
-                 "[White \"C\"]\n[Black \"D\"]\n[Result \"*\"]\n\n1. d4 d5 *\n";
+                 "[White \"C\"]\n[Black \"D\"]\n[Result \"*\"]\n\n1. d4 d5 *\n\n"
+                 "[White \"E\"]\n[Black \"F\"]\n[Result \"*\"]\n\n1. c4 e5 *\n";
         }
         auto pe = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
         std::stringstream in, out;
-        in << "1 open " << pe(g.string()) << "\n2 export " << pe(part.string()) << " 2\n3 pzmine " << pe(part.string()) << " 20000 2\n4 pzmine " << pe((dir / "none.pgn").string()) << "\nquit\n";
+        in << "1 open " << pe(g.string()) << "\n2 export " << pe(part.string()) << " 3\n3 pzmine " << pe(part.string()) << " 20000 3\n4 pzmine " << pe((dir / "none.pgn").string()) << "\nquit\n";
         rs::db::run(in, out);
         const std::string ot = out.str();
         auto e = reply_of(ot, 2);
-        CHECK(e.end.size() > 3 && e.end[2] == "ok" && e.end[3] == "2", "export: at most two games");
+        CHECK(e.end.size() > 3 && e.end[2] == "ok" && e.end[3] == "3", "export: at most three games");
         auto r = reply_of(ot, 3);
-        CHECK(r.end.size() > 4 && r.end[2] == "ok" && r.end[3] == "2", "pzmine: two games read");
+        CHECK(r.end.size() > 5 && r.end[2] == "ok" && r.end[3] == "2" && r.end[5] == "1", "pzmine: two games searched, one too short");
         bool reti = false;
         for (auto& f : r.rows) if (f.size() == 12 && f[1] == "puzzle" && f[7] == "Reti" && f[4].find("d3d8") != std::string::npos && f[11] == "9" && f[6].find("mate") != std::string::npos) reti = true;
         CHECK(reti, "pzmine: 9.Qd8+ with mate is found, with the players and the move number");
-        CHECK(ot.find("0\tprogress\tmine\t2\t2") != std::string::npos, "pzmine: progress after the second game");
+        CHECK(ot.find("0\tprogress\tmine\t3\t3") != std::string::npos, "pzmine: progress counts the short game too");
         CHECK(reply_of(ot, 4).end.size() > 2 && reply_of(ot, 4).end[2] == "err", "pzmine: a missing file is an error");
     }
 

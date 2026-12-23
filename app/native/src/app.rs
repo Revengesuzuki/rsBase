@@ -54,6 +54,7 @@ mod whynot;
 mod live;
 mod engine2;
 mod tbnote;
+mod terms;
 mod tour;
 pub mod cmarks;
 
@@ -165,6 +166,8 @@ pub struct RsApp {
     open_arg: Option<std::path::PathBuf>,
     /// show the page for the first start instead of the board (welcome.rs)
     welcome: bool,
+    /// the puzzle set is installed; the first page says so
+    puzzles_here: bool,
     /// The frame in which the board was last drawn. A move made later in the same frame (by a click on the board, the
     /// buttons under the notation or an engine reply) would otherwise leave the old position on the screen for one
     /// more frame, or until the mouse moves.
@@ -218,7 +221,7 @@ impl RsApp {
             engine: Engine::new(), engine_on: false, engine_error: None, lines: vec![], bar_score: None, search_tag: 0, search_node: None, open_lines: HashSet::new(),
             last_sound_node: None, toast: None, scroll_to_current: true, note_page: 0.0, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
             cm: Commentary::default(), explain: None, dialog: None, why_pick: false, why_line: None, shot_explain: false,
-            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false,
+            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false, puzzles_here: false,
         };
         if std::env::var("RSBASE_SHOTS").is_err() || std::env::var("RSBASE_WELCOME").is_ok() { app.welcome_check(first_run); }
         app.migrate_engines();
@@ -1649,6 +1652,14 @@ impl RsApp {
                 p.galley(Pos2::new(origin.x + 54.0, y + 5.0), g, pal.muted);
                 y += h;
             }
+            // the training question at the start
+            if let Some(q) = &self.game.node(self.game.root).quiz {
+                let label = format!("{}: {}", t("Question"), quiz::quiz_label(q, self.game.node(self.game.root).pos.turn));
+                let g = gfx::galley_wrap(&p, &label, gfx::font(13.0 * zoom, 400), pal.text, w - 54.0 - 14.0);
+                let h = g.size().y + 12.0;
+                p.galley(Pos2::new(origin.x + 54.0, y + 5.0), g, pal.text);
+                y += h;
+            }
             while let Some(id) = node {
                 let ply = start_ply + self.game.ply(id) - 1;
                 let white = ply % 2 == 0;
@@ -1739,14 +1750,15 @@ impl RsApp {
                 y += 41.0;
             }
             if self.game.node(self.game.root).children.is_empty() {
-                // for an empty notation: a short hint and four shortcuts
+                // for an empty notation: a short hint and four shortcuts, which do nothing useful in a game or an exercise
+                let keys = self.in_analysis();
                 let x = origin.x + 14.0 + 6.0;
                 let mut yy = y + 12.0 + 8.0;
                 let g = gfx::galley_lines(&p, &t("Make a move on the board; the notation appears here."), gfx::font(13.0, 400), pal.muted, w - 40.0, 20.0);
                 let rows = g.rows.len() as f32;
                 gfx::paint_lines(&p, x, yy, 20.0, 13.0, g, pal.muted);
                 yy += rows * 20.0 + 12.0 - 1.0;
-                for (k, label) in [("Ctrl+V", t("Paste PGN or FEN")), ("Ctrl+O", t("Open a PGN file")), ("Alt+F2", t("Start the engine")), ("F1", t("All shortcuts"))] {
+                for (k, label) in [("Ctrl+V", t("Paste PGN or FEN")), ("Ctrl+O", t("Open a PGN file")), ("Alt+F2", t("Start the engine")), ("F1", t("All shortcuts"))].into_iter().filter(|_| keys) {
                     let k = &crate::i18n::keys(k.to_string());
                     let kr = Rect::from_min_size(Pos2::new(x, (yy + 0.5).round()), Vec2::new(64.0, 19.0));
                     gfx::fill_rect(&p, kr, 4.0, pal.panel2);

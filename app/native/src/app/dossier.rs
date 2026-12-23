@@ -105,7 +105,7 @@ impl RsApp {
     pub(super) fn open_dossier_dialog(&mut self) {
         let sel = self.db.selected.and_then(|i| self.db.rows.get(&i));
         let quick: Vec<String> = sel.map(|r| [r.white().to_string(), r.black().to_string()].into_iter().filter(|x| !x.is_empty() && x != "?").collect()).unwrap_or_default();
-        let guess = self.db.mask.as_ref().map(|m| if !m.white.is_empty() { m.white.clone() } else { m.black.clone() }).unwrap_or_default();
+        let guess = self.mask_player();
         self.db.dossier_ask = Some(DossierAsk { name: guess, quick, focus: true });
     }
 
@@ -130,6 +130,7 @@ impl RsApp {
 
     fn dossier_filter(&mut self, m: Mask) {
         self.db.dossier = None;
+        self.terms_drop();
         self.db.mask = Some(m);
         self.db.index = None;
         self.db_apply_filter();

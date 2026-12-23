@@ -38,7 +38,8 @@ impl RsApp {
         let saved = self.store.get(OPT_KEY).unwrap_or("").to_string();
         let get = |k: &str, def: bool| if saved.contains(&format!("\"{k}\":true")) { true } else if saved.contains(&format!("\"{k}\":false")) { false } else { def };
         let has_vars = any_node(&games, |g, i| g.node(i).parent.is_some_and(|p| g.node(p).children.len() > 1));
-        let has_cmt = games.iter().any(|g| !g.node(g.root).comment.is_empty()) || any_node(&games, |g, i| !g.node(i).comment.is_empty() || !g.node(i).pre_comment.is_empty());
+        // the training questions are printed with the comments
+        let has_cmt = games.iter().any(|g| !g.node(g.root).comment.is_empty() || g.node(g.root).quiz.is_some()) || any_node(&games, |g, i| !g.node(i).comment.is_empty() || !g.node(i).pre_comment.is_empty() || g.node(i).quiz.is_some());
         let has_diag = any_node(&games, |g, i| g.node(i).nags.contains(&DIAGRAM_NAG));
         let has_clk = any_node(&games, |g, i| !g.node(i).clock.is_empty());
         let flip = games.len() == 1 && self.flipped;
@@ -68,7 +69,7 @@ impl RsApp {
         if games.is_empty() { self.show_toast(&t("No games to print"), false); return; }
         let base = self.db.title_text().trim_end_matches(".pgn").trim_end_matches(".PGN").to_string();
         let base = if base.is_empty() { t("Games") } else { base };
-        let name = format!("{base} ({} games)", games.len());
+        let name = format!("{base} ({})", tn("{n} game", "{n} games", games.len() as i64, &[]));
         self.print_dialog(t("Print or save games"), games, name);
     }
 
