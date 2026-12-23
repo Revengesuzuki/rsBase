@@ -276,6 +276,9 @@ impl TreeState {
 #[derive(Clone, Debug)]
 pub struct TreeMove { pub(super) uci: String, san: String, pub(super) n: u64, w: u64, d: u64, b: u64, elo: u64 }
 
+#[cfg(test)]
+pub(super) fn tree_move(uci: &str, n: u64) -> TreeMove { TreeMove { uci: uci.into(), san: String::new(), n, w: 0, d: 0, b: 0, elo: 0 } }
+
 fn base_name(p: &str) -> String { p.rsplit(['\\', '/']).next().unwrap_or(p).to_string() }
 
 /// The Site tag for a narrow column. Lichess writes the address of the broadcast there; the host says enough.
