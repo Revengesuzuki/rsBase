@@ -23,8 +23,9 @@ fn examples() -> Vec<(&'static str, String)> {
         ("result:1-0", t("The result: 1-0, 0-1 or 1/2-1/2")),
         ("eco:B90-B99", t("Opening codes; eco:B9 means the same")),
         ("year:2015-2020", t("Years; also year:2020 or year:>2015")),
-        ("elo:>2600", t("At least one player above this Elo")),
-        ("bothelo:>2600", t("Both players above this Elo")),
+        ("elo:>2600", t("At least one player with this Elo; also elo:<2400 or elo:2400-2600")),
+        ("bothelo:>2600", t("Both players with this Elo; also bothelo:2400-2600")),
+        ("moves:40-60", t("Length of the game in moves; also moves:<25 or moves:>60")),
         ("speed:blitz,rapid", t("Time control: bullet, blitz, rapid, classical, correspondence, unknown")),
         ("medal:any", t("Games with a medal")),
     ]

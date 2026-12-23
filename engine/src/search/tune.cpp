@@ -50,8 +50,8 @@ int ChkOrder = 0, ChkOrderBonus = 12000;
 int AlphaRed = 0, QsBlend = 0, CutCnt = 0;   // no clear gain in 12000 games each (-0.2, -1.2 and +3.1 Elo)
 int LmrDrop = 1;                             // +9.1 +/- 4.7 Elo in 12000 games
 int SingTriple = 0, SingTripleMargin = 80;
-int Hindsight = 0, HindsightMargin = 50;
 int CorrLmr = 0, CorrLmrMin = 32;
+int QsTtEval = 0, LmpDeep = 0, ProbCutGuard = 0, QsEvade = 0, NmpTtCap = 0;
 
 Margins margins(bool independent) {
     if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120};
@@ -116,8 +116,10 @@ const std::vector<Param>& params() {
         {"LmrDrop", &LmrDrop, 1, 0, 1},
         {"SingTriple", &SingTriple, 0, 0, 1},     {"SingTripleMargin", &SingTripleMargin, 80, 20, 400},
         {"CutCnt", &CutCnt, 0, 0, 2},
-        {"Hindsight", &Hindsight, 0, 0, 1},       {"HindsightMargin", &HindsightMargin, 50, 0, 400},
         {"CorrLmr", &CorrLmr, 0, 0, 1},           {"CorrLmrMin", &CorrLmrMin, 32, 1, 128},
+        {"QsTtEval", &QsTtEval, 0, 0, 1},         {"LmpDeep", &LmpDeep, 0, 0, 1},
+        {"ProbCutGuard", &ProbCutGuard, 0, 0, 1}, {"QsEvade", &QsEvade, 0, 0, 1},
+        {"NmpTtCap", &NmpTtCap, 0, 0, 1},
     };
     return list;
 }

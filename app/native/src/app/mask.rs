@@ -22,7 +22,7 @@ const HINT: f32 = 12.0 * 1.45;
 #[derive(Clone)]
 pub struct MaskForm {
     tab: usize,
-    white: String, black: String, any: bool, event: String, elo: String, elo_both: bool,
+    white: String, black: String, any: bool, event: String, elo: String, elo2: String, elo_both: bool, mv1: String, mv2: String,
     y1: String, y2: String, e1: String, e2: String, medal: String, speeds: [bool; 6], use_pos: bool,
     mat: [[String; 5]; 2],
     pawns: [char; 64], pexact: bool, preset: Option<usize>,
@@ -54,7 +54,7 @@ impl MaskForm {
         let tab = if !p.pcs.is_empty() { 3 } else if !p.pawns.is_empty() && p.mat.is_empty() { 2 } else if !p.mat.is_empty() { 1 } else if mq.is_some() { 4 } else { 0 };
         MaskForm {
             tab,
-            white: m.white.clone(), black: m.black.clone(), any: m.any_color, event: m.event.clone(), elo: num(m.elo_min), elo_both: m.elo_both,
+            white: m.white.clone(), black: m.black.clone(), any: m.any_color, event: m.event.clone(), elo: num(m.elo_min), elo2: num(m.elo_max), elo_both: m.elo_both, mv1: num(m.moves_from), mv2: num(m.moves_to),
             y1: num(m.year_from), y2: num(m.year_to), e1: m.eco_from.clone(), e2: m.eco_to.clone(), medal: m.medal.clone(),
             speeds: std::array::from_fn(|i| m.speeds.iter().any(|s| s == pat::SPEEDS[i].0)), use_pos: pos,
             mat,
@@ -349,9 +349,12 @@ impl RsApp {
         let eco = |s: &str| { let v = s.trim().to_uppercase(); let b = v.as_bytes(); if b.len() == 3 && (b'A'..=b'E').contains(&b[0]) && b[1].is_ascii_digit() && b[2].is_ascii_digit() { v } else { String::new() } };
         let mk = Mask {
             white: f.white.trim().into(), black: f.black.trim().into(), any_color: f.any, exact: false, event: f.event.trim().into(), event_exact: false,
-            elo_min: num(&f.elo), elo_both: f.elo_both, year_from: num(&f.y1), year_to: num(&f.y2), eco_from: eco(&f.e1), eco_to: eco(&f.e2),
+            elo_min: num(&f.elo), elo_max: num(&f.elo2), elo_both: f.elo_both, moves_from: num(&f.mv1), moves_to: num(&f.mv2), year_from: num(&f.y1), year_to: num(&f.y2), eco_from: eco(&f.e1), eco_to: eco(&f.e2),
             medal: f.medal.clone(), speeds: pat::SPEEDS.iter().enumerate().filter(|(i, _)| f.speeds[*i]).map(|(_, s)| s.0.to_string()).collect(),
         };
+        if [(mk.elo_min, mk.elo_max), (mk.year_from, mk.year_to), (mk.moves_from, mk.moves_to)].iter().any(|r| r.1 > 0 && r.0 > r.1) {
+            f.tab = 0; self.show_toast(&t("The range ends before it begins."), true); return None;
+        }
         let mut ranges = [[None; 5]; 2];
         for c in 0..2 { for k in 0..5 {
             match pat::parse_range(&f.mat[c][k]) {
@@ -482,17 +485,17 @@ impl RsApp {
                     y += c.check(x0, y, w, "any", &mut f.any, &t("Either color (both names are searched with both colors)")) + 10.0;
                     y += c.field_input(x0, y, w, &t("Event or site"), "event", &mut f.event, "", 60, false) + 10.0;
                     c.field_input(x0, y, half, &t("Minimum Elo"), "elo", &mut f.elo, "", 4, false);
-                    f.elo.retain(|ch| ch.is_ascii_digit());
-                    // at the bottom of its row, with a padding of 8px below
-                    let txt = t("Both players at or above this Elo");
-                    let g = gfx::galley_lines(&p, &txt, gfx::font(13.5, 400), pal.text, half - 23.0, LINE);
-                    let ch = (g.rows.len() as f32 * LINE).max(17.0);
-                    let row_h = 55.0f32.max(ch + 8.0);
-                    c.check(x0 + half + 12.0, y + row_h - 8.0 - ch, half, "elo-both", &mut f.elo_both, &txt);
-                    y += row_h + 10.0;
+                    c.field_input(x0 + half + 12.0, y, half, &t("Maximum Elo"), "elo2", &mut f.elo2, "", 4, false);
+                    f.elo.retain(|ch| ch.is_ascii_digit()); f.elo2.retain(|ch| ch.is_ascii_digit());
+                    y += 55.0 + 10.0;
+                    y += c.check(x0, y, w, "elo-both", &mut f.elo_both, &t("Both players within these Elo limits")) + 10.0;
                     c.field_input(x0, y, half, &t("Year (from)"), "y1", &mut f.y1, &t("from"), 4, false);
                     c.field_input(x0 + half + 12.0, y, half, &t("Year (to)"), "y2", &mut f.y2, &t("to"), 4, false);
                     f.y1.retain(|ch| ch.is_ascii_digit()); f.y2.retain(|ch| ch.is_ascii_digit());
+                    y += 55.0 + 10.0;
+                    c.field_input(x0, y, half, &t("Moves (from)"), "mv1", &mut f.mv1, &t("from"), 3, false);
+                    c.field_input(x0 + half + 12.0, y, half, &t("Moves (to)"), "mv2", &mut f.mv2, &t("to"), 3, false);
+                    f.mv1.retain(|ch| ch.is_ascii_digit()); f.mv2.retain(|ch| ch.is_ascii_digit());
                     y += 55.0 + 10.0;
                     c.field_input(x0, y, half, &t("ECO (from)"), "e1", &mut f.e1, "A00", 3, false);
                     c.field_input(x0 + half + 12.0, y, half, &t("ECO (to)"), "e2", &mut f.e2, "E99", 3, false);

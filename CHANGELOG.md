@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 2.5.0
+
+- Search by the number of moves and by a range of ratings, typed (`moves:<25`, `moves:40-60`, `elo:2400-2600`,
+  `bothelo:<2400`) or in the search dialog. Index files of large databases are rebuilt once.
+- Endgame practice: when you have to hold a draw, the tablebases now set you problems and no longer give the pawn away.
+- Training: "puzzles solved" counts only the solved ones.
+- A blunder in an opening trap, such as 1. f3 e5 2. g4, is no longer labelled "Book move".
+- The game list shows increments with a fraction, such as 0:10+0.1. Messages about a wrong field are no longer hidden
+  behind the search dialog.
+
 ## 2.4.0
 
 - "Am I getting better?" in the error report (Database > Tools > Error report): the newer half of your games is compared

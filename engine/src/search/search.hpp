@@ -51,7 +51,6 @@ struct SearchStack {
     Piece moved_piece = NO_PIECE;   // piece that made current_move, for the continuation history
     int   double_exts = 0;          // double extensions on the path to this node (capped)
     int   check_exts = 0;           // check extensions on the path to this node (capped by Tune::CheckExtMax)
-    int   reduction = 0;            // plies by which current_move is reduced right now, for Tune::Hindsight
     int   cutoffs = 0;              // nodes at this ply that failed high, for Tune::CutCnt
     bool  tt_pv = false;            // this node is or was on a principal variation (Tune::TtPv)
     Bitboard threats = 0;           // squares attacked by the opponent of the side to move (Tune::ThreatHist, otherwise

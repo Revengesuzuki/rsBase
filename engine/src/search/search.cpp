@@ -399,7 +399,7 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
     }
 
     bool in_chk = pos.in_check();
-    Value stand_pat = VALUE_NONE;
+    Value stand_pat = VALUE_NONE, static_eval = VALUE_NONE;
     const bool pv_node = (beta - alpha > 1);
     const Value orig_alpha = alpha;
 
@@ -420,7 +420,14 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
         raw_eval = (tt_hit && tte->eval() != VALUE_NONE)
                  ? tte->eval()
                  : evaluate();
-        stand_pat = corrected_eval(raw_eval, ply);
+        static_eval = stand_pat = corrected_eval(raw_eval, ply);
+        // Tune::QsTtEval: a TT score that could not cut off is still a better estimate if its bound points the right way
+        if (Tune::QsTtEval && !independent && tt_hit) {
+            const Value tv = TranspositionTable::value_from_tt(tte->value(), ply);
+            if (tv != VALUE_NONE && std::abs(tv) < VALUE_MATE_IN_MAX_PLY
+                && (tte->bound() & (tv > stand_pat ? BOUND_LOWER : BOUND_UPPER)))
+                stand_pat = tv;
+        }
         if (stand_pat >= beta) {
             // Tune::QsBlend: the static eval is only an estimate, so return a value closer to beta
             if (Tune::QsBlend && !independent && std::abs(stand_pat) < VALUE_MATE_IN_MAX_PLY
@@ -461,6 +468,7 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
     Value best_val = in_chk ? -VALUE_INFINITE : stand_pat;
     Move q_best = MOVE_NONE;
     StateInfo st;
+    const bool q_evade = Tune::QsEvade && !independent;
 
     for (int i = 0; i < ml.size(); ++i) {
         const int best_idx = best_score_index(scores, i, ml.size());
@@ -473,11 +481,14 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
             // delta pruning
             PieceType victim = (m.type_of() == EN_PASSANT) ? PAWN : type_of(pos.piece_on(m.to_sq()));
             int delta = PIECE_VALUES[victim] + (m.type_of() == PROMOTION ? 800 : 0) + mg.QsDeltaMargin;
-            if (stand_pat + delta < alpha) continue;
+            if (static_eval + delta < alpha) continue;
 
             // skip losing captures
             if (!pos.see_ge(m, 0)) continue;
+        } else if (q_evade && best_val > VALUE_MATED_IN_MAX_PLY && !pos.is_capture_or_promo(m)) {
+            continue;   // Tune::QsEvade: one evasion avoids the mate, so only captures are still of interest
         }
+
 
         pos.do_move(m, st);
         engine->tt_.prefetch(pos.key());
@@ -570,8 +581,6 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     Value tt_val = tt_hit ? TranspositionTable::value_from_tt(tte->value(), ply) : VALUE_NONE;
     Depth tt_depth = tt_hit ? tte->depth() : -1;
     Bound tt_bound = tt_hit ? tte->bound() : BOUND_NONE;
-    // read once: the searches that start again from this node (singular extension, null move verification) see 0
-    const int prior_reduction = ply > 0 ? std::exchange(ss[ply - 1].reduction, 0) : 0;
     // True if the node is on a principal variation now or was when this position was stored. The singular extension
     // search keeps the flag of the node it belongs to. Always stored in the TT, but used for reductions only with
     // Tune::TtPv.
@@ -647,15 +656,6 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             update_history(~pos.side_to_move(), ss[ply - 1].threats, pm, bonus);
         }
     }
-    // Tune::Hindsight: the move that led here was reduced before its static eval was known. If the eval shows that the
-    // move did not cost its side anything, the reduction was too large. If it shows a clear loss, a smaller depth is
-    // enough to refute the move.
-    if (Tune::Hindsight && !independent && !in_chk && prior_reduction >= 2 && !excluded.is_ok()
-        && ss[ply - 1].static_eval != VALUE_NONE) {
-        const int drop = int(ss[ply - 1].static_eval) + int(static_eval);   // what the opponent's move cost it
-        if (prior_reduction >= 3 && drop <= 0) depth++;
-        else if (depth >= 2 && drop > Tune::HindsightMargin) depth--;
-    }
 
     // The eval used for pruning. With Tune::TtEval, a TT score whose bound points the right way is a better estimate.
     Value eval = static_eval;
@@ -679,9 +679,12 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     }
 
     // 6. Null move pruning
+    // Tune::NmpTtCap: the TT move takes a piece and its score is no upper bound, so it is searched instead of a null move
+    const bool tt_wins_piece = Tune::NmpTtCap && !independent && tt_move.is_ok() && (tt_bound & BOUND_LOWER)
+                            && pos.is_capture(tt_move) && type_of(pos.piece_on(tt_move.to_sq())) >= KNIGHT;
     if (!pv_node && !in_chk && !excluded.is_ok() && depth >= Tune::NmpMinDepth
         && eval >= beta && pos.has_non_pawn_material(pos.side_to_move())
-        && (ply == 0 || ss[ply - 1].current_move != MOVE_NULL) && ply != nmp_verify_ply) {
+        && (ply == 0 || ss[ply - 1].current_move != MOVE_NULL) && ply != nmp_verify_ply && !tt_wins_piece) {
         int R = Tune::NmpBase + depth / Tune::NmpDepthDiv + std::min((eval - beta) / mg.NmpEvalDiv, 3);
         StateInfo null_st;
         st_cur->current_move = MOVE_NULL;
@@ -718,7 +721,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         const Value pc_beta = Value(std::min(int(beta) + mg.ProbCutMargin - (improving ? 50 : 0), int(VALUE_MATE_IN_MAX_PLY) - 1));
         if (!pv_node && !in_chk && !excluded.is_ok() && depth >= 5
             && std::abs(beta) < VALUE_MATE_IN_MAX_PLY
-            && !(tt_hit && tt_depth >= depth - 3 && tt_val != VALUE_NONE && tt_val < pc_beta)) {
+            && !(tt_hit && tt_depth >= depth - 3 && tt_val != VALUE_NONE && tt_val < pc_beta)
+            // Tune::ProbCutGuard: the TT score, or the static eval without one, must make the cutoff likely
+            && (!Tune::ProbCutGuard || independent || (tt_val != VALUE_NONE ? tt_val >= pc_beta : eval >= beta))) {
             MoveList caps;
             MoveGen::generate_legal(pos, caps, true);
             StateInfo pc_st;
@@ -826,7 +831,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         // 9. Pruning of quiet and losing moves at shallow depths
         if (!root_node && best_val > VALUE_MATED_IN_MAX_PLY) {
             // late move pruning
-            if (!pv_node && !in_chk && !is_cap && !gives_chk && depth <= Tune::LmpDepth) {
+            if (!pv_node && !in_chk && !is_cap && !gives_chk
+                && (depth <= Tune::LmpDepth || (Tune::LmpDeep && !independent))) {
                 int lmp_limit = (Tune::LmpBase + depth * depth) / (improving ? 1 : 2);
                 if (moves_searched >= lmp_limit) continue;
             }
@@ -950,9 +956,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             }
 
             // zero-window search
-            st_cur->reduction = R;
             val = -alphabeta(new_depth - R, -alpha - 1, -alpha, ply + 1, true, child_pv);
-            st_cur->reduction = 0;
 
             // The reduced search beat alpha: search again at full depth, or with Tune::LmrDeeper one ply more or
             // less.

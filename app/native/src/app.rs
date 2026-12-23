@@ -668,8 +668,22 @@ impl RsApp {
     }
 
     /// Is this move theory? It is when the opening book (CC0 lines) has it or when it was played in at least two of
-    /// the titled players' games.
-    pub(super) fn is_book(&self, n: NodeId) -> bool { self.book.contains(&n) || self.gm_book.contains(&n) }
+    /// the titled players' games. A move that the blunder check or the engine's scores call a
+    /// blunder is not theory, because the lines of the book include traps.
+    pub(super) fn is_book(&self, n: NodeId) -> bool { self.in_theory(n) && !self.is_blunder(n) }
+    fn in_theory(&self, n: NodeId) -> bool { self.book.contains(&n) || self.gm_book.contains(&n) }
+
+    /// Did the blunder check find a better move, or do the scores before and after the move show a blunder?
+    pub(super) fn is_blunder(&self, n: NodeId) -> bool {
+        if matches!(self.blunders.get(&n), Some(Some(_))) { return true; }
+        let Some(p) = self.game.node(n).parent else { return false };
+        // as in label_of, the engine's own first choice is never a mistake
+        if self.cm.engine.get(&p).and_then(|e| e.pv.first()).is_some_and(|u| *u == self.game.node(n).uci) { return false; }
+        let ev = |x| cmt::eval_of(&self.game, &self.cm.engine, x);
+        let wdl = |x| cmt::wdl_of(&self.game, &self.cm.engine, x);
+        let (Some(a), Some(b)) = (ev(p), ev(n)) else { return false };
+        cmt::loss_between(a, b, wdl(p), wdl(n), self.game.node(p).pos.turn) >= crate::review::LOSS_BLUNDER
+    }
 
     /// Finds out whether the current move is theory while the user steps through a game. The move and all moves
     /// before it must be theory. The tree of the titled players' games is asked about positions that the opening book
@@ -679,10 +693,10 @@ impl RsApp {
         if gkey != self.gm_book_game { self.gm_book_game = gkey; self.gm_book.clear(); self.gm_not.clear(); }
         if !self.in_analysis() || self.view != View::Analysis || self.game.start_fen != START_FEN || self.tree.gm_failed() { return; }
         let cur = self.game.current;
-        if self.game.node(cur).parent.is_none() || self.game.ply(cur) > 40 || self.is_book(cur) || self.gm_not.contains(&cur) { return; }
+        if self.game.node(cur).parent.is_none() || self.game.ply(cur) > 40 || self.in_theory(cur) || self.gm_not.contains(&cur) { return; }
         let path = self.game.path(cur);
         for &c in &path {
-            if self.is_book(c) { continue; }
+            if self.in_theory(c) { continue; }
             if self.gm_not.contains(&c) { self.gm_not.insert(cur); return; }
             if !self.tree.gm_is_ready() { self.gm_start_pub(ctx); return; }
             let parent = self.game.node(c).parent.unwrap();
@@ -1034,7 +1048,8 @@ impl RsApp {
         let age = at.elapsed().as_secs_f32();
         if age > 3.2 { self.toast = None; return; }
         ui.ctx().request_repaint();
-        let mut p = ui.ctx().layer_painter(crate::overflow::layer(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("toast"))));
+        // above the dialogs, which show messages about their fields
+        let mut p = ui.ctx().layer_painter(crate::overflow::layer(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("toast"))));
         let f = gfx::font(13.5, 400);
         let g = gfx::galley_lines(&p, &msg, f, self.pal.text, full.width() - 80.0, 20.0);
         let size = Vec2::new(g.size().x + 32.0, 22.0 + 20.0 * g.rows.len() as f32);

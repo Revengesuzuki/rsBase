@@ -54,5 +54,10 @@ net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue
 # (-0.2 +/- 4.8) and QsBlend (-1.2 +/- 4.7) showed nothing. LmrDrop won (+9.1 +/- 4.7) and is a default. They are not
 # listed.
 sing_triple: SingTriple=1
-hindsight: Hindsight=1
-corr_lmr: CorrLmr=1
+
+# From the logs of Stockfish, Alexandria, Berserk and Reckless, in the order they are measured.
+lmp_deep: LmpDeep=1
+probcut_guard: ProbCutGuard=1
+qs_evade: QsEvade=1
+nmp_tt_cap: NmpTtCap=1
+qs_tt_eval: QsTtEval=1

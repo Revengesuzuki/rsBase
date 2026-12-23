@@ -529,6 +529,8 @@ impl RsApp {
         let (nodes, eng_name, th) = (r.nodes.clone(), r.eng_name.clone(), r.th.clone());
         // theory is whichever is longer: the moves found in the titled players' games, or those in the opening book
         let book_plies = crate::eco::book_plies(&self.game, &nodes).max(th.as_ref().map(|x| x.3).unwrap_or(0)).min(nodes.len().saturating_sub(1));
+        // a line of the book may end in a trap; theory stops before a blunder, which gets its symbol
+        let book_plies = nodes.iter().skip(1).take(book_plies).position(|&n| self.is_blunder(n)).unwrap_or(book_plies);
         self.rev.theory.clear();
         self.rev.novelty = None;
         // theory moves count as book moves, so they get no symbol and no puzzle

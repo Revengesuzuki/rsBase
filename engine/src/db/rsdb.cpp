@@ -11,7 +11,9 @@
 //   cachedir <folder>          where index caches go (see "index cache" below); without it none are written
 //   open <path>                index a PGN file and start building the tree in the background
 //   filter k=v ...             end ok <games in the list> <games with a medal in the database>. Keys:
-//                              q, res, white, black, any, exact, event, eventExact, elo, eloBoth, y1, y2, eco1, eco2,
+//                              q, res, white, black, any, exact, event, eventExact, y1, y2, eco1, eco2,
+//                              elo, eloMax (one player with an Elo in this range; eloBoth=1: both players),
+//                              moves1, moves2 (length of the main line in full moves, see count_plies),
 //                              tc (speeds: bullet,blitz,rapid,classical,correspondence,unknown), pos (FEN),
 //                              mat, pawns, pexact, pcs, rev, hold (material, pawn structure and piece placement, see Pattern),
 //                              medal, text, nag, man, sac, theme, tside (annotation and move searches, see MoveQuery),
@@ -344,6 +346,7 @@ struct Pool {
 
 enum Res : uint8_t { R_NONE = 0, R_WHITE = 1, R_BLACK = 2, R_DRAW = 3 };
 
+constexpr uint16_t NO_PLIES = UINT16_MAX;   // not counted yet
 struct Game {
     uint64_t off = 0;        // start offset in the file
     uint32_t len = 0;        // length in bytes
@@ -356,8 +359,9 @@ struct Game {
     bool     deleted = false;
     uint16_t medals = 0;     // bit i = MEDALS[i]
     uint8_t  speed = 0;      // SPEED_* from the TimeControl tag (or the Event name), 0 = unknown
-    uint8_t  tc_inc = 0;     // increment in seconds per move
+    uint16_t tc_inc = 0;     // increment per move in hundredths of a second
     uint16_t tc_base = 0;    // seconds of the first period from the TimeControl tag, 0 = unknown
+    uint16_t plies = NO_PLIES;   // length of the main line, see count_plies
 };
 
 // What the protocol calls the speed classes of timecontrol.hpp
@@ -584,6 +588,12 @@ struct MoveCache {
     ChunkedMoves mv;
     std::vector<uint8_t> partial;   // 1: the main line contains an unreadable move, and only the part before it is cached
 };
+uint16_t cap_plies(size_t n) { return uint16_t(std::min<size_t>(n, NO_PLIES - 1)); }
+// The cache holds no moves of deleted games, so those stay uncounted
+void plies_from(const MoveCache& mc, std::vector<Game>& games) {
+    for (size_t k = 0; k < games.size(); ++k)
+        if (games[k].plies == NO_PLIES && !games[k].deleted) games[k].plies = cap_plies(mc.off[k + 1] - mc.off[k]);
+}
 constexpr size_t MOVE_CACHE_MAX = size_t(256) << 20;
 void save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
                       // MOVE_CACHE_MAX: 256 M moves (512 MB). Searches in bigger databases read the file instead.
@@ -1364,6 +1374,7 @@ private:
     void apply_sort();
     void find_pattern(const Pattern& pat);
     void find_pattern_cached(const Pattern& pat, const MoveCache& cache);
+    void count_plies();
     void find_moves(const MoveQuery& q);
     int ply_of(uint32_t gi) const;
     std::vector<char> match_names(const std::string& folded_query) const;
@@ -1388,7 +1399,7 @@ bool Database::index_headers(Game& g, std::string_view text) {
     bool medals_tag = false;
     size_t movetext = std::string_view::npos;
     g.white = g.black = g.event = g.site = g.eco = g.date = g.round = g.fen = 0;
-    g.welo = g.belo = 0; g.year = 0; g.result = R_NONE; g.medals = 0; g.speed = SPEED_NONE; g.tc_base = 0; g.tc_inc = 0;
+    g.welo = g.belo = 0; g.year = 0; g.result = R_NONE; g.medals = 0; g.speed = SPEED_NONE; g.tc_base = 0; g.tc_inc = 0; g.plies = NO_PLIES;
     std::string tc_tag;
     size_t i = 0;
     while (i < text.size()) {
@@ -1546,14 +1557,63 @@ std::string Database::game_text(const Game& g, std::ifstream* fp) const {
 
 // ---- filtering / sorting ----
 
+// Fills in the length of the main lines that are not counted yet, for the filter by the number of moves. The move cache
+// of the opening tree knows it already, and so does the index cache. Before the tree is ready, and for databases
+// without a move cache, the games are read here. All count the moves up to the first one that cannot be played. A last
+// move by White alone counts as a full move. A changed game is counted again, the others keep their number.
+void Database::count_plies() {
+    std::shared_ptr<const MoveCache> cache;
+    { std::lock_guard<std::mutex> lk(tree_mx_); cache = cache_; }
+    if (cache && cache->off.size() == games_.size() + 1) { plies_from(*cache, games_); return; }
+    std::vector<uint32_t> todo;
+    for (uint32_t k = 0; k < games_.size(); ++k) if (games_[k].plies == NO_PLIES && !games_[k].deleted) todo.push_back(k);
+    if (todo.empty()) return;
+    const uint32_t N = uint32_t(todo.size());
+    std::atomic<uint32_t> next{0}, done{0};
+    auto work = [&]() {
+        std::ifstream f(upath(path_), std::ios::binary);
+        std::vector<std::string> sans;
+        Position pos;
+        std::deque<StateInfo> states;
+        for (uint32_t gi; (gi = next.fetch_add(64)) < N; done.fetch_add(64))
+            for (uint32_t i = gi; i < std::min(N, gi + 64); ++i) {
+                Game& g = games_[todo[i]];
+                g.plies = 0;
+                if (!set_normalized(pos, g.fen ? pool_.str[g.fen] : std::string(Position::START_FEN))) continue;
+                mainline_sans(game_text(g, &f), sans);
+                states.clear();
+                for (const auto& s : sans) {
+                    const Move m = PGN::san_to_move(pos, s);
+                    if (m == MOVE_NONE) break;
+                    states.emplace_back();
+                    pos.do_move(m, states.back());
+                }
+                g.plies = cap_plies(states.size());
+            }
+    };
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < std::min(worker_count(), N / 64 + 1); ++t) th.emplace_back(work);
+    auto t0 = Clock::now();
+    while (done.load() < N) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(N < 1000 ? 1 : 20));
+        if (Clock::now() - t0 > std::chrono::milliseconds(300)) {
+            t0 = Clock::now();
+            emit("0\tprogress\tfind\t" + std::to_string(std::min(done.load(), N)) + '\t' + std::to_string(N));
+        }
+    }
+    for (auto& x : th) x.join();
+}
+
 void Database::rebuild_view() {
     auto get = [&](const char* k) -> std::string { auto it = filter_.find(k); return it == filter_.end() ? std::string() : it->second; };
     const std::string q = fold(get("q")), white = fold(get("white")), black = fold(get("black")), event = get("event");
     const std::string event_f = fold(event);
     const bool any = get("any") != "0", exact = get("exact") == "1", event_exact = get("eventExact") == "1";
     const uint8_t res = get("res").empty() ? 255 : parse_res(get("res"));
-    const int elo = to_int(get("elo")), y1 = to_int(get("y1")), y2 = to_int(get("y2"));
+    const int elo = to_int(get("elo")), elo_max = to_int(get("eloMax")), y1 = to_int(get("y1")), y2 = to_int(get("y2"));
     const bool elo_both = get("eloBoth") == "1";
+    const int mv1 = to_int(get("moves1")), mv2 = to_int(get("moves2"));
+    if (mv1 || mv2) count_plies();
     std::string eco1 = get("eco1"), eco2 = get("eco2");
     const int medal = get("medal").empty() ? -1 : medal_index(get("medal"));
     const bool any_medal = get("medal") == "any";
@@ -1590,9 +1650,13 @@ void Database::rebuild_view() {
         if (!event.empty()) {
             if (event_exact ? pool_.str[g.event] != event : !(me[g.event] || me[g.site])) continue;
         }
-        if (elo) {
-            int lo = std::min(g.welo, g.belo), hi = std::max(g.welo, g.belo);
-            if ((elo_both ? lo : hi) < elo) continue;
+        if (elo || elo_max) {   // 0 is an unknown Elo and is in no range
+            auto in = [&](int e) { return e && e >= elo && (!elo_max || e <= elo_max); };
+            if (elo_both ? !(in(g.welo) && in(g.belo)) : !(in(g.welo) || in(g.belo))) continue;
+        }
+        if (mv1 || mv2) {
+            const int n = (g.plies + 1) / 2;
+            if (n < mv1 || (mv2 && n > mv2)) continue;
         }
         if (y1 || y2) {
             if (!g.year || (y1 && g.year < y1) || (y2 && g.year > y2)) continue;
@@ -2212,7 +2276,7 @@ void Database::build_tree(std::vector<Game> games, std::vector<std::string> over
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '3'};   // 003: medals from [%mdl] comments
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '4'};   // 004: increments in hundredths of a second
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;
@@ -2326,6 +2390,7 @@ bool Database::load_index_cache(const std::string& path) {
         done += k;
     }
     if (!in.read(magic, 8) || std::memcmp(magic, IDX_MAGIC, 8)) return false;
+    plies_from(*mc, games);
     games_ = std::move(games);
     overlays_.clear();
     pool_ = std::move(pool);

@@ -704,7 +704,7 @@ int main() {
             {"2x90min/40moves+30min+30s/move", false, "90+30", SPEED_CLASSICAL}, {"G/90; +30", false, "90+30", SPEED_CLASSICAL},
             {"90 minuta s dodatkom od 30 sekundi po potezu", false, "90+30", SPEED_CLASSICAL}, {"15 dakika + 10 saniye", false, "15+10", SPEED_RAPID},
             {"60+1", true, "1+1", SPEED_BULLET}, {"600+0", true, "10+0", SPEED_RAPID}, {"180", true, "3+0", SPEED_BLITZ}, {"30+0", true, "0:30+0", SPEED_BULLET},
-            {"10+0.1", false, "0:10+0", SPEED_BULLET}, {"1/86400", true, "", SPEED_CORR}, {"-", true, "", SPEED_CORR}, {"?", false, "", SPEED_NONE},
+            {"10+0.1", false, "0:10+0.1", SPEED_BULLET}, {"60+0.6", false, "1+0.6", SPEED_BULLET}, {"8+0.08", false, "0:08+0.08", SPEED_BULLET}, {"120+1.25", false, "2+1.25", SPEED_BULLET}, {"1/86400", true, "", SPEED_CORR}, {"-", true, "", SPEED_CORR}, {"?", false, "", SPEED_NONE},
             {"Torre Entel, Amunategui #20. Santiago", false, "", SPEED_NONE}, {"Rapid", false, "", SPEED_RAPID}, {"", false, "", SPEED_NONE},
             {"99999999999999999999+30", false, "", SPEED_CORR}, {"40/", false, "40+0", SPEED_RAPID},
         };
@@ -1249,6 +1249,64 @@ int main() {
         }
         CHECK(bad == 0 && wrong_file == 0, "save: 150 files are what writing game by game gives [" + std::to_string(bad) + ", " + std::to_string(wrong_file) + "]");
         CHECK(wrong_list == 0, "save: the game list is the one a fresh open finds [" + shown + "]");
+    }
+
+    // Number of moves and an Elo range, before and after a game was deleted and brought back. The counts have to follow a
+    // changed game, and the index cache has to give the same ones.
+    {
+        const fs::path file = dir / "len.pgn";
+        {
+            std::ofstream o(file, std::ios::binary);
+            auto game = [&](const char* w, const char* b, const char* moves, const char* fen = "") {
+                o << "[Event \"L\"]\n[White \"a\"]\n[Black \"b\"]\n[Result \"*\"]\n";
+                if (*w) o << "[WhiteElo \"" << w << "\"]\n";
+                if (*b) o << "[BlackElo \"" << b << "\"]\n";
+                if (*fen) o << "[SetUp \"1\"]\n[FEN \"" << fen << "\"]\n";
+                o << '\n' << moves << " *\n\n";
+            };
+            game("2500", "2300", "1. e4 e5 2. Nf3");                                    // 2 moves, the last one by White
+            game("2700", "2650", "1. e4 e5 2. Nf3 Nc6 (2... d6 3. d4 exd4 4. Nxd4) 3. Bb5 a6");   // 3, without the variation
+            game("2200", "", "1. d4 {a comment 5. Nf3} d5");                              // 1, one Elo unknown
+            game("2399", "2400", "");                                                     // 0
+            game("", "", "1. e4 e5 2. Ke3 Nc6 3. Nf3 Nf6");                               // 1: the king cannot go there
+            game("2450", "2550", "1. Kd2 Kd7 2. Kd3 Kd6 3. Kd4", "4k3/8/8/8/8/8/8/4K3 w - - 0 1");   // 3
+        }
+        const std::vector<std::pair<std::string, std::string>> asks = {
+            {"moves1=2", "3"}, {"moves2=1", "3"}, {"moves1=1 moves2=2", "3"}, {"moves1=3 moves2=3", "2"}, {"moves1=4", "0"},
+            {"elo=2400", "4"}, {"eloMax=2399", "3"}, {"elo=2400 eloMax=2600", "3"}, {"elo=2400 eloMax=2600 eloBoth=1", "1"},
+            {"eloMax=2500 eloBoth=1", "2"}, {"elo=2600 eloBoth=1", "1"}, {"eloMax=2399 moves1=2", "1"}};
+        auto pe = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
+        std::stringstream in, out;
+        in << "1 open " << pe(file.string()) << '\n';
+        for (size_t i = 0; i < asks.size(); ++i) in << 10 + i << " filter " << asks[i].first << '\n';
+        in << "2 waittree 60000\n3 delete 5\n9 filter moves1=3\n4 undelete 5\n";
+        for (size_t i = 0; i < asks.size(); ++i) in << 40 + i << " filter " << asks[i].first << '\n';
+        in << "6 putchunk " << pe("[White \"n\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 *\n") << "\n7 putend 0\n8 filter moves1=4\nquit\n";
+        rs::db::run(in, out);
+        for (size_t i = 0; i < asks.size(); ++i) for (int base : {10, 40}) {
+            const Reply r = reply_of(out.str(), base + int(i));
+            CHECK(r.end.size() > 3 && r.end[3] == asks[i].second, "filter " + asks[i].first + " = " + asks[i].second + " [" + (r.end.size() > 3 ? r.end[3] : "?") + ", " + std::to_string(base) + "]");
+        }
+        const Reply r = reply_of(out.str(), 8), del = reply_of(out.str(), 9);
+        CHECK(r.end.size() > 3 && r.end[3] == "1", "number of moves of a replaced game");
+        CHECK(del.end.size() > 3 && del.end[3] == "1", "number of moves with a deleted game");
+
+        // 20,002 games are enough for an index cache: game i has i % 4 + 1 moves
+        const fs::path big = dir / "lenbig.pgn", cd = dir / "lencache";
+        {
+            std::ofstream o(big, std::ios::binary);
+            const char* const mv[] = {"1. e4 e5", "1. e4 e5 2. Nf3", "1. e4 e5 2. Nf3 Nc6 3. Bb5", "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6"};
+            for (int i = 0; i < 20002; ++i) o << "[Event \"L\"]\n[Round \"" << i << "\"]\n[TimeControl \"10+0.1\"]\n\n" << mv[i % 4] << " *\n\n";
+        }
+        for (int round = 0; round < 2; ++round) {
+            std::stringstream i2, o2;
+            i2 << "1 cachedir " << pe(cd.string()) << "\n2 open " << pe(big.string()) << "\n3 filter moves1=2 moves2=3\n4 rows 0 1\n5 waittree 60000\n6 filter moves1=4\nquit\n";
+            rs::db::run(i2, o2);
+            const Reply a = reply_of(o2.str(), 3), b = reply_of(o2.str(), 6), c = reply_of(o2.str(), 4);
+            CHECK(a.end.size() > 3 && a.end[3] == "10001" && b.end.size() > 3 && b.end[3] == "5000", "number of moves, index cache round " + std::to_string(round));
+            CHECK(!c.rows.empty() && c.rows[0].size() > 15 && c.rows[0][15] == "0:10+0.1", "time control with a fraction, index cache round " + std::to_string(round));
+            CHECK(fs::exists(cd) && !fs::is_empty(cd), "an index cache was written");
+        }
     }
 
     std::error_code ec;

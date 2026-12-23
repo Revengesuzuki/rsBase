@@ -199,7 +199,7 @@ TimeControl parse_time_control(std::string_view tag, bool online) {
     }
     if (inc < 0) inc = 0;
     tc.base = uint16_t(base);
-    tc.inc = uint8_t(inc);
+    tc.inc = uint16_t(std::lround(inc * 100));
     tc.speed = speed_of(base, inc);
     return tc;
 }
@@ -225,11 +225,13 @@ bool is_online_game(std::string_view site, std::string_view event) {
     return starts(e, "rated ") || starts(e, "casual ") || starts(e, "live chess") || starts(e, "let's play");
 }
 
-std::string time_control_str(uint16_t base, uint8_t inc) {
+std::string time_control_str(uint16_t base, uint16_t inc) {
     if (!base) return "";
     std::string s = std::to_string(base / 60);
     if (const int r = base % 60; r) s += r < 10 ? ":0" + std::to_string(r) : ":" + std::to_string(r);
-    return s + "+" + std::to_string(inc);
+    s += "+" + std::to_string(inc / 100);
+    if (const int f = inc % 100; f) { s += '.'; s += char('0' + f / 10); if (f % 10) s += char('0' + f % 10); }
+    return s;
 }
 
 }  // namespace rs::db

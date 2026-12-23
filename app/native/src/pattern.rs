@@ -57,7 +57,10 @@ pub struct Mask {
     pub event: String,
     pub event_exact: bool,
     pub elo_min: u32,
+    pub elo_max: u32,
     pub elo_both: bool,
+    pub moves_from: u32,
+    pub moves_to: u32,
     pub year_from: u32,
     pub year_to: u32,
     pub eco_from: String,
@@ -68,14 +71,14 @@ pub struct Mask {
 
 impl Default for Mask {
     fn default() -> Self {
-        Mask { white: String::new(), black: String::new(), any_color: true, exact: false, event: String::new(), event_exact: false, elo_min: 0, elo_both: false,
+        Mask { white: String::new(), black: String::new(), any_color: true, exact: false, event: String::new(), event_exact: false, elo_min: 0, elo_max: 0, elo_both: false, moves_from: 0, moves_to: 0,
             year_from: 0, year_to: 0, eco_from: String::new(), eco_to: String::new(), medal: String::new(), speeds: vec![] }
     }
 }
 
 impl Mask {
     pub fn is_empty(&self) -> bool {
-        self.white.is_empty() && self.black.is_empty() && self.event.is_empty() && self.elo_min == 0 && self.year_from == 0 && self.year_to == 0
+        self.white.is_empty() && self.black.is_empty() && self.event.is_empty() && self.elo_min == 0 && self.elo_max == 0 && self.moves_from == 0 && self.moves_to == 0 && self.year_from == 0 && self.year_to == 0
             && self.eco_from.is_empty() && self.eco_to.is_empty() && self.medal.is_empty() && self.speeds.is_empty()
     }
 }
@@ -114,8 +117,9 @@ pub fn filter_args(mask: Option<&Mask>, pos: Option<&str>, pt: Option<&Pattern>,
         a.push(format!("any={}", if m.any_color { 1 } else { 0 }));
         add(&mut a, "exact", b(m.exact));
         add(&mut a, "event", &m.event); add(&mut a, "eventExact", b(m.event_exact));
-        add(&mut a, "elo", &m.elo_min.to_string()); add(&mut a, "eloBoth", b(m.elo_both));
+        add(&mut a, "elo", &m.elo_min.to_string()); add(&mut a, "eloMax", &m.elo_max.to_string()); add(&mut a, "eloBoth", b(m.elo_both));
         add(&mut a, "y1", &m.year_from.to_string()); add(&mut a, "y2", &m.year_to.to_string());
+        add(&mut a, "moves1", &m.moves_from.to_string()); add(&mut a, "moves2", &m.moves_to.to_string());
         add(&mut a, "eco1", &m.eco_from); add(&mut a, "eco2", &m.eco_to);
         add(&mut a, "medal", &m.medal); add(&mut a, "tc", &m.speeds.join(","));
     }
@@ -138,11 +142,17 @@ pub fn chips(mask: Option<&Mask>, pos: bool, pt: Option<&Pattern>, mq: Option<&M
             for (side, n) in [(t("White"), &m.white), (t("Black"), &m.black)] { if !n.is_empty() { out.push(format!("{side}: {n}")); } }
         } else if !m.white.is_empty() || !m.black.is_empty() { out.push(tv("Player: {who}{x}", &[("who", &who), ("x", &t(" (either color)"))])); }
         if !m.event.is_empty() { out.push(tv("Event: {event}", &[("event", &m.event)])); }
-        if m.elo_min > 0 { out.push(tv("Elo ≥ {eloMin}{x}", &[("eloMin", &m.elo_min.to_string()), ("x", &if m.elo_both { t(" (both)") } else { String::new() })])); }
-        if m.year_from > 0 || m.year_to > 0 {
-            let f = |y: u32| if y > 0 { y.to_string() } else { "…".into() };
-            out.push(tv("Year: {yearFrom}–{yearTo}", &[("yearFrom", &f(m.year_from)), ("yearTo", &f(m.year_to))]));
+        if m.elo_min > 0 || m.elo_max > 0 {
+            let (lo, hi, x) = (m.elo_min.to_string(), m.elo_max.to_string(), if m.elo_both { t(" (both)") } else { String::new() });
+            out.push(if m.elo_max == 0 { tv("Elo ≥ {eloMin}{x}", &[("eloMin", &lo), ("x", &x)]) }
+                else if m.elo_min == 0 { tv("Elo ≤ {eloMax}{x}", &[("eloMax", &hi), ("x", &x)]) }
+                else { tv("Elo: {eloMin}–{eloMax}{x}", &[("eloMin", &lo), ("eloMax", &hi), ("x", &x)]) });
         }
+        let end = |n: u32| if n > 0 { n.to_string() } else { "…".into() };
+        if m.year_from > 0 || m.year_to > 0 {
+            out.push(tv("Year: {yearFrom}–{yearTo}", &[("yearFrom", &end(m.year_from)), ("yearTo", &end(m.year_to))]));
+        }
+        if m.moves_from > 0 || m.moves_to > 0 { out.push(tv("Moves: {from}–{to}", &[("from", &end(m.moves_from)), ("to", &end(m.moves_to))])); }
         if !m.eco_from.is_empty() || !m.eco_to.is_empty() {
             out.push(format!("ECO: {}–{}", if m.eco_from.is_empty() { "A00" } else { &m.eco_from }, if m.eco_to.is_empty() { "E99" } else { &m.eco_to }));
         }
@@ -348,12 +358,15 @@ mod tests {
     /// A saved search comes back from the settings file as it was, also when a later version adds a field.
     #[test]
     fn a_saved_search_survives_the_settings_file() {
-        let s = SavedSearch { name: "Carlsbad, 2700".into(), mask: Some(Mask { white: "Carlsen".into(), elo_min: 2700, speeds: vec!["rapid".into()], ..Default::default() }),
+        let s = SavedSearch { name: "Carlsbad, 2700".into(), mask: Some(Mask { white: "Carlsen".into(), elo_min: 2700, elo_max: 2800, moves_from: 20, moves_to: 40, speeds: vec!["rapid".into()], ..Default::default() }),
             pattern: Some(Pattern { pawns: PAWN_PRESETS[2].1.into(), rev: true, hold: 6, ..Default::default() }), moves: Some(MoveQuery { nags: vec![3], man: "Nd2-f1-g3".into(), ..Default::default() }), position: false };
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<SavedSearch>(&text).unwrap(), s);
         let old: SavedSearch = serde_json::from_str(r#"{"name":"x","mask":{"white":"Tal"}}"#).unwrap();
         assert!(old.mask.unwrap().any_color, "a missing field gets its usual value");
+        // as version 2.4.0 wrote it, without the highest Elo and the number of moves
+        let old: SavedSearch = serde_json::from_str(r#"{"name":"y","mask":{"white":"","black":"","any_color":true,"exact":false,"event":"","event_exact":false,"elo_min":2600,"elo_both":true,"year_from":0,"year_to":0,"eco_from":"","eco_to":"","medal":"","speeds":[]},"pattern":null,"moves":null,"position":false}"#).unwrap();
+        assert_eq!(old.mask, Some(Mask { elo_min: 2600, elo_both: true, ..Default::default() }));
     }
 
     #[test]
@@ -391,6 +404,10 @@ mod tests {
 
     #[test]
     fn args() {
+        let m = Mask { elo_min: 2400, elo_max: 2600, moves_to: 24, ..Default::default() };
+        assert_eq!(filter_args(Some(&m), None, None, None), vec!["any=1", "elo=2400", "eloMax=2600", "moves2=24"]);
+        assert_eq!(chips(Some(&m), false, None, None), ["Elo: 2400–2600", "Moves: …–24"]);
+        assert_eq!(chips(Some(&Mask { elo_max: 2399, elo_both: true, ..Default::default() }), false, None, None), ["Elo ≤ 2399 (both)"]);
         let m = Mask { white: "Carlsen".into(), exact: true, ..Default::default() };
         let q = MoveQuery { nags: vec![1, 3], theme: "oppcastle".into(), tside: "w".into(), ..Default::default() };
         let p = Pattern { mat: "0,,,,,0,,,,".into(), rev: true, hold: 3, ..Default::default() };
