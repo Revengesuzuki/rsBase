@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 2.2.0
 
 - Play: the opponent can take its opening moves from the titled players' games, the amateur games you downloaded or the
   open database. It plays each move as often as those players did, until fewer than 10 games are left. So you practise an
@@ -20,7 +20,7 @@
   already promised both.
 - rsengine is stronger. Late quiet moves are pruned by the depth that is left after their reduction (+23 Elo), and quiet
   moves with check are reduced a little too (+17 Elo). Each was measured alone in 12,000 fast games against the version
-  before; the two together are still being measured.
+  before. Together they gave +27 Elo (error margin 11) in 1,600 games with ten times as much time.
 - The downloads from Lichess and Chess.com are now tested against the real sites, not only with sample files. That
   showed two errors, both corrected:
   - "Update from Lichess" for the titled players' games stopped with "error: 400" once a few weeks of tournaments had
