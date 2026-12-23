@@ -2,7 +2,7 @@
 
 # Changelog
 
-## 1.1.0 (in development)
+## 2.0.0
 
 - Moves, the repertoire and training results are saved in the background. Before, the window waited for the disk after
   every move. If a save fails, rsBase tries again and keeps the change until it works.
@@ -36,6 +36,8 @@
 - The opening tree can show what players of your strength play: choose a Lichess rating range, the time controls and the
   number of games, and rsBase picks them out of last month's rated games while the file downloads. The arrow next to
   “Games from” changes the source, and the opening report uses it too.
+- Not tried before this release: the download of amateur games was tested with a sample file in the format of Lichess, and
+  "Get new games" with sample answers, not with the real servers.
 
 ## 1.0.0
 
