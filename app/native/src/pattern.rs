@@ -13,7 +13,7 @@
 use crate::chess::game::nag_symbol;
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::{t, tv};
+use crate::i18n::{t, tn, tv};
 
 pub const PIECES: [char; 5] = ['Q', 'R', 'B', 'N', 'P'];
 /// the order in which clicks on the pawn board cycle through the marks
@@ -280,7 +280,7 @@ pub fn describe_pattern(p: &Pattern) -> String {
     if !p.pcs.is_empty() { parts.push(tv("Pieces: {list}", &[("list", &describe_pieces(&p.pcs))])); }
     let mut s = parts.join(", ");
     if p.rev { s.push_str(&t(" (either color)")); }
-    if p.hold > 1 { s.push_str(&tv(", {n} plies", &[("n", &p.hold.to_string())])); }
+    if p.hold > 1 { s.push_str(&tn(", {n} ply", ", {n} plies", p.hold as i64, &[])); }
     s
 }
 

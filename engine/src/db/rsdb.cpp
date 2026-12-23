@@ -185,6 +185,7 @@
 #include "core/position.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cctype>
@@ -368,7 +369,7 @@ struct Game {
     uint16_t medals = 0;     // bit i = MEDALS[i]
     uint8_t  speed = 0;      // SPEED_* from the TimeControl tag (or the Event name), 0 = unknown
     uint16_t tc_inc = 0;     // increment per move in hundredths of a second
-    uint16_t tc_base = 0;    // seconds of the first period from the TimeControl tag, 0 = unknown
+    uint16_t tc_base = 0;    // the first period from the TimeControl tag as TimeControl::base has it, 0 = unknown
     uint16_t plies = NO_PLIES;   // length of the main line, see count_plies
 };
 
@@ -478,9 +479,50 @@ bool is_tag_line(std::string_view line) {
 
 // ------------------------------------------------------------------ move text
 
-// SAN moves of the main line, skipping comments, variations, move numbers and NAGs. Stops at a null move.
-void mainline_sans(std::string_view text, std::vector<std::string>& out) {
-    out.clear();
+// What the bytes of a move say about its notation: a piece letter that only German uses (D T L S), one that only English
+// uses (Q R B N), or a byte outside ASCII, which may belong to a figurine.
+constexpr uint8_t SAN_GERMAN = 1, SAN_ENGLISH = 2, SAN_WIDE = 4;
+constexpr std::array<uint8_t, 256> SAN_CLASS = [] {
+    std::array<uint8_t, 256> t{};
+    for (char c : {'D', 'T', 'L', 'S'}) t[size_t(c)] = SAN_GERMAN;
+    for (char c : {'Q', 'R', 'B', 'N'}) t[size_t(c)] = SAN_ENGLISH;
+    for (size_t i = 128; i < 256; ++i) t[i] = SAN_WIDE;
+    return t;
+}();
+
+// The piece letters K Q R B N in place of figurines. A pawn has no letter. Returns the class of the new text.
+uint8_t from_figurines(std::string& t) {
+    std::string out;
+    uint8_t cls = 0;
+    for (size_t i = 0; i < t.size(); ++i) {
+        const unsigned char a = t[i], b = i + 2 < t.size() ? t[i + 1] : 0, c = i + 2 < t.size() ? t[i + 2] : 0;
+        if (a == 0xE2 && b == 0x99 && c >= 0x94 && c <= 0x9F) {   // U+2654 to U+265F: K Q R B N P, white and then black
+            if (const char k = "KQRBN"[(c - 0x94) % 6]) out += k;
+            i += 2;
+        } else if (a == 0xEF && b == 0xB8 && (c == 0x8E || c == 0x8F)) i += 2;   // the variation selectors after a figurine
+        else out += char(a);
+    }
+    t.swap(out);
+    for (unsigned char c : t) cls |= SAN_CLASS[c];
+    return cls;
+}
+
+// Words and signs that some programs and older files write between the moves. They are no moves.
+bool between_moves(std::string_view t) {
+    const unsigned char c = t.empty() ? 0 : t[0];
+    if (c == 'N' || c == 'D') return t.size() == 1;
+    if (c == 'e') return t == "ep" || t == "e.p." || t == "e.p";
+    if (c != '=' && c != '+' && c != '-' && c != '#' && c < 128) return false;
+    for (const char* w : {"=", "==", "\xE2\x88\x9E", "+=", "\xE2\xA9\xB2", "=+", "\xE2\xA9\xB1", "+/-", "\xC2\xB1", "-/+", "\xE2\x88\x93", "+-",
+                          "+\xE2\x88\x92", "-+", "\xE2\x88\x92+", "+", "#", "++"})
+        if (t == w) return true;
+    return false;
+}
+
+// Goes through the move text and calls on(kind, move, class) for every move ('m'), without comments, move numbers and
+// NAGs and with figurines as letters. ALL: also inside variations, for their brackets and for null moves ('0');
+// otherwise only the main line up to a null move. The result ends the game.
+template <bool ALL, class F> void walk_moves(std::string_view text, F on) {
     size_t i = 0, n = text.size();
     while (i < n) {
         size_t e = text.find('\n', i);
@@ -491,32 +533,58 @@ void mainline_sans(std::string_view text, std::vector<std::string>& out) {
     }
     int depth = 0;
     std::string tok;
+    uint8_t cls = 0;
     auto flush = [&]() -> bool {
         if (tok.empty()) return true;
         std::string t;
         t.swap(tok);
-        if (depth) return true;
+        uint8_t k = cls;
+        cls = 0;
+        if (!ALL && depth) return true;
+        if (k & SAN_WIDE) k = from_figurines(t);
         size_t p = 0;
         while (p < t.size() && std::isdigit(static_cast<unsigned char>(t[p]))) ++p;
         if (p && p < t.size() && t[p] == '.') { while (p < t.size() && t[p] == '.') ++p; t = t.substr(p); }
         else if (p == t.size()) return true;    // just a number
         if (t.empty() || t[0] == '$') return true;
-        if (t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*") return false;
-        if (t == "--" || t == "Z0" || t == "0000") return false;
+        if (t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*") return depth > 0;
+        if (t == "--" || t == "Z0" || t == "0000") { if (ALL) on('0', t, k); return ALL; }
         while (!t.empty() && (t.back() == '!' || t.back() == '?')) t.pop_back();
-        if (!t.empty()) out.push_back(t);
+        if (!t.empty() && !between_moves(t)) on('m', t, k);
         return true;
     };
     for (; i < n; ++i) {
         char c = text[i];
         if (c == '{') { if (!flush()) return; size_t e = text.find('}', i); if (e == std::string_view::npos) return; i = e; continue; }
         if (c == ';') { if (!flush()) return; size_t e = text.find('\n', i); if (e == std::string_view::npos) return; i = e; continue; }
-        if (c == '(') { if (!flush()) return; ++depth; continue; }
-        if (c == ')') { if (!flush()) return; if (depth) --depth; continue; }
+        if (c == '(' || c == ')') {
+            if (!flush()) return;
+            if (ALL) on(c, tok, uint8_t(0));
+            if (c == '(') ++depth; else if (depth) --depth;
+            continue;
+        }
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { if (!flush()) return; continue; }
         tok += c;
+        cls |= SAN_CLASS[static_cast<unsigned char>(c)];
     }
     flush();
+}
+
+// A move of the game text. PGN::san_to_move takes a capital it does not know for a pawn ("Sf3" would be f3); here the
+// move is unreadable.
+Move read_san(const Position& pos, const std::string& san) {
+    constexpr uint32_t KNOWN = 1u << ('K' - 'A') | 1u << ('Q' - 'A') | 1u << ('R' - 'A') | 1u << ('B' - 'A') | 1u << ('N' - 'A') | 1u << ('O' - 'A') | 1u << ('P' - 'A');
+    const unsigned c = unsigned(san.empty() ? 0 : san[0]) - 'A';
+    if (c < 26 && !(KNOWN >> c & 1)) return MOVE_NONE;
+    const Move m = PGN::san_to_move(pos, san);
+    if (m != MOVE_NONE || c < 26) return m;
+    const size_t k = san.find_last_not_of("+#");   // a promotion without its sign: "a8Q", or a figurine behind the square
+    if (k == std::string::npos || k < 2 || !(SAN_CLASS[static_cast<unsigned char>(san[k])] & SAN_ENGLISH) || (san[k - 1] != '1' && san[k - 1] != '8')) return m;
+    return PGN::san_to_move(pos, san.substr(0, k) + '=' + san.substr(k));
+}
+
+void to_english(std::string& san) {
+    for (char& c : san) c = c == 'D' ? 'Q' : c == 'T' ? 'R' : c == 'L' ? 'B' : c == 'S' ? 'N' : c;
 }
 
 // Keeps the en passant square of a FEN only if a capture is possible, so that the key matches the app's FEN and
@@ -532,6 +600,50 @@ bool set_normalized(Position& pos, const std::string& fen) {
     for (auto& p : parts) ss >> p;
     std::string f = parts[0] + ' ' + parts[1] + ' ' + parts[2] + " - " + (parts[4].empty() ? "0" : parts[4]) + ' ' + (parts[5].empty() ? "1" : parts[5]);
     return pos.set_fen(f);
+}
+
+// Does the game read from start to end with German piece letters, variations included? One letter that only English uses
+// is enough for no, so the two are never mixed.
+bool reads_in_german(std::string_view text) {
+    std::string fen = Position::START_FEN, key, val;
+    for (size_t i = 0; i < text.size(); ) {
+        const size_t e = std::min(text.find('\n', i), text.size());
+        const std::string_view line = text.substr(i, e - i);
+        if (is_tag_line(line)) { if (parse_tag(line, key, val) && key == "FEN") fen = val; }
+        else if (line.find_first_not_of(" \t\r") != std::string_view::npos) break;
+        i = e + 1;
+    }
+    Position pos, before;   // before: the position before the last move, where a variation starts
+    if (!set_normalized(pos, fen)) return false;
+    before = pos;
+    const bool variations = text.find('(') != std::string_view::npos;
+    std::vector<std::pair<Position, Position>> stack;
+    std::deque<StateInfo> states;
+    bool ok = true;
+    walk_moves<true>(text, [&](char kind, std::string& t, uint8_t cls) {
+        if (!ok) return;
+        if (kind == '(') { stack.emplace_back(before, pos); pos = before; return; }
+        if (kind == ')') { if (!stack.empty()) { before = stack.back().first; pos = stack.back().second; stack.pop_back(); } return; }
+        if (cls & SAN_ENGLISH) { ok = false; return; }
+        Move m = MOVE_NONE;
+        if (kind == '0') ok = !pos.in_check();
+        else { to_english(t); m = read_san(pos, t); ok = m != MOVE_NONE; }
+        if (!ok) return;
+        if (variations) before = pos;
+        states.emplace_back();
+        if (kind == '0') pos.do_null_move(states.back()); else pos.do_move(m, states.back());
+    });
+    return ok;
+}
+
+// SAN moves of the main line, up to a null move, with English piece letters. The same rules as in the app (chess/pgn.rs):
+// figurines are always read. A move with D T L S cannot be read in English; the letters are taken as German when the whole
+// game then reads from start to end.
+void mainline_sans(std::string_view text, std::vector<std::string>& out) {
+    out.clear();
+    uint8_t all = 0;
+    walk_moves<false>(text, [&](char, std::string& t, uint8_t cls) { all |= cls; out.push_back(std::move(t)); });
+    if ((all & (SAN_GERMAN | SAN_ENGLISH)) == SAN_GERMAN && reads_in_german(text)) for (auto& s : out) to_english(s);
 }
 
 // ------------------------------------------------------------------ opening tree
@@ -981,12 +1093,12 @@ struct MoveQuery {
 };
 
 // Annotation signs written as text, and their NAG numbers
+constexpr std::pair<std::string_view, int> GLYPHS[] = {
+    {"!", 1}, {"?", 2}, {"!!", 3}, {"??", 4}, {"!?", 5}, {"?!", 6}, {"=", 10}, {"\xE2\x88\x9E", 13},
+    {"+=", 14}, {"+/=", 14}, {"\xE2\xA9\xB2", 14}, {"=+", 15}, {"=/+", 15}, {"\xE2\xA9\xB1", 15},
+    {"+/-", 16}, {"\xC2\xB1", 16}, {"-/+", 17}, {"\xE2\x88\x93", 17}, {"+-", 18}, {"-+", 19}};
 int glyph_nag(std::string_view t) {
-    static const std::pair<const char*, int> G[] = {
-        {"!", 1}, {"?", 2}, {"!!", 3}, {"??", 4}, {"!?", 5}, {"?!", 6}, {"=", 10}, {"\xE2\x88\x9E", 13},
-        {"+=", 14}, {"+/=", 14}, {"\xE2\xA9\xB2", 14}, {"=+", 15}, {"=/+", 15}, {"\xE2\xA9\xB1", 15},
-        {"+/-", 16}, {"\xC2\xB1", 16}, {"-/+", 17}, {"\xE2\x88\x93", 17}, {"+-", 18}, {"-+", 19}};
-    for (const auto& [g, n] : G) if (t == g) return n;
+    for (const auto& [g, n] : GLYPHS) if (t == g) return n;
     return 0;
 }
 
@@ -1064,6 +1176,15 @@ bool parse_move_query(const std::unordered_map<std::string, std::string>& flt, M
     return true;
 }
 
+// A quick look before the text is parsed: false when none of the wanted signs can be in it, as "$3" or written out
+bool may_have_nag(std::string_view text, const std::vector<int>& nags) {
+    auto wanted = [&](int v) { return std::find(nags.begin(), nags.end(), v) != nags.end(); };
+    for (size_t at = text.find('$'); at != std::string_view::npos; at = text.find('$', at + 1))
+        if (wanted(to_int(text.substr(at + 1, 12), 0))) return true;
+    for (const auto& [g, n] : GLYPHS) if (wanted(n) && text.find(g) != std::string_view::npos) return true;
+    return false;
+}
+
 // Searches the comments and annotations of a game's text. Returns the ply of the first hit (for a variation, the
 // position it branches from), or -1 when the game does not have everything asked for.
 int scan_annotations(std::string_view text, const MoveQuery& q) {
@@ -1076,6 +1197,7 @@ int scan_annotations(std::string_view text, const MoveQuery& q) {
         if (is_tag_line(line) || line.find_first_not_of(" \t\r") == std::string_view::npos) { i = e + 1; continue; }
         break;
     }
+    if (!q.nags.empty() && !may_have_nag(text.substr(std::min(i, n)), q.nags)) return -1;
     std::vector<int> word_ply(q.words.size(), -1);
     int nag_ply = q.nags.empty() ? 0 : -1;
     int depth = 0, ply = 0;
@@ -1110,7 +1232,7 @@ int scan_annotations(std::string_view text, const MoveQuery& q) {
         size_t g = t.size();
         while (g > 0 && (t[g - 1] == '!' || t[g - 1] == '?')) --g;
         std::string suffix = t.substr(g);
-        if (g == 0) return true;
+        if (g == 0 || between_moves(std::string_view(t).substr(0, g))) return true;
         if (!depth) ++ply;
         if (!suffix.empty()) note_nag(glyph_nag(suffix));
         return true;
@@ -1186,10 +1308,13 @@ struct MoveScan {
         if (file_of(ksq) < FILE_F || !p.pieces(us, QUEEN)) return false;
         Bitboard zone = Bitboards::KingAttacks[ksq] | (Bitboard(1) << ksq);
         zone |= them == WHITE ? (zone << 8) : (zone >> 8);   // one more rank, towards the attacker
-        Bitboard hitters = 0;
-        const Bitboard pieces = p.pieces(us) & ~p.pieces(us, PAWN, KING);
-        for (Bitboard z = zone; z; ) { const Square sq = Bitboards::pop_lsb(z); hitters |= p.attackers_to(sq) & pieces; }
-        const int n = Bitboards::popcount(hitters);
+        int n = 0;   // pieces that attack a square of the zone
+        for (Bitboard b = p.pieces(us, KNIGHT); b; ) if (Bitboards::knight_attacks_bb(Bitboards::pop_lsb(b)) & zone) ++n;
+        for (Bitboard b = p.pieces(us, BISHOP, QUEEN), rq = p.pieces(us, ROOK, QUEEN), all = b | rq; all; ) {
+            const Square sq = Bitboards::pop_lsb(all);
+            const Bitboard one = Bitboard(1) << sq;
+            if (((b & one) && (Bitboards::bishop_attacks_bb(sq, p.pieces()) & zone)) || ((rq & one) && (Bitboards::rook_attacks_bb(sq, p.pieces()) & zone))) ++n;
+        }
         if (n >= 3) return true;
         if (n < 2) return false;
         int storm = 0;
@@ -1689,7 +1814,7 @@ void Database::count_plies() {
                 mainline_sans(text_of(g, reader), sans);
                 states.clear();
                 for (const auto& s : sans) {
-                    const Move m = PGN::san_to_move(pos, s);
+                    const Move m = read_san(pos, s);
                     if (m == MOVE_NONE) break;
                     states.emplace_back();
                     pos.do_move(m, states.back());
@@ -1851,7 +1976,12 @@ void Database::apply_sort() {
         if (c == "Interest") return turn(interest_[gi]);
         // Longest or shortest first. Games that have only a speed class come after those with a time control, and
         // games with neither come last.
-        if (c == "Time") return g.tc_base ? turn(uint64_t(g.tc_base) << 16 | g.tc_inc) : (g.speed ? uint64_t(1) : 2) << 32 | turn(g.speed);
+        if (c == "Time") {
+            constexpr uint64_t WITHOUT = uint64_t(1) << 40;   // above every time control
+            if (!g.tc_base) return (g.speed ? 1 : 2) * WITHOUT | turn(g.speed);
+            const uint64_t v = uint64_t(tc_base_hundredths(g.tc_base)) << 16 | g.tc_inc;
+            return down ? WITHOUT - 1 - v : v;
+        }
         return turn(g.n);
     });
 }
@@ -1945,7 +2075,7 @@ void Database::find_pattern(const Pattern& pat) {
                 states.clear();
                 int ply = 0;
                 for (const auto& s : sans) {
-                    Move m = PGN::san_to_move(pos, s);
+                    Move m = read_san(pos, s);
                     if (m == MOVE_NONE) break;
                     states.emplace_back();
                     pos.do_move(m, states.back());
@@ -2056,7 +2186,7 @@ void Database::find_moves(const MoveQuery& q) {
                     mainline_sans(text, sans);
                     states.reserve(sans.size() + 1);
                     for (const auto& s : sans) {
-                        Move m = PGN::san_to_move(pos, s);
+                        Move m = read_san(pos, s);
                         if (m == MOVE_NONE) break;
                         play(m);
                         if (scan.done()) break;
@@ -2129,7 +2259,7 @@ std::vector<uint16_t> Database::read_line(const Game& g, bool& cut) const {
     if (cut) return mv;
     mainline_sans(game_text(g), sans);
     for (const auto& x : sans) {
-        const Move m = PGN::san_to_move(pos, x);
+        const Move m = read_san(pos, x);
         if (m == MOVE_NONE) { cut = true; break; }
         mv.push_back(m.raw());
         states.emplace_back();
@@ -2229,7 +2359,7 @@ void Database::build_tree(TreeJob& job) {
                 states.clear();
                 uint8_t part = started ? 0 : 1;
                 for (size_t i = 0; i < sans.size(); ++i) {
-                    Move m = PGN::san_to_move(pos, sans[i]);
+                    Move m = read_san(pos, sans[i]);
                     if (m == MOVE_NONE) { part = 1; break; }
                     blk.mv.push_back(m.raw());
                     states.emplace_back();
@@ -2443,7 +2573,7 @@ void Database::build_tree(TreeJob& job) {
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '4'};   // 004: increments in hundredths of a second
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '5'};   // 005: figurines, German piece letters and words between the moves are read
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;
@@ -2800,7 +2930,7 @@ void Database::cmd_theory(long id, const std::vector<std::string>& a) {
                 size_t same = 0;
                 for (const auto& sn : sans) {
                     if (same >= game_moves.size()) break;
-                    Move m = PGN::san_to_move(gp, sn);
+                    Move m = read_san(gp, sn);
                     if (m == MOVE_NONE || m.raw() != game_moves[same]) break;
                     ++same;
                     st.emplace_back();
@@ -3612,7 +3742,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
                 seen.push_back(key);
             }
             if (k >= nm || k >= MAX_PLY) break;
-            const Move m = cache ? Move(cache->mv[cache->off[gi] + k]) : PGN::san_to_move(pos, sans[k]);
+            const Move m = cache ? Move(cache->mv[cache->off[gi] + k]) : read_san(pos, sans[k]);
             if (m == MOVE_NONE) break;
             ++s.moves[m.raw()];
             from = key;
@@ -3861,7 +3991,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
                     std::deque<StateInfo> st;
                     for (const auto& s : sans) {
                         if (moves.size() >= 80) break;   // no repertoire is that long
-                        Move m = PGN::san_to_move(p2, s);
+                        Move m = read_san(p2, s);
                         if (m == MOVE_NONE) break;
                         moves.push_back(m.raw());
                         st.emplace_back();
@@ -4003,7 +4133,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
             std::deque<StateInfo> s2;
             for (const auto& s : sans) {
                 if (int(mv.size()) >= h.ply) break;
-                Move m = PGN::san_to_move(p2, s);
+                Move m = read_san(p2, s);
                 if (m == MOVE_NONE) break;
                 mv.push_back(m.raw());
                 s2.emplace_back();
@@ -4992,7 +5122,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
                     Position p2 = pos;
                     std::deque<StateInfo> st;
                     for (const auto& s : sans) {
-                        Move m = PGN::san_to_move(p2, s);
+                        Move m = read_san(p2, s);
                         if (m == MOVE_NONE) break;
                         moves.push_back(m.raw());
                         st.emplace_back();
@@ -5404,7 +5534,7 @@ void Database::cmd_similar(long id, const std::vector<std::string>& a) {
                     for (const auto& s : sans) {
                         if (best >= 1000) break;
                         { const int bd = bound(pos); if (bd < min10 || bd <= best) break; }
-                        Move m = PGN::san_to_move(pos, s);
+                        Move m = read_san(pos, s);
                         if (m == MOVE_NONE) break;
                         pos.do_move(m, states[size_t(ply)]);
                         look(++ply);
@@ -5517,9 +5647,11 @@ void Database::cmd_style(long id, const std::vector<std::string>& a) {
         if (!cache && !path_.empty()) f.open(upath(path_), std::ios::binary);
         std::vector<std::string> sans;
         std::vector<StateInfo> states;
+        std::vector<Move> played;
         std::vector<int> bal;
         std::vector<Sac> sacs;
-        Position pos;
+        Position pos, first;
+        first.set_fen(Position::START_FEN);
         while (true) {
             const uint32_t i0 = next.fetch_add(64);
             if (i0 >= N || stop_) break;
@@ -5528,20 +5660,40 @@ void Database::cmd_style(long id, const std::vector<std::string>& a) {
                 if (g.deleted) continue;
                 if (have_base && !mark[g.white] && !mark[g.black]) continue;
                 if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
-                else pos.set_fen(Position::START_FEN);
+                else pos = first;
                 GameStyle gs;
                 bal.clear();
+                played.clear();
                 int ks_run[2] = {0, 0}, oc_run = 0, ply = 0;
                 bool eg_prev = false;
                 int8_t eg_prev_type = -1;
                 const bool start_white = pos.side_to_move() == WHITE;
-                auto look = [&]() {
-                    bal.push_back(MoveScan::material(pos, WHITE) - MoveScan::material(pos, BLACK));
-                    const bool middlegame = ply >= 12 && MoveScan::piece_pts(pos, WHITE) >= 14 && MoveScan::piece_pts(pos, BLACK) >= 14;
+                int balance = 0;
+                bool enough = false, small = false;   // the material only changes with a capture or a promotion
+                auto pieces_left = [&]() { return MoveScan::piece_pts(pos, WHITE) >= 14 && MoveScan::piece_pts(pos, BLACK) >= 14; };
+                auto look = [&](bool material_changed) {
+                    if (material_changed) {
+                        balance = MoveScan::material(pos, WHITE) - MoveScan::material(pos, BLACK);
+                        enough = pieces_left();
+                        small = endgame_material(pos);
+                    }
+                    bal.push_back(balance);
+                    const bool middlegame = ply >= 12 && enough;
+                    // An attack has to last for four positions, so every fourth one is looked at. When it has the attack,
+                    // the positions before it are counted, and then the following ones.
                     for (Color c : {WHITE, BLACK}) {
-                        if (gs.ks[c]) continue;
-                        if (middlegame && MoveScan::kingside_attack(pos, c)) { if (++ks_run[c] >= 4) gs.ks[c] = true; }
-                        else ks_run[c] = 0;
+                        if (gs.ks[c] || (!ks_run[c] && ply % 4 != 3)) continue;
+                        if (!middlegame || !MoveScan::kingside_attack(pos, c)) { ks_run[c] = 0; continue; }
+                        if (!ks_run[c]++) {
+                            int back = ply;
+                            while (ks_run[c] < 4 && back > 12) {
+                                pos.undo_move(played[size_t(--back)]);
+                                if (!pieces_left() || !MoveScan::kingside_attack(pos, c)) break;   // a promotion adds a piece
+                                ++ks_run[c];
+                            }
+                            for (; back < ply; ++back) pos.do_move(played[size_t(back)], states[size_t(back)]);
+                        }
+                        gs.ks[c] = ks_run[c] >= 4;
                     }
                     if (!gs.opp_castle) {
                         const Square wk = pos.king_square(WHITE), bk = pos.king_square(BLACK);
@@ -5551,26 +5703,30 @@ void Database::cmd_style(long id, const std::vector<std::string>& a) {
                     }
                     if (ply <= 40 && !gs.queens_early && !pos.pieces(QUEEN)) gs.queens_early = true;
                     if (gs.eg < 0) {
-                        const bool now = endgame_material(pos);
-                        if (now && eg_prev) gs.eg = eg_prev_type;
-                        eg_prev = now;
-                        eg_prev_type = now ? endgame_type(pos) : -1;
+                        if (small && eg_prev) gs.eg = eg_prev_type;
+                        eg_prev = small;
+                        eg_prev_type = small ? endgame_type(pos) : -1;
                     }
                 };
-                look();
+                auto play = [&](Move m) {
+                    StateInfo& st = states[size_t(ply++)];
+                    pos.do_move(m, st);
+                    played.push_back(m);
+                    const bool changed = st.captured_piece != NO_PIECE || m.type_of() == PROMOTION;
+                    look(changed);
+                };
+                look(true);
                 if (cache) {
                     const uint32_t s0 = cache->off[gi], s1 = cache->end(gi);
                     states.resize(s1 - s0);
-                    for (uint32_t k = s0; k < s1; ++k) { pos.do_move(Move(cache->mv[k]), states[k - s0]); ++ply; look(); }
+                    for (uint32_t k = s0; k < s1; ++k) play(Move(cache->mv[k]));
                 } else {
                     mainline_sans(game_text(g, path_.empty() ? nullptr : &f), sans);
                     states.resize(sans.size());
                     for (const auto& s : sans) {
-                        const Move m = PGN::san_to_move(pos, s);
+                        const Move m = read_san(pos, s);
                         if (m == MOVE_NONE) break;
-                        pos.do_move(m, states[size_t(ply)]);
-                        ++ply;
-                        look();
+                        play(m);
                     }
                 }
                 gs.plies = ply;

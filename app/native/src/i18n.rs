@@ -169,6 +169,25 @@ pub fn t_err(msg: &str) -> String {
     t(msg)
 }
 
+/// What went wrong with a file, in the language of the app. Rare errors keep the text of the system.
+pub fn io_err(e: &std::io::Error) -> String {
+    use std::io::ErrorKind as K;
+    match e.kind() {
+        K::NotFound => t("The file or folder is not there"),
+        K::PermissionDenied | K::ReadOnlyFilesystem => t("No permission for this file or folder"),
+        K::IsADirectory => t("This is a folder. Pick a file in it."),
+        K::StorageFull => t("The disk is full"),
+        _ => e.to_string(),
+    }
+}
+
+/// Why a file cannot be read, or None if it can. Linux opens a folder without an error, Windows calls it a missing
+/// permission, so folders are looked at first.
+pub fn why_unreadable(p: &std::path::Path) -> Option<String> {
+    if p.is_dir() { return Some(io_err(&std::io::ErrorKind::IsADirectory.into())); }
+    std::fs::File::open(p).err().map(|e| io_err(&e))
+}
+
 pub fn plural_index(n: i64) -> usize {
     match lang() {
         "tr" | "id" | "fil" => 0,

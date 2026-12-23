@@ -52,6 +52,11 @@ Two names count as one player when they have the same words with other case, acc
 initials or fewer given names fit exactly one fuller spelling, or when a surname of six letters or more has one letter
 wrong and the rarer spelling has at most a quarter of the games.
 
+### Move text
+Figurines are read as piece letters in every game. German letters (D T L S) are read when the game has no letter that
+only English uses and reads from start to end in German, variations included. Signs and words between the moves (`+-`,
+`N`, `e.p.`) are skipped. The app follows the same rules. A move with other letters ends the readable part of the game.
+
 ### Saving
 
 `save` writes the new file beside the old one, flushes it to the disk and renames

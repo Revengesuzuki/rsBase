@@ -311,7 +311,8 @@ impl Board {
             }
         }
 
-        // ---- promotion picker
+        // ---- promotion picker. A game that ends on time meanwhile takes it away.
+        if !v.can_move { self.promo = None; }
         if let Some((to, cands)) = self.promo.clone() {
             painter.rect_filled(rect, 0.0, rgba(12, 16, 20, 0.48));
             let r = Self::sq_rect(rect, to, v.flipped);

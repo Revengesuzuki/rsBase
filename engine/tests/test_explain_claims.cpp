@@ -43,6 +43,7 @@
 #include <bit>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <iostream>
 #include <map>
 #include <random>
@@ -1193,8 +1194,9 @@ void check_position_text(const Position& p, const std::string& t, std::vector<st
         check_roles(p, s, err);
         check_endgames(p, s, err);
         // "White's bishop on f1 is the key defender: without it, 33...Qxb5 wins a piece": a minor piece of that side,
-        // and the first move of the line is legal for the other side once the piece is gone
-        static const std::regex key_def(R"((White|Black)'s (\w+) on ([a-h][1-8]) is the key defender: without it, \d+\.+([^ ]+))");
+        // the first move of the line is legal for the other side once the piece is gone, and the piece guards a square
+        // that the other side goes to in the line
+        static const std::regex key_def(R"((White|Black)'s (\w+) on ([a-h][1-8]) is the key defender: without it, (\d+\.+[^ ]+.*?) (?:wins|is mate))");
         if (std::regex_search(s, m, key_def)) {
             ++g_checked["key defender"];
             const Color c = color_of_word(m[1]);
@@ -1203,11 +1205,30 @@ void check_position_text(const Position& p, const std::string& t, std::vector<st
             bool ok = (pt == KNIGHT || pt == BISHOP) && has_piece(p, x, pt, c);
             Position q;
             if (ok && q.set_fen(fen_edit(p, x, ~c))) {
-                MoveList ml;
-                MoveGen::generate_legal(q, ml);
-                bool legal = false;
-                for (Move k : ml) if (move_to_san(q, k) == m[4].str()) legal = true;
-                ok = legal;
+                std::istringstream words(m[4].str());
+                std::deque<StateInfo> st;
+                bool guards = false;
+                for (std::string w; ok && words >> w; ) {
+                    w.erase(0, w.find_first_not_of("0123456789."));
+                    if (w.empty()) continue;
+                    MoveList ml;
+                    MoveGen::generate_legal(q, ml);
+                    Move next;
+                    for (Move k : ml) if (move_to_san(q, k) == w) next = k;
+                    if (!next.is_ok()) { ok = false; break; }
+                    if (q.side_to_move() == ~c) {   // where the piece would stand, seen on the board of this moment
+                        for (int d : pt == KNIGHT ? std::vector<int>{} : std::vector<int>{-1, 1}) for (int e : {-1, 1})
+                            for (int f = x % 8 + d, r = x / 8 + e; f >= 0 && f < 8 && r >= 0 && r < 8; f += d, r += e) {
+                                if (r * 8 + f == int(next.to_sq())) guards = true;
+                                if (owner(q, r * 8 + f) >= 0) break;
+                            }
+                        const int df = std::abs(x % 8 - int(next.to_sq()) % 8), dr = std::abs(x / 8 - int(next.to_sq()) / 8);
+                        if (pt == KNIGHT && df * dr == 2) guards = true;
+                    }
+                    st.emplace_back();
+                    q.do_move(next, st.back());
+                }
+                ok = ok && guards;
             }
             if (!ok) err.push_back("no such key defender: [" + s + "]");
         }

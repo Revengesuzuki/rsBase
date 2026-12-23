@@ -2,6 +2,29 @@
 
 # Changelog
 
+## 2.6.0
+
+- Databases read PGN files with figurines and with German piece letters, also in the opening tree and in all searches.
+  Signs between the moves, such as `+-`, no longer end a game there. Index files are rebuilt once.
+- Repertoire lines that start from a set-up position are listed, printed and practised, under "Lines from another
+  position".
+- A repertoire holds 100,000 positions for each side instead of 20,000. The list and the print show every line, a large
+  file is imported in the background, and a message says how many moves did not fit.
+- The buttons on a repertoire line react to the first click.
+- Files that cannot be opened or saved now give the reason, and the board and the list of databases stay as they are. A
+  file that holds no game no longer replaces the board with an empty one.
+- "Copy to another database" refuses the file of the open database, which it used to empty.
+- Ctrl+O opens a file with several games as a database.
+- Games without a file, such as those of an engine tournament, stay reachable in Databases until another database opens
+  or rsBase closes.
+- Searching for move symbols such as `!!` is many times faster, and the style report takes about a third less time.
+- The commentary names a threat to a piece only when a short search confirms it. A "key defender" must guard a square
+  that the other side needs.
+- Time controls keep fractions of a second, such as 7.5 minutes + 0.05.
+- Counts of one use the singular in all languages. The box for typing a move closes when the time runs out. Esc in the
+  search field of a database leaves only the field.
+- Printing works when several users share a computer.
+
 ## 2.5.0
 
 - Search by the number of moves and by a range of ratings, typed (`moves:<25`, `moves:40-60`, `elo:2400-2600`,

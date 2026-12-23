@@ -50,8 +50,12 @@ pub fn parse_time_control(text: &str) -> Option<(f64, f64)> {
     let num = |x: &str| -> Option<f64> { if x.is_empty() || !x.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') || x.matches(['.', ',']).count() > 1 { return None; } x.replace(',', ".").parse().ok() };
     let (min, inc) = (num(a)?, num(b)?);
     if !(0.25..=300.0).contains(&min) || !(0.0..=180.0).contains(&inc) { return None; }
-    Some(((min * 60.0).round(), (inc * 10.0).round() / 10.0))
+    let hundredths = |x: f64| (x * 100.0).round() / 100.0;
+    Some((hundredths(min * 60.0), hundredths(inc)))
 }
+
+/// A time control for the PGN tag, in seconds ("300+3", "7.5+0.05")
+pub fn tc_tag(base_ms: f64, inc_ms: f64) -> String { format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0) }
 
 #[derive(Clone)]
 pub struct PlayAsk { color: usize, tc: usize, custom: String, st: usize, from_pos: bool, coach: bool, opening: Option<Src>, engine: String, choices: Vec<(String, String)>, focus: bool,
@@ -281,7 +285,7 @@ impl RsApp {
         g.set_header(you, "You");
         g.set_header(them, &if elo > 0 { format!("{eng_name} ({elo})") } else { eng_name.clone() });
         if elo > 0 { g.set_header(&format!("{them}Elo"), &elo.to_string()); }
-        g.set_header("TimeControl", &format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0));
+        g.set_header("TimeControl", &tc_tag(base_ms, inc_ms));
         self.set_mode_game(g);
         self.game.go_to(at);
         self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new() }));
@@ -601,6 +605,10 @@ mod tests {
         assert_eq!(parse_time_control(" 0.5 + 1 "), Some((30.0, 1.0)));
         assert_eq!(parse_time_control("3"), Some((180.0, 0.0)));
         assert_eq!(parse_time_control("0,25+0"), Some((15.0, 0.0)));
+        // no part of a second is lost
+        assert_eq!(parse_time_control("7.5+0.05"), Some((450.0, 0.05)));
+        assert_eq!(parse_time_control("0.33+0.25"), Some((19.8, 0.25)));
+        assert_eq!((tc_tag(450_000.0, 50.0), tc_tag(19_800.0, 250.0), tc_tag(7500.0, 0.0)), ("450+0.05".to_string(), "19.8+0.25".to_string(), "7.5+0".to_string()));
         assert_eq!(parse_time_control("0.1+0"), None);
         assert_eq!(parse_time_control("10+200"), None);
         assert_eq!(parse_time_control("abc"), None);

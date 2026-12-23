@@ -5,26 +5,27 @@
 //! leaves the repertoire.
 
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 
 use egui::{Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
 use super::form::{self, BtnKind};
+use super::repforest::{layout, line_game, move_text, num_text, own_moves, path_texts, Line, LineId, RepRows, RepView, RowKind, Tok, Widths, GROUP_H, TOK_H};
 use super::replist::{card_key, data_key, file_part, NameAsk, RepList};
 use super::{RsApp, View};
 use crate::board::{Board, BoardView};
 use crate::chess::game::{Game, NodeId, NULL_UCI};
 use crate::chess::pgn;
-use crate::chess::position::Color as Side;
+use crate::chess::position::{Color as Side, START_FEN};
 use crate::gfx;
 use crate::i18n::{local_san, t, tn, tv};
 use crate::theme;
 use crate::trainlogic::{Prompt, Puzzle, RepReview, REP_REVIEW_KEY};
 use crate::widgets::Kit;
 
-pub const MAX_POSITIONS: usize = 20000;
-const MAX_NODES: usize = 5000;
-const MAX_LINES: usize = 300;
+/// The greatest number of positions of one side. A larger file is read up to here, and the user is told what is missing.
+pub const MAX_POSITIONS: usize = 100_000;
 
 pub fn pos_key(fen: &str) -> String { fen.split(' ').take(4).collect::<Vec<_>>().join(" ") }
 
@@ -56,13 +57,23 @@ impl Repertoire {
     fn book_mut(&mut self, c: Side) -> &mut BTreeMap<String, REntry> { if c == Side::W { &mut self.w } else { &mut self.b } }
     pub fn size(&self, c: Side) -> usize { self.book(c).len() }
     /// Stores every move of a line and returns how many were new. steps: (FEN before the move, UCI, SAN)
-    pub fn add_line(&mut self, c: Side, steps: &[(String, String, String)]) -> usize {
+    #[cfg(test)]
+    pub fn add_line(&mut self, c: Side, steps: &[(String, String, String)]) -> usize { self.add_line_up_to(c, steps, MAX_POSITIONS, &mut HashSet::new()) }
+    /// The same for a side that holds at most `max` positions. The moves that found no place go into `left`.
+    pub fn add_line_up_to(&mut self, c: Side, steps: &[(String, String, String)], max: usize, left: &mut HashSet<u64>) -> usize {
+        use std::hash::{Hash, Hasher};
         let book = self.book_mut(c);
         let mut added = 0;
         for (fen, uci, san) in steps {
             if fen.is_empty() || uci.is_empty() { continue; }
-            if book.len() >= MAX_POSITIONS { break; }
-            let e = book.entry(pos_key(fen)).or_insert_with(|| REntry { fen: fen.clone(), moves: vec![] });
+            let k = pos_key(fen);
+            if book.len() >= max && !book.contains_key(&k) {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                (&k, uci).hash(&mut h);
+                left.insert(h.finish());
+                continue;
+            }
+            let e = book.entry(k).or_insert_with(|| REntry { fen: fen.clone(), moves: vec![] });
             if !e.moves.iter().any(|m| m.uci == *uci) { e.moves.push(RMove { uci: uci.clone(), san: if san.is_empty() { uci.clone() } else { san.clone() } }); added += 1; }
         }
         added
@@ -95,9 +106,14 @@ impl Repertoire {
     /// Positions where the user is to move, which the practice asks about
     pub fn drill_positions(&self, c: Side) -> Vec<REntry> { self.book(c).values().filter(|e| e.fen.split(' ').nth(1) == Some(&c.ch().to_string()[..]) && !e.moves.is_empty()).cloned().collect() }
 
+    pub fn drill_count(&self, c: Side) -> usize { self.book(c).values().filter(|e| e.fen.split(' ').nth(1) == Some(&c.ch().to_string()[..]) && !e.moves.is_empty()).count() }
+
     /// Adds every variation of a game and returns how many moves were new. Its comments become notes where a position
     /// has none yet.
-    pub fn add_game(&mut self, c: Side, g: &Game) -> usize {
+    #[cfg(test)]
+    pub fn add_game(&mut self, c: Side, g: &Game) -> usize { self.add_game_up_to(c, g, MAX_POSITIONS, &mut HashSet::new()) }
+    /// The same for a side that holds at most `max` positions. The moves that found no place go into `left`.
+    pub fn add_game_up_to(&mut self, c: Side, g: &Game, max: usize, left: &mut HashSet<u64>) -> usize {
         if g.node(g.root).children.is_empty() { return 0; }
         let mut added = 0;
         // the main line first, so that its moves stay in front of the variations
@@ -107,7 +123,7 @@ impl Repertoire {
             if let Some(p) = nd.parent {
                 // a null move ("--", an annotator's threat) cannot be prepared or practised, so the line ends before it
                 if nd.uci == NULL_UCI { continue; }
-                added += self.add_line(c, &[(g.node(p).pos.to_fen(), nd.uci.clone(), nd.san.clone())]);
+                added += self.add_line_up_to(c, &[(g.node(p).pos.to_fen(), nd.uci.clone(), nd.san.clone())], max, left);
             }
             if !nd.comment.is_empty() {
                 let k = pos_key(&nd.pos.to_fen());
@@ -118,109 +134,57 @@ impl Repertoire {
         added
     }
 
-    /// Adds the prepared moves from node n on. After a transposition the moves are not repeated.
-    fn grow(&self, c: Side, g: &mut Game, n: NodeId, seen: &mut HashSet<String>, left: &mut usize) {
-        let fen = g.node(n).pos.to_fen();
-        if !seen.insert(pos_key(&fen)) { return; }
-        for m in self.moves_at(c, &fen) {
-            if *left == 0 { return; }
-            *left -= 1;
-            if let Some(ch) = g.play_uci(&m.uci, n) { self.grow(c, g, ch, seen, left); }
+    /// Adds the prepared moves from the root of a tree on. After a transposition the moves are not repeated.
+    fn grow(&self, c: Side, g: &mut Game, seen: &mut HashSet<String>) {
+        let mut todo: Vec<(NodeId, &RMove)> = vec![];
+        let mut at = Some(g.root);
+        loop {
+            if let Some(n) = at {
+                let k = pos_key(&g.node(n).pos.to_fen());
+                if let Some(e) = self.book(c).get(&k) { if seen.insert(k) { todo.extend(e.moves.iter().rev().map(|m| (n, m))); } }
+            }
+            let Some((n, m)) = todo.pop() else { return };
+            at = g.node(n).pos.move_from_uci(&m.uci).map(|mv| g.play_as(&mv, n, Some(&m.san).filter(|s| **s != m.uci).map(|s| s.as_str())));
         }
     }
 
-    /// The repertoire of one side as a tree from the start position, for the screen
-    pub fn tree(&self, c: Side) -> Game {
+    /// The repertoire of one side as trees: first the one from the start position, which can be empty, then one for each
+    /// position that no line from there reaches (lines from a set-up position, or behind a removed move)
+    pub fn forest(&self, c: Side) -> Vec<Game> {
+        let mut seen = HashSet::new();
         let mut g = Game::default();
-        let root = g.root;
-        self.grow(c, &mut g, root, &mut HashSet::new(), &mut MAX_NODES.clone());
-        g.go_to(root);
-        g
+        self.grow(c, &mut g, &mut seen);
+        let mut out = vec![g];
+        // the early positions first, because later ones often follow from them
+        let mut rest: Vec<(u32, bool, &String, &REntry)> = self.book(c).iter().filter(|(k, _)| !seen.contains(*k)).map(|(k, e)| {
+            let mut f = e.fen.split(' ');
+            let black = f.nth(1) == Some("b");
+            (f.nth(3).and_then(|n| n.parse().ok()).unwrap_or(1), black, k, e)
+        }).collect();
+        rest.sort_by_key(|x| (x.0, x.1));
+        for (_, _, k, e) in rest {
+            if seen.contains(k) { continue; }
+            let Ok(mut g) = Game::new(&e.fen, false) else { continue };
+            self.grow(c, &mut g, &mut seen);
+            if !g.node(g.root).children.is_empty() { out.push(g); }
+        }
+        for g in &mut out { g.go_to(g.root); }
+        out
     }
+
+    /// The tree from the start position alone
+    #[cfg(test)]
+    pub fn tree(&self, c: Side) -> Game { self.forest(c).swap_remove(0) }
 
     /// Writes the notes into a tree as comments
     pub fn put_notes(&self, g: &mut Game) { for nd in &mut g.nodes { nd.comment = self.note(&nd.pos.to_fen()).to_string(); } }
 
-    /// Everything one side has, for a PGN file: the tree from the start position without a limit, then a game for each
-    /// position that no line from there reaches (lines from a set-up position, or behind a removed move)
+    /// Everything one side has, with its notes, for a PGN file and for the print
     pub fn games(&self, c: Side) -> Vec<Game> {
-        let (mut seen, mut left) = (HashSet::new(), usize::MAX);
-        let mut g = Game::default();
-        let root = g.root;
-        self.grow(c, &mut g, root, &mut seen, &mut left);
-        let mut out = if g.node(root).children.is_empty() { vec![] } else { vec![g] };
-        // the early positions first, because later ones often follow from them
-        let mut rest: Vec<&REntry> = self.book(c).values().filter(|e| !seen.contains(&pos_key(&e.fen))).collect();
-        rest.sort_by_key(|e| { let mut f = e.fen.split(' '); let black = f.nth(1) == Some("b"); (f.nth(3).and_then(|n| n.parse::<u32>().ok()).unwrap_or(1), black) });
-        for e in rest {
-            if seen.contains(&pos_key(&e.fen)) { continue; }
-            let Ok(mut g) = Game::new(&e.fen, false) else { continue };
-            let root = g.root;
-            self.grow(c, &mut g, root, &mut seen, &mut left);
-            if !g.node(root).children.is_empty() { out.push(g); }
-        }
+        let mut out: Vec<Game> = self.forest(c).into_iter().filter(|g| !g.node(g.root).children.is_empty()).collect();
         for g in &mut out { self.put_notes(g); }
         out
     }
-}
-
-/// For each position of the tree, by its key, the shortest moves that lead there ("1.e4 c5 2.Nf3")
-pub fn path_texts(g: &Game) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    let mut queue = std::collections::VecDeque::from([(g.root, String::new())]);
-    while let Some((n, text)) = queue.pop_front() {
-        let node = g.node(n);
-        if out.contains_key(&pos_key(&node.pos.to_fen())) { continue; }
-        out.insert(pos_key(&node.pos.to_fen()), text.clone());
-        for &ch in &node.children {
-            let c = g.node(ch);
-            let p = node.pos;
-            let num = if p.turn == Side::W { format!("{}.", p.fullmove) } else if text.is_empty() { format!("{}…", p.fullmove) } else { String::new() };
-            let mv = format!("{num}{}", local_san(&c.san));
-            queue.push_back((ch, if text.is_empty() { mv } else { format!("{text} {mv}") }));
-        }
-    }
-    out
-}
-
-/// All lines of a tree from the root to a leaf
-pub fn lines_of(g: &Game) -> Vec<Vec<NodeId>> {
-    let mut out = vec![];
-    fn walk(g: &Game, n: NodeId, path: &mut Vec<NodeId>, out: &mut Vec<Vec<NodeId>>) {
-        if out.len() >= MAX_LINES { return; }
-        if g.node(n).children.is_empty() { if !path.is_empty() { out.push(path.clone()); } return; }
-        for &c in &g.node(n).children { path.push(c); walk(g, c, path, out); path.pop(); }
-    }
-    walk(g, g.root, &mut vec![], &mut out);
-    out
-}
-
-/// A line of the tree as a game of its own, with its last move on the board
-fn line_game(tree: &Game, path: &[NodeId]) -> Game {
-    let mut g = Game::default();
-    let mut at = g.root;
-    for &n in path { match g.play_uci(&tree.node(n).uci, at) { Some(c) => at = c, None => break } }
-    g.go_to(at);
-    g
-}
-
-/// The moves of a line that no other line uses: from the end back to the first position with a branch. Another line
-/// that reaches a position of this one by other moves goes on with the same moves, so the moves after it stay.
-fn own_moves(tree: &Game, path: &[NodeId]) -> std::ops::Range<usize> {
-    let mut k = path.len() - 1;
-    while k > 0 && tree.node(path[k - 1]).children.len() == 1 { k -= 1; }
-    let key = |n: NodeId| pos_key(&tree.node(n).pos.to_fen());
-    let elsewhere: HashSet<String> = (0..tree.nodes.len()).filter(|n| !path.contains(n)).map(key).collect();
-    let end = (k..path.len()).find(|&i| elsewhere.contains(&key(path[i]))).map_or(path.len(), |i| i + 1);
-    k..end
-}
-
-fn move_text(g: &Game, path: &[NodeId]) -> String {
-    path.iter().enumerate().map(|(i, &n)| {
-        let p = &g.node(g.node(n).parent.unwrap()).pos;
-        let san = local_san(&g.node(n).san);
-        if p.turn == Side::W { format!("{}.{san}", p.fullmove) } else if i == 0 { format!("{}...{san}", p.fullmove) } else { san }
-    }).collect::<Vec<_>>().join(" ")
 }
 
 /// The Repertoire view's state
@@ -234,9 +198,15 @@ pub struct RepUi {
     pub(super) note: Option<super::repline::NoteDlg>,
     pub color_black: bool,
     /// the selected line (its moves), and the selected move in it
-    sel_line: Option<Vec<String>>,
+    sel_line: Option<LineId>,
     sel: Option<usize>,
-    hover_line: Option<Vec<String>>,
+    /// the line under the mouse, by its place in the view
+    hover_line: Option<usize>,
+    /// what the screen shows of White and Black. Built once after each change of the repertoire
+    views: [Option<Rc<RepView>>; 2],
+    rows: Option<Rc<RepRows>>,
+    widths: Widths,
+    import: Option<Import>,
     q: String,
     scroll: f32,
     board: Board,
@@ -250,13 +220,31 @@ pub struct RepUi {
     adding: Option<Side>,
 }
 
+/// A PGN file that is being read into a copy of the repertoire, for the repertoire `id` as it was
+struct Import { id: u32, before: Repertoire, rx: std::sync::mpsc::Receiver<Result<ImportDone, String>> }
+struct ImportDone { rep: Repertoire, games: usize, added: usize, left: usize }
+
+fn import_pgn(mut rep: Repertoire, c: Side, text: &str, max: usize) -> ImportDone {
+    let (games, _) = pgn::parse_pgn(text);
+    let mut left = HashSet::new();
+    let added = games.iter().map(|g| rep.add_game_up_to(c, g, max, &mut left)).sum();
+    ImportDone { rep, games: games.len(), added, left: left.len() }
+}
+
+/// What the user is told when a side is full
+pub(super) fn left_out_text(left: usize) -> String {
+    tn("{n} move was left out, because one side of a repertoire holds at most {max} positions.", "{n} moves were left out, because one side of a repertoire holds at most {max} positions.", left as i64, &[("max", &crate::i18n::format_int(MAX_POSITIONS as i64))])
+}
+
 impl RepUi {
     pub fn any_dialog(&self) -> bool { self.confirm_clear || self.print_ask || self.confirm_delete || self.name_ask.is_some() || self.note.is_some() }
     /// for the walk through the screens (tour.rs)
     pub(super) fn ask_clear(&mut self) { self.confirm_clear = true; }
     pub(super) fn close_dialogs(&mut self) { self.confirm_clear = false; self.print_ask = false; self.confirm_delete = false; self.name_ask = None; self.note = None; }
     /// Forgets what belongs to the repertoire on the screen, because another one is shown from now on
-    pub(super) fn forget(&mut self) { self.data = None; self.sel_line = None; self.sel = None; self.hover_line = None; self.q.clear(); self.scroll = 0.0; }
+    pub(super) fn forget(&mut self) { self.data = None; self.sel_line = None; self.sel = None; self.q.clear(); self.scroll = 0.0; self.changed(); }
+    /// The moves are other ones, so the screen is built again
+    fn changed(&mut self) { self.views = [None, None]; self.rows = None; self.hover_line = None; }
 }
 
 impl RsApp {
@@ -264,7 +252,25 @@ impl RsApp {
         if self.md.rep.data.is_none() { let k = data_key(self.rep_list().active); self.md.rep.data = Some(Repertoire::load(self.store.get(&k))); }
         self.md.rep.data.as_mut().unwrap()
     }
-    pub(super) fn rep_save(&mut self) { let k = data_key(self.rep_list().active); let j = self.rep().to_json(); self.store.set(&k, &j); self.md.rep.undo = None; }
+    pub(super) fn rep_save(&mut self) { let k = data_key(self.rep_list().active); let j = self.rep().to_json(); self.store.set(&k, &j); self.md.rep.undo = None; self.md.rep.changed(); }
+    /// The same after a change of one side, so that the other one is not built again
+    fn rep_save_side(&mut self, c: Side) {
+        let i = (c == Side::W) as usize;
+        let other = self.md.rep.views[i].take();
+        self.rep_save();
+        self.md.rep.views[i] = other;
+    }
+    /// The same after a change of the notes. The rows of the list depend only on the moves
+    pub(super) fn rep_save_notes(&mut self) {
+        let views = std::mem::take(&mut self.md.rep.views);
+        self.rep_save();
+        self.md.rep.views = views;
+    }
+    pub(super) fn rep_view(&mut self, c: Side) -> Rc<RepView> {
+        let i = (c == Side::B) as usize;
+        if self.md.rep.views[i].is_none() { let v = RepView::new(self.rep(), c); self.md.rep.views[i] = Some(Rc::new(v)); }
+        self.md.rep.views[i].clone().unwrap()
+    }
     pub(super) fn rep_reload(&mut self) { self.md.rep.undo = None; self.md.rep.list = None; self.md.rep.forget(); }
 
     /// Opens the menu Repertoire… of the analysis board.
@@ -303,8 +309,10 @@ impl RsApp {
 
     pub(super) fn add_to_repertoire(&mut self, c: Side) {
         let steps: Vec<(String, String, String)> = self.game.path(self.game.current).iter().map(|&n| (self.game.node(self.game.node(n).parent.unwrap()).pos.to_fen(), self.game.node(n).uci.clone(), self.game.node(n).san.clone())).collect();
-        let n = self.rep().add_line(c, &steps);
-        if n > 0 { self.rep_save(); }
+        let mut left = HashSet::new();
+        let n = self.rep().add_line_up_to(c, &steps, MAX_POSITIONS, &mut left);
+        if n > 0 { self.rep_save_side(c); }
+        if !left.is_empty() { self.show_toast(&left_out_text(left.len()), true); self.cm.cache.clear(); self.cm.schedule(); return; }
         self.show_toast(&if n > 0 { tv("{count} added to your {x} repertoire", &[("count", &tn("{n} move", "{n} moves", n as i64, &[])), ("x", &if c == Side::W { t("White") } else { t("Black") })]) } else { t("This line is already in the repertoire") }, false);
         self.cm.cache.clear();
         self.cm.schedule();
@@ -392,8 +400,7 @@ impl RsApp {
     /// Starts a practice of positions: (id of the puzzle, key of the card, position)
     fn rep_drill(&mut self, ctx: &egui::Context, c: Side, items: &[(String, String, REntry)]) {
         let review = RepReview::load(self.store.get(REP_REVIEW_KEY));
-        let tree = self.rep().tree(c);
-        let paths = path_texts(&tree);
+        let paths = path_texts(&self.rep_view(c).games);
         let x = if c == Side::W { t("White") } else { t("Black") };
         let queue: Vec<Puzzle> = items.iter().map(|(pid, k, e)| {
             let card = review.cards.get(k);
@@ -436,11 +443,10 @@ impl RsApp {
         let pal = self.pal;
         let ctx = ui.ctx().clone();
         let color = if self.md.rep.color_black { Side::B } else { Side::W };
-        let tree = self.rep().tree(color);
-        let lines = lines_of(&tree);
-        let drill = self.rep().drill_positions(color).len();
-        let positions = self.rep().size(color);
-        let counts = [lines_of(&self.rep().tree(Side::W)).len(), lines_of(&self.rep().tree(Side::B)).len()];
+        let view = self.rep_view(color);
+        let (games, lines) = (&view.games, &view.lines);
+        let (drill, positions) = (view.drill, view.positions);
+        let counts = [self.rep_view(Side::W).lines.len(), self.rep_view(Side::B).lines.len()];
         let page = Rect::from_min_max(Pos2::new(body.left() + ((body.width() - 1240.0) / 2.0).max(0.0) + 24.0, body.top() + 18.0), Pos2::new(body.right() - ((body.width() - 1240.0) / 2.0).max(0.0) - 24.0, body.bottom()));
         let p = ui.painter().clone();
         let mut svg = std::mem::take(&mut self.svg);
@@ -509,48 +515,50 @@ impl RsApp {
         let left_w = ((body.height() + 44.0) * 0.46).min(440.0).max(260.0).min(page.width() * 0.45).floor();
         let left = Rect::from_min_size(Pos2::new(page.left(), bt), Vec2::new(left_w, 0.0));
         let right = Rect::from_min_max(Pos2::new(left.right() + 24.0, bt), Pos2::new(page.right(), page.bottom() - 16.0));
-        // the lines, grouped by opening
-        let lmoves = |path: &Vec<NodeId>| path.iter().map(|&n| tree.node(n).uci.clone()).collect::<Vec<_>>();
         let q = self.md.rep.q.trim().to_lowercase();
-        let mut groups: Vec<(String, Option<crate::eco::Opening>, Vec<Vec<NodeId>>)> = vec![];
-        let mut shown = 0;
-        for path in &lines {
-            let op = crate::eco::classify_node(&tree, *path.last().unwrap());
-            let key = op.as_ref().map(|o| format!("{} {}", o.eco, o.name)).unwrap_or_else(|| t("Other"));
-            if !q.is_empty() && !format!("{key} {}", move_text(&tree, path)).to_lowercase().contains(&q) { continue; }
-            shown += 1;
-            match groups.iter().position(|g| g.0 == key) { Some(i) => groups[i].2.push(path.clone()), None => groups.push((key, op, vec![path.clone()])) }
-        }
-        let sel_path = self.md.rep.sel_line.as_ref().and_then(|ml| lines.iter().find(|p| lmoves(p) == *ml).cloned());
+        // the lines by opening, with the width that the list has below
+        let mw = (right.width() - 2.0) - 14.0 - 10.0 - 8.0 - 104.0;
+        let black = color == Side::B;
+        let scale = ctx.pixels_per_point();
+        let rows = match self.md.rep.rows.take() {
+            Some(r) if r.fits(black, &q, mw, scale) => r,
+            _ => Rc::new(RepRows::new(&p, &mut self.md.rep.widths, &view, black, &q, mw, scale)),
+        };
+        self.md.rep.rows = Some(rows.clone());
+        let shown = rows.shown;
+        let sel_at = self.md.rep.sel_line.as_ref().and_then(|id| lines.iter().position(|l| l.is(games, id)));
+        let sel_path = sel_at.map(|i| &lines[i]);
         if sel_path.is_none() { self.md.rep.sel_line = None; self.md.rep.sel = None; }
-        let sel_node = sel_path.as_ref().and_then(|p| self.md.rep.sel.and_then(|i| p.get(i).copied()));
-        let hover_node = self.md.rep.hover_line.as_ref().and_then(|ml| lines.iter().find(|p| lmoves(p) == *ml)).and_then(|p| p.last().copied());
+        let sel_node = sel_path.and_then(|l| self.md.rep.sel.and_then(|i| l.path.get(i).map(|&n| (l.tree, n))));
+        let hover_node = self.md.rep.hover_line.and_then(|i| lines.get(i)).map(|l| (l.tree, l.end()));
         let show_node = sel_node.or(hover_node);
+        // without a move: the start of the selected line
+        let (tree, show_at) = match show_node { Some((t, n)) => (&games[t], n), None => { let g = &games[sel_path.map_or(0, |l| l.tree)]; (g, g.root) } };
         // ---- left: board, buttons for navigation, caption
         let lp = 12.0;
         let bs = (left.width() - 2.0 * lp - 2.0).floor();
         let nav_h = if sel_path.is_some() { 34.0 + 12.0 } else { 0.0 };
-        let op = show_node.and_then(|n| crate::eco::classify_node(&tree, n));
-        let path_text = show_node.map(|n| move_text(&tree, &tree.path(n))).unwrap_or_default();
+        let op = show_node.and_then(|(_, n)| crate::eco::classify_node(tree, n));
+        let path_text = move_text(tree, &tree.path(show_at));
         let pg = gfx::galley_lines(&p, &path_text, gfx::font(12.5, 400), pal.muted, bs, 18.75);
         // the caption: the opening (24), and the moves below it if there are any
         let mut cap_h = 2.0 + 24.0 + if path_text.is_empty() { 0.0 } else { 4.0 + pg.rows.len() as f32 * 18.75 };
         // the note on the position, as much of it as the window has room for, and the button to write it
         let note_top = cap_h;
-        let note = self.rep().note(&tree.node(show_node.unwrap_or(tree.root)).pos.to_fen()).to_string();
+        let note = self.rep().note(&tree.node(show_at).pos.to_fen()).to_string();
         let note_btn = !lines.is_empty();
         let ng = gfx::galley_lines(&p, &note, gfx::font(13.0, 400), pal.text, bs - 2.0, 19.5);
         let room = page.bottom() - 16.0 - left.top() - (1.0 + lp + bs + 12.0 + nav_h + cap_h + 8.0 + 34.0 + lp + 1.0);
         let note_h = if note.is_empty() { 0.0 } else { (ng.rows.len() as f32).min((room / 19.5).floor().max(1.0)) * 19.5 + 8.0 };
         if note_btn { cap_h += note_h + 34.0; }
-        let mut practise: Option<Vec<String>> = None;
-        let mut play_on: Option<Vec<NodeId>> = None;
+        let mut practise: Option<LineId> = None;
+        let mut play_on: Option<usize> = None;
         let lbox = Rect::from_min_size(left.min, Vec2::new(bs + 2.0 * lp + 2.0, 1.0 + lp + bs + 12.0 + nav_h + cap_h + lp + 1.0));
         gfx::shadow(&p, lbox, 8.0, pal.shadow_a * 0.5);
         gfx::box_rect(&p, lbox, 8.0, pal.panel, pal.line_soft);
         let br = Rect::from_min_size(Pos2::new(lbox.left() + 1.0 + lp, lbox.top() + 1.0 + lp), Vec2::splat(bs));
-        let pos = show_node.map(|n| tree.node(n).pos).unwrap_or_else(|| tree.node(tree.root).pos);
-        let last = show_node.and_then(|n| tree.node(n).mv).map(|m| (m.from, m.to));
+        let pos = tree.node(show_at).pos;
+        let last = tree.node(show_at).mv.map(|m| (m.from, m.to));
         let bt_ = self.s.board_theme.clone();
         let ps = self.s.piece_style.clone();
         {
@@ -559,12 +567,12 @@ impl RsApp {
         }
         let mut y = br.bottom() + 12.0;
         let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
-        if let Some(path) = &sel_path {
+        if let Some(line) = sel_path {
             let mut x = br.left();
             for (key, ic, tip) in [("first", "first", t("Start of the line")), ("prev", "prev", t("Back")), ("next", "next", t("Forward")), ("last", "last", t("End of the line"))] {
                 if kit.icon_button(Rect::from_min_size(Pos2::new(x, y), Vec2::new(34.0, 34.0)), ("rep-nav", key), ic, 16.0, pal.faint, 4.0, &tip, true).clicked() {
                     let i = self.md.rep.sel.map(|i| i as i64).unwrap_or(-1);
-                    let len = path.len() as i64;
+                    let len = line.path.len() as i64;
                     let j = match key { "first" => 0, "last" => len - 1, "next" => (i + 1).min(len - 1), _ => (i - 1).max(-1) };
                     self.md.rep.sel = if j < 0 { None } else { Some(j as usize) };
                 }
@@ -584,7 +592,7 @@ impl RsApp {
             { let g = super::dossier::gold(&pal); gfx::box_rect(&p, er, 4.0, theme::with_alpha(g, 0.10), theme::with_alpha(g, 0.35)); gfx::text_center(&p, er.center(), &o.eco, f, g); }
             cx += ew + 8.0;
         }
-        let name = op.as_ref().map(|o| o.name.clone()).unwrap_or_else(|| t("Starting position"));
+        let name = op.as_ref().map(|o| o.name.clone()).unwrap_or_else(|| if tree.start_fen != START_FEN { t("Lines from another position") } else if show_node.is_some() { t("Other lines") } else { t("Starting position") });
         let name = gfx::ellipsize(&p, &name, &gfx::font(14.0, 600), br.right() - cx);
         gfx::text_in_line(&p, cx, y + 1.0, 22.0, &name, gfx::font(14.0, 600), pal.text);
         y += 24.0 + 4.0;
@@ -601,7 +609,7 @@ impl RsApp {
             if form::btn(&mut kit, &p, Pos2::new(br.left() - 6.0, ny + 6.0), 28.0, "rep-note", &label, BtnKind::Ghost, true, Some("edit")).0.clicked() { act = Some("note"); }
         }
         // ---- right: search and summary, then the list
-        let summary = if lines.is_empty() { String::new() } else { format!("{}{} · {} · {}", if q.is_empty() { String::new() } else { format!("{shown} / ") }, tn("{n} line", "{n} lines", lines.len() as i64, &[]), tn("{n} opening", "{n} openings", groups.len() as i64, &[]), tn("{n} position", "{n} positions", positions as i64, &[])) };
+        let summary = if lines.is_empty() { String::new() } else { format!("{}{} · {} · {}", if q.is_empty() { String::new() } else { format!("{shown} / ") }, tn("{n} line", "{n} lines", lines.len() as i64, &[]), tn("{n} opening", "{n} openings", rows.openings as i64, &[]), tn("{n} position", "{n} positions", positions as i64, &[])) };
         let mut ly = right.top();
         // an empty summary still takes its gap of 10px
         if lines.is_empty() { ly += 10.0; }
@@ -635,104 +643,78 @@ impl RsApp {
             if ar.clicked() { act = Some("add"); }
             if form::btn(&mut kit, &p, Pos2::new(arect.right() + 8.0, yy), 28.0, "rep-empty-import", &t("Import PGN"), BtnKind::Normal, true, Some("open")).0.clicked() { act = Some("import"); }
         } else {
-            // the places of all rows
-            struct Row { group: Option<(Option<String>, String, usize)>, path: Option<Vec<NodeId>>, toks: Vec<(f32, f32, String, Option<usize>)>, h: f32 }
-            let mut rows: Vec<Row> = vec![];
-            let mw = clip.width() - 14.0 - 10.0 - 8.0 - 104.0;
-            for (_, op, paths) in &groups {
-                rows.push(Row { group: Some((op.as_ref().map(|o| o.eco.clone()), op.as_ref().map(|o| o.name.clone()).unwrap_or_else(|| t("Other lines")), paths.len())), path: None, toks: vec![], h: 10.0 + 16.25 + 8.0 + 1.0 });
-                for path in paths {
-                    let mut toks = vec![];
-                    let (mut x, mut yy) = (0.0f32, 0.0f32);
-                    for (i, &n) in path.iter().enumerate() {
-                        let pp = &tree.node(tree.node(n).parent.unwrap()).pos;
-                        let num = if pp.turn == Side::W { Some(format!("{}.", pp.fullmove)) } else if i == 0 { Some(format!("{}...", pp.fullmove)) } else { None };
-                        if let Some(nm) = num {
-                            let w = gfx::text_width(&p, &nm, gfx::font(12.5, 400)) + if x > 0.0 { 4.0 } else { 0.0 };
-                            if x + w > mw && x > 0.0 { x = 0.0; yy += 21.6 + 2.0; }
-                            toks.push((x + if x > 0.0 { 4.0 } else { 0.0 }, yy, nm, None));
-                            x += w + 2.0;
-                        }
-                        let san = local_san(&tree.node(n).san);
-                        let w = gfx::text_width(&p, &san, gfx::font(13.5, 500)) + 8.0;
-                        if x + w > mw && x > 0.0 { x = 0.0; yy += 21.6 + 2.0; }
-                        toks.push((x, yy, san, Some(i)));
-                        x += w + 2.0;
-                    }
-                    rows.push(Row { group: None, path: Some(path.clone()), toks, h: 8.0 + yy + 21.6 + 8.0 + 1.0 });
-                }
-            }
-            let mut extra = 32.0;
-            if lines.len() >= MAX_LINES || shown == 0 { extra += 40.0; }
-            let total: f32 = rows.iter().map(|r| r.h).sum::<f32>() + extra;
+            let total = rows.height + if shown == 0 { 72.0 } else { 32.0 };
             let over = (total - clip.height()).max(0.0);
             if kit.ui.rect_contains_pointer(clip) { let d = kit.ui.ctx().input(|i| i.smooth_scroll_delta.y); self.md.rep.scroll = (self.md.rep.scroll - d).clamp(0.0, over); }
             self.md.rep.scroll = self.md.rep.scroll.min(over);
             let mut yy = clip.top() - self.md.rep.scroll;
             let mut hover = None;
-            let mut sticky: Option<(Option<String>, String, usize)> = None;
-            for (ri, r) in rows.iter().enumerate() {
-                if let Some(g) = &r.group { if yy <= clip.top() { sticky = Some(g.clone()); } }
-                if yy > clip.bottom() || yy + r.h < clip.top() { yy += r.h; continue; }
+            let mut sticky = None;
+            for (ri, r) in rows.rows.iter().enumerate() {
+                if yy > clip.bottom() { break; }
+                if let RowKind::Group { eco, name, lines } = &r.kind { if yy <= clip.top() { sticky = Some((*eco, name, *lines)); } }
+                if yy + r.h < clip.top() { yy += r.h; continue; }
                 let rr = Rect::from_min_size(Pos2::new(clip.left(), yy), Vec2::new(clip.width(), r.h));
-                if let Some((eco, name, count)) = &r.group {
-                    paint_group(&pc, &pal, rr, eco.as_deref(), name, *count);
-                } else if let Some(path) = &r.path {
-                    let ml = lmoves(path);
-                    let on = sel_path.as_ref().is_some_and(|sp| lmoves(sp) == ml);
+                match &r.kind { RowKind::Group { eco, name, lines } => paint_group(&pc, &pal, rr, *eco, name, *lines), RowKind::Line(li) => {
+                    let li = *li;
+                    let line = &lines[li];
+                    let (tree, path) = (&games[line.tree], &line.path);
+                    let on = sel_at == Some(li);
                     let resp = kit.ui.interact(rr.intersect(clip), egui::Id::new(("rep-line", ri)), egui::Sense::click()); crate::a11y::named(&resp);
-                    if resp.hovered() { hover = Some(ml.clone()); }
-                    if on { pc.rect_filled(rr, 0.0, pal.accent_soft); pc.rect_filled(Rect::from_min_size(rr.min, Vec2::new(2.0, rr.height())), 0.0, pal.accent); } else if resp.hovered() { pc.rect_filled(rr, 0.0, pal.panel2); }
+                    // the moves and buttons lie on top of the row, which itself does not count as hovered under them
+                    let over = kit.ui.rect_contains_pointer(rr.intersect(clip));
+                    if over { hover = Some(li); }
+                    if on { pc.rect_filled(rr, 0.0, pal.accent_soft); pc.rect_filled(Rect::from_min_size(rr.min, Vec2::new(2.0, rr.height())), 0.0, pal.accent); } else if over { pc.rect_filled(rr, 0.0, pal.panel2); }
                     let mx = rr.left() + 14.0;
                     let mut clicked_move = None;
-                    for (tx, ty, txt, idx) in &r.toks {
+                    let mut toks = vec![];
+                    layout(&p, &mut self.md.rep.widths, tree, path, mw, |t| toks.push(t));
+                    for Tok { x: tx, y: ty, mv: i, num } in toks {
                         let top = rr.top() + 8.0 + ty;
-                        match idx {
-                            None => { gfx::text_in_line(&pc, mx + tx, top, 21.6, txt, gfx::font(12.5, 400), pal.faint); }
-                            Some(i) => {
+                        if num { gfx::text_in_line(&pc, mx + tx, top, TOK_H, &num_text(tree, path[i]), gfx::font(12.5, 400), pal.faint); }
+                        else {
+                                let txt = &local_san(&tree.node(path[i]).san);
                                 let w = gfx::text_width(&p, txt, gfx::font(13.5, 500)) + 8.0;
-                                let mr = Rect::from_min_size(Pos2::new(mx + tx, top), Vec2::new(w, 21.6));
-                                let selm = on && self.md.rep.sel == Some(*i);
-                                let mresp = kit.ui.interact(mr.intersect(clip), egui::Id::new(("rep-mv", ri, *i)), egui::Sense::click()); crate::a11y::named(&mresp);
+                                let mr = Rect::from_min_size(Pos2::new(mx + tx, top), Vec2::new(w, TOK_H));
+                                let selm = on && self.md.rep.sel == Some(i);
+                                let mresp = kit.ui.interact(mr.intersect(clip), egui::Id::new(("rep-mv", ri, i)), egui::Sense::click()); crate::a11y::named(&mresp);
                                 if selm { gfx::fill_rect(&pc, mr, 4.0, pal.accent); } else if mresp.hovered() { gfx::fill_rect(&pc, mr, 4.0, pal.panel3); }
                                 gfx::text_in_line(&pc, mr.left() + 4.0, top, 21.6, txt, gfx::font(13.5, 500), if selm { pal.accent_ink } else { pal.text });
                                 // a dot marks a move with a note
-                                if self.rep().n.contains_key(&pos_key(&tree.node(path[*i]).pos.to_fen())) { pc.circle_filled(Pos2::new(mr.right() - 2.0, mr.top() + 5.0), 2.0, super::dossier::gold(&pal)); }
-                                if mresp.clicked() { clicked_move = Some(*i); }
-                            }
+                                if self.rep().n.contains_key(&pos_key(&tree.node(path[i]).pos.to_fen())) { pc.circle_filled(Pos2::new(mr.right() - 2.0, mr.top() + 5.0), 2.0, super::dossier::gold(&pal)); }
+                                if mresp.clicked() { clicked_move = Some(i); }
                         }
                     }
                     // the buttons of a line, shown when the mouse is over it or it is selected
                     let mut btn_clicked = None;
-                    if on || resp.hovered() {
+                    if on || over {
                         let bx = rr.right() - 10.0 - 24.0 * 4.0 - 6.0;
                         for (k, (ic, tip)) in [("target", t("Practise this line from start to end")), ("play", t("Play on from the end of the line")), ("next", t("Open this line on the analysis board")), ("close", t("Remove this line from the repertoire"))].iter().enumerate() {
                             if kit.icon_button(Rect::from_min_size(Pos2::new(bx + k as f32 * 26.0, rr.top() + 7.0), Vec2::splat(24.0)), ("rep-act", ri, k), ic, 14.0, pal.faint, 4.0, tip, true).clicked() { btn_clicked = Some(k); }
                         }
                     }
-                    if btn_clicked == Some(0) { practise = Some(ml); act = Some("line"); }
-                    else if btn_clicked == Some(1) { play_on = Some(path.clone()); }
-                    else if let Some(k) = btn_clicked { self.md.rep.sel_line = None; self.md.rep.sel = None; if k == 2 { self.rep_open_line(&tree, path); } else { self.rep_remove_line(color, &tree, path); } return_after(&mut act); }
-                    else if let Some(i) = clicked_move { self.md.rep.sel_line = Some(ml); self.md.rep.sel = Some(i); }
-                    else if resp.double_clicked() { self.rep_open_line(&tree, path); return_after(&mut act); }
-                    else if resp.clicked() { self.md.rep.sel_line = Some(ml); self.md.rep.sel = Some(path.len() - 1); }
-                }
+                    if btn_clicked == Some(0) { practise = Some(line.id(games)); act = Some("line"); }
+                    else if btn_clicked == Some(1) { play_on = Some(li); }
+                    else if let Some(k) = btn_clicked { self.md.rep.sel_line = None; self.md.rep.sel = None; if k == 2 { self.rep_open_line(tree, path); } else { self.rep_remove_line(color, games, line); } }
+                    else if let Some(i) = clicked_move { self.md.rep.sel_line = Some(line.id(games)); self.md.rep.sel = Some(i); }
+                    else if resp.double_clicked() { self.rep_open_line(tree, path); }
+                    else if resp.clicked() { self.md.rep.sel_line = Some(line.id(games)); self.md.rep.sel = Some(path.len() - 1); }
+                } }
                 yy += r.h;
             }
-            if let Some(g) = sticky { paint_group(&pc, &pal, Rect::from_min_size(clip.min, Vec2::new(clip.width(), 10.0 + 16.25 + 8.0 + 1.0)), g.0.as_deref(), &g.1, g.2); }
+            if let Some(g) = sticky { paint_group(&pc, &pal, Rect::from_min_size(clip.min, Vec2::new(clip.width(), GROUP_H)), g.0, g.1, g.2); }
             if shown == 0 { gfx::text_in_line(&pc, clip.left() + 14.0, yy + 10.0, 20.0, &t("No line matches the filter."), gfx::font(13.5, 400), pal.muted); }
-            else if lines.len() >= MAX_LINES { gfx::text_in_line(&pc, clip.left() + 14.0, yy + 10.0, 18.0, &tv("The first {MAX_LINES} lines are listed; Export PGN has all of them.", &[("MAX_LINES", &MAX_LINES.to_string())]), gfx::font(12.0, 400), pal.muted); }
             self.md.rep.hover_line = hover;
         }
         drop(kit);
         self.svg = svg;
         if let Some(at) = list_at { self.open_rep_list(at); }
-        if let Some(path) = play_on { self.play_from_line(color, line_game(&tree, &path)); return; }
+        if let Some(l) = play_on.map(|i| &lines[i]) { self.play_from_line(color, line_game(&games[l.tree], &l.path)); return; }
         match act {
             Some("tab-w") => { self.md.rep.color_black = false; self.md.rep.sel_line = None; self.md.rep.sel = None; self.md.rep.q.clear(); self.md.rep.scroll = 0.0; }
             Some("tab-b") => { self.md.rep.color_black = true; self.md.rep.sel_line = None; self.md.rep.sel = None; self.md.rep.q.clear(); self.md.rep.scroll = 0.0; }
             Some("drill") => self.open_rep_review(review_at.unwrap_or(page.min), color),
-            Some("note") => self.edit_rep_note(&tree, show_node.unwrap_or(tree.root)),
+            Some("note") => self.edit_rep_note(tree, show_at),
             Some("line") => { if let Some(l) = practise { self.start_rep_lines(&ctx, color, Some(l)); } }
             Some("scan") => match review_at {
                 // the button opens a menu; the walk through the screens scans at once
@@ -742,18 +724,18 @@ impl RsApp {
                 }
                 None => self.start_repscan(&ctx, color),
             },
-            Some("import") => self.rep_import(color),
+            Some("import") => self.rep_import(&ctx, color),
             Some("add") => {
                 // from the selected position, or else from the start
                 let k = self.md.rep.sel;
-                let path = sel_path.map(|p| match k { Some(i) => p[..(i + 1).min(p.len())].to_vec(), None => vec![] }).unwrap_or_default();
-                self.rep_open_line(&tree, &path);
-                if self.view == View::Analysis { self.md.rep.adding = Some(color); self.flipped = color == Side::B; }
+                let path = sel_path.map(|l| match k { Some(i) => l.path[..(i + 1).min(l.path.len())].to_vec(), None => vec![] }).unwrap_or_default();
+                self.rep_open_line(tree, &path);
+                if self.view == View::Analysis { self.md.rep.adding = Some(color); }
             }
             Some("export") => self.rep_export(color),
             Some("print") => self.md.rep.print_ask = true,
             Some("clear") => self.md.rep.confirm_clear = true,
-            Some("open-sel") => { if let Some(p) = sel_path { self.rep_open_line(&tree, &p); } }
+            Some("open-sel") => { if let Some(l) = sel_path { self.rep_open_line(tree, &l.path); } }
             _ => {}
         }
     }
@@ -800,19 +782,21 @@ impl RsApp {
         self.set_mode_game(g);
         self.game.go_to(at);
         self.changed(false);
+        self.flipped = self.md.rep.color_black;
         self.view = View::Analysis;
     }
 
     /// Removes only the moves that no other line uses.
-    fn rep_remove_line(&mut self, color: Side, tree: &Game, path: &[NodeId]) {
+    fn rep_remove_line(&mut self, color: Side, games: &[Game], line: &Line) {
         let before = (self.rep_list().active, self.rep().clone());
-        for i in own_moves(tree, path).rev() {
+        let (tree, path) = (&games[line.tree], &line.path);
+        for i in own_moves(games, line).rev() {
             let n = path[i];
             let fen = tree.node(tree.node(n).parent.unwrap()).pos.to_fen();
             let u = tree.node(n).uci.clone();
             self.rep().remove_move(color, &fen, &u);
         }
-        self.rep_save();
+        self.rep_save_side(color);
         self.md.rep.undo = Some(before);
         self.cm.schedule();
         self.show_toast(&t("Line removed. Ctrl+Z brings it back."), false);
@@ -828,16 +812,39 @@ impl RsApp {
         self.show_toast(&t("Undone"), false);
     }
 
-    fn rep_import(&mut self, color: Side) {
+    fn rep_import(&mut self, ctx: &egui::Context, color: Side) {
+        if self.md.rep.import.is_some() || self.db.wait.is_some() { return; }
         let Some(f) = rfd::FileDialog::new().add_filter("PGN", &["pgn", "PGN"]).pick_file() else { return };
-        let Ok(bytes) = std::fs::read(&f) else { self.show_toast(&t("Could not read the PGN"), true); return };
-        let text = super::mygames::decode(bytes);
-        let (games, _) = pgn::parse_pgn(&text);
-        let notes = self.rep().n.len();
-        let added: usize = games.iter().map(|g| self.rep().add_game(color, g)).sum();
-        if added > 0 || self.rep().n.len() > notes { self.rep_save(); }
-        if games.is_empty() { self.show_toast(&t("No games in this file"), true); }
-        else { self.show_toast(&tv("{count} added from {count2}", &[("count", &tn("{n} move", "{n} moves", added as i64, &[])), ("count2", &tn("{n} game", "{n} games", games.len() as i64, &[]))]), false); }
+        self.rep_import_file(ctx, color, f);
+    }
+
+    /// Reads the file on a thread of its own, so that the window stays alive with a large one
+    pub(super) fn rep_import_file(&mut self, ctx: &egui::Context, color: Side, f: std::path::PathBuf) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let before = self.rep().clone();
+        let (rep, ctx) = (before.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let done = std::fs::read(&f).map_err(|e| e.to_string()).map(|b| import_pgn(rep, color, &super::mygames::decode(b), MAX_POSITIONS));
+            let _ = tx.send(done);
+            ctx.request_repaint();
+        });
+        self.md.rep.import = Some(Import { id: self.rep_list().active, before, rx });
+        self.db.wait = Some((t("Import PGN"), t("Reading the games…")));
+    }
+
+    pub(super) fn rep_import_pump(&mut self) {
+        let Some(job) = &self.md.rep.import else { return };
+        let done = match job.rx.try_recv() { Ok(d) => d, Err(std::sync::mpsc::TryRecvError::Empty) => return, Err(e) => Err(e.to_string()) };
+        let Some(job) = self.md.rep.import.take() else { return };
+        self.db.wait = None;
+        let Ok(d) = done else { self.show_toast(&t("Could not read the PGN"), true); return };
+        // the dialog covers the window meanwhile, so the repertoire is still the same one
+        if self.rep_list().active != job.id || *self.rep() != job.before { return; }
+        if d.rep != job.before { *self.rep() = d.rep; self.rep_save(); self.cm.cache.clear(); self.cm.schedule(); }
+        if d.games == 0 { self.show_toast(&t("No games in this file"), true); return; }
+        let text = tv("{count} added from {count2}", &[("count", &tn("{n} move", "{n} moves", d.added as i64, &[])), ("count2", &tn("{n} game", "{n} games", d.games as i64, &[]))]);
+        if d.left == 0 { self.show_toast(&text, false); return; }
+        self.md.msg = Some(super::modes::Msg { key: "rep-import", title: t("The repertoire is full"), paras: vec![(text, false), (left_out_text(d.left), false)], buttons: vec![(t("Close"), String::new())], width: 460.0, close_act: String::new() });
     }
 
     fn rep_export(&mut self, color: Side) {
@@ -887,9 +894,8 @@ impl RsApp {
             gfx::paint_lines(&p, body.left(), body.top(), 19.575, 13.5, g, self.pal.text);
             form::small_para(&p, &self.pal, body.left(), body.top() + gh + 14.0, body.width(), &b, Some(self.pal.faint));
             if let Some(i) = clicked.filter(|&i| i > 0) {
-                let mut tree = self.rep().tree(color);
-                self.rep().put_notes(&mut tree);
-                let doc = crate::printdoc::repertoire_doc(&tree, color == Side::W, &super::modes::today().replace('.', "-"), &self.s.piece_style);
+                let games = self.rep().games(color);
+                let doc = crate::printdoc::repertoire_doc(&games, color == Side::W, &super::modes::today().replace('.', "-"), &self.s.piece_style);
                 let title = tv("Repertoire {side}", &[("side", &name)]);
                 self.doc_out(&title, &doc, i == 2);
             }
@@ -904,20 +910,17 @@ impl RsApp {
         if !print {
             let name: String = title.chars().map(|c| if "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
             if let Some(path) = rfd::FileDialog::new().add_filter("HTML", &["html", "htm"]).set_file_name(format!("{name}.html")).save_file() {
-                match std::fs::write(&path, crate::printdoc::html_file(title, doc, crate::i18n::lang(), false)) { Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &path.to_string_lossy())]), false), Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &e.to_string())]), true) }
+                match crate::settings::write_atomic(&path, crate::printdoc::html_file(title, doc, crate::i18n::lang(), false)) { Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &path.to_string_lossy())]), false), Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true) }
             }
             return;
         }
-        let dir = std::env::temp_dir().join("rsBase print");
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = super::print::page_dir(&std::env::temp_dir());
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_millis()).unwrap_or(0);
         let path = dir.join(format!("print-{stamp}.html"));
         let res = std::fs::write(&path, crate::printdoc::html_file(title, doc, crate::i18n::lang(), true)).and_then(|_| super::print::open_with_system(&path));
         if res.is_err() { self.show_toast(&t("Printing is not available here; use Save as HTML and print the file from a browser"), true); }
     }
 }
-
-fn return_after(_: &mut Option<&str>) {}
 
 /// A heading in the list: the opening, its ECO code and the number of lines
 fn paint_group(p: &egui::Painter, pal: &theme::Palette, r: Rect, eco: Option<&str>, name: &str, count: usize) {
@@ -942,22 +945,23 @@ fn paint_group(p: &egui::Painter, pal: &theme::Palette, r: Rect, eco: Option<&st
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chess::position::START_FEN;
+    use super::super::repforest::lines_of;
 
     #[test]
     fn removing_a_line_keeps_what_a_transposition_needs() {
         let mut r = Repertoire::default();
         for l in ["1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 *", "1. c4 Nf6 2. d4 e6 *"] { r.add_game(Side::W, &pgn::parse_game(l).unwrap()); }
-        let texts = |r: &Repertoire| { let g = r.tree(Side::W); lines_of(&g).iter().map(|p| move_text(&g, p)).collect::<Vec<_>>() };
+        let texts = |r: &Repertoire| { let g = r.forest(Side::W); lines_of(&g).iter().map(|l| move_text(&g[l.tree], &l.path)).collect::<Vec<_>>() };
         assert_eq!(texts(&r), ["1.d4 Nf6 2.c4 e6 3.Nc3 Bb4", "1.c4 Nf6 2.d4"]);
-        let g = r.tree(Side::W);
-        let path = lines_of(&g)[0].clone();
-        assert_eq!(own_moves(&g, &path), 0..3);
-        for &n in &path[own_moves(&g, &path)] { r.remove_move(Side::W, &g.node(g.node(n).parent.unwrap()).pos.to_fen(), &g.node(n).uci); }
+        let f = r.forest(Side::W);
+        let line = lines_of(&f)[0].clone();
+        assert_eq!(own_moves(&f, &line), 0..3);
+        let g = &f[0];
+        for &n in &line.path[own_moves(&f, &line)] { r.remove_move(Side::W, &g.node(g.node(n).parent.unwrap()).pos.to_fen(), &g.node(n).uci); }
         assert_eq!(texts(&r), ["1.c4 Nf6 2.d4 e6 3.Nc3 Bb4"]);
         // a line that shares nothing goes from the last branch on
         r.add_game(Side::W, &pgn::parse_game("1. c4 e5 2. Nc3 *").unwrap());
-        let g = r.tree(Side::W);
+        let g = r.forest(Side::W);
         assert_eq!(own_moves(&g, &lines_of(&g)[1]), 1..3);
     }
 
@@ -995,22 +999,19 @@ mod tests {
         assert_eq!(r.classify(Side::W, &after.to_fen(), "c7c5"), Some(Kind::New));
         assert_eq!(r.classify(Side::B, START_FEN, "e2e4"), None);
         assert_eq!(r.drill_positions(Side::W).len(), 1);
-        let tree = r.tree(Side::W);
-        assert_eq!(lines_of(&tree).len(), 1);
+        assert_eq!(lines_of(&r.forest(Side::W)).len(), 1);
         let back = Repertoire::load(Some(&r.to_json()));
         assert_eq!(back, r);
         assert!(r.to_json().contains("\"w\":{") && r.to_json().contains("\"moves\":[{\"uci\":\"e2e4\""));
         r.remove_move(Side::W, START_FEN, "e2e4");
         assert_eq!(r.size(Side::W), 1);
-        let doc = crate::printdoc::repertoire_doc(&back.tree(Side::W), true, "2026-12-12", "classic");
+        let doc = crate::printdoc::repertoire_doc(&back.games(Side::W), true, "2026-12-12", "classic");
         assert!(doc.contains("White repertoire") && doc.contains("1.e4 e5"));
         // the notes are printed once each, and a black move after a note gets its number
         r.add_line(Side::W, &[steps[0].clone(), (after.to_fen(), "c7c5".into(), "c5".into()), steps[1].clone()]);
         r.set_note(&pos_key(START_FEN), "start & go");
         r.set_note(&pos_key(&after.to_fen()), "best <by> test");
-        let mut tree = r.tree(Side::W);
-        r.put_notes(&mut tree);
-        let doc = crate::printdoc::repertoire_doc(&tree, true, "2026-12-12", "classic");
+        let doc = crate::printdoc::repertoire_doc(&r.games(Side::W), true, "2026-12-12", "classic");
         assert_eq!((doc.matches("start &amp; go").count(), doc.matches("best &lt;by&gt; test").count()), (1, 1));
         assert!(doc.contains("1.e4 <span class=\"pd-c\">best &lt;by&gt; test</span> 1...c5") && doc.contains("1.e4 e5"));
     }
@@ -1035,7 +1036,7 @@ mod tests {
         for _ in 0..500 { line(&mut r, START_FEN, 16); }
         line(&mut r, "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 12);
         let count = |r: &Repertoire| r.b.values().map(|e| e.moves.len()).sum::<usize>();
-        assert!(count(&r) > MAX_NODES, "{}", count(&r));
+        assert!(count(&r) > 5000, "{}", count(&r));
         let games = r.games(Side::B);
         assert_eq!(games.len(), 2);
         let text = games.iter().map(|g| pgn::write_pgn(g, true, true)).collect::<Vec<_>>().join("\n");
@@ -1043,5 +1044,68 @@ mod tests {
         for g in &pgn::parse_pgn(&text).0 { back.add_game(Side::B, g); }
         assert_eq!((back.size(Side::B), count(&back)), (r.size(Side::B), count(&r)));
         for (k, e) in &r.b { for m in &e.moves { assert!(back.b[k].moves.contains(m), "{k} {m:?}"); } }
+    }
+
+    /// Lines from a set-up position are listed, found again, counted in the practice, removed and printed.
+    #[test]
+    fn lines_from_a_set_up_position() {
+        let fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+        let mut r = Repertoire::default();
+        for l in ["1. e4 e5 2. Nf3 *".to_string(), format!("[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n1. e4 {{space}} Kd7 (1... Ke7 2. e5) 2. Kd2 *")] { r.add_game(Side::W, &pgn::parse_game(&l).unwrap()); }
+        r.set_note(&pos_key(fen), "an easy win");
+        let v = RepView::new(&r, Side::W);
+        let texts = |v: &RepView| v.lines.iter().map(|l| move_text(&v.games[l.tree], &l.path)).collect::<Vec<_>>();
+        assert_eq!(texts(&v), ["1.e4 e5 2.Nf3", "1.e4 Kd7 2.Kd2", "1.e4 Ke7 2.e5"]);
+        assert_eq!((v.positions, v.drill), (r.size(Side::W), r.drill_positions(Side::W).len()));
+        let l = &v.lines[2];
+        assert!(l.is(&v.games, &l.id(&v.games)) && !v.lines[0].is(&v.games, &l.id(&v.games)));
+        let g = line_game(&v.games[l.tree], &l.path);
+        assert!(g.start_fen == fen && g.pos().to_fen().starts_with("8/4k3/8/4P3"));
+        assert_eq!(own_moves(&v.games, l), 1..3);
+        // the print shows the position the moves start from and its note once
+        let doc = crate::printdoc::repertoire_doc(&r.games(Side::W), true, "2026-12-12", "classic");
+        assert!(doc.contains("Lines from another position") && doc.contains("1...Kd7 2.Kd2") && doc.contains("1...Ke7 2.e5"), "{doc}");
+        assert_eq!((doc.matches("an easy win").count(), doc.matches("pd-fig").count(), doc.matches("3 lines · 1 opening ").count()), (1, 2, 1));
+        // without a line from the start position the set-up one is still there
+        for (k, u) in [(START_FEN, "e2e4")] { r.remove_move(Side::W, k, u); }
+        assert_eq!(texts(&RepView::new(&r, Side::W)), ["1.e4 Kd7 2.Kd2", "1.e4 Ke7 2.e5", "1...e5 2.Nf3"]);
+    }
+
+    /// Of a file that is too large, what fits is kept, and the rest is counted once for each move.
+    #[test]
+    fn a_full_side_says_what_was_left_out() {
+        let text = "[Round \"1\"]\n\n1. e4 e5 2. Nf3 Nc6 *\n\n[Round \"2\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 *\n\n[Round \"3\"]\n\n1. d4 *\n";
+        let d = import_pgn(Repertoire::default(), Side::W, text, 3);
+        // 1.d4 has a place, because its position is there already
+        assert_eq!((d.games, d.added, d.left, d.rep.size(Side::W)), (3, 4, 2, 3));
+        let d = import_pgn(d.rep, Side::W, text, MAX_POSITIONS);
+        assert_eq!((d.added, d.left), (2, 0));
+    }
+
+    /// cargo test --release large_repertoire -- --ignored --nocapture, with RSBASE_PGN=<a large file>
+    #[test]
+    #[ignore]
+    fn large_repertoire() {
+        let text = std::fs::read_to_string(std::env::var("RSBASE_PGN").unwrap()).unwrap();
+        let mut at = std::time::Instant::now();
+        let mut lap = |what: &str| { eprintln!("{what}: {} ms", at.elapsed().as_millis()); at = std::time::Instant::now(); };
+        let d = import_pgn(Repertoire::default(), Side::W, &text, MAX_POSITIONS);
+        lap("import");
+        eprintln!("{} games, {} moves, {} left out, {} positions", d.games, d.added, d.left, d.rep.size(Side::W));
+        let json = d.rep.to_json();
+        lap("to_json");
+        assert_eq!(Repertoire::load(Some(&json)), d.rep);
+        lap("load");
+        eprintln!("{} MB", json.len() / 1_000_000);
+        let v = RepView::new(&d.rep, Side::W);
+        lap("view");
+        eprintln!("{} trees, {} lines", v.games.len(), v.lines.len());
+        own_moves(&v.games, &v.lines[v.lines.len() / 2]);
+        lap("own_moves");
+        path_texts(&v.games);
+        lap("path_texts");
+        let doc = crate::printdoc::repertoire_doc(&d.rep.games(Side::W), true, "2026-12-12", "classic");
+        lap("print");
+        eprintln!("{} MB of HTML", doc.len() / 1_000_000);
     }
 }

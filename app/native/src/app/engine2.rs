@@ -118,7 +118,7 @@ impl RsApp {
         if kit.switch(sw, "engine2-switch", on, &t("Second engine on/off (Alt+F3)")).clicked() { self.toggle_engine2(&ctx); }
         let name = if !self.e2.name.is_empty() { self.e2.name.clone() } else {
             let n = super::modes::short(&self.e2.e.name);
-            if !n.is_empty() { n } else { t("Second engine") }
+            if !n.is_empty() { n } else { self.engine2_entry().map(|e| e.name).filter(|n| !n.is_empty()).unwrap_or_else(|| t("Second engine")) }
         };
         let nr = gfx::text_vcenter(&p, sw.right() + 8.0, cy - 10.0, 20.0, &name, gfx::font(12.5, if on { 600 } else { 500 }), if on { pal.text } else { pal.muted });
         let top_line = self.e2.lines.iter().flatten().next().cloned();

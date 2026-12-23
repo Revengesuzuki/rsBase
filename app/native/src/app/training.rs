@@ -2051,7 +2051,7 @@ impl RsApp {
         let side = if tr.p.side() == Side::W { t("White") } else { t("Black") };
         let status = if tr.done { if eg.success { tv("Done: {result}", &[("result", &eg.result)]) } else { eg.result.clone() } } else if !tr.msg.is_empty() { tr.msg.clone() } else { tv("{x} to move: {goal}", &[("x", &side), ("goal", &goal.to_lowercase())]) };
         let sub = if tr.done {
-            format!("{} moves, {}{}.", eg.user_moves, if eg.mistakes > 0 { tv("{mistakes} taken back", &[("mistakes", &eg.mistakes.to_string())]) } else { t("no move taken back") }, if eg.hints > 0 { tn(", {n} hint", ", {n} hints", eg.hints as i64, &[]) } else { String::new() })
+            format!("{}, {}{}{}", tn("{n} move", "{n} moves", eg.user_moves as i64, &[]), if eg.mistakes > 0 { tv("{mistakes} taken back", &[("mistakes", &eg.mistakes.to_string())]) } else { t("no move taken back") }, if eg.hints > 0 { tn(", {n} hint", ", {n} hints", eg.hints as i64, &[]) } else { String::new() }, crate::i18n::stop())
         } else if eg.goal == "draw" {
             tv("{name}. The tablebases play for the win without a mistake; hold the draw for {DRAW_MOVES} moves.", &[("name", &eg.name), ("DRAW_MOVES", &tl::DRAW_MOVES.to_string())])
         } else {
@@ -2434,7 +2434,7 @@ impl RsApp {
         ];
         let rows: Vec<Vec<Cell>> = s.themes.iter().take(15).map(|x| vec![lcell(tl::theme_label(&x.key)), cell(format_int(x.n as i64)), cell(format!("{}%", x.pct().round())), Cell { text: x.perf.to_string(), left: false, bold: x.n >= tl::WEAK_MIN }]).collect();
         let thead = vec![lcell(t("Theme")), cell(t("Tries")), cell(t("Solved")), cell(t("Performance"))];
-        let weak_lines: Vec<String> = s.weakest.iter().map(|x| tv("{theme}: performance {perf}, {pct}% solved over {n} tries", &[("theme", &tl::theme_label(&x.key)), ("perf", &x.perf.to_string()), ("pct", &format!("{}", x.pct().round())), ("n", &x.n.to_string())])).collect();
+        let weak_lines: Vec<String> = s.weakest.iter().map(|x| tn("{theme}: performance {perf}, {pct}% solved over {n} try", "{theme}: performance {perf}, {pct}% solved over {n} tries", x.n as i64, &[("theme", &tl::theme_label(&x.key)), ("perf", &x.perf.to_string()), ("pct", &format!("{}", x.pct().round()))])).collect();
         let empty = s.n == 0;
         let p0 = ui.painter().clone();
         let weak_h: Vec<f32> = weak_lines.iter().map(|l| gfx::galley_lines(&p0, l, gfx::font(13.5, 400), pal.text, iw, 13.5 * 1.45).rows.len() as f32 * 13.5 * 1.45).collect();

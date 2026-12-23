@@ -123,11 +123,13 @@ impl Game {
     }
 
     /// Adds a move. If the move already exists, goes to it instead.
-    pub fn play(&mut self, m: &Move, at: NodeId) -> NodeId {
+    pub fn play(&mut self, m: &Move, at: NodeId) -> NodeId { self.play_as(m, at, None) }
+    /// The same for a move whose SAN is known already, which saves half of the time in a large tree
+    pub fn play_as(&mut self, m: &Move, at: NodeId, san: Option<&str>) -> NodeId {
         let pos = self.nodes[at].pos;
         let uci = pos.to_uci(m);
         if let Some(&e) = self.nodes[at].children.iter().find(|&&c| self.nodes[c].uci == uci) { self.current = e; return e; }
-        let san = pos.to_san(m);
+        let san = san.map_or_else(|| pos.to_san(m), String::from);
         let id = self.nodes.len();
         self.nodes.push(Node::new(Some(at), pos.apply(m), Some(*m), san, uci));
         self.nodes[at].children.push(id);

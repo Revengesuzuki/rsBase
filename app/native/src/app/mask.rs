@@ -200,7 +200,7 @@ impl Ctx<'_, '_> {
     /// A drop-down with the chosen option and an arrow at the right. Returns true when it was clicked.
     pub(super) fn select(&mut self, r: Rect, id: &str, label: &str, open: bool) -> bool {
         let pal = self.pal;
-        let resp = self.kit.hit(r, ("mask-sel", id), true);
+        let resp = self.kit.hit(r, ("mask-sel", self.p.layer_id(), id), true);
         gfx::box_rect(&self.p, r, 6.0, pal.well, if open { pal.accent } else if resp.hovered() { pal.line } else { pal.line_soft });
         let s = gfx::ellipsize(&self.p, label, &gfx::font(14.0, 400), r.width() - 11.0 - 30.0);
         gfx::text_in_line(&self.p, r.left() + 11.0, r.top(), 32.0, &s, gfx::font(14.0, 400), pal.text);

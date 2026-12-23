@@ -354,9 +354,9 @@ impl RsApp {
         let name = tv("rsBase backup {day}.json", &[("day", &day)]);
         let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name(&name).save_file() else { return };
         let keys: BTreeMap<String, String> = b["keys"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
-        match std::fs::write(&p, serde_json::to_string_pretty(&b).unwrap_or_default()) {
+        match crate::settings::write_atomic(&p, serde_json::to_string_pretty(&b).unwrap_or_default()) {
             Ok(_) => self.show_toast(&tv("Saved: {describeBackup}", &[("describeBackup", &crashlog::describe_backup(&keys))]), false),
-            Err(e) => self.show_toast(&tv("Could not save the backup: {message}", &[("message", &e.to_string())]), true),
+            Err(e) => self.show_toast(&tv("Could not save the backup: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
         }
     }
 
@@ -366,7 +366,7 @@ impl RsApp {
     /// Chooses a backup file and asks before it replaces the data (`merge`: before it is added to the data)
     fn pick_backup(&mut self, merge: bool) {
         let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else { return };
-        let txt = match std::fs::read(&p) { Ok(b) if b.len() <= 50 * 1024 * 1024 => String::from_utf8_lossy(&b).to_string(), Ok(_) => { self.show_toast(&t("The file is too large for an rsBase backup."), true); return; } Err(e) => { self.show_toast(&e.to_string(), true); return; } };
+        let txt = match std::fs::read(&p) { Ok(b) if b.len() <= 50 * 1024 * 1024 => String::from_utf8_lossy(&b).to_string(), Ok(_) => { self.show_toast(&t("The file is too large for an rsBase backup."), true); return; } Err(e) => { self.show_toast(&tv("Could not open: {message}", &[("message", &crate::i18n::io_err(&e))]), true); return; } };
         match crashlog::parse_backup(&txt) {
             Ok(parsed) => {
                 let when = if parsed.created.len() >= 19 { format!("{} {} UTC", &parsed.created[..10], &parsed.created[11..16]) } else { t("an unknown date") };
@@ -649,7 +649,7 @@ impl RsApp {
 
             section(&mut c, &mut y, &mut tops, &names[0]);
             path_field!("enginePath", t("rsengine file"), crate::i18n::file_names(t("rsengine.exe. Found next to the app by itself; other engines go in the Engines section below.")));
-            number!("threads", t("Threads"), tv("This computer has {cores} logical cores.", &[("cores", &cores.to_string())]));
+            number!("threads", t("Threads"), tn("This computer has {n} logical core.", "This computer has {n} logical cores.", cores as i64, &[]));
             number!("hash", t("Hash (MB)"), t("Transposition table memory."));
             select!("evalMode", t("Evaluation"));
             select!("liveDepth", t("Depth limit of the live analysis"));

@@ -238,62 +238,64 @@ pub fn html_file(title: &str, doc: &str, lang: &str, print: bool) -> String {
         esc(lang), esc(title))
 }
 
-const MAX_GROUP_LINES: usize = 40;
 
 /// The repertoire of one side as a printable document. The lines are grouped by opening. Each group shows the moves
 /// that its lines share once, with a diagram of the position they lead to. The comments of the tree are the notes on
 /// the positions; each stands once, after its move.
-pub fn repertoire_doc(tree: &Game, white: bool, date: &str, piece_style: &str) -> String {
-    let mut lines: Vec<Vec<NodeId>> = vec![];
-    fn walk(g: &Game, n: NodeId, path: &mut Vec<NodeId>, out: &mut Vec<Vec<NodeId>>) {
-        if g.node(n).children.is_empty() { if !path.is_empty() { out.push(path.clone()); } return; }
-        for &c in &g.node(n).children { path.push(c); walk(g, c, path, out); path.pop(); }
-    }
-    walk(tree, tree.root, &mut vec![], &mut lines);
-    // grouped by the name of the opening without its sub-variation
-    let mut groups: Vec<(String, Vec<String>, Vec<Vec<NodeId>>)> = vec![];
-    for path in &lines {
-        let op = crate::eco::classify_node(tree, *path.last().unwrap());
-        let key = op.as_ref().map(|o| o.name.split(", ").next().unwrap_or("").to_string()).unwrap_or_default();
-        let i = match groups.iter().position(|g| g.0 == key) { Some(i) => i, None => { groups.push((key.clone(), vec![], vec![])); groups.len() - 1 } };
-        if let Some(o) = op { if !groups[i].1.contains(&o.eco) { groups[i].1.push(o.eco); } }
-        groups[i].2.push(path.clone());
+pub fn repertoire_doc(games: &[Game], white: bool, date: &str, piece_style: &str) -> String {
+    let lines = crate::app::repforest::lines_of(games);
+    let known: Vec<_> = games.iter().map(crate::eco::openings_in).collect();
+    // grouped by the name of the opening without its sub-variation. Lines from another position than the start position
+    // have a group of their own, because the moves before it are not known.
+    let from_start = |i: usize| games[i].start_fen == crate::chess::position::START_FEN;
+    struct Group { name: String, set_up: bool, ecos: Vec<String>, tree: usize, paths: Vec<Vec<NodeId>> }
+    let mut groups: Vec<Group> = vec![];
+    let mut at: std::collections::HashMap<(String, usize), usize> = Default::default();
+    for l in lines.iter() {
+        let op = known[l.tree][l.end()];
+        let name = op.map(|o| o.name.split(", ").next().unwrap_or("").to_string()).unwrap_or_default();
+        let i = *at.entry((name.clone(), l.tree)).or_insert_with(|| { groups.push(Group { name, set_up: !from_start(l.tree), ecos: vec![], tree: l.tree, paths: vec![] }); groups.len() - 1 });
+        if let Some(o) = op { if !groups[i].ecos.contains(&o.eco) { groups[i].ecos.push(o.eco.clone()); } }
+        groups[i].paths.push(l.path.clone());
     }
     let eco_of = |e: &[String]| { let mut e = e.to_vec(); e.sort(); match e.len() { 0 => String::new(), 1 => e[0].clone(), n => format!("{}–{}", e[0], e[n - 1]) } };
-    groups.sort_by(|a, b| a.0.is_empty().cmp(&b.0.is_empty()).then(eco_of(&a.1).cmp(&eco_of(&b.1))).then(a.0.cmp(&b.0)));
-    let mut noted: std::collections::HashSet<NodeId> = Default::default();
-    let mut moves = |path: &[NodeId], from: usize, to: usize| -> String {
+    groups.sort_by_cached_key(|g| (g.set_up, g.name.is_empty(), eco_of(&g.ecos), g.name.clone()));
+    let mut noted: std::collections::HashSet<(usize, NodeId)> = Default::default();
+    let mut moves = |tree_no: usize, path: &[NodeId], from: usize, to: usize| -> String {
+        let tree = &games[tree_no];
         let mut force = true;
         (from..to).map(|i| { let n = path[i]; let nd = tree.node(n); let p = &tree.node(nd.parent.unwrap()).pos;
             let san = local_san(&nd.san);
             let mv = esc(&if p.turn == Color::W { format!("{}.{san}", p.fullmove) } else if force { format!("{}...{san}", p.fullmove) } else { san });
-            force = !nd.comment.is_empty() && noted.insert(n);
+            force = !nd.comment.is_empty() && noted.insert((tree_no, n));
             if force { format!("{mv} {}", span("pd-c", &nd.comment)) } else { mv } }).collect::<Vec<_>>().join(" ")
     };
+    let mut start_noted: std::collections::HashSet<usize> = Default::default();
     let mut sections = vec![];
-    for (name, ecos, paths) in &groups {
+    for Group { name, set_up, ecos, tree: tree_no, paths } in &groups {
+        let tree = &games[*tree_no];
         let mut common = 0;
         while paths.iter().all(|p| p.len() > common && tree.node(p[common]).uci == tree.node(paths[0][common]).uci) { common += 1; }
-        let h2 = if name.is_empty() { esc(&t("Other lines")) } else { format!("{} {}", span("pd-eco", &eco_of(ecos)), esc(name)) };
+        let h2 = if name.is_empty() { esc(&t(if *set_up { "Lines from another position" } else { "Other lines" })) } else { format!("{} {}", span("pd-eco", &eco_of(ecos)), esc(name)) };
         let mut lead = String::new();
-        if common > 0 {
-            let at = paths[0][common - 1];
-            let nd = tree.node(at);
-            let p = &tree.node(nd.parent.unwrap()).pos;
+        // the moves of a line from another position mean nothing without the position they start from
+        if common > 0 || *set_up {
+            let nd = tree.node(if common > 0 && !set_up { paths[0][common - 1] } else { tree.root });
             let to_move = if nd.pos.turn == Color::W { t("White to move") } else { t("Black to move") };
-            let cap = format!("{} · {to_move}", tv("After {x}{san}", &[("x", &format!("{}{}", p.fullmove, if p.turn == Color::W { "." } else { "..." })), ("san", &local_san(&nd.san))]));
+            let cap = match nd.parent { None => to_move, Some(p) => { let p = &tree.node(p).pos; format!("{} · {to_move}", tv("After {x}{san}", &[("x", &format!("{}{}", p.fullmove, if p.turn == Color::W { "." } else { "..." })), ("san", &local_san(&nd.san))])) } };
             lead.push_str(&format!("<figure class=\"pd-fig\"><div class=\"pd-board\">{}</div><figcaption>{}</figcaption></figure>", diagram_svg(&nd.pos, nd.mv.map(|m| (m.from, m.to)), !white, piece_style), esc(&cap)));
         }
         let mut list = String::new();
-        if common > 0 { list.push_str(&format!("<p class=\"pd-rep-trunk\">{}</p>", moves(&paths[0], 0, common))); }
-        for p in paths.iter().take(MAX_GROUP_LINES) { if p.len() > common { list.push_str(&format!("<p class=\"pd-rep-line\">{}</p>", moves(p, common, p.len()))); } }
-        if paths.len() > MAX_GROUP_LINES { list.push_str(&format!("<p class=\"pd-meta\">{}</p>", esc(&tv("{n} more lines are not printed.", &[("n", &(paths.len() - MAX_GROUP_LINES).to_string())])))); }
+        let note = &tree.node(tree.root).comment;
+        if *set_up && !note.is_empty() && start_noted.insert(*tree_no) { list.push_str(&format!("<p class=\"pd-c pd-block\">{}</p>", esc(note))); }
+        if common > 0 { list.push_str(&format!("<p class=\"pd-rep-trunk\">{}</p>", moves(*tree_no, &paths[0], 0, common))); }
+        for p in paths { if p.len() > common { list.push_str(&format!("<p class=\"pd-rep-line\">{}</p>", moves(*tree_no, p, common, p.len()))); } }
         sections.push(format!("<section class=\"pd-rep-group\"><h2>{h2}</h2><div class=\"pd-rep-lead\">{lead}<div class=\"pd-rep-lines\">{list}</div></div></section>"));
     }
     let title = t(if white { "White repertoire" } else { "Black repertoire" });
-    let count = format!("{} · {}", tn("{n} line", "{n} lines", lines.len() as i64, &[]), tn("{n} opening", "{n} openings", groups.len() as i64, &[]));
+    let count = format!("{} · {}", tn("{n} line", "{n} lines", lines.len() as i64, &[]), tn("{n} opening", "{n} openings", groups.iter().filter(|g| !g.name.is_empty()).map(|g| &g.name).collect::<std::collections::HashSet<_>>().len() as i64, &[]));
     let meta = [count, date.to_string()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
-    let root_note = &tree.node(tree.root).comment;
+    let root_note = games.first().filter(|_| from_start(0)).map_or("", |g| &g.node(g.root).comment);
     let start = if root_note.is_empty() { String::new() } else { format!("<p class=\"pd-c pd-block\">{}</p>", esc(root_note)) };
     let body = if sections.is_empty() { format!("<p class=\"pd-c\">{}</p>", esc(&t("The repertoire is empty."))) } else { sections.join("") };
     format!("<div class=\"pd-doc pd-rep\"><header class=\"pd-head\"><h1 class=\"pd-players\">{}</h1><p class=\"pd-meta\">{}</p></header>{start}{body}</div>", esc(&title), esc(&meta))

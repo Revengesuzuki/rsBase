@@ -101,6 +101,19 @@ pub fn classify_node(game: &Game, id: NodeId) -> Option<Opening> {
     classify(&ps)
 }
 
+/// The same for every node of a tree
+pub fn openings_in(game: &Game) -> Vec<Option<&'static Opening>> {
+    let d = data();
+    let mut out = vec![None; game.nodes.len()];
+    let mut todo = vec![(game.root, 1, None)];
+    while let Some((n, depth, before)) = todo.pop() {
+        let op = if depth <= 40 { d.table.get(&game.node(n).pos.key()).or(before) } else { before };
+        out[n] = op;
+        todo.extend(game.node(n).children.iter().map(|&c| (c, depth + 1, op)));
+    }
+    out
+}
+
 /// How many plies a line of nodes, root first, follows the opening book
 pub fn book_plies(game: &Game, nodes: &[NodeId]) -> usize {
     let mut n = 0;

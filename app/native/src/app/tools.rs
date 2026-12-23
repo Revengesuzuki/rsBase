@@ -8,7 +8,7 @@ use super::deep::Menu;
 use super::RsApp;
 use crate::wheel::DialogScroll as _;
 use crate::gfx;
-use crate::i18n::{format_int, t, tn, tv};
+use crate::i18n::{t, tn, tv};
 use crate::widgets::Kit;
 
 /// A question with one paragraph of text. `key` says what the main button does.
@@ -37,6 +37,9 @@ pub fn file_size_text(bytes: u64) -> String {
 pub struct CopyTo { pub targets: Vec<(String, String, String, bool)>, pub choice: Option<usize>, pub n: usize }
 
 pub fn base_name(p: &str) -> String { p.rsplit(['\\', '/']).next().unwrap_or(p).to_string() }
+
+/// Do both paths lead to one file? False if one of them is not there.
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool { matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y) }
 
 impl RsApp {
     // ------------------------------------------------------------------ the Tools menu
@@ -115,7 +118,7 @@ impl RsApp {
         self.db.confirm = Some(Confirm {
             key: "dups",
             title: t("Duplicate games"),
-            text: tv("{n} games (same players, date, result and moves) already exist in the database. Delete the extra copies?", &[("n", &format_int(n as i64))]),
+            text: tn("{n} game (same players, date, result and moves) already exists in the database. Delete the extra copy?", "{n} games (same players, date, result and moves) already exist in the database. Delete the extra copies?", n as i64, &[]),
             ok: tv("Delete {count}", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]),
             alt: None,
         });
@@ -156,7 +159,9 @@ impl RsApp {
             "new" => {
                 let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(t("Games.pgn")).save_file() else { return };
                 // for a new file: create it empty, then the core adds the games at its end
-                if let Err(e) = std::fs::write(&p, b"") { self.show_toast(&tv("Could not copy: {message}", &[("message", &e.to_string())]), true); return; }
+                // the file is emptied, so it must not be the one the games come from
+                if same_file(&p, std::path::Path::new(&self.db_path())) { self.show_toast(&t("These games are already in this database"), true); return; }
+                if let Err(e) = std::fs::write(&p, b"") { self.show_toast(&tv("Could not copy: {message}", &[("message", &crate::i18n::io_err(&e))]), true); return; }
                 let s = p.to_string_lossy().to_string();
                 self.db_add_library(&s);
                 let b = base_name(&s);

@@ -31,6 +31,18 @@ pub fn open_with_system(path: &std::path::Path) -> std::io::Result<()> {
     { std::process::Command::new("xdg-open").arg(path).spawn().map(|_| ()) }
 }
 
+/// The folder for pages to print. On a computer with several users the first one owns "rsBase print", and the others
+/// get a folder with a number.
+pub(super) fn page_dir(temp: &std::path::Path) -> std::path::PathBuf {
+    let ours = |d: &std::path::Path| {
+        let probe = d.join(format!("probe-{}", std::process::id()));
+        std::fs::create_dir_all(d).and_then(|_| std::fs::write(&probe, b"")).and_then(|_| std::fs::remove_file(&probe)).is_ok()
+    };
+    let first = temp.join("rsBase print");
+    if ours(&first) { return first; }
+    (2..50).map(|k| temp.join(format!("rsBase print {k}"))).find(|d| ours(d)).unwrap_or(first)
+}
+
 const LH: f32 = 13.5 * 1.45;
 
 impl RsApp {
@@ -86,15 +98,14 @@ impl RsApp {
         let doc = printdoc::games_doc(&d.games, o, &self.s.piece_style);
         match std::fs::write(&p, printdoc::html_file(&d.name, &doc, crate::i18n::lang(), false)) {
             Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &p.to_string_lossy())]), false),
-            Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &e.to_string())]), true),
+            Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
         }
     }
 
     fn print_in_browser(&mut self, d: &PrintDlg) {
         let o = self.print_opts(d);
         let doc = printdoc::games_doc(&d.games, o, &self.s.piece_style);
-        let dir = std::env::temp_dir().join("rsBase print");
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = page_dir(&std::env::temp_dir());
         // a new file for every print, so that a browser tab that is still open keeps its document
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_millis()).unwrap_or(0);
         let path = dir.join(format!("print-{stamp}.html"));
@@ -157,5 +168,22 @@ impl RsApp {
             Some(_) => self.print = None,
             None => self.print = if close { None } else { Some(d) },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_of_another_user_does_not_stop_the_printing() {
+        let temp = std::env::temp_dir().join(format!("rsbase-print-test-{}", std::process::id()));
+        std::fs::create_dir_all(&temp).unwrap();
+        assert_eq!(page_dir(&temp), temp.join("rsBase print"));
+        // a file in its place cannot be written to either, and that holds for an administrator too
+        std::fs::remove_dir(temp.join("rsBase print")).unwrap();
+        std::fs::write(temp.join("rsBase print"), "").unwrap();
+        assert_eq!(page_dir(&temp), temp.join("rsBase print 2"));
+        std::fs::remove_dir_all(&temp).unwrap();
     }
 }

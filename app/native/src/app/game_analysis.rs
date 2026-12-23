@@ -688,9 +688,9 @@ impl RsApp {
         let base = if who.is_empty() { "game".to_string() } else { who.join(" - ") };
         let name: String = format!("{base} (annotated).pgn").chars().map(|c| if c.is_alphanumeric() || " .-_,()".contains(c) { c } else { '_' }).collect();
         if let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(&name).save_file() {
-            match std::fs::write(&p, crate::chess::pgn::write_pgn(&self.game, true, true)) {
+            match crate::settings::write_atomic(&p, crate::chess::pgn::write_pgn(&self.game, true, true)) {
                 Ok(_) => self.show_toast(&tv("Saved with {count}", &[("count", &tn("{n} comment", "{n} comments", added as i64, &[]))]), false),
-                Err(e) => self.show_toast(&e.to_string(), true),
+                Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
             }
         }
     }
@@ -1331,7 +1331,7 @@ impl RsApp {
             let idx = |x: f32| -> usize { if last == 0 { 0 } else { (((x - cc.left() - 14.0) / (cc.width() - 28.0)) * last as f32).round().clamp(0.0, (last.max(1) - 1) as f32) as usize } };
             let hover = resp.hover_pos().map(|q| idx(q.x)).filter(|&i| i < v.len() && i < last);
             let resp = match hover {
-                Some(i) => { let (sc, gd, mv) = v[i]; resp.on_hover_text(tv("{move}: {good} of {moves} moves keep the balance (complexity {score}). Click to go there.", &[("move", &self.move_name(nodes[i + 1])), ("good", &gd.to_string()), ("moves", &mv.to_string()), ("score", &sc.to_string())])) }
+                Some(i) => { let (sc, gd, mv) = v[i]; resp.on_hover_text(tn("{move}: {n} of {moves} moves keeps the balance (complexity {score}). Click to go there.", "{move}: {n} of {moves} moves keep the balance (complexity {score}). Click to go there.", gd as i64, &[("move", &self.move_name(nodes[i + 1])), ("moves", &mv.to_string()), ("score", &sc.to_string())])) }
                 None => resp,
             };
             if resp.clicked() { if let Some(i) = hover { goto = Some(nodes[i]); } }
