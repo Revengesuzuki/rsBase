@@ -2461,5 +2461,62 @@
  "Amateur games from Lichess…": "Partidas de aficionados de Lichess…",
  "What do players of your strength play?": "¿Qué juegan los jugadores de tu nivel?",
  "Download amateur games from Lichess": "Descargar partidas de aficionados de Lichess",
- "No game of these amateurs reached this position.": "Ninguna partida de estos aficionados llegó a esta posición."
+ "No game of these amateurs reached this position.": "Ninguna partida de estos aficionados llegó a esta posición.",
+ "Fold variation": "Plegar la variante",
+ "Unfold variation": "Desplegar la variante",
+ "Fold all variations": "Plegar todas las variantes",
+ "Unfold all variations": "Desplegar todas las variantes",
+ "Fold or unfold the variation (on the main line: all)": "Plegar o desplegar la variante (en la línea principal: todas)",
+ "{n} hidden move; click to unfold": ["{n} jugada oculta; clic para desplegar", "{n} jugadas ocultas; clic para desplegar"],
+ "Saved searches…": "Búsquedas guardadas…",
+ "Save this search…": "Guardar esta búsqueda…",
+ "Name of the search": "Nombre de la búsqueda",
+ "There is nothing to save yet; fill in a field first": "Todavía no hay nada que guardar; rellena antes un campo",
+ "Up to {n} searches can be saved; delete one first": "Se pueden guardar hasta {n} búsquedas; borra antes una",
+ "Search saved: {name}": "Búsqueda guardada: {name}",
+ "A win of {sideName} with this plan by the highest rated players, if there is one": "Una victoria de {sideName} con este plan, de los jugadores con más Elo, si la hay",
+ "Backup from {when}. It adds: {gain}.": "Copia del {when}. Añade: {gain}.",
+ "Draw it on the board with arrows": "Dibujarlo en el tablero con flechas",
+ "How many moves it takes on average": "Cuántas jugadas lleva de media",
+ "Merge a backup": "Combinar una copia",
+ "Merge a backup…": "Combinar una copia…",
+ "Merge": "Combinar",
+ "Merged: {gain}": "Combinado: {gain}",
+ "Model game": "Partida modelo",
+ "Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.": "No se elimina nada de este ordenador. Si una posición o un problema está en ambos, cuenta el repaso más reciente. Lo que borró en solo uno de los ordenadores vuelve. Los ajustes, los motores y la lista de bases se quedan aquí como están.",
+ "Others": "Otras",
+ "Plans of Black": "Planes de las negras",
+ "Plans of White": "Planes de las blancas",
+ "Plans": "Planes",
+ "The list has no room for these repertoires: {names}.": "En la lista no hay sitio para estos repertorios: {names}.",
+ "This backup has nothing that is not already here.": "Esta copia no tiene nada que no esté ya aquí.",
+ "Two computers: save a backup on one and merge it on the other, and the other way round. Repertoires, review dates, puzzles and training results of both are then on both.": "Dos ordenadores: guarde una copia en uno y combínela en el otro, y luego al revés. Los repertorios, fechas de repaso, problemas y resultados de entrenamiento de ambos quedan entonces en los dos.",
+ "Where the pieces and pawns of this position stand 12 moves later, or stood when they were captured, and the usual way there. Green and red scores differ from the other games by more than chance explains; the plan need not be the reason.": "Dónde están las piezas y los peones de esta posición 12 jugadas después, o dónde estaban al ser capturados, y el camino habitual. Las puntuaciones verdes y rojas difieren de las otras partidas más de lo que explica el azar; el plan no tiene por qué ser la causa.",
+ "other games {score}": "otras partidas {score}",
+ "{sideName}’s score in the games with this plan": "Puntuación de {sideName} en las partidas con este plan",
+ "{sideName}’s score in the other games": "Puntuación de {sideName} en las otras partidas",
+ "{n} new repertoire": [
+  "{n} repertorio nuevo",
+  "{n} repertorios nuevos"
+ ],
+ "{n} repertoire move": [
+  "{n} jugada de repertorio",
+  "{n} jugadas de repertorio"
+ ],
+ "{n} note": [
+  "{n} nota",
+  "{n} notas"
+ ],
+ "{n} review date": [
+  "{n} fecha de repaso",
+  "{n} fechas de repaso"
+ ],
+ "{n} puzzle result": [
+  "{n} resultado de problema",
+  "{n} resultados de problemas"
+ ],
+ "{n} training record": [
+  "{n} marca de entrenamiento",
+  "{n} marcas de entrenamiento"
+ ]
 }

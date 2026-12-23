@@ -25,7 +25,7 @@ rsdb
 | `players`, `events` | The player and tournament indexes |
 | `report` | A player's dossier: openings per colour, rating and performance by year, tournaments |
 | `style` | How a player's games go next to the whole database: decisive games, short draws, sacrifices made and faced, king attacks, opposite castling, early queen trades, endgames and their score, game lengths, a risk index (50 = the database) |
-| `openrep` | The opening report for a position: moves with results and years, the line after each, games per year, first endgames, the players who chose it, sample games, the score by rating band |
+| `openrep` | The opening report for a position: moves with results and years, the line after each, games per year, first endgames, the players who chose it, sample games, the plans (where each piece goes within 12 moves), the score by rating band |
 | `similar` | For every game, the main-line position closest to a pawn structure, best first |
 | `names`, `rename`, `renameall` | Groups of names that are one player written in different ways, and the correction. `src/db/names.cpp`, `tests/test_names.cpp` |
 | `repscan` | Follows every game through a repertoire and lists the moves it has no answer to, most games first, or with a goal those met at least once in N games |

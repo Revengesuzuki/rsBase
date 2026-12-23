@@ -83,3 +83,9 @@ The commentary plans and `UCI_LimitStrength` search without it, as with FailLowT
 | candidate | options | games | Elo | result | date |
 |---|---|---|---|---|---|
 | default | against FailLowTt=0 CutFirst=0 | 400 | +41.0 +/- 24.2 | +124 =199 -77 (two of the losses on time; the probable cause, the KBNK table being built on the clock, is fixed in 1.0.0), the gain holds at the longer time control | 2026-12-22 |
+
+## 23 December 2026: history bonus and IIR (cloud, 1+0.01, SPRT [0, 5], stopped early)
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| hist_cap | HistBonusCap=1200 (the bonus depth^2 * 16 ends there; code removed again) | 1540 | -5.4 +/- 13.5 | stopped, no sign of a gain, LLR -0.84 | 2026-12-23 |
+| iir6 | IirDepth=6 (default 4) | 1521 | +0.5 +/- 13.6 | stopped, no sign of a gain, LLR -0.21 | 2026-12-23 |

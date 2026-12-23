@@ -9,7 +9,7 @@ use crate::wheel::DialogScroll as _;
 use crate::chess::game::{AddHow, Game, NodeId, MOVE_NAGS, POS_NAGS};
 use crate::chess::position::Move;
 use crate::gfx;
-use crate::i18n::{t, tv, local_san};
+use crate::i18n::{keys, t, tv, local_san};
 use crate::theme;
 use crate::widgets::Kit;
 
@@ -248,6 +248,9 @@ impl RsApp {
         let g = &self.game;
         let nd = g.node(n);
         let main = g.is_mainline(n);
+        let head = g.variation_start(n);
+        let heads = g.foldable();
+        let any_folded = heads.iter().any(|&h| g.node(h).folded);
         let mut items = vec![Item::Row(MOVE_NAGS.to_vec(), &MOVE_NAGS), Item::Row(POS_NAGS.to_vec(), &POS_NAGS), Item::Sep,
             Item::Act(t("Add comment"), "", false, "comment"),
             Item::Act(t("Add comment before move"), "Ctrl+Shift+A", false, "precomment"),
@@ -255,6 +258,8 @@ impl RsApp {
             Item::Act(if nd.quiz.is_some() { t("Edit the training question…") } else { t("Training question after this move…") }, "", false, "quiz"),
             Item::Act(t("Promote variation"), "", main, "promote"),
             Item::Act(t("Make main line"), "", main, "mainline"),
+            Item::Act(if head.is_some_and(|h| g.node(h).folded) { t("Unfold variation") } else { t("Fold variation") }, "", !head.is_some_and(|h| !g.node(h).children.is_empty()), "fold"),
+            Item::Act(if any_folded { t("Unfold all variations") } else { t("Fold all variations") }, "", heads.is_empty(), "foldall"),
             Item::Act(t("Delete variation"), "Ctrl+Y", main, "delvar"),
             Item::Act(t("Delete this move and the rest"), "Del", false, "delete"),
             Item::Act(t("Cut following moves"), "]", nd.children.is_empty(), "cutafter"),
@@ -277,10 +282,13 @@ impl RsApp {
         let p = ui.painter().clone().with_layer_id(layer);
         let f = gfx::font(13.0, 400);
         let kf = gfx::mono(11.5);
-        let item_h = 7.0 + 13.0 * 1.45 + 7.0;
         let row_h = 3.0 + 28.0 + 3.0;
+        // the items get lower when the menu would not fit into the window
+        let count = m.items.iter().filter(|x| matches!(x, Item::Act(..))).count() as f32;
+        let others: f32 = m.items.iter().map(|x| match x { Item::Act(..) => 0.0, Item::Row(..) => row_h, Item::Sep => 11.0 }).sum();
+        let item_h = (7.0 + 13.0f32 * 1.45 + 7.0).min((full.height() - 12.0 - 12.0 - others) / count.max(1.0)).max(19.0);
         let w = m.items.iter().map(|it| match it {
-            Item::Act(l, k, _, _) => 10.0 + gfx::text_width(&p, l, f.clone()) + if k.is_empty() { 0.0 } else { 16.0 + gfx::text_width(&p, k, kf.clone()) } + 10.0,
+            Item::Act(l, k, _, _) => 10.0 + gfx::text_width(&p, l, f.clone()) + if k.is_empty() { 0.0 } else { 16.0 + gfx::text_width(&p, &keys(k.to_string()), kf.clone()) } + 10.0,
             Item::Row(v, _) => 8.0 + v.len() as f32 * 26.0 + (v.len() as f32 - 1.0) * 3.0,
             Item::Sep => 0.0,
         }).fold(236.0f32 - 12.0, f32::max) + 12.0;
@@ -327,7 +335,7 @@ impl RsApp {
                         let a = if *disabled { 0.4 } else { 1.0 };
                         if resp.hovered() && !*disabled { gfx::fill_rect(&p, ir, 4.0, pal.panel2); }
                         gfx::text_vcenter(&p, ir.left() + 10.0, ir.top(), item_h, label, f.clone(), theme::with_alpha(pal.text, a));
-                        if !kbd.is_empty() { let kw = gfx::text_width(&p, kbd, kf.clone()); gfx::text_vcenter(&p, ir.right() - 10.0 - kw, ir.top(), item_h, kbd, kf.clone(), theme::with_alpha(pal.faint, a)); }
+                        if !kbd.is_empty() { let kbd = &keys(kbd.to_string()); let kw = gfx::text_width(&p, kbd, kf.clone()); gfx::text_vcenter(&p, ir.right() - 10.0 - kw, ir.top(), item_h, kbd, kf.clone(), theme::with_alpha(pal.faint, a)); }
                         if resp.clicked() && !*disabled { act = Some(key); }
                         y += item_h;
                     }
@@ -354,6 +362,8 @@ impl RsApp {
                 "strip" => self.edit(|g| { g.strip_all(); true }, Some("All variations and comments removed")),
                 "undo" => self.undo(),
                 "quiz" => self.edit_quiz(n),
+                "fold" => if let Some(h) = self.game.variation_start(n) { self.toggle_fold(h); },
+                "foldall" => self.toggle_fold_all(),
                 _ => {}
             }
         }

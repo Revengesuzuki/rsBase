@@ -11,6 +11,7 @@ use super::dossier::{gold, rep_bar, W4};
 use super::database::Src;
 use super::RsApp;
 use crate::wheel::DialogScroll as _;
+use crate::chess::game::{Shape, ShapeColor};
 use crate::chess::position::Position;
 use crate::gfx;
 use crate::i18n::{format_int, local_san, t, tn, tv};
@@ -31,6 +32,10 @@ pub struct Pl { pub name: String, pub n: u64, pub score2: u64, pub elo: u32 }
 pub struct Gm { pub gid: u32, pub white: String, pub black: String, pub welo: String, pub belo: String, pub result: String, pub date: String, pub event: String, pub ply: i64, pub len: i64 }
 #[derive(Clone, Debug, Default)]
 pub struct First { pub gid: u32, pub white: String, pub black: String, pub date: String }
+/// Where a piece went after the position. `piece`: a letter, or "OO" and "OOO" for castling, which have no squares.
+/// `squares`: the way there, and whether something was captured on the square.
+#[derive(Clone, Debug, Default)]
+pub struct Plan { pub white: bool, pub piece: String, pub squares: Vec<(u8, bool)>, pub r: W4, pub moves: u32, pub gid: u32, pub ply: i64 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -40,11 +45,21 @@ pub struct Report {
     /// the strongest players, the most recent, short ones, and wins by the lower rated player
     pub games: [Vec<Gm>; 4],
     pub bands: HashMap<String, [Option<W4>; 4]>, pub first: HashMap<String, First>,
+    pub plans: Vec<Plan>,
 }
 
 fn n64(f: &[String], i: usize) -> u64 { f.get(i).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0).max(0.0) as u64 }
 fn w4(f: &[String], i: usize) -> W4 { W4 { n: n64(f, i), w: n64(f, i + 1), d: n64(f, i + 2), l: n64(f, i + 3) } }
 fn s(f: &[String], i: usize) -> String { f.get(i).cloned().unwrap_or_default() }
+
+/// "b1 d2 xe4" from the core; None when a square cannot be read
+fn read_way(text: &str) -> Option<Vec<(u8, bool)>> {
+    if text == "-" { return Some(vec![]); }
+    text.split(' ').map(|w| {
+        let (takes, sq) = match w.strip_prefix('x') { Some(rest) => (true, rest), None => (false, w) };
+        match sq.as_bytes() { [f @ b'a'..=b'h', r @ b'1'..=b'8'] => Some(((f - b'a') + (r - b'1') * 8, takes)), _ => None }
+    }).collect()
+}
 
 /// rows: the rows of the answer to "openrep"; info: the fields of its last line after "ok"
 pub fn parse_report(rows: &[Vec<String>], info: &[String], fen: &str) -> Report {
@@ -71,6 +86,10 @@ pub fn parse_report(rows: &[Vec<String>], info: &[String], fen: &str) -> Report 
                 r.bands.entry(s(f, 2)).or_insert([None; 4])[b as usize] = Some(w4(f, 3));
             }
             Some("fp") => { r.first.insert(s(f, 1), First { gid: n64(f, 2) as u32, white: s(f, 3), black: s(f, 4), date: s(f, 5) }); }
+            Some("pn") => {
+                let Some(squares) = read_way(&s(f, 3)) else { continue };
+                r.plans.push(Plan { white: s(f, 1) == "w", piece: s(f, 2), squares, r: w4(f, 4), moves: n64(f, 8) as u32, gid: n64(f, 10) as u32, ply: n64(f, 11) as i64 });
+            }
             _ => {}
         }
     }
@@ -172,6 +191,32 @@ pub fn trends(r: &Report) -> Vec<Trend> {
 pub fn is_rising(x: &Trend) -> bool { x.change >= 5.0 && x.recent >= x.before * 1.25 }
 pub fn is_falling(x: &Trend) -> bool { x.change <= -5.0 && x.recent <= x.before * 0.75 }
 
+/// "Nb1–d2–f1–g3", with the piece letter of the interface language
+pub fn plan_text(p: &Plan) -> String {
+    if p.squares.is_empty() { return if p.piece == "OOO" { "O-O-O".into() } else { "O-O".into() }; }
+    let way: Vec<String> = p.squares.iter().map(|&(q, takes)| format!("{}{}{}", if takes { "x" } else { "" }, (b'a' + q % 8) as char, q / 8 + 1)).collect();
+    let letter = if p.piece == "P" { String::new() } else { p.piece.clone() };
+    local_san(&format!("{letter}{}", way.join("–")))
+}
+
+/// The score of the side in the games with the plan and in all the others. The second is None when every game has it.
+pub fn plan_scores(r: &Report, p: &Plan) -> (Option<f64>, Option<f64>) {
+    let side = if p.white { 'w' } else { 'b' };
+    let rest = W4 { n: r.total.n.saturating_sub(p.r.n), w: r.total.w.saturating_sub(p.r.w), d: r.total.d.saturating_sub(p.r.d), l: r.total.l.saturating_sub(p.r.l) };
+    (mover_score(&p.r, side), mover_score(&rest, side))
+}
+
+/// Is the difference between the two scores larger than chance explains? Two standard errors; a single game varies by
+/// at most 50 points around its mean.
+pub fn plan_stands_out(r: &Report, p: &Plan) -> Option<bool> {
+    let (Some(a), Some(b)) = plan_scores(r, p) else { return None };
+    let (n, m) = ((p.r.w + p.r.d + p.r.l) as f64, (r.total.w + r.total.d + r.total.l) as f64);
+    let rest = m - n;
+    if rest < 1.0 { return None; }
+    let err = 50.0 * (1.0 / n + 1.0 / rest).sqrt();
+    if (a - b).abs() < 2.0 * err || (a - b).abs() < 3.0 { None } else { Some(a > b) }
+}
+
 fn pct0(v: f64) -> String { format!("{}%", v.round() as i64) }
 
 /// Short sentences for the top of the report
@@ -239,6 +284,16 @@ pub fn report_text(r: &Report, source: &str) -> String {
         l.push(String::new()); l.push(t("Main lines"));
         for x in &r.lines { l.push(format!("  {}  ({})", number_line(&r.fen, &x.sans), tn("{n} game to the end of the line", "{n} games to the end of the line", x.n as i64, &[]))); }
     }
+    for white in [true, false] {
+        if !r.plans.iter().any(|p| p.white == white) { continue; }
+        l.push(String::new()); l.push(if white { t("Plans of White") } else { t("Plans of Black") });
+        for p in r.plans.iter().filter(|p| p.white == white) {
+            let (a, b) = plan_scores(r, p);
+            let sc = |v: Option<f64>| v.map(pct0).unwrap_or_else(|| "–".into());
+            l.push(format!("  {} {}  {}  {}  {}", pad_end(&plan_text(p), 18), pad_start(&p.r.n.to_string(), 6), pad_start(&pct0(p.r.n as f64 / r.total.n.max(1) as f64 * 100.0), 4),
+                pad_start(&sc(a), 4), tv("other games {score}", &[("score", &sc(b))])));
+        }
+    }
     if !r.endgames.is_empty() {
         l.push(String::new()); l.push(t("Endgames reached"));
         for e in &r.endgames { l.push(format!("  {} {}  {}", pad_end(&endgame_label(&e.kind), 30), pad_start(&e.r.n.to_string(), 6), res_text(&e.r))); }
@@ -280,7 +335,7 @@ pub struct OpenRep { pub rep: Report, pub sub: String, pub src: Src, pub content
 #[derive(Clone, Debug)]
 pub enum OrJob { Wait(Src, String), Report(Src, u64, String), Game(Src, u64, i64) }
 
-enum Act { None, Play(Vec<String>), Game(u32, i64), Copy }
+enum Act { None, Play(Vec<String>), Game(u32, i64), Draw(Vec<(u8, bool)>, bool), Copy }
 
 const LH: f32 = 13.0 * 1.45;
 const ROW: f32 = 4.0 + LH + 4.0;
@@ -440,6 +495,57 @@ fn report_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32,
             let note = tr.get(&m.uci).map(|x| if is_rising(x) { tv("more often in {year}", &[("year", &x.year.to_string())]) } else if is_falling(x) { tv("less often in {year}", &[("year", &x.year.to_string())]) } else { String::new() }).unwrap_or_default();
             cell(p, x0, y, &cols[7], &note, f.clone(), pal.muted);
             y += ROW;
+        }
+    }
+    if !r.plans.is_empty() {
+        y += h3(p, pal, x0, y, &t("Plans"));
+        let note = t("Where the pieces and pawns of this position stand 12 moves later, or stood when they were captured, and the usual way there. Green and red scores differ from the other games by more than chance explains; the plan need not be the reason.");
+        let g = gfx::galley_lines(p, &note, gfx::font(12.0, 400), pal.muted, w, 17.4);
+        let nh = g.rows.len() as f32 * 17.4;
+        gfx::paint_lines(p, x0, y, 17.4, 12.0, g, pal.muted);
+        y += nh + 4.0;
+        for white in [true, false] {
+            let list: Vec<&Plan> = r.plans.iter().filter(|x| x.white == white).collect();
+            if list.is_empty() { continue; }
+            let sname = if white { t("White") } else { t("Black") };
+            y += h4(p, pal, x0, y, &if white { t("Plans of White") } else { t("Plans of Black") }, 8.0);
+            let labels: Vec<String> = list.iter().map(|x| plan_text(x)).collect();
+            let link = t("Model game");
+            let cols = layout(vec![
+                Col { head: String::new(), w: text_w(p, &labels, &fb).max(120.0), right: false, tip: String::new() },
+                Col { head: t("Games"), w: 70.0, right: true, tip: String::new() },
+                Col { head: t("Share"), w: 60.0, right: true, tip: String::new() },
+                Col { head: t("Results"), w: 90.0, right: false, tip: String::new() },
+                Col { head: sname.clone(), w: 70.0, right: true, tip: tv("{sideName}’s score in the games with this plan", &[("sideName", &sname)]) },
+                Col { head: t("Others"), w: 80.0, right: true, tip: tv("{sideName}’s score in the other games", &[("sideName", &sname)]) },
+                Col { head: t("Moves"), w: 80.0, right: true, tip: t("How many moves it takes on average") },
+                Col { head: String::new(), w: 0.0, right: true, tip: String::new() },
+            ], w);
+            y += table_head(kit, p, pal, x0, y, &cols, if white { "or-pw" } else { "or-pb" });
+            for (i, x) in list.iter().enumerate() {
+                let rr = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, ROW));
+                // the row draws the way on the board, and the link at its end opens the game
+                if !x.squares.is_empty() {
+                    let resp = kit.hit(rr, ("or-plan", white, i), true).on_hover_text(t("Draw it on the board with arrows"));
+                    if resp.hovered() { p.rect_filled(rr, 0.0, pal.panel2); }
+                    if resp.clicked() { *act = Act::Draw(x.squares.clone(), x.white); }
+                }
+                let (a, b) = plan_scores(r, x);
+                let col = match plan_stands_out(r, x) { Some(true) => pal.good, Some(false) => pal.blunder, None => pal.text };
+                cell(p, x0, y, &cols[0], &labels[i], fb.clone(), gold);
+                cell(p, x0, y, &cols[1], &format_int(x.r.n as i64), f.clone(), pal.text);
+                cell(p, x0, y, &cols[2], &pct0(x.r.n as f64 / r.total.n.max(1) as f64 * 100.0), f.clone(), pal.text);
+                rep_bar(p, pal, x0 + cols[3].1 + 5.0, y + ROW / 2.0, &x.r);
+                cell(p, x0, y, &cols[4], &a.map(pct0).unwrap_or_default(), f.clone(), col);
+                cell(p, x0, y, &cols[5], &b.map(pct0).unwrap_or_else(|| "–".into()), f.clone(), pal.muted);
+                cell(p, x0, y, &cols[6], &x.moves.to_string(), f.clone(), pal.muted);
+                let lw = gfx::text_width(p, &link, fb.clone());
+                let lr = Rect::from_min_size(Pos2::new(x0 + w - 5.0 - lw, y), Vec2::new(lw, ROW));
+                let resp = kit.hit(lr, ("or-plan-game", white, i), true).on_hover_text(tv("A win of {sideName} with this plan by the highest rated players, if there is one", &[("sideName", &sname)]));
+                gfx::text_in_line(p, lr.left(), y + 4.0, LH, &link, fb.clone(), if resp.hovered() { pal.accent } else { pal.text });
+                if resp.clicked() { *act = Act::Game(x.gid, x.ply); }
+                y += ROW;
+            }
         }
     }
     if !r.bands.is_empty() {
@@ -678,6 +784,22 @@ impl RsApp {
         any
     }
 
+    /// Draws the way of a piece on the board, White's in green and Black's in blue. The arrows belong to the position,
+    /// like the ones drawn with the mouse.
+    fn openrep_draw(&mut self, fen: &str, way: &[(u8, bool)], white: bool) -> bool {
+        if self.game.pos().to_fen() != fen { self.show_toast(&t("The board has moved on; go back to the report’s position first"), false); return false; }
+        let color = if white { ShapeColor::Green } else { ShapeColor::Blue };
+        let at = self.game.current;
+        let shapes = &mut self.game.node_mut(at).shapes;
+        for w in way.windows(2) {
+            let sh = Shape { from: w[0].0, to: w[1].0, color };
+            if !shapes.contains(&sh) { shapes.push(sh); }
+        }
+        self.changed_struct_pub();
+        self.view = super::View::Analysis;
+        true
+    }
+
     /// The dialog "Opening report: {sub}". Without games it shows only a note and the moves of the opening book.
     pub(super) fn openrep_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some(mut d) = self.db.openrep.clone() else { return };
@@ -757,6 +879,7 @@ impl RsApp {
                 if src != Src::Db { if let Some(id) = self.or_core(src).request("game", &[&gid.to_string()]) { self.db.or_job = Some(OrJob::Game(src, id, ply)); } }
                 else { self.db_open_gid(gid, ply); }
             }
+            Act::Draw(way, white) => { if self.openrep_draw(&fen, &way, white) { self.db.openrep = None; } }
             Act::Copy => { ui.ctx().copy_text(text); self.show_toast(&tv("{what} copied", &[("what", &t("Report"))]), false); }
             Act::None => {}
         }
@@ -778,6 +901,7 @@ mod tests {
             row("ym\t2025\td7d6\t20"), row("ym\t2026\td7d6\t40"), row("ym\t2025\tb8c6\t30"), row("ym\t2026\tb8c6\t10"),
             row("eg\tnone\t40\t10\t20\t10"), row("eg\trook\t60\t25\t20\t15"), row("pl\tw\tCarlsen, M.\t5\t7\t2830"),
             row("gm\ttop\t4\tA\tB\t2800\t2700\t1-0\t2025.01.01\tWch\t3\t80"), row("eb\t3\td7d6\t20\t5\t10\t5"), row("fp\td7d6\t9\tX\tY\t2025.02.??\tE"),
+            row("pn\tw\tN\tb1 c3 xd5\t20\t15\t4\t1\t6\t18\t7\t3"), row("pn\tb\tOOO\t-\t10\t3\t4\t3\t8\t10\t8\t3"), row("pn\tb\tN\tz9\t10\t3\t4\t3\t8\t10\t8\t3"),
         ];
         let info: Vec<String> = "100 35 40 25 2620 2025 2026 3 b".split(' ').map(|x| x.to_string()).collect();
         parse_report(&rows, &info, FEN)
@@ -795,6 +919,21 @@ mod tests {
         assert_eq!(r.games[0][0].gid, 4);
         assert!(r.bands["d7d6"][3].is_some());
         assert_eq!(r.first["d7d6"].gid, 9);
+    }
+
+    #[test]
+    fn plans_have_a_way_and_two_scores() {
+        let r = sample();
+        assert_eq!(r.plans.len(), 2); // the way that cannot be read is left out
+        assert_eq!(plan_text(&r.plans[0]), "Nb1–c3–xd5");
+        assert_eq!(plan_text(&r.plans[1]), "O-O-O");
+        assert_eq!((r.plans[0].gid, r.plans[0].ply, r.plans[0].moves), (7, 3, 6));
+        // 17 of 20, and 38 of the other 80
+        let (a, b) = plan_scores(&r, &r.plans[0]);
+        assert_eq!((a.unwrap().round(), b.unwrap().round()), (85.0, 48.0));
+        assert_eq!(plan_stands_out(&r, &r.plans[0]), Some(true));
+        assert_eq!(plan_stands_out(&r, &r.plans[1]), None);
+        assert!(report_text(&r, "Test").contains("Nb1–c3–xd5"));
     }
 
     #[test]

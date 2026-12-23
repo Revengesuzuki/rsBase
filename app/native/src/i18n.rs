@@ -127,9 +127,37 @@ fn fill(mut s: String, vars: &[(&str, &str)]) -> String {
 }
 
 pub fn t(text: &str) -> String {
-    match DICT.get().and_then(|d| d.map.get(text)) { Some(Entry::One(s)) => s.clone(), _ => text.to_string() }
+    keys(match DICT.get().and_then(|d| d.map.get(text)) { Some(Entry::One(s)) => s.clone(), _ => text.to_string() })
 }
 pub fn tv(text: &str, vars: &[(&str, &str)]) -> String { fill(t(text), vars) }
+
+/// The names of the keys as they stand on the keyboard of the system. The texts and the saved shortcuts say Ctrl and
+/// Alt; both Ctrl and Cmd work on a Mac, and Cmd is the one that people expect there.
+pub fn keys(s: String) -> String { if cfg!(target_os = "macos") { mac_keys(&s) } else { s } }
+
+/// "Ctrl+Alt+C" becomes "Cmd+Option+C". macOS keeps Cmd+Tab and Cmd+Space for itself, so these two stay Ctrl.
+fn mac_keys(s: &str) -> String {
+    if !["Ctrl", "Strg", "Alt"].iter().any(|k| s.contains(k)) { return s.to_string(); }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut rest = s;
+    let mut word_before = false;
+    while let Some(c) = rest.chars().next() {
+        let name = if word_before { None } else { ["Ctrl", "Strg", "Alt"].into_iter().find(|k| rest.starts_with(k) && !rest[k.len()..].starts_with(char::is_alphabetic)) };
+        if let Some(k) = name {
+            let combo = rest.split([' ', ')', ',', '.', ';', '\n']).next().unwrap_or("");
+            let last = combo.rsplit('+').next().unwrap_or("");
+            let own = ["Tab", "Space", "Leertaste", "Espacio", "Espace", "Espaço", "Spasi", "Boşluk", "Пробел", "स्पेस"].contains(&last);
+            out += match k { "Alt" => "Option", _ if own => "Ctrl", _ => "Cmd" };
+            rest = &rest[k.len()..];
+            word_before = true;
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+            word_before = c.is_alphanumeric();
+        }
+    }
+    out
+}
 
 /// Translates an error message that was made in English ("Could not save: <system text>"). The part before ": " is
 /// looked up as "<part>: {e}", and the system's own text after it stays as it is.
@@ -159,7 +187,7 @@ pub fn tn(one: &str, other: &str, n: i64, vars: &[(&str, &str)]) -> String {
         Some(Entry::Forms(f)) if !f.is_empty() => f[plural_index(n).min(f.len() - 1)].clone(),
         _ => if n == 1 { one.to_string() } else { other.to_string() },
     };
-    fill(s.replace("{n}", &format_int(n)), vars)
+    fill(keys(s).replace("{n}", &format_int(n)), vars)
 }
 
 /// A number with the thousands separators of the language
@@ -367,6 +395,14 @@ mod tests {
     fn the_system_language_picks_the_interface() {
         assert_eq!((pick_language("", "fil-PH"), pick_language("", "fil_PH.UTF-8"), pick_language("", "tl_PH"), pick_language("", "tl")), ("fil".to_string(), "fil".to_string(), "fil".to_string(), "fil".to_string()));
         assert_eq!((pick_language("", "id_ID.UTF-8"), pick_language("", "hi-IN"), pick_language("", "pt_PT"), pick_language("", "ja_JP"), pick_language("de", "fil-PH")), ("id".to_string(), "hi".to_string(), "pt-BR".to_string(), "en".to_string(), "de".to_string()));
+    }
+
+    #[test]
+    fn a_mac_names_its_own_keys() {
+        for (a, b) in [("Ctrl+Alt+C", "Cmd+Option+C"), ("Ctrl+Tab  /  Ctrl+Shift+Tab", "Ctrl+Tab  /  Ctrl+Shift+Tab"), ("Ctrl+Space", "Ctrl+Space"), ("Shift+0 / Alt+0", "Shift+0 / Option+0"),
+            ("Schließen (Strg+W)", "Schließen (Cmd+W)"), ("Strg+Z holt die Partie zurück.", "Cmd+Z holt die Partie zurück."), ("Alternativen", "Alternativen"), ("Alt satır", "Option satır"), ("F10 / Ctrl+F10", "F10 / Cmd+F10")] {
+            assert_eq!(mac_keys(a), b);
+        }
     }
 
     #[test]

@@ -2514,5 +2514,68 @@
  "Amateur games from Lichess…": "Партии любителей с Lichess…",
  "What do players of your strength play?": "Что играют шахматисты вашей силы?",
  "Download amateur games from Lichess": "Скачать партии любителей с Lichess",
- "No game of these amateurs reached this position.": "Ни одна партия этих любителей не дошла до этой позиции."
+ "No game of these amateurs reached this position.": "Ни одна партия этих любителей не дошла до этой позиции.",
+ "Fold variation": "Свернуть вариант",
+ "Unfold variation": "Развернуть вариант",
+ "Fold all variations": "Свернуть все варианты",
+ "Unfold all variations": "Развернуть все варианты",
+ "Fold or unfold the variation (on the main line: all)": "Свернуть или развернуть вариант (на главной линии: все)",
+ "{n} hidden move; click to unfold": ["{n} скрытый ход; щёлкните, чтобы развернуть", "{n} скрытых хода; щёлкните, чтобы развернуть", "{n} скрытых ходов; щёлкните, чтобы развернуть"],
+ "Saved searches…": "Сохранённые поиски…",
+ "Save this search…": "Сохранить этот поиск…",
+ "Name of the search": "Название поиска",
+ "There is nothing to save yet; fill in a field first": "Сохранять пока нечего; сначала заполните хотя бы одно поле",
+ "Up to {n} searches can be saved; delete one first": "Можно сохранить не больше {n} поисков; сначала удалите один",
+ "Search saved: {name}": "Поиск сохранён: {name}",
+ "A win of {sideName} with this plan by the highest rated players, if there is one": "Победа {sideName} с этим планом у самых сильных по рейтингу игроков, если она есть",
+ "Backup from {when}. It adds: {gain}.": "Копия от {when}. Она добавит: {gain}.",
+ "Draw it on the board with arrows": "Показать на доске стрелками",
+ "How many moves it takes on average": "Сколько ходов это занимает в среднем",
+ "Merge a backup": "Объединить с копией",
+ "Merge a backup…": "Объединить с копией…",
+ "Merge": "Объединить",
+ "Merged: {gain}": "Объединено: {gain}",
+ "Model game": "Образцовая партия",
+ "Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.": "На этом компьютере ничего не удаляется. Если позиция или задача есть в обеих копиях, учитывается более позднее повторение. То, что вы удалили только на одном из компьютеров, вернётся. Настройки, движки и список баз здесь не меняются.",
+ "Others": "Другие",
+ "Plans of Black": "Планы чёрных",
+ "Plans of White": "Планы белых",
+ "Plans": "Планы",
+ "The list has no room for these repertoires: {names}.": "В списке нет места для этих репертуаров: {names}.",
+ "This backup has nothing that is not already here.": "В этой копии нет ничего, чего здесь ещё нет.",
+ "Two computers: save a backup on one and merge it on the other, and the other way round. Repertoires, review dates, puzzles and training results of both are then on both.": "Два компьютера: сохраните копию на одном и объедините её на другом, затем наоборот. Репертуары, даты повторения, задачи и результаты тренировок обоих будут на обоих.",
+ "Where the pieces and pawns of this position stand 12 moves later, or stood when they were captured, and the usual way there. Green and red scores differ from the other games by more than chance explains; the plan need not be the reason.": "Где фигуры и пешки этой позиции стоят через 12 ходов или стояли, когда их взяли, и обычный путь туда. Зелёные и красные результаты отличаются от других партий сильнее, чем объясняет случайность; причина не обязательно в плане.",
+ "other games {score}": "другие партии {score}",
+ "{sideName}’s score in the games with this plan": "Результат {sideName} в партиях с этим планом",
+ "{sideName}’s score in the other games": "Результат {sideName} в остальных партиях",
+ "{n} new repertoire": [
+  "{n} новый репертуар",
+  "{n} новых репертуара",
+  "{n} новых репертуаров"
+ ],
+ "{n} repertoire move": [
+  "{n} ход репертуара",
+  "{n} хода репертуара",
+  "{n} ходов репертуара"
+ ],
+ "{n} note": [
+  "{n} заметка",
+  "{n} заметки",
+  "{n} заметок"
+ ],
+ "{n} review date": [
+  "{n} дата повторения",
+  "{n} даты повторения",
+  "{n} дат повторения"
+ ],
+ "{n} puzzle result": [
+  "{n} результат задачи",
+  "{n} результата задач",
+  "{n} результатов задач"
+ ],
+ "{n} training record": [
+  "{n} результат тренировки",
+  "{n} результата тренировки",
+  "{n} результатов тренировки"
+ ]
 }

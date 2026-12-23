@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use egui::{Color32, Key, Pos2, Rect, Vec2};
 
+use super::backmerge;
 use super::mask::Ctx;
 use super::RsApp;
 use crate::crashlog;
@@ -33,6 +34,7 @@ enum Act {
     DeletePuzzles,
     SaveBackup,
     RestoreBackup,
+    MergeBackup,
     CopyLink,
     CheckUpdate,
     OpenReleases,
@@ -350,12 +352,24 @@ impl RsApp {
         }
     }
 
-    fn pick_backup(&mut self) {
+    /// The store as a map, for the merge
+    fn own_keys(&self) -> BTreeMap<String, String> { self.store.keys().into_iter().filter_map(|k| { let v = self.store.get(&k)?.to_string(); Some((k, v)) }).collect() }
+
+    /// Chooses a backup file and asks before it replaces the data (`merge`: before it is added to the data)
+    fn pick_backup(&mut self, merge: bool) {
         let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else { return };
         let txt = match std::fs::read(&p) { Ok(b) if b.len() <= 50 * 1024 * 1024 => String::from_utf8_lossy(&b).to_string(), Ok(_) => { self.show_toast(&t("The file is too large for an rsBase backup."), true); return; } Err(e) => { self.show_toast(&e.to_string(), true); return; } };
         match crashlog::parse_backup(&txt) {
             Ok(parsed) => {
                 let when = if parsed.created.len() >= 19 { format!("{} {}", &parsed.created[..10], &parsed.created[11..16]) } else { t("an unknown date") };
+                if merge {
+                    let (_, gain) = backmerge::merge(&self.own_keys(), &parsed.keys);
+                    if gain.is_empty() && gain.left_out.is_empty() { self.show_toast(&t("This backup has nothing that is not already here."), false); return; }
+                    let text = backmerge::question(&when, &gain);
+                    self.set_ui.restore = Some(parsed);
+                    self.set_ui.confirm = Some((t("Merge a backup"), text, "merge".into()));
+                    return;
+                }
                 let text = vec![tv("Backup from {when}: {describeBackup}.", &[("when", &when), ("describeBackup", &crashlog::describe_backup(&parsed.keys))]),
                     t("It replaces your current settings, repertoire, puzzles and the rest of this list. The app restarts its screens afterwards. Your PGN files are not touched.")];
                 self.set_ui.restore = Some(parsed);
@@ -363,6 +377,17 @@ impl RsApp {
             }
             Err(m) => self.show_toast(&m, true),
         }
+    }
+
+    fn do_merge(&mut self) {
+        let Some(p) = self.set_ui.restore.take() else { return };
+        // counted again, because the data may have changed since the question
+        let (changes, gain) = backmerge::merge(&self.own_keys(), &p.keys);
+        for (k, v) in &changes { self.store.set(k, v); }
+        self.md.tr.puzzles = None;
+        self.md.tr.set_state = None;
+        self.rep_reload();
+        self.show_toast(&tv("Merged: {gain}", &[("gain", &gain.text())]), false);
     }
 
     fn do_restore(&mut self, ctx: &egui::Context) {
@@ -793,6 +818,11 @@ impl RsApp {
             if btn(&mut c, ctl_x + bw + 8.0, y, "backup-restore", &t("Restore a backup…"), true, true) { acts.push(Act::RestoreBackup); }
             y += 32.0;
             gap!();
+            y += hint_block(&mut c, cx, y, cw, &t("Two computers: save a backup on one and merge it on the other, and the other way round. Repertoires, review dates, puzzles and training results of both are then on both."));
+            gap!();
+            if btn(&mut c, ctl_x, y, "backup-merge", &t("Merge a backup…"), true, true) { acts.push(Act::MergeBackup); }
+            y += 32.0;
+            gap!();
             y += hint_block(&mut c, cx, y, cw, &tv("rsBase {version}. It never checks for updates by itself and sends nothing over the internet unless you use an online feature. New versions are published on GitHub Releases: {url}", &[("version", APP_VERSION), ("url", RELEASES_URL)]));
             gap!();
             if btn(&mut c, ctl_x, y, "copy-rel", &t("Copy the Releases link"), true, true) { acts.push(Act::CopyLink); }
@@ -836,7 +866,7 @@ impl RsApp {
                     let ry = y + row as f32 * 37.0;
                     let combo = user_keys.iter().find(|k| k.1 == *id).map(|k| k.0.clone()).unwrap_or_default();
                     let rec = recording.as_deref() == Some(*id);
-                    let bl = if rec { t("Press a key…") } else if combo.is_empty() { t("Set key") } else { combo.clone() };
+                    let bl = if rec { t("Press a key…") } else if combo.is_empty() { t("Set key") } else { crate::i18n::keys(combo.clone()) };
                     let bw = (gfx::text_width(&p, &bl, gfx::font(12.5, 500)) + 22.0).max(96.0).ceil();
                     let rw = if combo.is_empty() { 0.0 } else { gfx::text_width(&p, &t("Remove"), gfx::font(12.5, 500)) + 22.0 + 8.0 };
                     let lw = colw - bw - rw - 8.0;
@@ -950,7 +980,8 @@ impl RsApp {
             Act::Nav(i) => { self.set_ui.jump = Some(i); self.set_ui.active = i; }
             Act::DeletePuzzles => self.set_ui.confirm = Some((t("Delete all puzzles"), vec![t("All training puzzles and their progress will be deleted. This cannot be undone.")], "puzzles".into())),
             Act::SaveBackup => self.save_backup(),
-            Act::RestoreBackup => self.pick_backup(),
+            Act::RestoreBackup => self.pick_backup(false),
+            Act::MergeBackup => self.pick_backup(true),
             Act::CopyLink => { ctx.copy_text(RELEASES_URL.to_string()); self.show_toast(&tv("{what} copied", &[("what", &t("Link"))]), false); }
             Act::CheckUpdate => { let c = ctx.clone(); self.set_ui.update_found = None; self.set_ui.update = Some(crate::online::UpdateCheck::start(move || c.request_repaint())); }
             Act::OpenReleases => if let Err(e) = super::print::open_with_system(std::path::Path::new(RELEASES_URL)) { self.show_toast(&e.to_string(), true); },
@@ -1014,7 +1045,7 @@ impl RsApp {
     pub(super) fn settings_modals(&mut self, ui: &mut egui::Ui, full: Rect) {
         let ctx = ui.ctx().clone();
         if let Some((title, text, action)) = self.set_ui.confirm.clone() {
-            let buttons = [t("Cancel"), if action == "restore" { t("Restore") } else if action == "puzzles" { t("Delete") } else { t("Remove") }];
+            let buttons = [t("Cancel"), if action == "restore" { t("Restore") } else if action == "merge" { t("Merge") } else if action == "puzzles" { t("Delete") } else { t("Remove") }];
             let pal = self.pal;
             let tw = 460.0;
             let hh: f32 = text.iter().map(|x| { let g = gfx::galley_lines(&ui.painter().clone(), x, gfx::font(13.5, 400), pal.text, tw - 44.0, LINE); g.rows.len() as f32 * LINE + 12.0 }).sum();
@@ -1027,6 +1058,7 @@ impl RsApp {
                 self.set_ui.confirm = None;
                 if action == "puzzles" { self.store.remove("rsbase.puzzles"); self.store.remove("rsbase.puzzles.sched"); self.md.tr.puzzles = None; }
                 else if action == "restore" { self.do_restore(&ctx); }
+                else if action == "merge" { self.do_merge(); }
                 else if let Some(id) = action.strip_prefix("rmeng:") {
                     let l: Vec<Entry> = self.engine_list().into_iter().filter(|e| e.id != id).collect();
                     let j = self.engine_jobs();
@@ -1288,7 +1320,7 @@ pub fn popup(ui: &mut egui::Ui, full: Rect, pal: &Palette, anchor: Rect, opts: &
 pub fn paint_shortcut_list(c: &mut Ctx, x: f32, y: f32, w: f32, mine: &[(String, String)]) -> f32 {
     let pal = c.pal;
     let mut groups = shortcut_groups();
-    if !mine.is_empty() { groups.insert(0, (t("Your shortcuts"), mine.iter().map(|(k, id)| (k.clone(), super::shortcuts::action_label(id))).collect())); }
+    if !mine.is_empty() { groups.insert(0, (t("Your shortcuts"), mine.iter().map(|(k, id)| (crate::i18n::keys(k.clone()), super::shortcuts::action_label(id))).collect())); }
     let cols = ((w + 28.0) / (310.0 + 28.0)).floor().max(1.0) as usize;
     let colw = (w - 28.0 * (cols as f32 - 1.0)) / cols as f32;
     let kf = gfx::mono(11.0);

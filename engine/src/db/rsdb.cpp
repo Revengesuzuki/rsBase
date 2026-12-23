@@ -4463,6 +4463,14 @@ void Database::cmd_puzzles(long id, const std::string& cmd, const std::vector<st
 //   eb <band> <uci> <games> <w> <d> <b>     the first 6 moves split by the mover's own Elo:
 //                                           band 0 below 1600, 1 1600-1999, 2 2000-2399, 3 2400 and up
 //   fp <uci> <game> <White> <Black> <date> <event>   the earliest game (by date) that played each of the first 6 moves
+//   pn <w|b> <piece> <squares> <games> <w> <d> <b> <avg moves> <route games> <game> <ply>
+//                                           plans: where the pieces and pawns of the position stand 12 moves later (or
+//                                           stood when they were captured), at most 8 per colour, most frequent first.
+//                                           piece: a letter PNBRQK, or OO / OOO for castling (squares: "-").
+//                                           squares: the most common way there, with x before a square where it
+//                                           captured ("b1 d2 xe4"). route games: how many games took that way. game: a
+//                                           model game of the highest rated players, won by the side if there is one.
+//                                           Ways made of captures only are left out, and a piece that came back too.
 // End: ok <games> <w> <d> <b> <avg Elo> <first year> <last year> <avg ply> <side to move w|b>
 //
 // The endgame starts at the first position, held for two plies, in which both sides have at most 13 points of pieces
@@ -4489,6 +4497,90 @@ int piece_points(const Position& p, Color c) {
     return 9 * Bitboards::popcount(p.pieces(c, QUEEN)) + 5 * Bitboards::popcount(p.pieces(c, ROOK)) +
            3 * Bitboards::popcount(p.pieces(c, BISHOP, KNIGHT));
 }
+// ---- plans of an opening report: what became of each piece within PLAN_PLIES plies
+
+constexpr int PLAN_PLIES = 24;
+constexpr int PLAN_SQUARES = 7;   // longer ways are not counted
+
+struct PlanStat {
+    uint32_t n = 0, w = 0, d = 0, b = 0;
+    uint64_t moves = 0;                             // the sum of the move numbers, from the position, of the last step
+    std::unordered_map<uint64_t, uint32_t> ways;    // squares (7 bits each: square and capture), games
+    uint32_t game = UINT32_MAX;
+    int game_rank = -1;                             // twice the average Elo, and more for a win of the side
+    uint16_t ply = 0;
+
+    void merge(const PlanStat& o) {
+        n += o.n; w += o.w; d += o.d; b += o.b; moves += o.moves;
+        for (const auto& [k, c] : o.ways) ways[k] += c;
+        if (o.game_rank > game_rank || (o.game_rank == game_rank && o.game < game)) { game = o.game; game_rank = o.game_rank; ply = o.ply; }
+    }
+};
+// colour << 15 | piece type << 12 | first square << 6 | last square; castling has type 0 and the squares 0, 0 (short)
+// or 0, 1 (long)
+using PlanMap = std::unordered_map<uint32_t, PlanStat>;
+
+struct PlanFound { uint32_t key; uint64_t way; int ply; };
+
+// Follows the pieces of a position through the next moves and lists the ones that went somewhere.
+void follow_pieces(const Position& from, const uint16_t* mv, int count, std::vector<PlanFound>& out) {
+    struct Track { Piece pc = NO_PIECE; uint8_t sq[PLAN_SQUARES + 1] = {}; int8_t n = 0; int ply = 0; bool lost = false; };
+    Track tr[64];                       // sq: the square, and 64 more for a capture
+    int8_t at[64];                      // which track stands on a square, -1 for none
+    std::fill(std::begin(at), std::end(at), int8_t(-1));
+    int cnt = 0;
+    out.clear();
+    for (int s = 0; s < 64; ++s) {
+        if (from.piece_on(Square(s)) == NO_PIECE) continue;
+        tr[cnt].pc = from.piece_on(Square(s));
+        tr[cnt].sq[0] = uint8_t(s);
+        tr[cnt].n = 1;
+        at[s] = int8_t(cnt++);
+    }
+    Color us = from.side_to_move();
+    for (int k = 0; k < count; ++k, us = ~us) {
+        const Move m{mv[k]};
+        const int f = m.from_sq(), t = m.to_sq();
+        if (at[f] < 0) return;
+        if (m.type_of() == CASTLING) {  // the king goes to the square of the rook here; both start again behind it
+            const bool right = t > f;
+            out.push_back({uint32_t(us) << 15 | (right ? 0u : 1u), 0, k + 1});
+            const int8_t ki = at[f], ri = at[t];
+            at[f] = at[t] = -1;
+            const int rank = f & 56;
+            auto put = [&](int8_t i, int sq) { if (i >= 0) { tr[i].sq[0] = uint8_t(sq); tr[i].n = 1; at[sq] = i; } };
+            put(ki, rank + (right ? 6 : 2));
+            put(ri, rank + (right ? 5 : 3));
+            continue;
+        }
+        const int8_t me = at[f];
+        const bool takes = at[t] >= 0 || m.type_of() == EN_PASSANT;
+        if (m.type_of() == EN_PASSANT) at[t + (us == WHITE ? -8 : 8)] = -1;
+        at[f] = -1;
+        at[t] = me;
+        Track& x = tr[me];
+        if (m.type_of() == PROMOTION) x.lost = true;
+        if (x.lost) continue;
+        // a piece that comes back to a square has gone no further than there
+        int seen = 0;
+        while (seen < x.n && (x.sq[seen] & 63) != t) ++seen;
+        if (seen < x.n) { x.n = int8_t(seen + 1); x.ply = k + 1; continue; }
+        if (x.n > PLAN_SQUARES - 1) { x.lost = true; continue; }
+        x.sq[x.n++] = uint8_t(t | (takes ? 64 : 0));
+        x.ply = k + 1;
+    }
+    for (int i = 0; i < cnt; ++i) {
+        const Track& x = tr[i];
+        if (x.lost || x.n < 2) continue;
+        bool quiet = false;
+        uint64_t way = 0;
+        for (int j = 0; j < x.n; ++j) { way = way << 7 | x.sq[j]; if (j && !(x.sq[j] & 64)) quiet = true; }
+        if (!quiet) continue;
+        way |= uint64_t(x.n) << 56;
+        out.push_back({uint32_t(color_of(x.pc)) << 15 | uint32_t(type_of(x.pc)) << 12 | uint32_t(x.sq[0]) << 6 | uint32_t(x.sq[x.n - 1] & 63), way, x.ply});
+    }
+}
+
 bool endgame_material(const Position& p) { return piece_points(p, WHITE) <= 13 && piece_points(p, BLACK) <= 13; }
 
 int8_t endgame_type(const Position& p) {
@@ -4552,6 +4644,8 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
     const uint32_t N = uint32_t(list.size());
     const unsigned T = worker_count();
     std::vector<std::vector<OrHit>> hits(T);
+    std::vector<PlanMap> plan_maps(T);
+    std::vector<uint32_t> plan_games(T, 0);
     std::atomic<uint32_t> next{0}, done{0};
     auto work = [&](unsigned t) {
         std::ifstream f;
@@ -4559,6 +4653,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
         std::vector<std::string> sans;
         std::vector<uint16_t> moves;
         std::vector<StateInfo> states;
+        std::vector<PlanFound> found;
         Position pos;
         while (true) {
             const uint32_t i0 = next.fetch_add(64);
@@ -4606,6 +4701,24 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
                 h.ply = uint16_t(std::min(hit_ply, 65535));
                 h.len = uint16_t(std::min<size_t>(nm, 65535));
                 for (size_t j = k; j < nm && h.nnext < OR_NEXT; ++j) h.next[h.nnext++] = mv_at(j);
+                if (k < nm) {
+                    uint16_t after[PLAN_PLIES];
+                    int na = 0;
+                    for (size_t j = k; j < nm && na < PLAN_PLIES; ++j) after[na++] = mv_at(j);
+                    plan_games[t]++;
+                    follow_pieces(target, after, na, found);
+                    const int elo2 = g.welo && g.belo ? g.welo + g.belo : 0;
+                    for (const PlanFound& x : found) {
+                        PlanStat& s = plan_maps[t][x.key];
+                        s.n++;
+                        if (g.result == R_WHITE) s.w++; else if (g.result == R_BLACK) s.b++; else if (g.result == R_DRAW) s.d++;
+                        s.moves += uint64_t(x.ply + 1) / 2;
+                        s.ways[x.way]++;
+                        const bool won = g.result == (x.key >> 15 ? R_BLACK : R_WHITE);
+                        const int rank = elo2 + (won ? 100000 : 0);
+                        if (rank > s.game_rank) { s.game_rank = rank; s.game = gi; s.ply = uint16_t(std::min(hit_ply, 65535)); }
+                    }
+                }
                 // play on to the endgame, the first of two positions in a row that qualify
                 bool prev = endgame_material(pos);
                 int8_t prev_type = prev ? endgame_type(pos) : -1;
@@ -4765,6 +4878,50 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
                 const Game& g = games_[all[size_t(first_idx[i])].gi];
                 reply(id, "fp", {u, std::to_string(all[size_t(first_idx[i])].gi), clean_field(pool_.str[g.white]), clean_field(pool_.str[g.black]),
                                  clean_field(pool_.str[g.date]), clean_field(pool_.str[g.event])});
+            }
+        }
+    }
+    {
+        PlanMap plans;
+        uint32_t games = 0;
+        for (unsigned t = 0; t < T; ++t) {
+            for (const auto& [k, v] : plan_maps[t]) plans[k].merge(v);
+            games += plan_games[t];
+            PlanMap().swap(plan_maps[t]);
+        }
+        // at least two games and one in fifty, and at most two squares for one piece
+        const uint32_t least = std::max<uint32_t>(2, games / 50);
+        for (uint32_t c = 0; c < 2; ++c) {
+            std::vector<std::pair<uint32_t, const PlanStat*>> v;
+            for (const auto& [k, s] : plans) if (k >> 15 == c && s.n >= least) v.push_back({k, &s});
+            std::sort(v.begin(), v.end(), [](const auto& x, const auto& y) { return x.second->n != y.second->n ? x.second->n > y.second->n : x.first < y.first; });
+            std::unordered_map<uint32_t, int> per_piece;
+            int shown = 0;
+            for (const auto& [k, s] : v) {
+                if (shown == 8) break;
+                const uint32_t type = k >> 12 & 7;
+                if (type && ++per_piece[k >> 6] > 2) continue;
+                std::string piece, squares = "-";
+                uint32_t way_games = s->n;
+                if (!type) piece = k & 1 ? "OOO" : "OO";
+                else {
+                    piece = std::string(1, " PNBRQK"[type]);
+                    uint64_t way = 0;
+                    way_games = 0;
+                    for (const auto& [w, cnt] : s->ways) if (cnt > way_games || (cnt == way_games && w < way)) { way_games = cnt; way = w; }
+                    const int n = int(way >> 56);
+                    squares.clear();
+                    for (int j = n - 1; j >= 0; --j) {
+                        const int x = int(way >> (7 * j) & 127);
+                        if (!squares.empty()) squares += ' ';
+                        if (x & 64) squares += 'x';
+                        squares += char('a' + (x & 7));
+                        squares += char('1' + (x >> 3 & 7));
+                    }
+                }
+                reply(id, "pn", {c ? "b" : "w", piece, squares, std::to_string(s->n), std::to_string(s->w), std::to_string(s->d), std::to_string(s->b),
+                    std::to_string((s->moves + s->n / 2) / s->n), std::to_string(way_games), std::to_string(s->game), std::to_string(s->ply)});
+                ++shown;
             }
         }
     }

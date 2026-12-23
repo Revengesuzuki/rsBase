@@ -511,6 +511,35 @@ int main() {
         for (auto& g : gb) if (g.rfind("upset/", 0) == 0) { if (g.rfind("upset/2/Low/High", 0) == 0) up = true; else up_only = false; }
         if (!(up && up_only)) for (auto& g : gb) std::cout << "  gm " << g << "\n";
         CHECK(up && up_only, "openrep: the 2100 player beating the 2420 player is the one upset");
+
+        // Round 10c: plans, where the pieces and pawns of the position go
+        auto pn = rowsOf(r4, "pn");
+        CHECK(pn.size() == 3 && pn[0] == "w/P/d2 d4/2/1/0/1/1/2/0/3" && pn[1] == "b/P/d7 d6/2/1/0/1/1/2/1/3" && pn[2] == "b/N/g8 f6/2/1/0/1/3/2/1/3",
+              "openrep plans: seen in two games, no captures only, a model game won by the side [" + (pn.empty() ? std::string("none") : pn[0]) + "]");
+        const fs::path opl = dir / "openrep_plans.pgn";
+        {
+            std::ofstream o(opl, std::ios::binary);
+            const std::string ruy = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. d3 Na5 10. Bc2 c5 11. Nbd2 Re8 12. Nf1 Bf8 ";
+            o << "[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n" << ruy << "13. Ng3 Nc6 14. h3 h6 15. d4 1-0\n\n"
+              << "[White \"C\"]\n[Black \"D\"]\n[Result \"1/2-1/2\"]\n\n" << ruy << "13. Ng3 g6 1/2-1/2\n\n"
+              << "[White \"E\"]\n[Black \"F\"]\n[Result \"0-1\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. Nxe5 Qd4 6. Nf3 Qxe4+ 0-1\n";
+        }
+        std::string penc;
+        for (unsigned char c : opl.string()) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') penc += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); penc += b; } }
+        std::stringstream inp, outp;
+        inp << "1 open " << penc << "\n2 openrep " << fenarg("r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4") << "\nquit\n";
+        rs::db::run(inp, outp);
+        auto pp = rowsOf(reply_of(outp.str(), 2), "pn");
+        auto has = [&](const std::string& x) { for (auto& q : pp) if (q == x) return true; return false; };
+        std::string shown;
+        for (auto& q : pp) shown += "\n    " + q;
+        CHECK(has("w/OO/-/2/1/1/0/2/2/0/6") && has("b/OO/-/2/1/1/0/5/2/0/6"), "openrep plans: castling" + shown);
+        CHECK(has("w/N/b1 d2 f1 g3/2/1/1/0/10/2/0/6"), "openrep plans: the way of a knight" + shown);
+        CHECK(has("w/B/b5 a4 b3 c2/2/1/1/0/7/2/0/6"), "openrep plans: the way of a bishop" + shown);
+        CHECK(has("w/R/f1 e1/2/1/1/0/3/2/0/6"), "openrep plans: the rook after castling" + shown);
+        bool home = false;
+        for (auto& q : pp) if (q.rfind("b/N/c6", 0) == 0 && q.rfind("b/N/c6 a5/", 0) != 0) home = true;
+        CHECK(!home, "openrep plans: a piece that came back is not a plan" + shown);
     }
 
     // Round 11: strategic themes (theme=) and similar positions (similar)

@@ -290,7 +290,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   at (strongest players, most recent, short decisive, and wins of the lower rated player by 150+ Elo). "By rating":
   the score of each of the first six moves for players below 1600, 1600–1999, 2000–2399 and 2400+, and the first game
   that played it (click to open); the summary names a move whose score differs by 15 points or more between players
-  below 2000 and from 2400. Click a move or a line to play it, a game to open it at the position; Copy as text.
+  below 2000 and from 2400. "Plans": where each piece and pawn of the position stands 12 moves later (or stood when it
+  was captured), the most common way there, the number of games, the side's score with the plan and in the other games,
+  and a model game; castling counts as a plan too. Ways made of captures only and pieces that came back are left out. A
+  score is coloured when it differs from the other games by more than two standard errors; that does not prove that the
+  plan is the reason. Click a plan to draw it on the board. Click a move or a line to play it, a game to open it at the position; Copy as text.
   Transpositions count. Computed in the C++ core.
 - **Repertoire** (“⋯” menu in the side panel header → Repertoire…): add the current line to your White or Black repertoire; the commentary box says when a game
   leaves your preparation or meets a reply you have not prepared.
@@ -417,7 +421,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Your data** (Settings → Your data): settings, repertoire, training puzzles and their schedule, endgame and puzzle set
   progress, your shortcuts, the engine list, open tabs and the database list live in the app's storage. "Save a backup…"
   writes them to one `.json` file; "Restore a backup…" reads one back (after showing what it holds) and restarts the
-  screens. Only rsBase's own keys are read or written. PGN files, "My analysed games" and the puzzle set file are files
+  screens. "Merge a backup…" adds the backup of another computer to the data here instead: repertoires (matched by their
+  names) with notes and review dates, own puzzles, the study list, endgame results, records and the puzzle rating with
+  more games. Nothing is removed, of two reviews of one position the later one counts, and what was deleted on only one
+  computer comes back. Settings, engines and the database list stay. Only rsBase's own keys are read or written. PGN files, "My analysed games" and the puzzle set file are files
   of their own and are not in the backup.
 - **Error log** (Settings → Your data): errors of the app, and rsengine or the database core closing by themselves,
   are kept on this computer (file paths cut to the file name, no games). After such an error the next start offers to

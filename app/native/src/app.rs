@@ -21,6 +21,7 @@ mod tools;
 mod names;
 mod repscan;
 mod dossier;
+mod backmerge;
 mod openrep;
 mod print;
 mod similar;
@@ -1549,6 +1550,7 @@ impl RsApp {
         let mut menu_req: Option<(NodeId, Pos2)> = None;
         if self.notation_rect != body { self.notation_rect = body; self.scroll_to_current = true; }
         let scroll_to = std::mem::take(&mut self.scroll_to_current);
+        self.game.unfold_current();
         let zoom = self.s.notation_zoom.clamp(70, 200) as f32 / 100.0;
         egui::ScrollArea::vertical().id_salt("notation").auto_shrink([false, false]).show(&mut child, |ui| {
             let w = body.width();
@@ -1656,6 +1658,7 @@ impl RsApp {
                 gfx::paint_lines(&p, x, yy, 20.0, 13.0, g, pal.muted);
                 yy += rows * 20.0 + 12.0 - 1.0;
                 for (k, label) in [("Ctrl+V", t("Paste PGN or FEN")), ("Ctrl+O", t("Open a PGN file")), ("Alt+F2", t("Start the engine")), ("F1", t("All shortcuts"))] {
+                    let k = &crate::i18n::keys(k.to_string());
                     let kr = Rect::from_min_size(Pos2::new(x, (yy + 0.5).round()), Vec2::new(64.0, 19.0));
                     gfx::fill_rect(&p, kr, 4.0, pal.panel2);
                     let kf = gfx::mono(11.0);
@@ -1710,12 +1713,15 @@ impl RsApp {
         let parent = n.parent.unwrap();
         let mut alts: Vec<NodeId> = if self.game.node(parent).children[0] == id { self.game.node(parent).children[1..].to_vec() } else { vec![] };
         if self.live_tip() == Some(id) { alts.extend(self.game.node(id).children.iter().copied()); }
+        let mut chips: Vec<(NodeId, Pos2, String)> = vec![];   // "+12" after the first move of a folded variation
+        let mut folds: Vec<(NodeId, f32)> = vec![];   // the arrows in the margin, with the top of their line
         for alt in alts {
             // a variation as running text
             let mut toks: Vec<(String, Option<NodeId>, u8, usize)> = vec![];
             self.inline_tokens(alt, true, 1, &mut toks);
             let mut x = left;
             y += 1.0;
+            if self.game.node(alt).folded || self.game.moves_after(alt) >= FOLD_ARROW_FROM { folds.push((alt, y)); }
             let mut line_y = y;
             let space = gfx::text_width(p, " ", gfx::font(fs, 400));
             let mut in_mv = false;
@@ -1734,12 +1740,13 @@ impl RsApp {
                 let tw = gfx::text_width(p, &txt, f.clone());
                 // a move with its number and 3px of padding, and a space after it; "(" stays with the next move
                 let paren = txt == "(" || txt == ")";
-                let starts_mv = !paren && (kind == 1 || (nid.is_some() && !in_mv));
+                let starts_mv = !paren && (kind == 1 || kind == FOLD || (nid.is_some() && !in_mv));
                 let need = tw + if starts_mv { 3.0 } else { 0.0 };
                 if x + need > left + max_w && x > left { x = left; line_y += lh; }
                 if starts_mv { x += 3.0; }
                 // the moves of the variation are muted; numbers and nested variations are fainter still
-                let c = if kind == 1 || depth > 1 { pal.faint } else if nid.is_some() { pal.muted } else { pal.faint };
+                let c = if kind == FOLD { pal.muted } else if kind == 1 || depth > 1 { pal.faint } else if nid.is_some() { pal.muted } else { pal.faint };
+                if kind == FOLD { chips.extend(nid.map(|n| (n, Pos2::new(x, line_y), txt.clone()))); x += tw + 3.0 + space; continue; }
                 ops.push((Pos2::new(x, line_y), txt.clone(), f, c, nid));
                 x += tw;
                 if kind == 1 && !paren { in_mv = true; }
@@ -1759,6 +1766,27 @@ impl RsApp {
             gfx::text_center(p, r.center(), &tag, gfx::font(11.0 * zoom, 600), pal.muted);
             ui.interact(r, ui.id().with(("quiz-tag", id)), egui::Sense::hover()).on_hover_text(t("Training question: ⋯ menu → Solve the training questions"));
         }
+        let mut toggle: Option<NodeId> = None;
+        for (alt, ly) in folds {
+            let folded = self.game.node(alt).folded;
+            let r = Rect::from_min_size(Pos2::new(left - 22.0, ly), Vec2::new(18.0, lh));
+            let mut kit = Kit { ui: &mut *ui, pal: &pal, svg: &mut self.svg };
+            let resp = kit.hit(r, ("fold", alt), true).on_hover_text(if folded { t("Unfold variation") } else { t("Fold variation") });
+            kit.icon(if folded { "next" } else { "caret" }, r.center(), 13.0, if resp.hovered() { pal.text } else { pal.faint });
+            if resp.clicked() { toggle = Some(alt); }
+        }
+        for (alt, pos, txt) in chips {
+            let f = gfx::font(fs, 400);
+            let r = Rect::from_min_size(Pos2::new(pos.x - 3.0, pos.y + 2.0), Vec2::new(gfx::text_width(p, &txt, f.clone()) + 6.0, lh - 4.0));
+            let hidden = self.game.moves_after(alt) as i64;
+            let resp = ui.interact(r, ui.id().with(("fold-chip", alt)), egui::Sense::click()).on_hover_text(tn("{n} hidden move; click to unfold", "{n} hidden moves; click to unfold", hidden, &[]));
+            crate::a11y::named(&resp);
+            gfx::fill_rect(p, r, 4.0, if resp.hovered() { pal.panel3 } else { pal.panel2 });
+            if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+            gfx::text_in_line(p, pos.x, pos.y, lh, &txt, f, if resp.hovered() { pal.text } else { pal.muted });
+            if resp.clicked() { toggle = Some(alt); }
+        }
+        if let Some(alt) = toggle { self.toggle_fold(alt); }
         for (pos, txt, f, c, nid) in ops {
             if let Some(nid) = nid {
                 let g = gfx::galley(p, &txt, f.clone(), c);
@@ -1786,8 +1814,25 @@ impl RsApp {
 
     fn scroll_hint(&mut self, _r: Rect) {}
 
+    /// Folds or unfolds a variation. A current move inside it would be hidden, so its first move becomes the current one.
+    fn toggle_fold(&mut self, head: NodeId) {
+        let fold = !self.game.node(head).folded;
+        if fold && self.game.moves_after(head) == 0 { return; }
+        if fold && self.game.current != head && self.game.is_ancestor_or_self(head, self.game.current) { self.go_to(head); }
+        self.game.node_mut(head).folded = fold;
+    }
+
+    /// Folds every variation, or unfolds all when one is folded
+    fn toggle_fold_all(&mut self) {
+        let heads = self.game.foldable();
+        let fold = !heads.iter().any(|&h| self.game.node(h).folded);
+        if fold { if let Some(top) = heads.iter().copied().filter(|&h| h != self.game.current && self.game.is_ancestor_or_self(h, self.game.current)).min_by_key(|&h| self.game.ply(h)) { self.go_to(top); } }
+        for h in heads { self.game.node_mut(h).folded = fold; }
+        self.game.unfold_current();
+    }
+
     /// Turns a variation into tokens (text, move, kind, depth). kind: 0 = text, 1 = move number, 2 = comment, which
-    /// gets its own line in italics.
+    /// gets its own line in italics, FOLD = the number of moves that a folded variation hides.
     fn inline_tokens(&self, first: NodeId, force_num: bool, depth: usize, out: &mut Vec<(String, Option<NodeId>, u8, usize)>) {
         let start_ply = self.game.start_ply();
         let mut node = Some(first);
@@ -1803,6 +1848,7 @@ impl RsApp {
             for &g in &n.nags { if let Some(sym) = crate::chess::game::nag_symbol(g) { mv += sym; } }
             out.push((mv, Some(id), 0, depth));
             force = false;
+            if id == first && n.folded { out.push((format!("+{}", self.game.moves_after(id)), Some(id), FOLD, depth)); return; }
             if !n.comment.is_empty() { out.push((n.comment.clone(), None, 2, depth)); force = true; }
             if let Some(q) = &n.quiz { out.push((format!("{}: {}", t("Question"), quiz::quiz_label(q, n.pos.turn)), None, 2, depth)); force = true; }
             let parent = n.parent.unwrap();
@@ -1850,6 +1896,11 @@ impl RsApp {
         if changed { self.changed(true); }
     }
 }
+
+/// The kind of the token that stands for the hidden moves of a variation
+const FOLD: u8 = 3;
+/// A variation with this many moves after its first one has an arrow in the margin
+const FOLD_ARROW_FROM: usize = 4;
 
 // ====================================================================== comments and Explain
 

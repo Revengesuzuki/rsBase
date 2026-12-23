@@ -2461,5 +2461,62 @@
  "Amateur games from Lichess…": "Parties d’amateurs de Lichess…",
  "What do players of your strength play?": "Que jouent les joueurs de votre niveau ?",
  "Download amateur games from Lichess": "Télécharger des parties d’amateurs de Lichess",
- "No game of these amateurs reached this position.": "Aucune partie de ces amateurs n’a atteint cette position."
+ "No game of these amateurs reached this position.": "Aucune partie de ces amateurs n’a atteint cette position.",
+ "Fold variation": "Replier la variante",
+ "Unfold variation": "Déplier la variante",
+ "Fold all variations": "Replier toutes les variantes",
+ "Unfold all variations": "Déplier toutes les variantes",
+ "Fold or unfold the variation (on the main line: all)": "Replier ou déplier la variante (dans la ligne principale : toutes)",
+ "{n} hidden move; click to unfold": ["{n} coup masqué ; cliquez pour déplier", "{n} coups masqués ; cliquez pour déplier"],
+ "Saved searches…": "Recherches enregistrées…",
+ "Save this search…": "Enregistrer cette recherche…",
+ "Name of the search": "Nom de la recherche",
+ "There is nothing to save yet; fill in a field first": "Rien à enregistrer pour l’instant ; remplissez d’abord un champ",
+ "Up to {n} searches can be saved; delete one first": "{n} recherches au plus peuvent être enregistrées ; supprimez-en une d’abord",
+ "Search saved: {name}": "Recherche enregistrée : {name}",
+ "A win of {sideName} with this plan by the highest rated players, if there is one": "Une victoire de {sideName} avec ce plan, par les joueurs les mieux classés, s’il y en a une",
+ "Backup from {when}. It adds: {gain}.": "Sauvegarde du {when}. Elle ajoute : {gain}.",
+ "Draw it on the board with arrows": "Le dessiner sur l’échiquier avec des flèches",
+ "How many moves it takes on average": "Combien de coups il faut en moyenne",
+ "Merge a backup": "Fusionner une sauvegarde",
+ "Merge a backup…": "Fusionner une sauvegarde…",
+ "Merge": "Fusionner",
+ "Merged: {gain}": "Fusionné : {gain}",
+ "Model game": "Partie modèle",
+ "Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.": "Rien n’est supprimé sur cet ordinateur. Si une position ou un problème est dans les deux, la révision la plus récente compte. Ce que vous avez supprimé sur un seul des ordinateurs revient. Les réglages, les moteurs et la liste des bases restent ici comme ils sont.",
+ "Others": "Autres",
+ "Plans of Black": "Plans des Noirs",
+ "Plans of White": "Plans des Blancs",
+ "Plans": "Plans",
+ "The list has no room for these repertoires: {names}.": "La liste n’a plus de place pour ces répertoires : {names}.",
+ "This backup has nothing that is not already here.": "Cette sauvegarde ne contient rien qui ne soit déjà ici.",
+ "Two computers: save a backup on one and merge it on the other, and the other way round. Repertoires, review dates, puzzles and training results of both are then on both.": "Deux ordinateurs : enregistrez une sauvegarde sur l’un et fusionnez-la sur l’autre, puis l’inverse. Les répertoires, dates de révision, problèmes et résultats d’entraînement des deux sont alors sur les deux.",
+ "Where the pieces and pawns of this position stand 12 moves later, or stood when they were captured, and the usual way there. Green and red scores differ from the other games by more than chance explains; the plan need not be the reason.": "Où se trouvent les pièces et pions de cette position 12 coups plus tard, ou lors de leur prise, et le chemin habituel. Les scores verts et rouges diffèrent des autres parties plus que le hasard ne l’explique ; le plan n’en est pas forcément la raison.",
+ "other games {score}": "autres parties {score}",
+ "{sideName}’s score in the games with this plan": "Score de {sideName} dans les parties avec ce plan",
+ "{sideName}’s score in the other games": "Score de {sideName} dans les autres parties",
+ "{n} new repertoire": [
+  "{n} nouveau répertoire",
+  "{n} nouveaux répertoires"
+ ],
+ "{n} repertoire move": [
+  "{n} coup de répertoire",
+  "{n} coups de répertoire"
+ ],
+ "{n} note": [
+  "{n} note",
+  "{n} notes"
+ ],
+ "{n} review date": [
+  "{n} date de révision",
+  "{n} dates de révision"
+ ],
+ "{n} puzzle result": [
+  "{n} résultat de problème",
+  "{n} résultats de problème"
+ ],
+ "{n} training record": [
+  "{n} résultat d’entraînement",
+  "{n} résultats d’entraînement"
+ ]
 }

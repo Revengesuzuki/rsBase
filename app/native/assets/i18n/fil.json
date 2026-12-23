@@ -2264,5 +2264,56 @@
  "Amateur games from Lichess…": "Mga laro ng amateur mula sa Lichess…",
  "What do players of your strength play?": "Ano ang nilalaro ng mga kasinglakas mo?",
  "Download amateur games from Lichess": "Mag-download ng mga laro ng amateur mula sa Lichess",
- "No game of these amateurs reached this position.": "Walang laro ng mga amateur na ito ang umabot sa posisyong ito."
+ "No game of these amateurs reached this position.": "Walang laro ng mga amateur na ito ang umabot sa posisyong ito.",
+ "Fold variation": "Itiklop ang variation",
+ "Unfold variation": "Ibuka ang variation",
+ "Fold all variations": "Itiklop ang lahat ng variation",
+ "Unfold all variations": "Ibuka ang lahat ng variation",
+ "Fold or unfold the variation (on the main line: all)": "Itiklop o ibuka ang variation (sa main line: lahat)",
+ "{n} hidden move; click to unfold": ["{n} nakatagong tira; i-click para ibuka"],
+ "Saved searches…": "Mga naka-save na paghahanap…",
+ "Save this search…": "I-save ang paghahanap na ito…",
+ "Name of the search": "Pangalan ng paghahanap",
+ "There is nothing to save yet; fill in a field first": "Wala pang mase-save; punan muna ang isang field",
+ "Up to {n} searches can be saved; delete one first": "Hanggang {n} paghahanap ang mase-save; magbura muna ng isa",
+ "Search saved: {name}": "Na-save ang paghahanap: {name}",
+ "A win of {sideName} with this plan by the highest rated players, if there is one": "Panalo ng {sideName} sa planong ito ng mga manlalarong may pinakamataas na rating, kung mayroon",
+ "Backup from {when}. It adds: {gain}.": "Backup mula {when}. Idinadagdag nito: {gain}.",
+ "Draw it on the board with arrows": "Iguhit sa board gamit ang mga arrow",
+ "How many moves it takes on average": "Ilang tira ang kailangan sa karaniwan",
+ "Merge a backup": "Pagsamahin ang backup",
+ "Merge a backup…": "Pagsamahin ang backup…",
+ "Merge": "Pagsamahin",
+ "Merged: {gain}": "Napagsama: {gain}",
+ "Model game": "Huwarang laro",
+ "Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.": "Walang aalisin sa computer na ito. Kung nasa dalawa ang isang posisyon o puzzle, ang mas huling repaso ang bibilangin. Babalik ang binura mo sa isa lang sa mga computer. Mananatili rito ang mga setting, engine at listahan ng database.",
+ "Others": "Iba pa",
+ "Plans of Black": "Mga plano ng Itim",
+ "Plans of White": "Mga plano ng Puti",
+ "Plans": "Mga plano",
+ "The list has no room for these repertoires: {names}.": "Walang lugar sa listahan para sa mga repertoire na ito: {names}.",
+ "This backup has nothing that is not already here.": "Walang laman ang backup na ito na wala pa rito.",
+ "Two computers: save a backup on one and merge it on the other, and the other way round. Repertoires, review dates, puzzles and training results of both are then on both.": "Dalawang computer: mag-save ng backup sa isa at pagsamahin sa isa pa, at saka baligtad. Mapupunta sa dalawa ang mga repertoire, petsa ng repaso, puzzle at resulta ng pagsasanay ng pareho.",
+ "Where the pieces and pawns of this position stand 12 moves later, or stood when they were captured, and the usual way there. Green and red scores differ from the other games by more than chance explains; the plan need not be the reason.": "Kung nasaan ang mga piyesa at pawn ng posisyong ito pagkalipas ng 12 tira, o noong nakain sila, at ang karaniwang daan papunta roon. Ang berde at pulang score ay naiiba sa ibang laro nang higit sa kayang ipaliwanag ng tsamba; hindi tiyak na ang plano ang dahilan.",
+ "other games {score}": "ibang laro {score}",
+ "{sideName}’s score in the games with this plan": "Score ng {sideName} sa mga larong may ganitong plano",
+ "{sideName}’s score in the other games": "Score ng {sideName} sa ibang mga laro",
+ "{n} new repertoire": [
+  "{n} bagong repertoire"
+ ],
+ "{n} repertoire move": [
+  "{n} tira ng repertoire"
+ ],
+ "{n} note": [
+  "{n} tala"
+ ],
+ "{n} review date": [
+  "{n} petsa ng repaso"
+ ],
+ "{n} puzzle result": [
+  "{n} resulta ng puzzle"
+ ],
+ "{n} training record": [
+  "{n} rekord ng pagsasanay"
+ ]
 }

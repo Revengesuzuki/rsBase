@@ -11,6 +11,8 @@
 //!   text, nag, man, sac, theme, tside, beauty: annotation and move search
 
 use crate::chess::game::nag_symbol;
+use serde::{Deserialize, Serialize};
+
 use crate::i18n::{t, tv};
 
 pub const PIECES: [char; 5] = ['Q', 'R', 'B', 'N', 'P'];
@@ -45,7 +47,8 @@ pub const PAWN_PRESETS: [(&str, &str); 7] = [
 ];
 
 /// The part of the search mask about the data of the game
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Mask {
     pub white: String,
     pub black: String,
@@ -78,12 +81,24 @@ impl Mask {
 }
 
 /// Material, pawn structure and piece placement
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Pattern { pub mat: String, pub pawns: String, pub pexact: bool, pub pcs: String, pub rev: bool, pub hold: u32 }
 
 /// Annotations and moves
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MoveQuery { pub text: String, pub nags: Vec<u8>, pub man: String, pub sac: u32, pub theme: String, pub tside: String, pub beauty: u32 }
+
+/// A search of the game list that was saved under a name. `position` = the position on the analysis board, whatever it is
+/// when the search runs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedSearch { pub name: String, pub mask: Option<Mask>, pub pattern: Option<Pattern>, pub moves: Option<MoveQuery>, pub position: bool }
+
+impl SavedSearch {
+    pub fn is_empty(&self) -> bool { self.mask.is_none() && self.pattern.is_none() && self.moves.is_none() && !self.position }
+}
 
 impl MoveQuery {
     pub fn is_empty(&self) -> bool { self.text.is_empty() && self.nags.is_empty() && self.man.is_empty() && self.sac == 0 && self.theme.is_empty() && self.beauty == 0 }
@@ -327,6 +342,17 @@ pub fn describe_move_query(q: &MoveQuery) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A saved search comes back from the settings file as it was, also when a later version adds a field.
+    #[test]
+    fn a_saved_search_survives_the_settings_file() {
+        let s = SavedSearch { name: "Carlsbad, 2700".into(), mask: Some(Mask { white: "Carlsen".into(), elo_min: 2700, speeds: vec!["rapid".into()], ..Default::default() }),
+            pattern: Some(Pattern { pawns: PAWN_PRESETS[2].1.into(), rev: true, hold: 6, ..Default::default() }), moves: Some(MoveQuery { nags: vec![3], man: "Nd2-f1-g3".into(), ..Default::default() }), position: false };
+        let text = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<SavedSearch>(&text).unwrap(), s);
+        let old: SavedSearch = serde_json::from_str(r#"{"name":"x","mask":{"white":"Tal"}}"#).unwrap();
+        assert!(old.mask.unwrap().any_color, "a missing field gets its usual value");
+    }
 
     #[test]
     fn ranges() {

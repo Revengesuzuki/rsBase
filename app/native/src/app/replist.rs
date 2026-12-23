@@ -49,12 +49,18 @@ pub fn card_key(id: u32, side: Side, fen: &str) -> String {
     if id == 0 { k } else { format!("{id}:{k}") }
 }
 
+/// The numbers of the repertoires that have moves
+fn stored_ids<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<u32> {
+    keys.filter_map(|k| if k == FIRST_KEY { Some(0) } else { k.strip_prefix(FIRST_KEY)?.strip_prefix('.')?.parse().ok() }).collect()
+}
+
 impl RepList {
     /// Reads the list and repairs it. Repertoires whose name was lost are listed again under their number.
     pub fn load(store: &Store) -> RepList {
-        let stored: Vec<u32> = store.keys().iter().filter_map(|k| if k == FIRST_KEY { Some(0) } else { k.strip_prefix(FIRST_KEY)?.strip_prefix('.')?.parse().ok() }).collect();
-        Self::read(store.get(LIST_KEY), &stored)
+        Self::read(store.get(LIST_KEY), &stored_ids(store.keys().iter()))
     }
+    /// The list of a backup
+    pub fn from_keys(keys: &std::collections::BTreeMap<String, String>) -> RepList { Self::read(keys.get(LIST_KEY).map(|s| s.as_str()), &stored_ids(keys.keys())) }
     fn read(json: Option<&str>, stored: &[u32]) -> RepList {
         let mut l: RepList = json.and_then(|x| serde_json::from_str(x).ok()).unwrap_or(RepList { active: 0, next: 1, items: vec![] });
         let mut seen = std::collections::HashSet::new();
