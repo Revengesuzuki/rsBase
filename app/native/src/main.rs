@@ -26,6 +26,8 @@ mod icons;
 mod pattern;
 mod printdoc;
 mod pieces;
+#[cfg(test)]
+mod livetest;
 mod amfetch;
 mod pzfetch;
 mod tbfetch;
