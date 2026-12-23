@@ -2467,5 +2467,11 @@
  "Fold all variations": "Replier toutes les variantes",
  "Unfold all variations": "Déplier toutes les variantes",
  "Fold or unfold the variation (on the main line: all)": "Replier ou déplier la variante (dans la ligne principale : toutes)",
- "{n} hidden move; click to unfold": ["{n} coup masqué ; cliquez pour déplier", "{n} coups masqués ; cliquez pour déplier"]
+ "{n} hidden move; click to unfold": ["{n} coup masqué ; cliquez pour déplier", "{n} coups masqués ; cliquez pour déplier"],
+ "Saved searches…": "Recherches enregistrées…",
+ "Save this search…": "Enregistrer cette recherche…",
+ "Name of the search": "Nom de la recherche",
+ "There is nothing to save yet; fill in a field first": "Rien à enregistrer pour l’instant ; remplissez d’abord un champ",
+ "Up to {n} searches can be saved; delete one first": "{n} recherches au plus peuvent être enregistrées ; supprimez-en une d’abord",
+ "Search saved: {name}": "Recherche enregistrée : {name}"
 }

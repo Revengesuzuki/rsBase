@@ -2270,5 +2270,11 @@
  "Fold all variations": "Lipat semua variasi",
  "Unfold all variations": "Buka semua variasi",
  "Fold or unfold the variation (on the main line: all)": "Lipat atau buka variasi (di varian utama: semua)",
- "{n} hidden move; click to unfold": ["{n} langkah tersembunyi; klik untuk membuka"]
+ "{n} hidden move; click to unfold": ["{n} langkah tersembunyi; klik untuk membuka"],
+ "Saved searches…": "Pencarian tersimpan…",
+ "Save this search…": "Simpan pencarian ini…",
+ "Name of the search": "Nama pencarian",
+ "There is nothing to save yet; fill in a field first": "Belum ada yang bisa disimpan; isi satu kolom dulu",
+ "Up to {n} searches can be saved; delete one first": "Paling banyak {n} pencarian bisa disimpan; hapus satu dulu",
+ "Search saved: {name}": "Pencarian disimpan: {name}"
 }

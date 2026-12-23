@@ -7,6 +7,8 @@
 - Variations in the notation can be folded. A longer variation has an arrow in front of it; folded, it shows its first
   move and how many moves are hidden. The menu of a move folds one variation or all of them, and Settings → Your
   shortcuts can put it on a key. A variation opens by itself when you go to a move in it. The PGN does not change.
+- A search of the game list can be saved under a name, up to 20 of them (Search → Save this search…). Picking one fills
+  in the fields, so it can be changed before it runs.
 - On the Mac, shortcuts are shown with Cmd and Option. Before, rsBase wrote Ctrl and Alt there too, although Cmd worked.
 - The menu of a move fits into a low window.
 - The Linux packages are built in an Ubuntu 22.04 container, because GitHub removes its Ubuntu 22.04 machines in April

@@ -2270,5 +2270,11 @@
  "Fold all variations": "Itiklop ang lahat ng variation",
  "Unfold all variations": "Ibuka ang lahat ng variation",
  "Fold or unfold the variation (on the main line: all)": "Itiklop o ibuka ang variation (sa main line: lahat)",
- "{n} hidden move; click to unfold": ["{n} nakatagong tira; i-click para ibuka"]
+ "{n} hidden move; click to unfold": ["{n} nakatagong tira; i-click para ibuka"],
+ "Saved searches…": "Mga naka-save na paghahanap…",
+ "Save this search…": "I-save ang paghahanap na ito…",
+ "Name of the search": "Pangalan ng paghahanap",
+ "There is nothing to save yet; fill in a field first": "Wala pang mase-save; punan muna ang isang field",
+ "Up to {n} searches can be saved; delete one first": "Hanggang {n} paghahanap ang mase-save; magbura muna ng isa",
+ "Search saved: {name}": "Na-save ang paghahanap: {name}"
 }

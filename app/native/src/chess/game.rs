@@ -361,8 +361,6 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn variations_can_be_folded() {
         let mut g = crate::chess::pgn::parse_game("1. e4 e5 (1... c5 2. Nf3 d6 (2... Nc6 3. d4) 3. d4) (1... e6) 2. Nf3 *").unwrap();

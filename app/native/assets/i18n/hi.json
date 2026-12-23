@@ -2322,5 +2322,11 @@
  "Fold all variations": "सभी वेरिएशन समेटें",
  "Unfold all variations": "सभी वेरिएशन खोलें",
  "Fold or unfold the variation (on the main line: all)": "वेरिएशन समेटें या खोलें (मुख्य लाइन पर: सभी)",
- "{n} hidden move; click to unfold": ["{n} छिपी चाल; खोलने के लिए क्लिक करें", "{n} छिपी चालें; खोलने के लिए क्लिक करें"]
+ "{n} hidden move; click to unfold": ["{n} छिपी चाल; खोलने के लिए क्लिक करें", "{n} छिपी चालें; खोलने के लिए क्लिक करें"],
+ "Saved searches…": "सहेजी गई खोजें…",
+ "Save this search…": "यह खोज सहेजें…",
+ "Name of the search": "खोज का नाम",
+ "There is nothing to save yet; fill in a field first": "अभी सहेजने को कुछ नहीं है; पहले कोई फ़ील्ड भरें",
+ "Up to {n} searches can be saved; delete one first": "अधिकतम {n} खोजें सहेजी जा सकती हैं; पहले एक हटाएँ",
+ "Search saved: {name}": "खोज सहेजी गई: {name}"
 }

@@ -2467,5 +2467,11 @@
  "Fold all variations": "Alle Varianten einklappen",
  "Unfold all variations": "Alle Varianten ausklappen",
  "Fold or unfold the variation (on the main line: all)": "Variante ein- oder ausklappen (in der Hauptvariante: alle)",
- "{n} hidden move; click to unfold": ["{n} verborgener Zug; Klick klappt aus", "{n} verborgene Züge; Klick klappt aus"]
+ "{n} hidden move; click to unfold": ["{n} verborgener Zug; Klick klappt aus", "{n} verborgene Züge; Klick klappt aus"],
+ "Saved searches…": "Gespeicherte Suchen…",
+ "Save this search…": "Diese Suche speichern…",
+ "Name of the search": "Name der Suche",
+ "There is nothing to save yet; fill in a field first": "Es gibt noch nichts zu speichern; füllen Sie zuerst ein Feld aus",
+ "Up to {n} searches can be saved; delete one first": "Höchstens {n} Suchen lassen sich speichern; löschen Sie zuerst eine",
+ "Search saved: {name}": "Suche gespeichert: {name}"
 }

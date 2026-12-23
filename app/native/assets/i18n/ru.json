@@ -2520,5 +2520,11 @@
  "Fold all variations": "Свернуть все варианты",
  "Unfold all variations": "Развернуть все варианты",
  "Fold or unfold the variation (on the main line: all)": "Свернуть или развернуть вариант (на главной линии: все)",
- "{n} hidden move; click to unfold": ["{n} скрытый ход; щёлкните, чтобы развернуть", "{n} скрытых хода; щёлкните, чтобы развернуть", "{n} скрытых ходов; щёлкните, чтобы развернуть"]
+ "{n} hidden move; click to unfold": ["{n} скрытый ход; щёлкните, чтобы развернуть", "{n} скрытых хода; щёлкните, чтобы развернуть", "{n} скрытых ходов; щёлкните, чтобы развернуть"],
+ "Saved searches…": "Сохранённые поиски…",
+ "Save this search…": "Сохранить этот поиск…",
+ "Name of the search": "Название поиска",
+ "There is nothing to save yet; fill in a field first": "Сохранять пока нечего; сначала заполните хотя бы одно поле",
+ "Up to {n} searches can be saved; delete one first": "Можно сохранить не больше {n} поисков; сначала удалите один",
+ "Search saved: {name}": "Поиск сохранён: {name}"
 }

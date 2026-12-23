@@ -2467,5 +2467,11 @@
  "Fold all variations": "Recolher todas as variantes",
  "Unfold all variations": "Expandir todas as variantes",
  "Fold or unfold the variation (on the main line: all)": "Recolher ou expandir a variante (na linha principal: todas)",
- "{n} hidden move; click to unfold": ["{n} lance oculto; clique para expandir", "{n} lances ocultos; clique para expandir"]
+ "{n} hidden move; click to unfold": ["{n} lance oculto; clique para expandir", "{n} lances ocultos; clique para expandir"],
+ "Saved searches…": "Buscas salvas…",
+ "Save this search…": "Salvar esta busca…",
+ "Name of the search": "Nome da busca",
+ "There is nothing to save yet; fill in a field first": "Ainda não há nada para salvar; preencha antes um campo",
+ "Up to {n} searches can be saved; delete one first": "É possível salvar até {n} buscas; apague uma antes",
+ "Search saved: {name}": "Busca salva: {name}"
 }

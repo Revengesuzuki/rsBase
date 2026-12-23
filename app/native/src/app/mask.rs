@@ -8,11 +8,13 @@ use egui::{Color32, Key, Pos2, Rect, Vec2};
 use super::RsApp;
 use crate::gfx;
 use crate::i18n::{t, tn, tv};
-use crate::pattern::{self as pat, Mask, MoveQuery, Pattern};
+use crate::pattern::{self as pat, Mask, MoveQuery, Pattern, SavedSearch};
 use crate::theme::{self, Palette};
 use crate::widgets::Kit;
 
 const TABS: [&str; 5] = ["Game data", "Material", "Pawn structure", "Pieces", "Annotations and moves"];
+/// The list has to fit into its drop-down.
+const MAX_SAVED: usize = 20;
 const LINE: f32 = 13.5 * 1.45;
 const HINT: f32 = 12.0 * 1.45;
 
@@ -27,6 +29,8 @@ pub struct MaskForm {
     pcs: [char; 64], brush: char,
     rev: bool, hold: String,
     text: String, nags: BTreeSet<u8>, man_color: char, man_piece: char, man_sq: String, sac: u32, theme: String, tside: String, beauty: u32,
+    /// the names of the saved searches, the one that was picked last, and the name typed for a new one
+    saved: Vec<String>, picked: String, naming: Option<String>, naming_shown: bool,
     /// the open drop-down (key of the field, its box)
     open: Option<(&'static str, Rect)>,
     scroll: f32,
@@ -59,20 +63,29 @@ impl MaskForm {
             rev: p.rev, hold: if p.hold > 1 { p.hold.to_string() } else { String::new() },
             text: q.text.clone(), nags: q.nags.iter().copied().collect(), man_color, man_piece,
             man_sq: q.man.chars().skip(1).collect::<String>().replace('-', " "), sac: q.sac, theme: q.theme.clone(), tside: q.tside.clone(), beauty: q.beauty,
+            saved: vec![], picked: String::new(), naming: None, naming_shown: false,
             open: None, scroll: 0.0, content_h: 640.0, focus: true,
         }
     }
 
     fn reset(&mut self) {
         let tab = self.tab;
-        *self = MaskForm::new(None, None, None, false);
+        self.fill(&SavedSearch::default());
         self.tab = tab;
-        self.focus = false;
+        self.picked.clear();
+    }
+
+    /// Puts a saved search into the fields
+    fn fill(&mut self, s: &SavedSearch) {
+        let saved = std::mem::take(&mut self.saved);
+        *self = MaskForm { saved, picked: s.name.clone(), focus: false, content_h: self.content_h,
+            ..MaskForm::new(s.mask.as_ref(), s.pattern.as_ref(), s.moves.as_ref(), s.position) };
     }
 
     /// The options of a drop-down: (value, label)
     fn options(&self, key: &str) -> Vec<(String, String)> {
         match key {
+            "saved" => self.saved.iter().map(|n| (n.clone(), n.clone())).collect(),
             "medal" => [("".to_string(), t("Any game")), ("any".into(), t("Games with a medal"))].into_iter()
                 .chain(pat::MEDALS.iter().map(|m| (m.0.to_string(), t(m.1)))).collect(),
             "preset" => pat::PAWN_PRESETS.iter().enumerate().map(|(i, x)| (i.to_string(), t(x.0))).collect(),
@@ -88,6 +101,7 @@ impl MaskForm {
 
     fn value(&self, key: &str) -> String {
         match key {
+            "saved" => self.picked.clone(),
             "medal" => self.medal.clone(),
             "preset" => self.preset.map(|i| i.to_string()).unwrap_or_default(),
             "mancolor" => self.man_color.to_string(),
@@ -120,6 +134,7 @@ impl MaskForm {
 
     fn label_of(&self, key: &str) -> String {
         let v = self.value(key);
+        if key == "saved" && v.is_empty() { return t("Saved searches…"); }
         if key == "preset" && v.is_empty() { return t("Typical structures…"); }
         self.options(key).into_iter().find(|o| o.0 == v).map(|o| o.1).unwrap_or_default()
     }
@@ -277,6 +292,38 @@ impl RsApp {
     pub(super) fn open_mask(&mut self) {
         if self.db.total == 0 { return; }
         self.db.form = Some(MaskForm::new(self.db.mask.as_ref(), self.db.pattern.as_ref(), self.db.mq.as_ref(), self.db.pos_filter.is_some()));
+        self.mask_names();
+    }
+
+    fn mask_names(&mut self) {
+        let names = self.s.searches.iter().map(|s| s.name.clone()).collect();
+        if let Some(f) = self.db.form.as_mut() { f.saved = names; }
+    }
+
+    /// Saves what the dialog searches for under the name that was typed. The same name again replaces the old search.
+    fn mask_save(&mut self, f: &mut MaskForm) {
+        let name: String = f.naming.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.is_empty() { return; }
+        let Some(mut s) = self.mask_read(f) else { return };
+        if s.is_empty() { self.show_toast(&t("There is nothing to save yet; fill in a field first"), true); return; }
+        s.name = name.clone();
+        let list = &mut self.s.searches;
+        let old = list.iter().position(|x| x.name.to_lowercase() == name.to_lowercase());
+        if old.is_none() && list.len() >= MAX_SAVED { self.show_toast(&tv("Up to {n} searches can be saved; delete one first", &[("n", &MAX_SAVED.to_string())]), true); return; }
+        match old { Some(i) => list[i] = s, None => list.push(s) }
+        list.sort_by_key(|x| x.name.to_lowercase());
+        f.saved = list.iter().map(|x| x.name.clone()).collect();
+        self.s.save();
+        f.naming = None;
+        self.show_toast(&tv("Search saved: {name}", &[("name", &name)]), false);
+        f.picked = name;
+    }
+
+    fn mask_forget(&mut self, f: &mut MaskForm) {
+        self.s.searches.retain(|x| x.name != f.picked);
+        self.s.save();
+        f.saved.retain(|x| *x != f.picked);
+        f.picked.clear();
     }
 
     /// for test screenshots (-masktabN, -maskfill): opens the mask on a tab, with sample marks if wanted
@@ -296,8 +343,8 @@ impl RsApp {
 
     pub(super) fn shot_mask_apply(&mut self, f: &mut MaskForm) { f.pawns = [' '; 64]; f.pcs = [' '; 64]; f.man_sq.clear(); f.theme.clear(); f.nags.clear(); f.medal.clear(); f.speeds = [false; 6]; f.white.clear(); f.mat[0][4].clear(); self.mask_apply(f); }
 
-    /// Reads the dialog. Returns false and shows a message when a field is not valid.
-    fn mask_apply(&mut self, f: &mut MaskForm) -> bool {
+    /// Reads the dialog. Returns None and shows a message when a field is not valid.
+    fn mask_read(&mut self, f: &mut MaskForm) -> Option<SavedSearch> {
         let num = |s: &str| s.trim().parse::<u32>().unwrap_or(0);
         let eco = |s: &str| { let v = s.trim().to_uppercase(); let b = v.as_bytes(); if b.len() == 3 && (b'A'..=b'E').contains(&b[0]) && b[1].is_ascii_digit() && b[2].is_ascii_digit() { v } else { String::new() } };
         let mk = Mask {
@@ -309,7 +356,7 @@ impl RsApp {
         for c in 0..2 { for k in 0..5 {
             match pat::parse_range(&f.mat[c][k]) {
                 Some(r) => ranges[c][k] = r,
-                None => { f.tab = 1; self.show_toast(&t("Material: use a number (2) or a range (1-3), up to 15"), true); return false; }
+                None => { f.tab = 1; self.show_toast(&t("Material: use a number (2) or a range (1-3), up to 15"), true); return None; }
             }
         } }
         let (mat, pawns, pcs) = (pat::material_spec(&ranges), pat::board_spec(&f.pawns), pat::board_spec(&f.pcs));
@@ -321,14 +368,20 @@ impl RsApp {
         if !f.man_sq.trim().is_empty() {
             match pat::manoeuvre_spec(f.man_piece, f.man_color, &f.man_sq) {
                 Some(m) => man = m,
-                None => { f.tab = 4; self.show_toast(&t("Manoeuvre: two to twelve squares, e.g. d2 f1 g3"), true); return false; }
+                None => { f.tab = 4; self.show_toast(&t("Manoeuvre: two to twelve squares, e.g. d2 f1 g3"), true); return None; }
             }
         }
         let q = MoveQuery { text: f.text.trim().into(), nags: f.nags.iter().copied().collect(), man, sac: f.sac, theme: f.theme.clone(), tside: f.tside.clone(), beauty: f.beauty };
-        self.db.mask = if mk.is_empty() { None } else { Some(mk) };
-        self.db.pattern = pattern;
-        self.db.mq = if q.is_empty() { None } else { Some(q) };
-        self.db.pos_filter = if f.use_pos { Some(self.game.pos().to_fen()) } else { None };
+        Some(SavedSearch { name: String::new(), mask: if mk.is_empty() { None } else { Some(mk) }, pattern, moves: if q.is_empty() { None } else { Some(q) }, position: f.use_pos })
+    }
+
+    /// Searches with the fields of the dialog. Returns false when a field is not valid.
+    fn mask_apply(&mut self, f: &mut MaskForm) -> bool {
+        let Some(s) = self.mask_read(f) else { return false };
+        self.db.mask = s.mask;
+        self.db.pattern = s.pattern;
+        self.db.mq = s.moves;
+        self.db.pos_filter = if s.position { Some(self.game.pos().to_fen()) } else { None };
         self.db.index = None;
         self.db.toast_found = true;
         self.db_apply_filter();
@@ -343,6 +396,7 @@ impl RsApp {
         let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "mask", &t("Search games"), 600.0, f.content_h, &buttons);
         let popup_open = f.open.is_some();
         if close && popup_open { close = false; if ui.ctx().input(|i| i.key_pressed(Key::Escape)) { f.open = None; } }
+        if close && f.naming.is_some() && ui.ctx().input(|i| i.key_pressed(Key::Escape)) { close = false; f.naming = None; }
         let max_scroll = (f.content_h - body.height()).max(0.0);
         let clip = body.expand2(Vec2::new(20.0, 16.0)).intersect(full);
         if !popup_open && ui.rect_contains_pointer(clip) { f.scroll -= ui.ctx().input(|i| i.smooth_scroll_delta.y); }
@@ -355,6 +409,8 @@ impl RsApp {
         let mut toast: Option<String> = None;
         let enter;
         let mut open_req: Option<&'static str> = None;
+        let (mut save, mut drop_name, mut forget) = (false, false, false);
+        let mut name_focus = f.naming_shown;
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(clip));
             cui.set_clip_rect(clip);
@@ -365,6 +421,31 @@ impl RsApp {
             let w = body.width();
             let top = body.top() - f.scroll;
             let mut y = top;
+            // ---- the saved searches: the list, and a field for the name of a new one
+            {
+                let save_w = c.ghost_w(&t("Save this search…"));
+                let del_w = if f.picked.is_empty() { 0.0 } else { c.ghost_w(&t("Delete")) + 6.0 };
+                if let Some(name) = f.naming.as_mut() {
+                    let (ok, no) = (t("Save"), t("Cancel"));
+                    let (ow, nw) = (c.ghost_w(&ok), c.ghost_w(&no));
+                    let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w - ow - nw - 12.0, 32.0));
+                    let first = !std::mem::replace(&mut name_focus, true);
+                    c.input(r, "search-name", name, &t("Name of the search"), 60, false, first);
+                    if std::mem::take(&mut c.enter) || c.ghost(r.right() + 6.0, y + 2.0, "srch-ok", &ok) { save = true; }
+                    if c.ghost(r.right() + 6.0 + ow + 6.0, y + 2.0, "srch-no", &no) { drop_name = true; }
+                    y += 32.0 + 12.0;
+                } else {
+                    let mut gx = x0 - 11.0;   // alone, its text starts where the fields do
+                    if !f.saved.is_empty() {
+                        let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new((w - save_w - del_w - 6.0).max(120.0), 32.0));
+                        if c.select(r, "saved", &f.label_of("saved"), f.open.is_some_and(|o| o.0 == "saved")) { open_req = Some("saved"); f.open = Some(("saved", r)); }
+                        gx = r.right() + 6.0;
+                        if !f.picked.is_empty() { if c.ghost(gx, y + 2.0, "srch-del", &t("Delete")) { forget = true; } gx += del_w; }
+                    }
+                    if c.ghost(gx, y + 2.0, "srch-save", &t("Save this search…")) { f.naming = Some(f.picked.clone()); }
+                    y += 32.0 + 12.0;
+                }
+            }
             // ---- the tabs, which wrap instead of cutting a label
             let labels: Vec<String> = TABS.iter().map(|x| t(x)).collect();
             let rows = super::form::seg_rows(&p, &labels, w, true);
@@ -642,7 +723,7 @@ impl RsApp {
             let cur = f.value(key);
             let layer2 = crate::overflow::layer(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("mask-pop")));
             let p2 = ui.painter().clone().with_layer_id(layer2);
-            let item_h = 30.0;
+            let item_h = 30.0f32.min((full.height() - 28.0) / opts.len().max(1) as f32);
             let pw = opts.iter().map(|o| gfx::text_width(&p2, &o.1, gfx::font(13.0, 400))).fold(0.0, f32::max) + 32.0;
             let h = 12.0 + opts.len() as f32 * item_h;
             let below = anchor.bottom() + 4.0 + h <= full.bottom() - 8.0;
@@ -660,10 +741,17 @@ impl RsApp {
                 gfx::text_in_line(&p2, ir.left() + 10.0, ir.top(), item_h, l, gfx::font(13.0, 400), pal.text);
                 if resp.clicked() { pick = Some(v.clone()); }
             }
-            if let Some(v) = pick { f.set(key, &v); f.open = None; }
+            if let Some(v) = pick {
+                if key == "saved" { if let Some(s) = self.s.searches.iter().find(|s| s.name == v).cloned() { f.fill(&s); } } else { f.set(key, &v); }
+                f.open = None;
+            }
             else if back.clicked() && !r.contains(back.interact_pointer_pos().unwrap_or(r.center())) { f.open = None; }
         }
         if let Some(m) = toast { self.show_toast(&m, true); }
+        f.naming_shown = name_focus && f.naming.is_some();
+        if save { self.mask_save(&mut f); }
+        if drop_name { f.naming = None; }
+        if forget { self.mask_forget(&mut f); }
         let out = match clicked {
             Some(0) => { f.reset(); Out::None }
             Some(1) => Out::Close,

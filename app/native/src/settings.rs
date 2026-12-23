@@ -65,6 +65,8 @@ pub struct Settings {
     pub notation_zoom: u32,
     pub show_clocks: bool,
     pub keys: BTreeMap<String, String>,
+    /// searches of the game list with a name, in the order of the names
+    pub searches: Vec<crate::pattern::SavedSearch>,
     pub move_badges: bool,
     pub assisted: bool,
     pub hint_colors: String,
@@ -129,6 +131,7 @@ impl Default for Settings {
             notation_zoom: 100,
             show_clocks: true,
             keys: BTreeMap::new(),
+            searches: vec![],
             move_badges: true,
             assisted: true,
             hint_colors: "standard".into(),

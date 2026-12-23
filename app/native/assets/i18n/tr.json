@@ -2414,5 +2414,11 @@
  "Fold all variations": "Tüm varyantları katla",
  "Unfold all variations": "Tüm varyantları aç",
  "Fold or unfold the variation (on the main line: all)": "Varyantı katla ya da aç (ana hatta: hepsini)",
- "{n} hidden move; click to unfold": ["{n} gizli hamle; açmak için tıklayın"]
+ "{n} hidden move; click to unfold": ["{n} gizli hamle; açmak için tıklayın"],
+ "Saved searches…": "Kayıtlı aramalar…",
+ "Save this search…": "Bu aramayı kaydet…",
+ "Name of the search": "Aramanın adı",
+ "There is nothing to save yet; fill in a field first": "Henüz kaydedilecek bir şey yok; önce bir alanı doldurun",
+ "Up to {n} searches can be saved; delete one first": "En fazla {n} arama kaydedilebilir; önce birini silin",
+ "Search saved: {name}": "Arama kaydedildi: {name}"
 }
