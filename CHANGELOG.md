@@ -2,8 +2,14 @@
 
 # Changelog
 
-## Unreleased
+## 2.1.0
 
+- The opening report has a section "Plans": where the pieces and pawns of the position stand 12 moves later, how they
+  usually get there (Nb1–d2–f1–g3), in how many games, and how the side scores with the plan and in the other games. A
+  click draws the way on the board; "Model game" opens a game in which the plan won. Everything is counted from the games
+  of your database, the titled players or the amateur games, without guessing.
+- "Merge a backup…" in Settings → Your data joins the repertoires, notes, review dates, own puzzles and training results
+  of two computers. Nothing is removed, the later review counts, and merging the same backup again changes nothing.
 - Variations in the notation can be folded. A longer variation has an arrow in front of it; folded, it shows its first
   move and how many moves are hidden. The menu of a move folds one variation or all of them, and Settings → Your
   shortcuts can put it on a key. A variation opens by itself when you go to a move in it. The PGN does not change.

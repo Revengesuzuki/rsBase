@@ -2420,5 +2420,44 @@
  "Name of the search": "Aramanın adı",
  "There is nothing to save yet; fill in a field first": "Henüz kaydedilecek bir şey yok; önce bir alanı doldurun",
  "Up to {n} searches can be saved; delete one first": "En fazla {n} arama kaydedilebilir; önce birini silin",
- "Search saved: {name}": "Arama kaydedildi: {name}"
+ "Search saved: {name}": "Arama kaydedildi: {name}",
+ "A win of {sideName} with this plan by the highest rated players, if there is one": "En yüksek puanlı oyuncuların bu planla oynadığı ve {sideName} tarafının kazandığı oyun, varsa",
+ "Backup from {when}. It adds: {gain}.": "{when} tarihli yedek. Şunları ekler: {gain}.",
+ "Draw it on the board with arrows": "Tahtada oklarla göster",
+ "How many moves it takes on average": "Ortalama kaç hamle sürdüğü",
+ "Merge a backup": "Yedeği birleştir",
+ "Merge a backup…": "Yedeği birleştir…",
+ "Merge": "Birleştir",
+ "Merged: {gain}": "Birleştirildi: {gain}",
+ "Model game": "Örnek oyun",
+ "Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.": "Bu bilgisayardan hiçbir şey silinmez. Bir pozisyon ya da bulmaca ikisinde de varsa daha sonra yapılan tekrar geçerli olur. Bilgisayarlardan yalnız birinde sildiğiniz bir şey geri gelir. Ayarlar, motorlar ve veritabanı listesi burada olduğu gibi kalır.",
+ "Others": "Diğerleri",
+ "Plans of Black": "Siyahın planları",
+ "Plans of White": "Beyazın planları",
+ "Plans": "Planlar",
+ "The list has no room for these repertoires: {names}.": "Listede bu repertuvarlar için yer yok: {names}.",
+ "This backup has nothing that is not already here.": "Bu yedekte burada zaten olmayan bir şey yok.",
+ "Two computers: save a backup on one and merge it on the other, and the other way round. Repertoires, review dates, puzzles and training results of both are then on both.": "İki bilgisayar: birinde yedek kaydedip ötekinde birleştirin, sonra tersini yapın. Böylece ikisinin repertuvarları, tekrar tarihleri, bulmacaları ve çalışma sonuçları ikisinde de olur.",
+ "Where the pieces and pawns of this position stand 12 moves later, or stood when they were captured, and the usual way there. Green and red scores differ from the other games by more than chance explains; the plan need not be the reason.": "Bu pozisyondaki taş ve piyonların 12 hamle sonra durduğu ya da alındıkları sırada durduğu yer ve oraya giden olağan yol. Yeşil ve kırmızı skorlar öteki oyunlardan rastlantıyla açıklanamayacak kadar farklıdır, ama nedeni bu plan olmayabilir.",
+ "other games {score}": "öteki oyunlar {score}",
+ "{sideName}’s score in the games with this plan": "Bu planın oynandığı oyunlarda {sideName} skoru",
+ "{sideName}’s score in the other games": "Öteki oyunlarda {sideName} skoru",
+ "{n} new repertoire": [
+  "{n} yeni repertuvar"
+ ],
+ "{n} repertoire move": [
+  "{n} repertuvar hamlesi"
+ ],
+ "{n} note": [
+  "{n} not"
+ ],
+ "{n} review date": [
+  "{n} tekrar tarihi"
+ ],
+ "{n} puzzle result": [
+  "{n} bulmaca sonucu"
+ ],
+ "{n} training record": [
+  "{n} çalışma kaydı"
+ ]
 }

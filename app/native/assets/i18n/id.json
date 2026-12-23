@@ -2276,5 +2276,44 @@
  "Name of the search": "Nama pencarian",
  "There is nothing to save yet; fill in a field first": "Belum ada yang bisa disimpan; isi satu kolom dulu",
  "Up to {n} searches can be saved; delete one first": "Paling banyak {n} pencarian bisa disimpan; hapus satu dulu",
- "Search saved: {name}": "Pencarian disimpan: {name}"
+ "Search saved: {name}": "Pencarian disimpan: {name}",
+ "A win of {sideName} with this plan by the highest rated players, if there is one": "Kemenangan {sideName} dengan rencana ini oleh pemain berperingkat tertinggi, jika ada",
+ "Backup from {when}. It adds: {gain}.": "Cadangan dari {when}. Menambahkan: {gain}.",
+ "Draw it on the board with arrows": "Gambar di papan dengan panah",
+ "How many moves it takes on average": "Rata-rata berapa langkah yang dibutuhkan",
+ "Merge a backup": "Gabungkan cadangan",
+ "Merge a backup…": "Gabungkan cadangan…",
+ "Merge": "Gabungkan",
+ "Merged: {gain}": "Digabungkan: {gain}",
+ "Model game": "Partai contoh",
+ "Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.": "Tidak ada yang dihapus di komputer ini. Jika sebuah posisi atau puzzle ada di keduanya, pengulangan yang lebih baru berlaku. Yang Anda hapus hanya di salah satu komputer akan kembali. Pengaturan, mesin, dan daftar basis data di sini tetap.",
+ "Others": "Lainnya",
+ "Plans of Black": "Rencana Hitam",
+ "Plans of White": "Rencana Putih",
+ "Plans": "Rencana",
+ "The list has no room for these repertoires: {names}.": "Daftar tidak punya tempat untuk repertoar ini: {names}.",
+ "This backup has nothing that is not already here.": "Cadangan ini tidak berisi apa pun yang belum ada di sini.",
+ "Two computers: save a backup on one and merge it on the other, and the other way round. Repertoires, review dates, puzzles and training results of both are then on both.": "Dua komputer: simpan cadangan di satu komputer dan gabungkan di komputer lain, lalu sebaliknya. Repertoar, tanggal pengulangan, puzzle, dan hasil latihan keduanya akan ada di keduanya.",
+ "Where the pieces and pawns of this position stand 12 moves later, or stood when they were captured, and the usual way there. Green and red scores differ from the other games by more than chance explains; the plan need not be the reason.": "Tempat buah dan pion posisi ini berdiri 12 langkah kemudian, atau ketika dimakan, dan jalan yang biasa ke sana. Skor hijau dan merah berbeda dari partai lain lebih dari yang dijelaskan kebetulan; rencana itu belum tentu penyebabnya.",
+ "other games {score}": "partai lain {score}",
+ "{sideName}’s score in the games with this plan": "Skor {sideName} dalam partai dengan rencana ini",
+ "{sideName}’s score in the other games": "Skor {sideName} dalam partai lain",
+ "{n} new repertoire": [
+  "{n} repertoar baru"
+ ],
+ "{n} repertoire move": [
+  "{n} langkah repertoar"
+ ],
+ "{n} note": [
+  "{n} catatan"
+ ],
+ "{n} review date": [
+  "{n} tanggal pengulangan"
+ ],
+ "{n} puzzle result": [
+  "{n} hasil puzzle"
+ ],
+ "{n} training record": [
+  "{n} catatan latihan"
+ ]
 }

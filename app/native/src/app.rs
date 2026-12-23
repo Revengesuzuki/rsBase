@@ -21,6 +21,7 @@ mod tools;
 mod names;
 mod repscan;
 mod dossier;
+mod backmerge;
 mod openrep;
 mod print;
 mod similar;

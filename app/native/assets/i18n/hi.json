@@ -2328,5 +2328,50 @@
  "Name of the search": "खोज का नाम",
  "There is nothing to save yet; fill in a field first": "अभी सहेजने को कुछ नहीं है; पहले कोई फ़ील्ड भरें",
  "Up to {n} searches can be saved; delete one first": "अधिकतम {n} खोजें सहेजी जा सकती हैं; पहले एक हटाएँ",
- "Search saved: {name}": "खोज सहेजी गई: {name}"
+ "Search saved: {name}": "खोज सहेजी गई: {name}",
+ "A win of {sideName} with this plan by the highest rated players, if there is one": "इस योजना से {sideName} की जीत वाली बाज़ी, सबसे ऊँची रेटिंग वाले खिलाड़ियों की, यदि हो",
+ "Backup from {when}. It adds: {gain}.": "{when} का बैकअप। यह जोड़ेगा: {gain}।",
+ "Draw it on the board with arrows": "बोर्ड पर तीरों से दिखाएँ",
+ "How many moves it takes on average": "औसतन कितनी चालें लगती हैं",
+ "Merge a backup": "बैकअप मिलाएँ",
+ "Merge a backup…": "बैकअप मिलाएँ…",
+ "Merge": "मिलाएँ",
+ "Merged: {gain}": "मिलाया गया: {gain}",
+ "Model game": "आदर्श बाज़ी",
+ "Nothing on this computer is removed. If a position or a puzzle is in both, the later review counts. Something you deleted on only one of the computers comes back. Settings, engines and the database list stay as they are here.": "इस कंप्यूटर से कुछ नहीं हटता। यदि कोई स्थिति या पहेली दोनों में है, तो बाद का दोहराव माना जाता है। जो आपने केवल एक कंप्यूटर पर हटाया था, वह लौट आता है। सेटिंग्स, इंजन और डेटाबेस सूची यहाँ जैसी हैं वैसी ही रहती हैं।",
+ "Others": "अन्य",
+ "Plans of Black": "काले की योजनाएँ",
+ "Plans of White": "सफ़ेद की योजनाएँ",
+ "Plans": "योजनाएँ",
+ "The list has no room for these repertoires: {names}.": "सूची में इन रेपर्टॉयर के लिए जगह नहीं है: {names}।",
+ "This backup has nothing that is not already here.": "इस बैकअप में ऐसा कुछ नहीं है जो यहाँ पहले से न हो।",
+ "Two computers: save a backup on one and merge it on the other, and the other way round. Repertoires, review dates, puzzles and training results of both are then on both.": "दो कंप्यूटर: एक पर बैकअप सहेजें और दूसरे पर मिलाएँ, फिर इसका उल्टा करें। तब दोनों के रेपर्टॉयर, दोहराव की तारीखें, पहेलियाँ और अभ्यास के परिणाम दोनों पर होंगे।",
+ "Where the pieces and pawns of this position stand 12 moves later, or stood when they were captured, and the usual way there. Green and red scores differ from the other games by more than chance explains; the plan need not be the reason.": "इस स्थिति के मोहरे और प्यादे 12 चालों बाद कहाँ होते हैं, या पिटते समय कहाँ थे, और वहाँ का सामान्य रास्ता। हरे और लाल स्कोर बाकी बाज़ियों से संयोग से अधिक अलग हैं; ज़रूरी नहीं कि कारण यही योजना हो।",
+ "other games {score}": "अन्य बाज़ियाँ {score}",
+ "{sideName}’s score in the games with this plan": "इस योजना वाली बाज़ियों में {sideName} का स्कोर",
+ "{sideName}’s score in the other games": "अन्य बाज़ियों में {sideName} का स्कोर",
+ "{n} new repertoire": [
+  "{n} नया रेपर्टॉयर",
+  "{n} नए रेपर्टॉयर"
+ ],
+ "{n} repertoire move": [
+  "{n} रेपर्टॉयर चाल",
+  "{n} रेपर्टॉयर चालें"
+ ],
+ "{n} note": [
+  "{n} नोट",
+  "{n} नोट"
+ ],
+ "{n} review date": [
+  "{n} दोहराव तारीख",
+  "{n} दोहराव तारीखें"
+ ],
+ "{n} puzzle result": [
+  "{n} पहेली परिणाम",
+  "{n} पहेली परिणाम"
+ ],
+ "{n} training record": [
+  "{n} अभ्यास रिकॉर्ड",
+  "{n} अभ्यास रिकॉर्ड"
+ ]
 }
