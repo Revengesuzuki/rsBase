@@ -276,6 +276,8 @@ impl RsApp {
     pub(super) fn changed_struct_pub(&mut self) { self.changed(true); }
 
     fn changed(&mut self, structure: bool) {
+        // a game was loaded, pasted or started while the page of the first start was shown
+        if structure && self.frame > 0 { self.welcome_done(); }
         if let Some(c) = &self.ctx {
             // Draw the new position at once. If the board has already been drawn in this pass, that picture still
             // shows the old position without its selection, so discard the pass and run it again.
@@ -339,6 +341,8 @@ impl RsApp {
         let at = self.game.current;
         let before = self.game.node(at).pos;
         let existing = self.game.node(at).children.iter().copied().find(|&c| self.game.node(c).uci == before.to_uci(&m));
+        // Ctrl+Z takes the new move back; without a step of its own it would go together with the edit before it
+        if existing.is_none() { self.snapshot(); }
         self.game.play(&m, at);
         if !dragged && self.s.animate { self.board.animate(&before, &m, false, 160.0); } else { self.board.cancel_anim(); }
         self.changed(existing.is_none());
@@ -1537,6 +1541,7 @@ impl RsApp {
                 self.why_ask(self.game.current, pv[..=*upto].to_vec());
             } else if let Some((pv, upto)) = play {
                 let mut node = self.game.current;
+                self.snapshot();
                 for u in pv.iter().take(upto + 1) { match self.game.play_uci(u, node) { Some(n) => node = n, None => break } }
                 self.game.go_to(node);
                 self.changed(true);
@@ -2335,7 +2340,7 @@ impl RsApp {
         self.cm.pointed = now;
         let _ = pos_text;
         if add_clicked {
-            if cm.is_some() { let txt = cmt::shown_move_text(&self.game, &self.cm.cache, n); self.game.node_mut(n).comment = txt; self.changed(true); }
+            if cm.is_some() { let txt = cmt::shown_move_text(&self.game, &self.cm.cache, n); self.add_comment(n, &txt); }
         } else if more_clicked || (resp.clicked() && cm.is_some() && !stale) {
             self.cm.full = !self.cm.full;
             self.cm.scroll = 0.0;
@@ -2561,7 +2566,7 @@ impl RsApp {
         if keys.1 && (d.move_text.is_some() || d.why.is_some()) { add = true; }
         if add {
             if let Some(v) = &d.why { self.why_show(v); }
-            else if let Some(m) = &d.move_text { self.game.node_mut(d.node).comment = m.clone(); self.changed(true); }
+            else if let Some(m) = &d.move_text { self.add_comment(d.node, m); }
             close = true;
         }
         if close { self.dialog = None; }

@@ -198,7 +198,7 @@ impl Ctx<'_, '_> {
     pub(super) fn check_w(&self, text: &str) -> f32 { 23.0 + gfx::text_width(&self.p, text, gfx::font(13.5, 400)) }
 
     /// A drop-down with the chosen option and an arrow at the right. Returns true when it was clicked.
-    pub(super) fn select(&mut self, r: Rect, id: &'static str, label: &str, open: bool) -> bool {
+    pub(super) fn select(&mut self, r: Rect, id: &str, label: &str, open: bool) -> bool {
         let pal = self.pal;
         let resp = self.kit.hit(r, ("mask-sel", id), true);
         gfx::box_rect(&self.p, r, 6.0, pal.well, if open { pal.accent } else if resp.hovered() { pal.line } else { pal.line_soft });

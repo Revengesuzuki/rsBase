@@ -13,7 +13,7 @@ use super::form::{self, BtnKind};
 use super::replist::{card_key, data_key, file_part, NameAsk, RepList};
 use super::{RsApp, View};
 use crate::board::{Board, BoardView};
-use crate::chess::game::{Game, NodeId};
+use crate::chess::game::{Game, NodeId, NULL_UCI};
 use crate::chess::pgn;
 use crate::chess::position::Color as Side;
 use crate::gfx;
@@ -45,7 +45,12 @@ pub struct Repertoire {
 pub enum Kind { Prepared, Deviation, Covered, New }
 
 impl Repertoire {
-    pub fn load(s: Option<&str>) -> Repertoire { s.and_then(|x| serde_json::from_str(x).ok()).unwrap_or_default() }
+    pub fn load(s: Option<&str>) -> Repertoire {
+        let mut r: Repertoire = s.and_then(|x| serde_json::from_str(x).ok()).unwrap_or_default();
+        // versions before 2.5.0 took null moves from imported games
+        for book in [&mut r.w, &mut r.b] { for e in book.values_mut() { e.moves.retain(|m| m.uci != NULL_UCI); } book.retain(|_, e| !e.moves.is_empty()); }
+        r
+    }
     pub fn to_json(&self) -> String { serde_json::to_string(self).unwrap_or_else(|_| "{\"w\":{},\"b\":{}}".into()) }
     fn book(&self, c: Side) -> &BTreeMap<String, REntry> { if c == Side::W { &self.w } else { &self.b } }
     fn book_mut(&mut self, c: Side) -> &mut BTreeMap<String, REntry> { if c == Side::W { &mut self.w } else { &mut self.b } }
@@ -93,21 +98,22 @@ impl Repertoire {
     /// Adds every variation of a game and returns how many moves were new. Its comments become notes where a position
     /// has none yet.
     pub fn add_game(&mut self, c: Side, g: &Game) -> usize {
+        if g.node(g.root).children.is_empty() { return 0; }
         let mut added = 0;
-        for (i, n) in g.nodes.iter().enumerate() {
-            if !n.children.is_empty() || n.parent.is_none() { continue; }
-            // a leaf that is still in the tree
-            let mut x = i; let mut ok = true;
-            while let Some(p) = g.node(x).parent { if !g.node(p).children.contains(&x) { ok = false; break; } x = p; }
-            if !ok || x != g.root { continue; }
-            let steps: Vec<(String, String, String)> = g.path(i).iter().map(|&m| (g.node(g.node(m).parent.unwrap()).pos.to_fen(), g.node(m).uci.clone(), g.node(m).san.clone())).collect();
-            added += self.add_line(c, &steps);
-            for m in std::iter::once(g.root).chain(g.path(i)) {
-                let nd = g.node(m);
-                if nd.comment.is_empty() { continue; }
+        // the main line first, so that its moves stay in front of the variations
+        let mut todo = vec![g.root];
+        while let Some(n) = todo.pop() {
+            let nd = g.node(n);
+            if let Some(p) = nd.parent {
+                // a null move ("--", an annotator's threat) cannot be prepared or practised, so the line ends before it
+                if nd.uci == NULL_UCI { continue; }
+                added += self.add_line(c, &[(g.node(p).pos.to_fen(), nd.uci.clone(), nd.san.clone())]);
+            }
+            if !nd.comment.is_empty() {
                 let k = pos_key(&nd.pos.to_fen());
                 if !self.n.contains_key(&k) { self.set_note(&k, &nd.comment); }
             }
+            todo.extend(nd.children.iter().rev());
         }
         added
     }
@@ -953,6 +959,26 @@ mod tests {
         r.add_game(Side::W, &pgn::parse_game("1. c4 e5 2. Nc3 *").unwrap());
         let g = r.tree(Side::W);
         assert_eq!(own_moves(&g, &lines_of(&g)[1]), 1..3);
+    }
+
+    #[test]
+    fn the_main_line_stays_first() {
+        let mut r = Repertoire::default();
+        r.add_game(Side::W, &pgn::parse_game("1. e4 (1. Nf3 d5) (1. d4 d5 2. c4) 1... e5 (1... c5 2. Nf3) 2. Nf3 *").unwrap());
+        let text = pgn::write_pgn(&r.games(Side::W)[0], true, true);
+        assert!(text.contains("1. e4 (1. Nf3 d5) (1. d4 d5 2. c4) 1... e5 (1... c5 2. Nf3) 2. Nf3"), "{text}");
+        let mut back = Repertoire::default();
+        back.add_game(Side::W, &pgn::parse_game(&text).unwrap());
+        assert_eq!(back, r);
+    }
+
+    #[test]
+    fn null_moves_are_no_lines() {
+        let mut r = Repertoire::default();
+        assert_eq!(r.add_game(Side::B, &pgn::parse_game("1. d4 d5 2. c4 -- {threat} 3. cxd5 *").unwrap()), 3);
+        assert_eq!((r.size(Side::B), r.drill_positions(Side::B).len(), r.n.len()), (3, 1, 0));
+        let old = r#"{"w":{},"b":{"k":{"fen":"k","moves":[{"uci":"0000","san":"--"}]}}}"#;
+        assert_eq!(Repertoire::load(Some(old)).size(Side::B), 0);
     }
 
     #[test]

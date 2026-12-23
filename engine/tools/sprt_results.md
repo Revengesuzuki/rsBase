@@ -113,6 +113,11 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | cont4_6 | Cont4=1 Cont6=1, against 930d61d | 12000 | +2.5 +/- 4.5 | no clear gain; stays off | 2026-12-23 |
 | lmp_deep | LmpDeep=1, against 4e5aa58 | 12000 | +0.8 +/- 4.6 | no gain; stays off | 2026-12-23 |
 | probcut_guard | ProbCutGuard=1, against 4e5aa58 | 12000 | -0.9 +/- 4.5 | no gain; stays off | 2026-12-23 |
+| tune_3 | the averages of the third tuning run (18 values, with HistBonusMult and CorrHistMax), against c5ea8d0 | 12000 | +14.2 +/- 4.6 | gain; default since 2.5.0. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
+| lesser_order | LesserOrder=1, against c5ea8d0 | 12000 | +9.0 +/- 4.6 | gain; default since 2.5.0 | 2026-12-23 |
+| qs_tt_eval | QsTtEval=1, against c5ea8d0 | 12000 | +8.4 +/- 4.5 | gain; default since 2.5.0 | 2026-12-23 |
+| nmp_tt_cap | NmpTtCap=1, against c5ea8d0 | 12000 | +4.5 +/- 4.6 | not clear; stays off, to be measured again with QsEvade | 2026-12-23 |
+| qs_evade | QsEvade=1, against c5ea8d0 | 12000 | +3.6 +/- 4.6 | not clear; stays off, see nmp_tt_cap | 2026-12-23 |
 | version 2.4.0 | 930d61d against v2.3.0 at 10+0.1 | 2400 | +40.4 +/- 8.9 | all changes of 2.4.0 together, speed included | 2026-12-23 |
 | tune_2 | the averages of the second tuning run (16 values: margins, LmrBase, LmrDiv, AspDelta), against 0ce33dc | 12000 | +10.4 +/- 4.6 | gain; defaults since 23 Dec, bench 37636 -> 29357, bench 13 1398601 -> 968667. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
 | ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |

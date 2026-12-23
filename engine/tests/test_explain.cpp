@@ -160,7 +160,7 @@ int main() {
     }
     // a bishop-for-knight trade that leaves material level: the recapture says so
     t = ex("fen r1b1kb1r/pp3ppp/1qn1p3/2Bp4/3P4/2N2N2/PPP2PPP/R2QKB1R b KQkq - 0 8 played f8c5 prev e3c5 before cp 0 after cp 0");
-    CHECK(has(t, "recaptures the bishop on c5, and material is level again"), "recapture level: " + t);
+    CHECK(has(t, "recaptures the bishop on c5 (material is level again) and protects the queen on b6"), "recapture level: " + t);
 
     // piece roles and placement: each kind of sentence once, in English and Turkish
     {
@@ -560,6 +560,95 @@ int main() {
         CHECK(rs::Explain::language() == "fil", "tl, the older code for Tagalog, gives Filipino");
         rs::Explain::set_language("xx");
         CHECK(rs::Explain::language() == "en", "an unknown code gives English");
+        rs::Explain::set_language("en");
+    }
+
+    // Wrong or misleading statements found in real games (rsengine's lines with 0.2 s per move): what the text must
+    // say, what it must not say, and why.
+    {
+        struct Real { const char* cmd; const char* args; const char* must; const char* mustnot; const char* why; };
+        static const Real kReal[] = {
+            {"explain", "fen 1r3rk1/1q2bppp/p2pn3/Pbp1p3/4Pn2/2PPBN1P/2BN1PPK/RQ2R3 w - - 4 23 played e3f4 prev h5f4 prevscore cp -63 before cp -2 after cp 0 best e3f4 e6f4 g2g3 f4g6 b1a2 b5d7 e1b1 b7c8 b1b6 b8b6 reply e6f4 g2g3 f4e6 c2a4 b7a7 b1c2 c5c4 d2c4 b5c4 d3c4 was d3d4",
+             "takes the knight on f4", "recaptures", "23.Bxf4: the knight came to f4 with a quiet move, so taking it is no recapture"},
+            {"explain", "fen rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq d6 0 2 played g1f3 prev d7d5 prevscore cp 33 before cp 39 after cp 25 best c2c4 b8c6 g1f3 e7e6 b1c3 g8f6 e2e3 a7a6 a2a3 d5c4 reply c8f5 c2c4 e7e6 b1c3 g8f6 c1g5 f8b4 c4d5 b4c3 b2c3",
+             "2.Nf3", "wins a pawn", "2.Nf3: the line ends with 7.bxc3, and 7...exd5 takes the pawn back"},
+            {"explain", "fen 1nNRn1k1/p1r3b1/2p3pp/2P1pp2/1P6/Pb2PN2/5PPP/2B1R1K1 b - - 4 23 played g8f7 prev d2d8 prevscore cp -455 before cp -517 after cp -545 best g8f7 e3e4 f5e4 c1h6 e4f3 h6g7 e8g7 c8d6 f7e6 d8b8 reply e3e4 f5e4 c1h6 e4f3 h6g7 e8g7 c8d6 f7e6 d8b8 b3d5 was b3d5",
+             "23...Kf7", "Black wins", "23...Kf7: the line ends with 26...Nxg7, and 27.gxf3 takes the knight back"},
+            {"explain", "fen r5k1/p2q1ppp/1p3n2/3r4/8/Q5BP/P4PP1/1R2R1K1 b - - 3 30 played d5d3 prev b3a3 prevscore cp 63 before cp 84 after cp 100 best d5d3 a3b4 d3d4 b4e7 h7h6 e7d7 d4d7 g1h2 d7d2 a2a4 reply a3b4 d3d4 b4b3 a8d8 b1c1 d4d3 c1c7 d3b3 c7d7 d8d7",
+             "30...Rd3", "wins a rook", "30...Rd3: the rook on b3 is taken back after the last move of the line"},
+            {"explain", "fen 2K4q/1P1N2k1/8/8/8/8/8/8 w - - 13 66 played c8c7 prev h4h8 prevscore cp 0 before cp 0 after cp 0 best c8c7 h8h2 c7c8 g7f7 b7b8q h2b8 d7b8 reply h8h2 c7c8 g7f7 b7b8q h2b8 d7b8 line2 d7f8 h8f8 c8d7 g7f6 d7c6 f8b4 c6d5 b4b7 d5c4 b7e4 score2 cp -11212",
+             "66.Kc7", "wins a queen", "66.Kc7: a score of 0.00: queen for pawn and then a dead draw is no win of a queen"},
+            {"explain", "fen r1b2rk1/1p3pbp/6p1/2q1p3/p2nN3/P2PB1P1/1P2PPBP/1R2R1K1 w - - 0 18 played e4c5 prev e7c5 prevscore cp 134 before cp 109 after cp 143 best e4c5 d4c2 e1c1 c2e3 f2e3 a8a7 c1c4 b7b5 c4b4 a7a5 reply a8a7 e3d4 e5d4 b2b3 b7b6 c5a4 b6b5 a4c5 a7a3 b1a1",
+             "18.Nxc5", "the queen and", "18.Nxc5: the queens are traded, so the line wins only the pawn"},
+            {"explain", "fen 1r4k1/7p/p2pn1p1/P1p1pp2/2P1P2P/R2P1NP1/1r3P2/R4K2 w - f6 0 37 played e4f5 prev f7f5 prevscore cp -127 before cp -116 after cp -113 best a3a2 f5e4 d3e4 e6d4 a2b2 b8b2 f1g2 d4c2 a1c1 c2e3 reply g6f5 a3a2 g8g7 a2b2 b8b2 a1d1 b2b3 d1d2 b3a3 f1g2 was f1g2",
+             "puts pressure on the knight on e6", "removes the defender", "37.exf5: the pawn on f5 did not guard e6"},
+            {"explain", "fen r2qkb1r/pp3pp1/2n1pnNp/3p4/3P2PP/2N1P3/PP3P2/R1BQKB1R b KQkq - 0 10 played f7g6 prev e5g6 prevscore cp -134 before cp -120 after cp -107 best f7g6 f1d3 e8f7 d1c2 f7g8 d3g6 f6g4 c2e2 h6h5 g6h5 reply f1d3 e8f7 d1c2 f7g8 d3g6 f6g4 h4h5 c6e7 f2f3 e7g6 was d8c7",
+             "recaptures the knight on g6", "protects", "10...fxg6: the recapture takes the attacker of h8, it does not guard h8"},
+            {"explain", "fen r2qkb1r/pp3pp1/2n1pnbp/3pN3/3P2PP/2N1P3/PP3P2/R1BQKB1R w KQkq - 0 10 played e5g6 prev h7h6 prevscore cp 51 before cp 134 after cp 120 best e5g6 f7g6 f1d3 e8f7 d1c2 f7g8 d3g6 f6g4 c2e2 h6h5 reply f7g6 f1d3 e8f7 d1c2 f7g8 d3g6 f6g4 c2e2 h6h5 g6h5",
+             "takes the bishop on g6", "picks up", "10.Nxg6: a knight for a guarded bishop is a trade"},
+            {"explain", "fen r2qkb1r/pp3pp1/2n1pnbp/3pN3/3P2PP/2N1P3/PP3P2/R1BQKB1R w KQkq - 0 10 played e5g6 prev h7h6 prevscore cp 51 before cp 134 after cp 120 best e5g6 f7g6 f1d3 e8f7 d1c2 f7g8 d3g6 f6g4 c2e2 h6h5 reply f7g6 f1d3 e8f7 d1c2 f7g8 d3g6 f6g4 c2e2 h6h5 g6h5",
+             "10.Nxg6", "two pieces", "10.Nxg6: no fork when fxg6 takes the knight"},
+            {"describe", "fen 1r3rk1/1q2bppp/p2pnn2/Pbp1p3/4P3/2PPBN1P/2BN1PP1/RQ2R1K1 b - - 1 21 eval cp -10 prev 1r3rk1/1q2bppp/p2pnn2/Pbp1p3/4P3/2PPBN1P/2BN1PP1/R2QR1K1 w - c6 0 21",
+             "escape square", "pinned", "21.Qb1: a queen does not pin a piece to a guarded queen"},
+            {"explain", "fen rnb2rk1/pp3pbp/1q4p1/3Np3/4P3/5N1P/PP2BPP1/R2Q1RK1 b - - 0 14 played b6d8 prev c3d5 prevscore cp -53 before cp -35 after cp -61 best b6d6 a1c1 b8c6 d1d2 g8h8 c1c3 c8e6 f3g5 c6d4 g5e6 reply d1b3 b8c6 a1c1 g8h8 f1d1 d8d6 e2c4 g7h6 d5b6 c6d4 was a7b6",
+             "14...Qd8", "pins", "14...Qd8: the same in a move text"},
+            {"explain", "fen r1b2rk1/1p2qpbp/6p1/2p1p3/p2nN3/P2PB1P1/1P2PPBP/1RQ1R1K1 w - - 2 17 played c1c5 prev d6e7 prevscore cp 106 before cp 101 after cp 134 best c1c5 e7c5 e4c5 d4c2 e1c1 c2e3 f2e3 a8a7 c1c4 b7b6 reply e7c5 e4c5 d4c2 e1c1 c2e3 f2e3 a8a7 c1c4 b7b6 c4a4",
+             "17.Qxc5", "skewers", "17.Qxc5: a queen does not skewer a queen that can take it"},
+            {"describe", "fen r2qkb1r/pp3ppp/2n1pn2/3pNb2/3P2P1/2N1P3/PP3P1P/R1BQKB1R b KQkq g3 0 8 eval cp 65 prev r2qkb1r/pp3ppp/2n1pn2/3pNb2/3P4/2N1P3/PP3PPP/R1BQKB1R w KQkq - 0 8",
+             "must look after the bishop on f5", "trapped", "8.g4: 8...Bg6 9.Nxg6 is an even trade"},
+            {"describe", "fen 4r1k1/p2q1ppp/Qp3n2/8/8/3r2BP/P4PP1/1R2R1K1 w - - 6 32 eval cp -20 prev r5k1/p2q1ppp/Qp3n2/8/8/3r2BP/P4PP1/1R2R1K1 b - - 5 31",
+             "White", "forking", "31...Re8: Rxe1+ is answered by Rxe1"},
+            {"explain", "fen 5k2/3R2n1/2r3pp/2P2p2/1P1Np3/Pb2P3/5PPP/4R1K1 b - - 1 29 played b3e6 prev f3d4 prevscore cp -1204 before cp -1216 after cp -1581 best b3a4 d7d8 g7e8 d4c6 a4c6 d8b8 c6a4 b4b5 f8e7 e1b1 reply d7d8 f8f7 d4c6 e6b3 d8d7 f7f6 b4b5 g7e6 d7d6 f6g7",
+             "29...Be6", "sacrifices", "29...Be6: a side that is lost anyway does not sacrifice"},
+            {"explain", "fen r2n2kr/pp1Q2p1/6Bp/3p2P1/1q1P1P2/4P3/PP2K3/R6R b - - 2 22 played b4b2 prev d2e2 prevscore cp -1449 before cp -473 after cp -2026 best b4c4 e2f3 c4c6 d7f5 c6e6 g5h6 e6f5 g6f5 h8h6 h1h6 reply e2f3 b2b4 a1c1 b4f8 g5h6 g7h6 c1c7 f8f6 d7e8 f6f8",
+             "22...Qxb2+", "last move was a mistake", "22...Qxb2+: still lost after the better move, so nothing would have been punished"},
+            {"explain", "fen 7k/3N4/1P1K4/6P1/2q5/8/8/8 b - - 10 56 played c4c8 prev c7d6 prevscore cp 349 before cp 378 after cp 375 best c4b4 d6c7 b4c3 c7d6 c3c8 d7c5 c8b8 d6c6 b8e8 c6c7 reply d7c5 c8b8 d6c6 b8e8 c6c7 e8b5 c5d7 b5a5 c7d6 a5d2",
+             "", "passed pawns", "56...Qc8: Black has no pawns"},
+            {"explain", "fen 8/6k1/4N3/1P4PP/5b2/p2K1B2/7r/8 b - - 0 44 played g7h8 prev c5e6 prevscore cp 430 before cp 22 after cp 531 best g7h8 f3d5 f4g5 e6g5 h2h5 g5f7 h8g7 d5c4 g7f6 reply f3d5 h2d2 d3e4 d2d5 e4d5 a3a2 e6f4 a2a1q g5g6 a1b1",
+             "", "activates the king", "44...Kh8: the king steps into the corner"},
+            {"describe", "fen 7k/2K5/1P6/2N3P1/8/5q2/8/8 b - - 6 54 eval cp -394 prev 7k/8/1PK5/2N3P1/8/5q2/8/8 w - - 5 54 pv f3f5 c5d7 f5c2 c7d6 c2d3 d6c7 d3c4 c7d6 c4b4 d6c6 b4e4 c6c7 e4f4 c7c6 f4f3 c6c7",
+             "White", "toward the center", "54.Kc7: the king escorts its own passed pawn on b6"},
+            {"describe", "fen 1r3rk1/1q2bppp/p2pn3/Pbp1p3/4Pn2/2PPBN1P/2BN1PPK/RQ2R3 w - - 4 23 eval cp -2 prev 1r3rk1/1q2bppp/p2pn3/Pbp1p2n/4P3/2PPBN1P/2BN1PPK/RQ2R3 b - - 3 22",
+             "White's king on h2 is the more exposed one", "almost no pawn cover", "22...Nhf4: the pawns on g2 and h3 stand next to the king"},
+            {"explain", "fen r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3 played f1b5 prev b8c6 prevscore cp 16 before cp 24 after cp 15 best d2d4 e5d4 f3d4 g8f6 b1c3 f8b4 f2f3 d7d5 f1b5 d8d6 reply c6d4 f3d4 e5d4 d2d3 c7c6 b5c4 d7d5 e4d5 c6d5 d1e2",
+             "3.Bb5", "idea is 4.Nxd4", "3.Bb5: 3...Nd4 offers the trade, White did not plan it"},
+            {"explain", "fen rn1qkb1r/ppp1pppp/5n2/3p1b2/2PP4/4PN2/PP3PPP/RNBQKB1R b KQkq c3 0 4 played c7c6 prev c2c4 prevscore cp -24 before cp -9 after cp -19 best e7e6 b1c3 c7c6 f1d3 d5c4 d3c4 b8d7 c4d3 f5d3 d1d3 reply f3h4 f5b1 a1b1 e7e6 c1d2 c6c5 h4f3 b8c6 d1b3 a8b8",
+             "", "king safety", "4...c6: a pawn move before castling is not about the king"},
+            {"explain", "fen r1bqkbnr/1ppp1ppp/p1n5/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 1 4 played g8f6 prev b5a4 prevscore cp -30 before cp -9 after cp -5 best g8f6 a4c6 d7c6 b1c3 f8c5 d2d3 d8d6 c1e3 c5e3 f2e3 reply b1c3 f8b4 e1g1 e8g8 a4c6 d7c6 d2d3 d8e7 a2a3 b4c3 was c6d4",
+             "4...Nf6", "would have won a pawn", "4...Nf6: 5.Bxc6 dxc6 6.Nxe5 Qd4 wins the pawn back"},
+            {"describe", "fen r3k2r/pp1b1pb1/4p2p/6p1/8/6P1/PPPR1PBP/2K3NR w kq - 3 15 eval cp -31 prev r1b1k2r/pp3pb1/4p2p/6p1/8/6P1/PPPR1PBP/2K3NR b kq - 2 14 pv g1h3 a8c8 f2f4 c8c5 c2c3 c5c7 f4g5 e8e7 g2f3 h6g5 h3g5",
+             "", "The pawn on b7 can be taken", "14...Bd7: 15.Bxb7 Rb8 is bad for White"},
+            {"explain", "fen 2r2rk1/1pq1bpp1/p2pbn1p/4p3/P3P3/2NQN3/1PPB1PPP/R2R2K1 b - - 12 15 played c7b6 prev c1d2 prevscore cp -37 before cp -23 after cp -42 best c7b6 d2e1 f8d8 a4a5 b6c5 b2b4 c5a7 g1h1 b7b5 a5b6 reply a4a5 b6d4 d2e1 d4d3 d1d3 g8h8 f2f3 f8d8 g1f1 c8c7",
+             "", "winning a pawn", "15...Qb6: ...Qxb2 loses the queen"},
+            {"describe", "fen 2r2rk1/1p2bpp1/pq1pbn1p/4p3/P3P3/2NQN3/1PP2PPP/R2RB1K1 b - - 14 16 eval cp 34 prev 2r2rk1/1p2bpp1/pq1pbn1p/4p3/P3P3/2NQN3/1PPB1PPP/R2R2K1 w - - 13 16",
+             "", "The pawn on b2 can be taken", "16.Be1: 16...Qxb2 loses the queen"},
+            {"describe", "fen 1n2kb1r/1b1r1pp1/p3pP1p/1p4N1/4N3/4Q3/P1q1B1PP/2R2RK1 b k - 1 19 eval cp 306 prev 1n2kb1r/1b1r1pp1/p3pP1p/1p4N1/4N3/4Q3/P1q1B1PP/1R3RK1 w k - 0 19",
+             "", "The knight on g5 can be taken", "19.Rbc1: the black queen is attacked"},
+            {"describe", "fen rnbqkbnr/pp2pppp/2p5/3p4/2P5/5N2/PP1PPPPP/RNBQKB1R w KQkq d6 0 3 eval cp 38 prev rnbqkbnr/pp1ppppp/2p5/8/2P5/5N2/PP1PPPPP/RNBQKB1R b KQkq - 1 2 pv e2e3 g8f6 b1c3 e7e6 d2d4 b8d7 f1d3 a7a5 c4d5 e6d5 e1g1 f8d6 e3e4",
+             "", "must look after", "2...d5: ...dxc4 does not win the pawn"},
+            {"explain", "fen r2r2k1/1b3pp1/pp2pn1p/2b1q3/P7/1BN1P2P/1P2QPP1/R2RB1K1 b - - 1 18 played e5g5 prev a2b3 prevscore cp 40 before cp 76 after cp 83 best g7g5 b3c2 c5d6 g2g3 d6c5 d1d8 a8d8 a1d1 d8d1 e2d1 reply e2f1 g5e5 f1e2 g7g5 b3c2 a8c8 a1c1 d8d1 c1d1 c5d6 was e5g5",
+             "mating threat Qxg2#", "king safety", "18...Qg5: the queen on g5 does not guard its own king"},
+            {"describe", "fen r2r2k1/1b3ppp/pp2pn2/2b1q3/P7/2N1P2P/BP1BQPP1/R2R2K1 w - - 2 17 eval cp -61 prev r4rk1/1b3ppp/pp2pn2/2b1q3/P7/2N1P2P/BP1BQPP1/R2R2K1 b - - 1 16",
+             "", "more exposed", "16...Rfd8: a castled king behind three pawns"},
+            {"explain", "fen 1r3rk1/1Q1bbppp/p2p4/P1p1p2n/2P1P3/3P1NPP/2BN1P1K/R3R3 b - - 0 26 played b8b7 prev b1b7 prevscore cp 10 before cp -2 after cp 4 best b8b7 e1b1 b7b4 b1b4 c5b4 c4c5 d6c5 f3e5 e7f6 d2c4 reply e1b1 f8b8 b1b7 b8b7 c2a4 h5f6 h2g2 d7a4 a1a4 g8f8",
+             "recaptures the queen on b7 (material is level again) and protects the bishop on d7", "level again and", "26...Rxb7: the inserted clause does not break the list"},
+            {"explain", "fen rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 played g1f3 prev e7e5 prevscore cp 36 before cp 33 after cp 16 best g1f3 b8c6 b1c3 g8f6 d2d4 e5d4 f3d4 f8b4 d4c6 b7c6 reply b8c6 d2d4 e5d4 f3d4 g8f6 b1c3 f8b4 f2f3 c6e5 c1f4",
+             "prepares Nxe5, winning a pawn, and develops", "a pawn and", "2.Nf3: the inserted part is closed with a comma"},
+            {"explain", "fen r1bqk2r/pp1n1ppp/2pbpn2/8/2PPp3/2NB1N2/PP3PPP/R1BQK2R w KQkq - 0 8 played c3e4 prev d5e4 prevscore cp 57 before cp 66 after cp 59 best c3e4 f6e4 d3e4 d7f6 e4c2 c6c5 e1g1 d8c7 d4c5 d6c5 reply f6e4 d3e4 d7f6 e4c2 c6c5 e1g1 d8c7 c1g5 c8d7 g1h1",
+             "recaptures the pawn on e4", "wins a pawn", "8.Nxe4: the pawn was taken back, then the knights are traded"},
+            {"explain", "fen 1nN1n1k1/p4rb1/2p3pp/2P1pp2/1P6/Pb2PN2/3R1PPP/2B1R1K1 b - - 2 22 played f7c7 prev d1e1 prevscore cp -415 before cp -397 after cp -455 best b8d7 c8d6 e8d6 d2d6 b3d5 c1b2 g6g5 b4b5 g7f8 b5c6 reply d2d8 g8f7 e3e4 f5e4 c1h6 e4f3 h6g7 e8g7 c8d6 f7e6",
+             "22...Rc7", "Black wins", "22...Rc7: at -4.55 no piece is won, 28.Rxb8 follows"},
+        };
+        for (const Real& r : kReal) {
+            const std::string a = rs::Explain::handle_command(r.cmd, r.args);
+            CHECK(has(a, r.must) && !has(a, r.mustnot), std::string(r.why) + ": " + a);
+        }
+        // the clause in brackets in the other languages: nothing of the comma form is left over
+        for (const char* l : {"tr", "es", "de", "fr", "ru", "pt-BR", "hi", "id", "fil"}) {
+            rs::Explain::set_language(l);
+            const std::string a = rs::Explain::handle_command("explain", kReal[31].args);
+            CHECK(has(a, " (") && has(a, ")") && !has(a, "(,") && !has(a, "( "), std::string("level again in brackets, ") + l + ": " + a);
+        }
         rs::Explain::set_language("en");
     }
 

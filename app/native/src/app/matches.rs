@@ -42,6 +42,9 @@ pub fn round_robin(n: usize) -> Vec<Vec<(usize, usize)>> {
     rounds
 }
 
+/// The pairings of a round robin in the order they are played, each with the number of its round
+fn pairings(n: usize) -> Vec<(usize, (usize, usize))> { round_robin(n).into_iter().enumerate().flat_map(|(r, v)| v.into_iter().map(move |p| (r + 1, p))).collect() }
+
 #[derive(Clone, Debug)]
 pub struct Table { pub n: usize, pub cross: Vec<Vec<f64>>, pub games: Vec<Vec<u32>>, pub w: Vec<u32>, pub d: Vec<u32>, pub l: Vec<u32> }
 
@@ -121,7 +124,8 @@ pub struct MatchState {
     pub eng: [Option<Eng>; 2],
     /// the engines of the current pairing, as indexes into `entries`
     pair: (usize, usize),
-    rounds: Vec<(usize, usize)>,
+    /// (round, the two engines) for every pairing
+    rounds: Vec<(usize, (usize, usize))>,
     ri: usize,
     gi: usize,
     phase: Phase,
@@ -323,11 +327,11 @@ impl RsApp {
         self.leave_modes();
         self.engines_off(ctx);
         let k = entries.len();
-        let rounds: Vec<(usize, usize)> = if tour { round_robin(k).into_iter().flatten().collect() } else { vec![(0, 1)] };
+        let rounds = if tour { pairings(k) } else { vec![(1, (0, 1))] };
         let total = if tour { rounds.len() * per } else { per };
         let names = entries.iter().map(|e| if e.builtin { String::new() } else { e.name.clone() }).collect();
         let st = MatchState { tour, entries, base, inc, per, openings: openings.to_string(), fen: fen.to_string(), names, table: Table::new(k), total, played: 0, pgns: vec![], results: vec![], stop: false,
-            clock: [base, base], opening: None, status: String::new(), eng: [None, None], pair: rounds[0], rounds, ri: 0, gi: 0, phase: Phase::Starting, until: None, think: None, tag: 0,
+            clock: [base, base], opening: None, status: String::new(), eng: [None, None], pair: rounds[0].1, rounds, ri: 0, gi: 0, phase: Phase::Starting, until: None, think: None, tag: 0,
             retried: false, first_bad: String::new(), running: false, score: 0.0, w: 0, d: 0, l: 0, cur_turn: None };
         self.md.mode = Mode::Match(Box::new(st));
         self.view = View::Analysis;
@@ -365,7 +369,7 @@ impl RsApp {
         m.eng = [None, None];
         m.ri += 1;
         if m.stop || m.ri >= m.rounds.len() { self.match_done(); return; }
-        m.pair = m.rounds[m.ri];
+        m.pair = m.rounds[m.ri].1;
         self.start_pair(ctx);
     }
 
@@ -393,7 +397,7 @@ impl RsApp {
         if let Some((_, _, moves)) = &m.opening { for san in moves { match g.play_san(san, at) { Some(n) => at = n, None => break } } }
         g.go_to(at);
         g.set_header("Event", if m.tour { "rsBase engine tournament" } else { "rsBase engine match" });
-        let round = if m.tour { (m.ri + 1).to_string() } else { (m.gi + 1).to_string() };
+        let round = if m.tour { m.rounds[m.ri].0.to_string() } else { (m.gi + 1).to_string() };
         g.set_header("Round", &round);
         g.set_header("White", &white);
         g.set_header("Black", &black);
@@ -650,6 +654,8 @@ mod tests {
             for a in 0..n { for b in a + 1..n { assert!(pairs.iter().any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a))); } }
             for round in &r { let mut seen = std::collections::HashSet::new(); for &(x, y) in round { assert!(seen.insert(x) && seen.insert(y)); } }
         }
+        // four engines: three rounds of two pairings
+        assert_eq!(pairings(4).iter().map(|x| x.0).collect::<Vec<_>>(), [1, 1, 2, 2, 3, 3]);
         let mut t = Table::new(3);
         t.add(0, 1, "1-0");
         t.add(1, 2, "1/2-1/2");

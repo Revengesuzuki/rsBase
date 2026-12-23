@@ -4,13 +4,16 @@
 #include "../src/db/rsdb.hpp"
 #include "../src/db/timecontrol.hpp"
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <chrono>
 #include <vector>
@@ -1170,11 +1173,19 @@ int main() {
             } buf;
             buf.a = "1 open " + pe(ext.string()) + "\n2 delete 0\n";
             buf.b = "3 save " + pe(ext.string()) + " backup 2\nquit\n";
-            buf.between = [&] { std::ofstream other(ext, std::ios::binary | std::ios::app); other << "[Event \"late\"]\n\n1. c4 *\n"; };
+            // the requests are read ahead, so the other program waits until the second one is answered
+            struct Watched : std::stringbuf {
+                std::atomic<bool> deleted{false};
+                std::streamsize xsputn(const char* c, std::streamsize n) override {
+                    if (std::string_view(c, size_t(n)).rfind("2\tend", 0) == 0) deleted = true;
+                    return std::stringbuf::xsputn(c, n);
+                }
+            } answers;
+            buf.between = [&] { while (!answers.deleted) std::this_thread::sleep_for(std::chrono::milliseconds(1)); std::ofstream other(ext, std::ios::binary | std::ios::app); other << "[Event \"late\"]\n\n1. c4 *\n"; };
             std::istream in(&buf);
-            std::stringstream out;
+            std::ostream out(&answers);
             rs::db::run(in, out);
-            CHECK(info(out.str(), 3, 2) == "err" && games_in(ext) == "5" && list_dir_empty(sdir / "rsBase backups", "outside"), "save refuses a file changed from outside; it keeps its 5 games");
+            CHECK(info(answers.str(), 3, 2) == "err" && games_in(ext) == "5" && list_dir_empty(sdir / "rsBase backups", "outside"), "save refuses a file changed from outside; it keeps its 5 games");
         }
         // save answers whether the games kept their numbers
         o = session("1 open " + pe(ext.string()) + "\n2 medals 0 best\n3 save " + pe(ext.string()) + "\n4 delete 1\n5 save " + pe(ext.string()) + "\n");
@@ -1330,6 +1341,125 @@ int main() {
             CHECK(!c.rows.empty() && c.rows[0].size() > 15 && c.rows[0][15] == "0:10+0.1", "time control with a fraction, index cache round " + std::to_string(round));
             CHECK(fs::exists(cd) && !fs::is_empty(cd), "an index cache was written");
         }
+    }
+
+    // A larger list: sorting against a plain comparison, searches that stay right when games change, and "cancel"
+    {
+        const fs::path file = dir / "many.pgn";
+        const int N = 30000;
+        auto pe = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
+        {
+            std::ofstream o(file, std::ios::binary);
+            const char* const mv[] = {"1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", "1. d4 d5 2. c4 e6 3. Nc3 Nf6 {a novelty}", "1. e4 c5 2. Nf3 d6"};
+            const char* const tc[] = {"", "[TimeControl \"300+2\"]\n", "[TimeControl \"5400+30\"]\n", "[TimeControl \"300\"]\n"};
+            unsigned x = 12345;
+            auto r = [&](unsigned n) { x = x * 1103515245u + 12345u; return (x >> 8) % n; };
+            for (int i = 0; i < N; ++i) {
+                o << "[Event \"E" << r(700) << "\"]\n[Date \"" << 1990 + r(30) << '.' << 10 + r(3) << '.' << 10 + r(18) << "\"]\n[White \"P" << r(5000) << "\"]\n[Black \"P" << r(5000)
+                  << "\"]\n[Result \"" << (r(3) ? "1-0" : r(2) ? "1/2-1/2" : "*") << "\"]\n";
+                if (r(5)) o << "[WhiteElo \"" << 1500 + r(900) << "\"]\n[BlackElo \"" << 1500 + r(900) << "\"]\n";
+                o << "[ECO \"" << char('A' + r(5)) << 10 + r(90) << "\"]\n" << tc[r(4)] << '\n' << mv[r(3)] << " *\n\n";
+            }
+        }
+        const std::vector<std::pair<std::string, int>> cols = {{"White", 5}, {"WhiteElo", 6}, {"Black", 7}, {"BlackElo", 8}, {"ECO", 10}, {"Event", 11}, {"Date", 12}, {"n", 4}};
+        std::stringstream in, out;
+        in << "1 open " << pe(file.string()) << "\n";
+        int id = 10;
+        for (auto& [c, k] : cols) for (int d : {1, -1}) {
+            in << id << " filter\n" << id + 1 << " sort n 1\n" << id + 2 << " sort " << c << ' ' << d << '\n';
+            for (int p = 0; p < N / 2000; ++p) in << 1000 + id * 20 + p << " rows " << p * 2000 << " 2000\n";
+            id += 3;
+        }
+        in << "quit\n";
+        rs::db::run(in, out);
+        std::map<int, std::vector<std::vector<std::string>>> got;
+        { std::istringstream ss(out.str()); for (std::string l; std::getline(ss, l);) { auto f = split(l); if (f.size() > 15 && f[1] == "row") got[std::stoi(f[0])].push_back(f); } }
+        id = 10;
+        for (auto& [c, k] : cols) for (int d : {1, -1}) {
+            std::vector<std::vector<std::string>> rows;
+            for (int p = 0; p < N / 2000; ++p) for (auto& r : got[1000 + id * 20 + p]) rows.push_back(r);
+            bool ok = rows.size() == size_t(N);
+            auto num = [](const std::string& s) { return s.empty() ? 0 : std::stoi(s); };
+            for (size_t i = 1; ok && i < rows.size(); ++i) {
+                const auto &a = rows[i - 1], &b = rows[i];
+                const bool number = c == "n" || c == "WhiteElo" || c == "BlackElo";
+                int cmp = number ? num(a[size_t(k)]) - num(b[size_t(k)]) : a[size_t(k)].compare(b[size_t(k)]);
+                if (d < 0) cmp = -cmp;
+                if (!cmp && c == "Date") cmp = num(b[6]) + num(b[8]) - num(a[6]) - num(a[8]);
+                ok = cmp < 0 || (cmp == 0 && num(a[4]) < num(b[4]));   // equal games stay in the order of the file
+            }
+            CHECK(ok, "order by " + c + (d > 0 ? " up" : " down"));
+            id += 3;
+        }
+
+        // Changes with a search in place. Every answer must be the one of a database opened fresh with the same games.
+        const std::string ruy = "pos=" + pe("r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3");
+        const fs::path copy = dir / "many2.pgn";
+        const std::vector<std::string> asks = {ruy, "text=novelty", "moves1=3 moves2=3", "sac=3", ruy + " text=novelty", ""};
+        std::stringstream i1, o1;
+        i1 << "1 open " << pe(file.string()) << "\n2 waittree 60000\n3 delete 0,1,2,3,4,5,6,7,8,9\n4 filter " << ruy << "\n5 undelete 0,1,2,3,4,5,6,7,8,9\n6 delete 20,21,22,23\n7 filter " << ruy
+           << "\n8 putchunk " << pe("[White \"n\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 {a novelty} *\n") << "\n9 putend 20\n10 undelete 20\n11 putchunk " << pe("[White \"m\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 {a novelty} a6 *\n") << "\n12 putend -1\n";
+        for (size_t i = 0; i < asks.size(); ++i) i1 << 20 + i << " filter " << asks[i] << '\n';
+        i1 << "30 dups count\n31 waittree 60000\n32 tree " << pe("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") << "\n33 save " << pe(copy.string()) << "\n";
+        for (size_t i = 0; i < asks.size(); ++i) i1 << 40 + i << " filter " << asks[i] << '\n';
+        i1 << "50 dups count\n51 waittree 60000\n52 tree " << pe("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") << "\nquit\n";
+        rs::db::run(i1, o1);
+        std::stringstream i2, o2;
+        i2 << "1 open " << pe(copy.string()) << '\n';
+        for (size_t i = 0; i < asks.size(); ++i) i2 << 20 + i << " filter " << asks[i] << '\n';
+        i2 << "30 dups count\n31 waittree 60000\n32 tree " << pe("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") << "\nquit\n";
+        rs::db::run(i2, o2);
+        auto end3 = [](const std::string& o, int i) { const Reply r = reply_of(o, i); return r.end.size() > 3 && r.end[2] == "ok" ? r.end[3] : std::string("?"); };
+        auto rows_of = [](const std::string& o, int i) { std::string t; for (const auto& r : reply_of(o, i).rows) for (size_t k = 1; k < r.size(); ++k) t += r[k] + '\t'; return t; };
+        for (size_t i = 0; i < asks.size(); ++i) {
+            const std::string want = end3(o2.str(), 20 + int(i));
+            CHECK(want != "?" && end3(o1.str(), 20 + int(i)) == want && end3(o1.str(), 40 + int(i)) == want, "after changes, filter " + asks[i] + ": " + end3(o1.str(), 20 + int(i)) + ", " + end3(o1.str(), 40 + int(i)) + ", fresh " + want);
+        }
+        CHECK(end3(o1.str(), 30) == end3(o2.str(), 30) && end3(o1.str(), 50) == end3(o2.str(), 30), "duplicates after changes");
+        CHECK(!rows_of(o2.str(), 32).empty() && rows_of(o1.str(), 32) == rows_of(o2.str(), 32) && rows_of(o1.str(), 52) == rows_of(o2.str(), 32), "the opening tree after changes");
+
+        // "cancel": the waiting filter is dropped and the list stays; an unknown number does nothing; a delete that waits
+        // is dropped whole
+        std::stringstream i3, o3;
+        i3 << "1 open " << pe(file.string()) << "\n2 filter white=P1\n3 filter sac=3\n4 rows 0 1\n5 delete 0\n6 cancel 3\n7 cancel 5\n8 cancel 999\n9 filter\nquit\n";
+        rs::db::run(i3, o3);
+        const std::string c3 = o3.str();
+        CHECK(reply_of(c3, 3).end.size() > 3 && reply_of(c3, 3).end[2] == "err" && reply_of(c3, 3).end[3] == "cancelled", "a cancelled filter says so");
+        CHECK(end3(c3, 4) == end3(c3, 2), "a cancelled filter leaves the list");
+        CHECK(reply_of(c3, 5).end.size() > 3 && reply_of(c3, 5).end[3] == "cancelled" && end3(c3, 9) == std::to_string(N), "a cancelled delete changes nothing");
+        {
+            // a "cancel" that comes while the filter waits for the main lines ends the filter, and the reading goes on
+            struct Later : std::streambuf {
+                std::string a, b; std::atomic<bool>* go = nullptr; int part = 0;
+                int_type underflow() override {
+                    if (part == 2) return traits_type::eof();
+                    if (part == 1) { while (!*go) std::this_thread::yield(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+                    std::string& s = part++ ? b : a;
+                    setg(s.data(), s.data(), s.data() + s.size());
+                    return traits_type::to_int_type(s[0]);
+                }
+            } later;
+            struct Opened : std::stringbuf {
+                std::atomic<bool> seen{false};
+                std::streamsize xsputn(const char* c, std::streamsize n) override {
+                    if (std::string_view(c, size_t(n)).rfind("1\tend", 0) == 0) seen = true;
+                    return std::stringbuf::xsputn(c, n);
+                }
+            } answers;
+            later.go = &answers.seen;
+            later.a = "1 open " + pe(file.string()) + "\n2 filter moves1=3\n";
+            later.b = "3 cancel 2\n4 filter moves1=3\n5 waittree 60000\n6 filter moves1=3\nquit\n";
+            std::istream in5(&later);
+            std::ostream out5(&answers);
+            rs::db::run(in5, out5);
+            const std::string o5 = answers.str();
+            CHECK(end3(o5, 4) != "?" && end3(o5, 4) == end3(o5, 6) && reply_of(o5, 5).end.size() > 2 && reply_of(o5, 5).end[2] == "ok", "the opening tree is still built after a cancel");
+        }
+        std::stringstream i4, o4;
+        i4 << "1 open " << pe(file.string()) << "\n2 open " << pe(file.string()) << "\n3 cancel 2\n4 filter\n5 filter white=P1\nquit\n";
+        rs::db::run(i4, o4);
+        CHECK(reply_of(o4.str(), 2).end.size() > 3 && reply_of(o4.str(), 2).end[3] == "cancelled" && end3(o4.str(), 4) == std::to_string(N), "an open that was still waiting is dropped");
+        CHECK(reply_of(c3, 6).end.size() > 2 && reply_of(c3, 6).end[2] == "ok" && reply_of(c3, 8).end[2] == "ok", "cancel answers ok");
     }
 
     std::error_code ec;

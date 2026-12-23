@@ -440,8 +440,11 @@ const std::vector<MoveCase> kMoveCases = {
     // only evaluation terms that set the played move apart from the best one are named
     {"king_safety_not_distinguishing", "fen rn1qkbnr/p1p2ppp/3p4/1p2p3/4PP1P/4KN2/PPPPb1P1/RNBQ1B1R b kq - 1 6 played d8e7 before cp 30 after cp 0 best d8d7",
      {}, {"king safety"}},
-    {"king_safety_distinguishing", "fen rn1qkbnr/p1p2ppp/3p4/1p2p3/4PP1P/4KN2/PPPPb1P1/RNBQ1B1R b kq - 1 6 played d8e7 before cp 30 after cp 0 best a7a6",
-     {"improves Black's king safety"}, {}},
+    // before castling, a developing move says nothing about the own king
+    {"king_safety_before_castling", "fen rn1qkbnr/p1p2ppp/3p4/1p2p3/4PP1P/4KN2/PPPPb1P1/RNBQ1B1R b kq - 1 6 played d8e7 before cp 60 after cp -40 best a7a6",
+     {}, {"improves Black's king safety"}},
+    {"king_safety_distinguishing", "fen r4rk1/5pbp/4p1p1/P2p1P2/P1pPn3/2B1P2B/N4qKP/R2QR3 w - - 0 29 played g2h1 prev h4f2 prevscore cp -114 before cp 0 after cp -11 best g2h1 f2h4 d1f3 e4f2 h1g2 f2e4 reply a8b8 e1e2 f2h4 d1f1 b8b3 c3e1 h4h6 h3g2 g6f5 g2e4",
+     {"improves White's king safety"}, {}},
     {"unlike_better_move", "fen rnb1kbnr/pp1p2pp/2p5/4ppq1/8/N1P2P2/PPQPP1PP/R1BK1BNR b kq - 4 7 played e8f7 before cp 30 after cp -40 best g8e7",
      {"7...Kf7 weakens Black's king position, unlike 7...Ne7"}, {}},
     {"no_unlike_when_best_also_weakens", "fen rnb1kbnr/pp1p2pp/2p5/4ppq1/8/N1P2P2/PPQPP1PP/R1BK1BNR b kq - 4 7 played e8f7 before cp 30 after cp -40 best e8e7",

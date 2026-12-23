@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use egui::{Key, Rect, Vec2};
+use egui::{Rect, Vec2};
 
 use super::repertoire::{lines_of, pos_key, Repertoire};
 use super::replist::card_key;
@@ -122,7 +122,7 @@ impl RsApp {
         {
             let resp = super::edit::text_area(ui, layer, r, "rep-note-text", &mut d.text, &pal);
             if d.focus { resp.request_focus(); d.focus = false; }
-            if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(Key::Enter) && (i.modifiers.ctrl || i.modifiers.command)) { save = true; }
+            if resp.has_focus() && super::edit::ctrl_enter(ui.ctx()) { save = true; }
         }
         if save {
             self.rep().set_note(&d.key, &d.text);

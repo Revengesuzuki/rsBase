@@ -55,12 +55,11 @@ net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue
 # (-5.4 +/- 4.4), LmpDeep (+0.8 +/- 4.6) and ProbCutGuard (-0.9 +/- 4.5) are not listed either.
 
 # From the logs of Stockfish, Alexandria, Berserk and Reckless, in the order they are measured.
-qs_evade: QsEvade=1
-nmp_tt_cap: NmpTtCap=1
-qs_tt_eval: QsTtEval=1
+# QsTtEval (+8.4 +/- 4.5) and LesserOrder (+9.0 +/- 4.6) won and are defaults. QsEvade (+3.6) and NmpTtCap (+4.5) were
+# not clear alone.
+qs_evade_nmp_tt_cap: QsEvade=1 NmpTtCap=1
 
 # From the sources and logs of Stockfish and Reckless, in the order they are measured.
-lesser_order: LesserOrder=1
 lmr_cut_no_tt: LmrCutNoTt=1
 fut_best: FutBest=1
 small_pc: SmallPc=1

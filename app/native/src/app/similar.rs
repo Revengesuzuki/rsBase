@@ -189,7 +189,11 @@ impl RsApp {
     pub(super) fn wait_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some((title, text)) = self.db.wait.clone() else { return };
         let pal = self.pal;
-        let (body, layer, _, _) = self.modal_frame(ui, full, "tool-wait", &title, 460.0, LH, &[]);
+        let can_stop = self.db_report_waits();
+        let buttons = if can_stop { vec![t("Cancel")] } else { vec![] };
+        let (body, layer, clicked, close) = self.modal_frame(ui, full, "tool-wait", &title, 460.0, LH, &buttons);
+        if can_stop && (close || clicked == Some(0)) { self.db_report_cancel(); return; }
+        let text = match self.db_status_text() { Some(s) if can_stop => format!("{text}   {}", s.rsplit(": ").next().unwrap_or("")), _ => text };
         let p = ui.painter().clone().with_layer_id(layer);
         gfx::text_in_line(&p, body.left(), body.top(), LH, &text, gfx::font(13.5, 400), pal.muted);
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));

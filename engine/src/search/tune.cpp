@@ -4,26 +4,27 @@
 
 namespace rs::Tune {
 
-int RfpMargin = 79, RfpDepth = 7;
-int RazorBase = 200, RazorMult = 127, RazorDepth = 3;
-int NmpBase = 3, NmpDepthDiv = 4, NmpEvalDiv = 196, NmpMinDepth = 3;
-int FutBase = 91, FutMult = 113, FutDepth = 4;
+int RfpMargin = 82, RfpDepth = 7;
+int RazorBase = 188, RazorMult = 125, RazorDepth = 3;
+int NmpBase = 3, NmpDepthDiv = 4, NmpEvalDiv = 198, NmpMinDepth = 3;
+int FutBase = 98, FutMult = 114, FutDepth = 4;
 int LmpBase = 3, LmpDepth = 5;
-int SeeCapMargin = 51, SeeCapDepth = 4;
-int LmrBase = 89, LmrDiv = 199, LmrHistDiv = 8734;
+int SeeCapMargin = 44, SeeCapDepth = 4;
+int LmrBase = 98, LmrDiv = 180, LmrHistDiv = 9311;
 int IirDepth = 4;
 int SingDepth = 7, SingMargin = 2;
-int HistBonusMult = 16;
-int AspDelta = 19;
-int QsDeltaMargin = 222;
+int HistBonusMult = 21;
+int AspDelta = 21;
+int QsDeltaMargin = 271;
 int TmEffortBase = 50, TmEffortMult = 160;
-int ProbCut = 1, ProbCutMargin = 210;
+int ProbCut = 1, ProbCutMargin = 211;
 int HistPrune = 0, HistPruneMult = 3000;
 int CapLmr = 1;                        // SPRT: +6.6 Elo
-int QuietSee = 1, QuietSeeMult = 23;   // SPRT: +4.6 Elo
+int QuietSee = 1, QuietSeeMult = 22;   // SPRT: +4.6 Elo
 int SingExt2 = 1;
 int SmpVote = 1;
-int CorrHist = 1, CorrHistMax = 64;   // SPRT: +19.1 Elo, and another +14.1 with a maximum of 64 instead of 32
+// SPRT: +19.1 Elo, and another +14.1 with a maximum of 64 instead of 32 (60 since the third tuning run).
+int CorrHist = 1, CorrHistMax = 60;
 int DrawJitter = 0;
 int CheckExt = 2;                      // SPRT: +7.0 Elo
 int CheckExtMax = 4;                   // 4 instead of no cap: +6.2 +/- 8.6 Elo in 4000 games
@@ -44,51 +45,54 @@ int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int CutFirst = 1;    // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int TtRule50 = 0;   // +0.5 +/- 4.3 Elo in 12000 games, no gain
 int NmpGuard = 0;   // +2.8 +/- 4.2 Elo in 12000 games, not clear
-int LdPrune = 1, LdFutBase = 107, LdFutMult = 106;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
+int LdPrune = 1, LdFutBase = 96, LdFutMult = 110;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
 int LmrChecks = 1;                                   // +16.7 +/- 4.8 Elo in 12000 games
 int ChkOrder = 0, ChkOrderBonus = 12000;
 int AlphaRed = 0, QsBlend = 0, CutCnt = 0;   // no clear gain in 12000 games each (-0.2, -1.2 and +3.1 Elo)
 int LmrDrop = 1;                             // +9.1 +/- 4.7 Elo in 12000 games
 int SingTriple = 0, SingTripleMargin = 80;
 int CorrLmr = 0, CorrLmrMin = 32;
-int QsTtEval = 0, LmpDeep = 0, ProbCutGuard = 0, QsEvade = 0, NmpTtCap = 0;
+int QsTtEval = 1;                            // +8.4 +/- 4.5 Elo in 12000 games
+int LmpDeep = 0, ProbCutGuard = 0;           // no gain in 12000 games each (+0.8 and -0.9 Elo)
+int QsEvade = 0, NmpTtCap = 0;               // no clear gain in 12000 games each (+3.6 and +4.5 Elo)
 int FutBest = 0, RazorTtQuiet = 0, LmrCutNoTt = 0;
-int LesserOrder = 0, LesserOrderMult = 16;
+int LesserOrder = 1, LesserOrderMult = 16;   // +9.0 +/- 4.6 Elo in 12000 games
 int CapFut = 0, CapFutBase = 200, CapFutMult = 200;
 int SmallPc = 0, SmallPcMargin = 400;
 
 Margins margins(bool independent) {
-    if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120};
+    if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120, 16, 64};
     return {RfpMargin, RazorBase, RazorMult, NmpEvalDiv, FutBase, FutMult, SeeCapMargin,
-            LmrHistDiv, AspDelta, QsDeltaMargin, ProbCutMargin, QuietSeeMult, LdFutBase, LdFutMult};
+            LmrHistDiv, AspDelta, QsDeltaMargin, ProbCutMargin, QuietSeeMult, LdFutBase, LdFutMult,
+            HistBonusMult, CorrHistMax};
 }
 
 const std::vector<Param>& params() {
     static const std::vector<Param> list = {
-        {"RfpMargin", &RfpMargin, 79, 20, 300},       {"RfpDepth", &RfpDepth, 7, 1, 16},
-        {"RazorBase", &RazorBase, 200, 0, 1000},      {"RazorMult", &RazorMult, 127, 0, 600},
+        {"RfpMargin", &RfpMargin, 82, 20, 300},       {"RfpDepth", &RfpDepth, 7, 1, 16},
+        {"RazorBase", &RazorBase, 188, 0, 1000},      {"RazorMult", &RazorMult, 125, 0, 600},
         {"RazorDepth", &RazorDepth, 3, 0, 10},
         {"NmpBase", &NmpBase, 3, 1, 8},               {"NmpDepthDiv", &NmpDepthDiv, 4, 1, 16},
-        {"NmpEvalDiv", &NmpEvalDiv, 196, 50, 1000},   {"NmpMinDepth", &NmpMinDepth, 3, 1, 10},
-        {"FutBase", &FutBase, 91, 0, 600},           {"FutMult", &FutMult, 113, 20, 600},
+        {"NmpEvalDiv", &NmpEvalDiv, 198, 50, 1000},   {"NmpMinDepth", &NmpMinDepth, 3, 1, 10},
+        {"FutBase", &FutBase, 98, 0, 600},           {"FutMult", &FutMult, 114, 20, 600},
         {"FutDepth", &FutDepth, 4, 0, 16},
         {"LmpBase", &LmpBase, 3, 0, 20},              {"LmpDepth", &LmpDepth, 5, 0, 16},
-        {"SeeCapMargin", &SeeCapMargin, 51, 0, 300},  {"SeeCapDepth", &SeeCapDepth, 4, 0, 16},
-        {"LmrBase", &LmrBase, 89, 0, 300},            {"LmrDiv", &LmrDiv, 199, 100, 600},
-        {"LmrHistDiv", &LmrHistDiv, 8734, 1000, 50000},
+        {"SeeCapMargin", &SeeCapMargin, 44, 0, 300},  {"SeeCapDepth", &SeeCapDepth, 4, 0, 16},
+        {"LmrBase", &LmrBase, 98, 0, 300},            {"LmrDiv", &LmrDiv, 180, 100, 600},
+        {"LmrHistDiv", &LmrHistDiv, 9311, 1000, 50000},
         {"IirDepth", &IirDepth, 4, 2, 16},
         {"SingDepth", &SingDepth, 7, 4, 16},          {"SingMargin", &SingMargin, 2, 1, 8},
-        {"HistBonusMult", &HistBonusMult, 16, 1, 64},
-        {"AspDelta", &AspDelta, 19, 5, 200},
-        {"QsDeltaMargin", &QsDeltaMargin, 222, 0, 1000},
+        {"HistBonusMult", &HistBonusMult, 21, 1, 64},
+        {"AspDelta", &AspDelta, 21, 5, 200},
+        {"QsDeltaMargin", &QsDeltaMargin, 271, 0, 1000},
         {"TmEffortBase", &TmEffortBase, 50, 0, 200},  {"TmEffortMult", &TmEffortMult, 160, 0, 400},
-        {"ProbCut", &ProbCut, 1, 0, 1},               {"ProbCutMargin", &ProbCutMargin, 210, 50, 600},
+        {"ProbCut", &ProbCut, 1, 0, 1},               {"ProbCutMargin", &ProbCutMargin, 211, 50, 600},
         {"HistPrune", &HistPrune, 0, 0, 1},           {"HistPruneMult", &HistPruneMult, 3000, 500, 20000},
         {"CapLmr", &CapLmr, 1, 0, 1},
-        {"QuietSee", &QuietSee, 1, 0, 1},             {"QuietSeeMult", &QuietSeeMult, 23, 5, 200},
+        {"QuietSee", &QuietSee, 1, 0, 1},             {"QuietSeeMult", &QuietSeeMult, 22, 5, 200},
         {"SingExt2", &SingExt2, 1, 0, 1},
         {"SmpVote", &SmpVote, 1, 0, 1},
-        {"CorrHist", &CorrHist, 1, 0, 1},             {"CorrHistMax", &CorrHistMax, 64, 8, 128},
+        {"CorrHist", &CorrHist, 1, 0, 1},             {"CorrHistMax", &CorrHistMax, 60, 8, 128},
         {"DrawJitter", &DrawJitter, 0, 0, 1},
         {"CheckExt", &CheckExt, 2, 0, 2},
         {"CheckExtMax", &CheckExtMax, 4, 0, 64},
@@ -113,7 +117,7 @@ const std::vector<Param>& params() {
         {"FailLowTt", &FailLowTt, 1, 0, 1},       {"TtRule50", &TtRule50, 0, 0, 1},
         {"NmpGuard", &NmpGuard, 0, 0, 1},         {"CutFirst", &CutFirst, 1, 0, 1},
         {"LdPrune", &LdPrune, 1, 0, 1},
-        {"LdFutBase", &LdFutBase, 107, 0, 600},       {"LdFutMult", &LdFutMult, 106, 20, 600},
+        {"LdFutBase", &LdFutBase, 96, 0, 600},        {"LdFutMult", &LdFutMult, 110, 20, 600},
         {"LmrChecks", &LmrChecks, 1, 0, 1},
         {"ChkOrder", &ChkOrder, 0, 0, 1},         {"ChkOrderBonus", &ChkOrderBonus, 12000, 0, 60000},
         {"AlphaRed", &AlphaRed, 0, 0, 2},         {"QsBlend", &QsBlend, 0, 0, 2},
@@ -121,12 +125,12 @@ const std::vector<Param>& params() {
         {"SingTriple", &SingTriple, 0, 0, 1},     {"SingTripleMargin", &SingTripleMargin, 80, 20, 400},
         {"CutCnt", &CutCnt, 0, 0, 2},
         {"CorrLmr", &CorrLmr, 0, 0, 1},           {"CorrLmrMin", &CorrLmrMin, 32, 1, 128},
-        {"QsTtEval", &QsTtEval, 0, 0, 1},         {"LmpDeep", &LmpDeep, 0, 0, 1},
+        {"QsTtEval", &QsTtEval, 1, 0, 1},         {"LmpDeep", &LmpDeep, 0, 0, 1},
         {"ProbCutGuard", &ProbCutGuard, 0, 0, 1}, {"QsEvade", &QsEvade, 0, 0, 1},
         {"NmpTtCap", &NmpTtCap, 0, 0, 1},
         {"FutBest", &FutBest, 0, 0, 1},           {"RazorTtQuiet", &RazorTtQuiet, 0, 0, 1},
         {"LmrCutNoTt", &LmrCutNoTt, 0, 0, 2},
-        {"LesserOrder", &LesserOrder, 0, 0, 1},   {"LesserOrderMult", &LesserOrderMult, 16, 0, 60},
+        {"LesserOrder", &LesserOrder, 1, 0, 1},   {"LesserOrderMult", &LesserOrderMult, 16, 0, 60},
         {"CapFut", &CapFut, 0, 0, 1},             {"CapFutBase", &CapFutBase, 200, 0, 1000},
         {"CapFutMult", &CapFutMult, 200, 0, 1000},
         {"SmallPc", &SmallPc, 0, 0, 1},           {"SmallPcMargin", &SmallPcMargin, 400, 50, 1500},

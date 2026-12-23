@@ -720,7 +720,7 @@ impl RsApp {
         self.db.or_job = Some(OrJob::Wait(src, fen));
     }
 
-    fn or_core(&mut self, src: Src) -> &mut crate::rsdb::Rsdb { if src == Src::Am { &mut self.tree.am.be } else { &mut self.tree.gm } }
+    pub(super) fn or_core(&mut self, src: Src) -> &mut crate::rsdb::Rsdb { if src == Src::Am { &mut self.tree.am.be } else { &mut self.tree.gm } }
 
     /// For the titled players' and the amateur games: waits until their file is open, sends the request and takes the answer, or a
     /// game to open.

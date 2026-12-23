@@ -15,7 +15,12 @@ pub fn parse_typed(pos: &Position, input: &str, local_letters: &[&str; 5]) -> Re
     let english = ["K", "Q", "R", "B", "N"];
     let mut order: Vec<usize> = (0..5).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(local_letters[i].chars().count()));
-    if local_letters[0] != "K" {
+    // German has K for the king as English does, so the king's letter alone does not tell
+    if *local_letters != english {
+        // the piece a pawn becomes ("a8=D", "a8D")
+        if s.starts_with(|c: char| c.is_ascii_lowercase()) {
+            if let Some(i) = (1..5).find(|&i| s.ends_with(local_letters[i])) { s.truncate(s.len() - local_letters[i].len()); s.push_str(english[i]); }
+        }
         for i in order {
             let l = local_letters[i];
             if let Some(rest) = s.strip_prefix(l) { s = format!("{}{rest}", english[i]); break; }
@@ -61,6 +66,16 @@ mod tests {
     const EN: [&str; 5] = ["K", "Q", "R", "B", "N"];
     const TR: [&str; 5] = ["Ş", "V", "K", "F", "A"];
     const RU: [&str; 5] = ["Кр", "Ф", "Л", "С", "К"];
+
+    const DE: [&str; 5] = ["K", "D", "T", "L", "S"];
+
+    #[test]
+    fn typed_moves_in_german() {
+        let p = Position::from_fen("r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4", false).unwrap();
+        for (t, want) in [("Lxc6", "Bxc6"), ("Sg5", "Ng5"), ("De2", "Qe2"), ("Tf1", "Rf1"), ("Ke2", "Ke2"), ("0-0", "O-O"), ("Bxc6", "Bxc6"), ("d4", "d4"), ("d2d4", "d4")] { assert_eq!(san(&p, t, &DE), want, "{t}"); }
+        let p = Position::from_fen("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", false).unwrap();
+        for (t, l, want) in [("a8=D", &DE, "a8=Q+"), ("a8S", &DE, "a8=N"), ("a8=T+", &DE, "a8=R+"), ("a8=N", &DE, "a8=N"), ("a8=K", &TR, "a8=R+"), ("a8=V", &TR, "a8=Q+"), ("a8К", &RU, "a8=N"), ("a8=R", &TR, "a8=R+")] { assert_eq!(san(&p, t, l), want, "{t}"); }
+    }
 
     fn san(pos: &Position, s: &str, l: &[&str; 5]) -> String { parse_typed(pos, s, l).map(|m| pos.to_san(&m)).unwrap_or_else(|e| format!("ERR {}", e.join(","))) }
 

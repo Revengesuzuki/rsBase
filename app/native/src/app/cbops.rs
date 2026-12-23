@@ -86,7 +86,8 @@ impl RsApp {
     }
 
     pub(super) fn save_to_db(&mut self) {
-        if self.db.total == 0 && self.db.at_home { self.save_game(); return; }
+        // without an open database (also before the Database screen was shown once) the game goes to a file
+        if self.db.total == 0 || self.db.at_home { self.save_game(); return; }
         let text = pgn::write_pgn(&self.game, true, true);
         if !self.db_put_game(&text, None) { self.show_toast(&tv("Could not save: {message}", &[("message", &t("The database core closed; reopen the database"))]), true); }
     }

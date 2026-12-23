@@ -56,10 +56,18 @@ impl SetupDlg {
             if e > 0 { s += &e.to_string(); }
             if r > 0 { s.push('/'); }
         }
-        // without the king and the rook at home there is nothing to castle with, and the letters would make it Chess960
-        let home = |i: usize| { let (k, r) = [(4, 7), (4, 0), (60, 63), (60, 56)][i]; let (kp, rp) = if i < 2 { (b'K', b'R') } else { (b'k', b'r') }; self.board[k] == kp && self.board[r] == rp };
-        let c: String = ['K', 'Q', 'k', 'q'].iter().enumerate().filter(|&(i, _)| self.castle[i] && (self.c960 || home(i))).map(|x| *x.1).collect();
+        let c: String = ['K', 'Q', 'k', 'q'].iter().enumerate().filter(|&(i, _)| self.castle[i] && self.can_castle(i)).map(|x| *x.1).collect();
         format!("{s} {} {} {} {} {}", if self.white { 'w' } else { 'b' }, if c.is_empty() { "-".into() } else { c }, self.ep, self.counters.0, self.counters.1)
+    }
+
+    /// Do the king and a rook stand where this castling (White O-O, O-O-O, Black O-O, O-O-O) starts? Without them the
+    /// tick is off and cannot be set, and its letter in the FEN would make the position Chess960.
+    fn can_castle(&self, i: usize) -> bool {
+        let (kp, rp, home) = if i < 2 { (b'K', b'R', 0) } else { (b'k', b'r', 56) };
+        let row = &self.board[home..home + 8];
+        if !self.c960 { return row[4] == kp && row[if i % 2 == 0 { 7 } else { 0 }] == rp; }
+        let Some(k) = row.iter().position(|&p| p == kp) else { return false };
+        if i % 2 == 0 { row[k..].contains(&rp) } else { row[..k].contains(&rp) }
     }
 
     fn sync(&mut self, from_pgn: bool) {
@@ -202,9 +210,14 @@ impl RsApp {
             let labels = [t("White O-O"), t("White O-O-O"), t("Black O-O"), t("Black O-O-O")];
             let mut changed = false;
             for (i, l) in labels.iter().enumerate() {
-                let mut on = d.castle[i];
+                let can = d.can_castle(i);
+                let was = d.castle[i] && can;
+                let mut on = was;
+                let ink = c.pal;
+                if !can { c.pal.text = ink.faint; c.pal.muted = ink.line; c.pal.faint = ink.line; }
                 c.check(x + (i % 2) as f32 * (half + 10.0), y + (i / 2) as f32 * (LINE + 6.0), half, &format!("setup-c{i}"), &mut on, l);
-                if on != d.castle[i] { d.castle[i] = on; changed = true; }
+                c.pal = ink;
+                if can && on != was { d.castle[i] = on; changed = true; }
             }
             if changed { d.sync(false); }
             y += 2.0 * LINE + 6.0 + 14.0;
@@ -298,6 +311,11 @@ mod tests {
         for (pc, s) in [('x', "e1"), ('x', "h1"), ('K', "g1"), ('R', "f1")] { put(&mut d, pc, s); }
         assert!(d.fen.ends_with(" w kq - 0 1"), "{}", d.fen);
         assert!(!Position::from_fen(&d.fen, false).unwrap().chess960);
+        // the ticks go with the king or the rook, and come back with it
+        assert_eq!([0, 1, 2, 3].map(|i| d.can_castle(i)), [false, false, true, true]);
+        for (pc, s) in [('K', "e1"), ('x', "g1"), ('R', "h1"), ('x', "a1")] { put(&mut d, pc, s); }
+        assert_eq!([0, 1, 2, 3].map(|i| d.can_castle(i)), [true, false, true, true]);
+        assert!(d.fen.ends_with(" w Kkq - 0 1"), "{}", d.fen);
         // a Chess960 position keeps its castling rights
         let f = crate::app::edit::chess960_fen(100);
         let d = SetupDlg::new(&f, false);

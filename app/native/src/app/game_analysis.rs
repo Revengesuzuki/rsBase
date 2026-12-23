@@ -1469,9 +1469,7 @@ impl RsApp {
             Some(0) => {
                 let text = review::story_text(&story);
                 let r = self.game.root;
-                let c = self.game.node(r).comment.clone();
-                self.game.node_mut(r).comment = if !c.is_empty() && !c.contains(&text) { format!("{c} {text}") } else if c.contains(&text) && !c.is_empty() { c } else { text };
-                self.changed(true);
+                self.add_comment(r, &text);
                 self.show_toast(&t("Added as the comment before the first move"), false);
             }
             _ => {}

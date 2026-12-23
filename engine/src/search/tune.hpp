@@ -117,7 +117,7 @@ extern int LdPrune, LdFutBase, LdFutMult;   // 1: futility and SEE pruning of qu
 extern int LmrChecks;                       // 1: quiet moves that give check or leave check are reduced too, one ply
                                             // less than the others
 
-// Off by default, not measured yet. The searches of the commentary and of UCI_LimitStrength go without them.
+// The searches of the commentary and of UCI_LimitStrength go without these. tune.cpp has the defaults and the results.
 extern int ChkOrder, ChkOrderBonus;         // 1: quiet moves that give check and lose at most 75 cp by exchanges get
                                             // ChkOrderBonus in the move order (as in Stormphrax and Stockfish)
 extern int AlphaRed;                        // when a move raises alpha without a cutoff at depth 3 to 13, the moves after
@@ -145,7 +145,6 @@ extern int QsEvade;                         // 1: when a move in the quiescence 
 extern int NmpTtCap;                        // 1: no null move when the TT move captures a knight or more and its score
                                             // is exact or a lower bound (as in Seer and Reckless)
 
-// Off by default, not measured yet. The searches of the commentary and of UCI_LimitStrength go without them.
 extern int FutBest;                         // 1: a quiet move skipped by futility pruning raises the best score of the
                                             // node to its futility value, so that a node that fails low does not
                                             // return a score below what the skipped moves may reach (as in Stockfish,
@@ -165,12 +164,13 @@ extern int SmallPc, SmallPcMargin;          // 1: a node returns beta + SmallPcM
                                             // most four plies less depth reaches that as a lower bound, also in check
                                             // (Stockfish's small ProbCut)
 
-// The margins that the second tuning run changed (+10.4 +/- 4.6 Elo in 12000 games, see tools/sprt_results.md). The
-// searches of the commentary and of UCI_LimitStrength keep the values from before: their search is short and has a
-// fixed size, and the playing levels were measured with them.
+// The margins that the second and third tuning run changed (+10.4 +/- 4.6 and +14.2 +/- 4.6 Elo in 12000 games each, see
+// tools/sprt_results.md). The searches of the commentary and of UCI_LimitStrength keep the values from before: their
+// search is short and has a fixed size, and the playing levels were measured with them.
 struct Margins {
     int RfpMargin, RazorBase, RazorMult, NmpEvalDiv, FutBase, FutMult, SeeCapMargin,
-        LmrHistDiv, AspDelta, QsDeltaMargin, ProbCutMargin, QuietSeeMult, LdFutBase, LdFutMult;
+        LmrHistDiv, AspDelta, QsDeltaMargin, ProbCutMargin, QuietSeeMult, LdFutBase, LdFutMult,
+        HistBonusMult, CorrHistMax;
 };
 Margins margins(bool independent);
 inline constexpr int INDEPENDENT_LMR_BASE = 75, INDEPENDENT_LMR_DIV = 225;

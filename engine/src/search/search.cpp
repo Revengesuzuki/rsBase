@@ -187,7 +187,7 @@ Value Engine::Worker::corrected_eval(Value raw, int ply) const {
 }
 
 void Engine::Worker::update_correction(Value best, Value static_eval, Depth depth, int ply) {
-    const int lim    = CORR_GRAIN * Tune::CorrHistMax;
+    const int lim    = CORR_GRAIN * mg.CorrHistMax;
     const int diff   = (int(best) - int(static_eval)) * CORR_GRAIN;
     const int weight = std::min(depth * depth + 2 * depth + 1, 128);
     auto next = [&](int e) { return std::clamp((e * (CORR_SCALE - weight) + diff * weight) / CORR_SCALE, -lim, lim); };
@@ -616,7 +616,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             // Tune::TtCutHist: the quiet TT move refutes this node again, so reward it in the history
             if (Tune::TtCutHist && tt_val >= beta && tt_move.is_ok() && pos.is_pseudo_legal(tt_move)
                 && !pos.is_capture_or_promo(tt_move)) {
-                const int bonus = depth * depth * Tune::HistBonusMult / 2;
+                const int bonus = depth * depth * mg.HistBonusMult / 2;
                 update_history(pos.side_to_move(), st_cur->threats, tt_move, bonus);
                 update_cont_history(ply, pos.piece_on(tt_move.from_sq()), tt_move.to_sq(), bonus);
             }
@@ -796,7 +796,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     MoveList ml;
     int scores[MAX_MOVES];
     // Tune::TtMoveFirst: search a legal TT move before generating the other moves
-    bool deferred = Tune::TtMoveFirst && !root_node && tt_move.is_ok() && tt_move != excluded
+    bool deferred = Tune::TtMoveFirst && !independent && !root_node && tt_move.is_ok() && tt_move != excluded
                  && pos.is_pseudo_legal(tt_move) && pos.is_legal(tt_move);
     if (deferred) {
         ml.push(tt_move);
@@ -1057,7 +1057,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                         if (prev_move.is_ok() && prev_piece != NO_PIECE)
                             countermoves[prev_piece][prev_move.to_sq()] = m;
 
-                        int bonus = depth * depth * Tune::HistBonusMult;
+                        int bonus = depth * depth * mg.HistBonusMult;
                         update_history(pos.side_to_move(), st_cur->threats, m, bonus);
                         update_cont_history(ply, pos.piece_on(m.from_sq()), m.to_sq(), bonus);
                         if (Tune::PawnHist) update_pawn_hist(pos.piece_on(m.from_sq()), m.to_sq(), bonus);
@@ -1071,13 +1071,13 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                                 update_pawn_hist(pos.piece_on(quiets_searched[q].from_sq()), quiets_searched[q].to_sq(), -bonus);
                         }
                     } else {
-                        int cbonus = depth * depth * Tune::HistBonusMult;
+                        int cbonus = depth * depth * mg.HistBonusMult;
                         PieceType victim = (m.type_of() == EN_PASSANT) ? PAWN : type_of(pos.piece_on(m.to_sq()));
                         update_capture_history(pos.piece_on(m.from_sq()), m.to_sq(), victim, cbonus);
                     }
                     // the captures tried before the cutoff move failed, so they get a malus
                     {
-                        int malus = depth * depth * Tune::HistBonusMult;
+                        int malus = depth * depth * mg.HistBonusMult;
                         int n = is_cap ? capture_count - 1 : capture_count;
                         for (int c = 0; c < n; ++c) {
                             Move cm = captures_searched[c];
@@ -1108,7 +1108,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         && ss[ply - 1].current_move.is_ok() && ss[ply - 1].moved_piece != NO_PIECE
         && pos.state()->captured_piece == NO_PIECE && ss[ply - 1].current_move.type_of() != PROMOTION) {
         const Move pm = ss[ply - 1].current_move;
-        const int bonus = depth * depth * Tune::HistBonusMult / 2;
+        const int bonus = depth * depth * mg.HistBonusMult / 2;
         update_history(~pos.side_to_move(), ss[ply - 1].threats, pm, bonus);
         update_cont_history(ply - 1, ss[ply - 1].moved_piece, pm.to_sq(), bonus);
     }
