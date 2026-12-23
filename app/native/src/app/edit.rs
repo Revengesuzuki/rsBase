@@ -422,7 +422,7 @@ impl RsApp {
 
     // ------------------------------------------------------------------ other keys of the analysis screen
 
-    /// Handles Backspace, T, F, M, Tab, Enter, Ctrl+Space, Ctrl+G and *. Returns true when the key was used.
+    /// Handles Backspace, T, F, M, Tab, Page Up/Down, Enter, Ctrl+Space, Ctrl+G and *. Returns true when the key was used.
     pub(super) fn more_key(&mut self, k: Key, m: Modifiers) -> bool {
         let ctrl = m.ctrl || m.command;
         match (k, ctrl, m.shift, m.alt) {
@@ -439,6 +439,8 @@ impl RsApp {
             (Key::Enter, false, false, false) if self.can_edit() => self.insert_best(false),
             (Key::Space, true, false, false) if self.can_edit() => self.insert_best(true),
             (Key::P, true, false, false) => self.print_game(),
+            (Key::PageDown, false, false, false) => self.note_page = 1.0,
+            (Key::PageUp, false, false, false) => self.note_page = -1.0,
             (Key::G, true, false, false) => { let n = self.game.pos().fullmove.to_string(); self.ed.num = Some(NumAsk { kind: "goto", text: n, black: false, focus: true }); }
             (Key::K, true, false, false) | (Key::Slash, false, false, false) => self.open_typed_move(),
             _ => return false,

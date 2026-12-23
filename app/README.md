@@ -104,7 +104,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **ChessBase keyboard shortcuts:** Space and → go to the next move (ChessBase uses Space for the engine's move; rsBase
   keeps it for stepping), Enter plays the engine's best move, arrows/Home/End navigate, Ctrl+Y deletes a variation,
   F10/Ctrl+F10 go to the next/previous game, Alt+F2/Alt+F3 toggle the main/second engine, F1 lists every shortcut.
-- **Your own shortcuts** (Settings → Your shortcuts): 41 actions (moving through the game, engine, Deep Analysis, game
+- **Your own shortcuts** (Settings → Your shortcuts): 42 actions (moving through the game, engine, Deep Analysis, game
   analysis, comment, diagram, save, copy, the screens…) can each get a key of your choice. They come before the
   built-in ChessBase keys, and F1 lists them first.
 

@@ -100,6 +100,7 @@ pub struct RsApp {
     last_sound_node: Option<NodeId>,
     toast: Option<(String, Instant, bool)>,
     scroll_to_current: bool,
+    note_page: f32,   // Page Up / Page Down in the notation: pages still to scroll
     book: HashSet<NodeId>,
     /// moves found in at least two of the titled players' games (or marked as theory by "Analyze game"), and moves
     /// known not to be
@@ -185,7 +186,7 @@ impl RsApp {
         let mut app = RsApp {
             pal, svg: SvgCache::default(), sound: Sound::new(), view: View::Analysis, game, flipped: false, board: Board::default(), tab: SideTab::Notation,
             engine: Engine::new(), engine_on: false, engine_error: None, lines: vec![], bar_score: None, search_tag: 0, search_node: None, open_lines: HashSet::new(),
-            last_sound_node: None, toast: None, scroll_to_current: true, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
+            last_sound_node: None, toast: None, scroll_to_current: true, note_page: 0.0, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
             cm: Commentary::default(), explain: None, dialog: None, shot_explain: false,
             run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false,
         };
@@ -1556,8 +1557,21 @@ impl RsApp {
         if self.notation_rect != body { self.notation_rect = body; self.scroll_to_current = true; }
         let scroll_to = std::mem::take(&mut self.scroll_to_current);
         self.game.unfold_current();
+        // Ctrl+mouse wheel: the next text size of the list in Settings → Appearance
+        if ui.rect_contains_pointer(body) {
+            let turned = ui.input(|i| i.zoom_delta()).ln();
+            if turned != 0.0 {
+                let kept = ui.id().with("notation-zoom");
+                let sum = ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(0.0) + turned;
+                let step = sum.abs() >= 0.15;
+                ui.data_mut(|d| d.insert_temp(kept, if step { 0.0 } else { sum }));
+                if let Some(z) = step.then(|| next_zoom(self.s.notation_zoom, sum > 0.0)).flatten() { self.s.notation_zoom = z; self.s.save(); self.scroll_to_current = true; }
+            }
+        }
+        let page = std::mem::take(&mut self.note_page) * (body.height() - 40.0).max(40.0);
         let zoom = self.s.notation_zoom.clamp(70, 200) as f32 / 100.0;
         egui::ScrollArea::vertical().id_salt("notation").auto_shrink([false, false]).show(&mut child, |ui| {
+            if page != 0.0 { ui.scroll_with_delta(Vec2::new(0.0, -page)); }
             let w = body.width();
             let row_h = 28.0 * zoom;
             let num_w = 44.0;
@@ -1947,6 +1961,13 @@ impl RsApp {
         });
         if changed { self.changed(true); }
     }
+}
+
+/// The text sizes of the notation, in percent
+pub(crate) const NOTATION_ZOOMS: [u32; 8] = [80, 90, 100, 110, 120, 135, 150, 170];
+
+fn next_zoom(now: u32, larger: bool) -> Option<u32> {
+    if larger { NOTATION_ZOOMS.into_iter().find(|&z| z > now) } else { NOTATION_ZOOMS.into_iter().rev().find(|&z| z < now) }
 }
 
 /// The kind of the token that stands for the hidden moves of a variation
