@@ -28,11 +28,11 @@ const STOPS: &[&str] = &[
     "traincycle-go_keep-act_train+set+change-act_train+cycle-wait_2500", "trainsight-act_training-act_train+sight-wait_300", "trainendgame-act_training-act_train+eg+play-wait_2000",
     "endgamehint-go_keep-act_train+hint-wait_800", "dashdlg-act_training-act_train+set+history-wait_300",
         "live-go_live", "broadcasts-go_live-go_sample",
-    "repempty-repertoire", "repfilled-repadd-gm_rep+addw-repertoire-wait_500", "repmenu-go_repmenu", "repclear-repertoire-go_repclear", "repprint-repertoire-go_repprint", "repdrill-gm_rep+drillw-wait_800",
+    "repempty-repertoire", "repfilled-repadd-gm_rep+addw-repertoire-wait_500", "repmenu-go_repmenu", "replist-repertoire-go_replist", "repnew-repertoire-go_repnew", "repdelete-repertoire-go_repdelete", "repreview-repertoire-go_repreview", "repnote-repertoire-go_repnote", "replines-gm_rep+linesw-wait_800", "repclear-repertoire-go_repclear", "repprint-repertoire-go_repprint", "repdrill-gm_rep+drillw-wait_800",
     "dbhome-database-dbhome-wait_400", "dblist-database-dbgm-wait_4000", "dbplayers-database-players-wait_1500", "dbevents-database-events-wait_1500", "dbgames-database-go_list-wait_300",
     "maskgame-database-masktab0-maskfill", "maskmaterial-database-masktab1-maskfill", "maskpawns-database-masktab2-maskfill", "maskpieces-database-masktab3-maskfill", "maskmoves-database-masktab4-maskfill",
     "cbreportdlg-database-dbhome-cbreport-wait_200", "rowmenu-database-rowmenu-wait_200", "medalsdlg-database-rowmedals-wait_200", "toolsmenu-database-tools-wait_200", "duplicates-database-dups-wait_4000", "nameslist-database-names-wait_3000",
-    "copydlg-database-copyto-wait_300", "dossierdlg-database-dosask-wait_200", "dossier-database-dossier-wait_3000", "similardlg-database-simask-wait_200", "similarlist-database-ply_20-similar-wait_5000",
+    "copydlg-database-copyto-wait_300", "dossierdlg-database-dosask-wait_200", "dossier-database-dossier-wait_3000", "prepdlg-database-prepask-wait_200", "prep-database-prep-wait_2500", "similardlg-database-simask-wait_200", "similarlist-database-ply_20-similar-wait_5000",
     "openreport-database-ply_8-openrep-wait_5000", "printdbdlg-database-printdb-wait_1500", "batchdlg-database-batchask-wait_200", "confdlg-database-confask-wait_200", "onlinedlg-database-online-wait_200",
     "mistakesdlg-database-mistakesask", "reportdlg-database-errask", "minedlg-database-go_mine", "crosstable-database-xt-wait_2500", "speedmenu-database-dbspeed-wait_800", "repscan-repertoire-repscan-wait_6000",
     "set0-settings-setsec0", "set1-settings-setsec1", "set2-settings-setsec2", "set3-settings-setsec3", "set4-settings-setsec4", "set5-settings-setsec5", "set6-settings-setsec6", "set7-settings-setsec7", "set8-settings-setsec8", "set9-settings-setsec9",
@@ -98,6 +98,7 @@ impl RsApp {
         self.db.shot_close_menus();
         let d = &mut self.db;
         (d.form, d.medals, d.confirm, d.copy_to, d.names, d.repscan) = (None, None, None, None, None, None);
+        (d.prep_ask, d.prep) = (None, None);
         (d.dossier_ask, d.dossier, d.similar_ask, d.similar, d.openrep, d.index) = (None, None, None, None, None, None);
         (self.jobs.online, self.jobs.batch_ask, self.jobs.conf_ask, self.jobs.conf_report) = (None, None, None, None);
         let s = &mut self.set_ui;
@@ -151,6 +152,11 @@ impl RsApp {
             "live" => self.view = View::Live,
             "sample" => self.shot_broadcasts(BROADCASTS),
             "repmenu" => self.open_rep_menu(at),
+            "repreview" => self.open_rep_review(at, crate::chess::position::Color::W),
+            "repnote" => { let g = self.rep().tree(crate::chess::position::Color::W); self.edit_rep_note(&g, g.root); }
+            "replist" => self.open_rep_list(at),
+            "repnew" => self.rep_list_action("gm-rep-new"),
+            "repdelete" => self.rep_list_action("gm-rep-delete"),
             "repclear" => self.md.rep.ask_clear(),
             "repprint" => self.md.rep.print_ask = true,
             "list" => { self.db.index = None; self.db.at_home = false; }

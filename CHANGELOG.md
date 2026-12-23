@@ -2,6 +2,43 @@
 
 # Changelog
 
+## 2.0.0
+
+- Moves, the repertoire and training results are saved in the background. Before, the window waited for the disk after
+  every move. If a save fails, rsBase tries again and keeps the change until it works.
+- "Check for updates" in Settings → Your data asks GitHub for the newest version number. rsBase still never checks by itself.
+- Every package also comes in a small version without the puzzles and the endgame tables. The tables for 3 to 5 pieces
+  can be downloaded in Settings → Engine; each file is checked, and a stopped download goes on where it was.
+- Several repertoires with names, up to 20, each with its own White and Black lines and review dates. The name next to
+  “Repertoire” opens the list. The repertoire you already have stays as it is and becomes the first one.
+- Export PGN writes the whole repertoire. Before, moves after the first 5,000 were left out, and so were lines that do not
+  begin in the start position.
+- "Scan a database" has a goal: be ready for every move that comes up once in 25 to 1,000 games. It lists what is still
+  missing, also after the end of a line, and says how often each move comes up if you play your repertoire. Rare lines of
+  your own count in full. Before, they were at the bottom of the list, because few games of the database play them.
+- Notes on the positions of the repertoire. They are shown below the board on the Repertoire screen, in the commentary
+  when a game reaches the position, and while you practise a line. PGN import and export keep them as comments.
+- Review can ask whole lines from start to end, up to ten at a time, those with the most positions that are due first.
+  Another move you have prepared is not counted as a mistake. One line can be practised with the button in its row.
+- Prepare for an opponent (Database → Tools, the Scan button of the Repertoire screen, or the dossier of a player): what a
+  player is likely to play against your colour, where your repertoire has no answer to it, and the positions in which the
+  player scores badly or well. Every number opens its games, a line opens on the board, and the whole can be printed.
+- The mouse wheel scrolls long dialogs, such as the player dossier and the opening report. Before, it scrolled the list
+  behind them, and the dialogs moved only with their scroll bar.
+- A long comment scrolls in its dialog. Before, it ran over the buttons.
+- Games downloaded from Lichess or Chess.com can stay in your list of databases. "Get new games" there adds only the games
+  played since. A game you deleted does not come back, and your notes in the others stay.
+- The error report names recurring mistakes, such as pieces that could simply be taken, missed mates, errors in rook
+  endings or in moves played too fast. Each one comes from at least five different games, which open with a click, and goes on
+  the study list of the week, where the positions are solved again at the top of Training.
+- A game is analysed for the error report only once. The next report reuses the result, so the same games give the same
+  findings and only new ones take time.
+- The opening tree can show what players of your strength play: choose a Lichess rating range, the time controls and the
+  number of games, and rsBase picks them out of last month's rated games while the file downloads. The arrow next to
+  “Games from” changes the source, and the opening report uses it too.
+- Not tried before this release: the download of amateur games was tested with a sample file in the format of Lichess, and
+  "Get new games" with sample answers, not with the real servers.
+
 ## 1.0.0
 
 - rsengine no longer loses on time when a game comes down to king, bishop and knight against king. It built its table for

@@ -26,6 +26,7 @@ fn allowed_url(url: &str) -> bool {
         || url.strip_prefix("https://lichess.org/broadcast/").and_then(|r| r.strip_suffix("/players")).is_some_and(valid_lichess_id)
         || url.starts_with("https://api.chess.com/pub/player/")
         || url.starts_with("https://tablebase.lichess.ovh/standard?fen=")
+        || url == LATEST_URL
 }
 
 /// The address of the Lichess tablebase for a FEN with at most 7 pieces. None for anything else; the characters are
@@ -84,6 +85,42 @@ fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> 
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+const LATEST_URL: &str = "https://api.github.com/repos/Revengesuzuki/rsBase/releases/latest";
+
+/// "v1.2.3" or "1.2.3" as numbers. None for a pre-release and anything else.
+fn version_numbers(v: &str) -> Option<[u32; 3]> {
+    let mut it = v.strip_prefix('v').unwrap_or(v).split('.').map(|x| if x.bytes().all(|b| b.is_ascii_digit()) { x.parse().ok() } else { None });
+    let n = [it.next()??, it.next()??, it.next()??];
+    if it.next().is_none() { Some(n) } else { None }
+}
+
+/// The version in GitHub's answer if it is newer than `own` (a pre-release of a version is older than the version).
+fn newer(json: &str, own: &str) -> Result<Option<String>, String> {
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|_| "The answer could not be read".to_string())?;
+    let latest = v["tag_name"].as_str().and_then(version_numbers).ok_or("The answer could not be read")?;
+    let mine = version_numbers(own.split('-').next().unwrap_or(own)).ok_or("The answer could not be read")?;
+    let is_newer = latest > mine || latest == mine && own.contains('-');
+    Ok(is_newer.then(|| format!("{}.{}.{}", latest[0], latest[1], latest[2])))
+}
+
+/// Asks GitHub for the newest version, only when the user clicks "Check for updates".
+pub struct UpdateCheck { rx: std::sync::mpsc::Receiver<Result<Option<String>, String>> }
+
+impl UpdateCheck {
+    pub fn start(wake: impl Fn() + Send + 'static) -> UpdateCheck {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = curl_timed(LATEST_URL, "application/vnd.github+json", 20).and_then(|j| newer(&j, env!("CARGO_PKG_VERSION")));
+            let _ = tx.send(r);
+            wake();
+        });
+        UpdateCheck { rx }
+    }
+    pub fn try_take(&self) -> Option<Result<Option<String>, String>> {
+        match self.rx.try_recv() { Ok(r) => Some(r), Err(std::sync::mpsc::TryRecvError::Empty) => None, Err(_) => Some(Err("internal error".into())) }
+    }
+}
+
 pub fn lichess_url(user: &str, max: u32, speed: &str) -> String {
     let mut url = format!(
         "https://lichess.org/api/games/user/{user}?max={max}&clocks=true&evals=false&opening=true&literate=false"
@@ -121,6 +158,13 @@ impl Fetch {
         std::thread::spawn(move || { let _ = tx.send(download(&site, user.trim(), max, &speed)); wake(); });
         Fetch { rx }
     }
+    /// The new games of an account
+    pub fn update(a: &crate::accounts::Account, wake: impl Fn() + Send + 'static) -> Fetch {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let a = a.clone();
+        std::thread::spawn(move || { let _ = tx.send(update(&a.site, &a.user, &a.speed, a.last)); wake(); });
+        Fetch { rx }
+    }
     pub fn try_take(&self) -> Option<Result<String, String>> {
         match self.rx.try_recv() { Ok(r) => Some(r), Err(std::sync::mpsc::TryRecvError::Empty) => None, Err(_) => Some(Err("internal error".into())) }
     }
@@ -148,7 +192,7 @@ pub fn split_games(pgn: &str) -> Vec<&str> {
     games
 }
 
-fn header<'a>(game: &'a str, tag: &str) -> Option<&'a str> {
+pub fn header<'a>(game: &'a str, tag: &str) -> Option<&'a str> {
     let key = format!("[{tag} \"");
     let i = game.find(&key)? + key.len();
     let e = game[i..].find('"')?;
@@ -175,6 +219,52 @@ pub fn speed_of(game: &str) -> &'static str {
     } else {
         "classical"
     }
+}
+
+/// The games of an account since `last` (seconds since 1970), newest first; empty when there are none. The time has to
+/// come from the newest game that is already there, so a few games come twice, and accounts.rs leaves them out.
+pub fn update(site: &str, user: &str, speed: &str, last: i64) -> Result<String, String> {
+    if last <= 0 { return download(site, user, MAX_GAMES, speed); }
+    if !valid_user(user) { return Err("Invalid user name".into()); }
+    if !valid_speed(speed) { return Err("Invalid speed class".into()); }
+    let mut games: Vec<String> = vec![];
+    match site {
+        "lichess" => {
+            // A correspondence game is listed from its start, but it can only be downloaded when it is over: these are
+            // asked for from three months earlier. The oldest come first, so that nothing is left out when there are
+            // more than fit in one answer; the next update then goes on from there.
+            const DAYS_90: i64 = 90 * 86400;
+            let mut asks = vec![(speed, if speed == "correspondence" { last - DAYS_90 } else { last })];
+            if speed.is_empty() { asks.push(("correspondence", last - DAYS_90)); }
+            for (sp, from) in asks {
+                let pgn = curl(&update_url(user, sp, from), "application/x-chess-pgn")?;
+                games.extend(split_games(&pgn).into_iter().map(str::to_string));
+            }
+        }
+        "chesscom" => {
+            let user = user.to_ascii_lowercase();
+            let list = curl(&format!("https://api.chess.com/pub/player/{user}/games/archives"), "application/json")?;
+            for month in months_from(chesscom_months(&list), last) {
+                let pgn = curl(&format!("{month}/pgn"), "application/x-chess-pgn")?;
+                games.extend(split_games(&pgn).into_iter().filter(|g| speed.is_empty() || speed_of(g) == speed).map(str::to_string));
+            }
+            games.reverse();
+        }
+        _ => return Err("Unknown site".into()),
+    }
+    games.sort_by_key(|g| std::cmp::Reverse(crate::accounts::played(g)));
+    Ok(games.join("\n\n"))
+}
+
+fn update_url(user: &str, speed: &str, from: i64) -> String {
+    // Lichess takes no time before its first game
+    format!("{}&since={}&sort=dateAsc", lichess_url(user, MAX_GAMES, speed), (from * 1000).max(1_356_998_400_070))
+}
+
+/// The archives from the month of `last` on. An address ends in "/2026/12".
+fn months_from(months: Vec<String>, last: i64) -> Vec<String> {
+    let from = crate::accounts::month_of(last);
+    months.into_iter().filter(|m| m.len() > 7 && m.is_char_boundary(m.len() - 7) && m[m.len() - 7..] >= *from).collect()
 }
 
 /// At most `max` games from Chess.com, newest first
@@ -297,6 +387,29 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(speed_of(g[1]), "blitz");
         assert_eq!(chesscom_months(r#"{"archives":["https://api.chess.com/pub/player/x/games/2024/01","https://api.chess.com/pub/player/x/games/2024/02"]}"#).len(), 2);
+    }
+
+    #[test]
+    fn an_update_asks_from_the_newest_game() {
+        let u = update_url("abc", "blitz", 1_797_935_405);
+        assert_eq!(u, "https://lichess.org/api/games/user/abc?max=5000&clocks=true&evals=false&opening=true&literate=false&perfType=blitz&since=1797935405000&sort=dateAsc");
+        assert!(allowed_url(&u));
+        assert!(update_url("abc", "", 5).contains("&since=1356998400070&"));
+        let m = |x: &str| format!("https://api.chess.com/pub/player/x/games/{x}");
+        assert_eq!(months_from(vec![m("2025/12"), m("2026/11"), m("2026/12"), m("2027/01")], 1_797_935_405), [m("2026/12"), m("2027/01")]);
+    }
+
+    #[test]
+    fn only_a_newer_version_is_an_update() {
+        let a = |tag: &str, own: &str| newer(&format!(r#"{{"tag_name": "{tag}"}}"#), own);
+        assert_eq!(a("v1.1.0", "1.0.0"), Ok(Some("1.1.0".into())));
+        assert_eq!(a("v1.10.0", "1.9.3"), Ok(Some("1.10.0".into())));
+        assert_eq!(a("v1.0.0", "1.0.0"), Ok(None));
+        assert_eq!(a("v1.0.0", "1.1.0"), Ok(None));
+        assert_eq!(a("v1.1.0", "1.1.0-rc.1"), Ok(Some("1.1.0".into())));
+        for bad in ["nets-1", "v1.1", "v1.1.0.1", "v1.1.0-rc.1", "v1.+1.0", ""] { assert!(a(bad, "1.0.0").is_err(), "{bad}"); }
+        assert!(newer("not json", "1.0.0").is_err());
+        assert!(allowed_url(LATEST_URL) && !allowed_url("https://api.github.com/user"));
     }
 
     #[test]

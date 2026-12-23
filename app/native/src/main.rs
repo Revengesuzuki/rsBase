@@ -4,6 +4,9 @@
 #![allow(clippy::too_many_arguments, deprecated)]
 
 mod a11y;
+mod accounts;
+mod anacache;
+mod patterns;
 mod app;
 mod badges;
 mod board;
@@ -23,7 +26,9 @@ mod icons;
 mod pattern;
 mod printdoc;
 mod pieces;
+mod amfetch;
 mod pzfetch;
+mod tbfetch;
 mod tdfetch;
 mod pzcheck;
 mod review;
@@ -34,6 +39,7 @@ mod sound;
 mod style;
 mod theme;
 mod trainlogic;
+mod wheel;
 mod widgets;
 
 fn main() -> eframe::Result<()> {
@@ -75,6 +81,7 @@ fn main() -> eframe::Result<()> {
 fn no_window(error: &str) {
     let mut store = settings::Store::load();
     crashlog::record(&mut store, "app", error, "");
+    settings::Store::flush();
     if cfg!(target_os = "linux") { return; }   // the error is on the terminal, and a dialog needs a running portal
     i18n::init(&i18n::pick_language(&settings::Settings::load().lang, &i18n::system_language()));
     let text = i18n::t("rsBase could not open its window. It draws with OpenGL, and a newer graphics driver usually helps.");

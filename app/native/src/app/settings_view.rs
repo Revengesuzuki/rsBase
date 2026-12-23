@@ -34,6 +34,10 @@ enum Act {
     SaveBackup,
     RestoreBackup,
     CopyLink,
+    CheckUpdate,
+    OpenReleases,
+    GetTables,
+    StopTables,
     ErrorLog,
     Record(String),
     RemoveKey(String),
@@ -73,6 +77,11 @@ pub struct SetUi {
     pub notice: usize,
     f1_scroll: f32,
     content_h_f1: f32,
+    update: Option<crate::online::UpdateCheck>,
+    /// the answer of the last check: a newer version, or None if there is none
+    update_found: Option<Result<Option<String>, String>>,
+    tables: Option<crate::tbfetch::TbFetch>,
+    tables_error: Option<String>,
     pub dgt: crate::dgt::Dgt,
     dgt_started: bool,
 }
@@ -472,6 +481,9 @@ impl RsApp {
             }
         };
         let dgt_ports = self.set_ui.dgt.ports.clone();
+        let (checking, found) = (self.set_ui.update.is_some(), self.set_ui.update_found.clone());
+        let tables = self.set_ui.tables.as_ref().map(|f| f.stage());
+        let tables_error = self.set_ui.tables_error.clone();
         let vals: HashMap<&'static str, String> = ["evalMode", "liveDepth", "lang", "theme", "pieceStyle", "boardTheme", "textScale", "notationStyle", "notationZoom", "hintColors", "arrowCount", "soundSet", "soundVolume"].iter().map(|k| (*k, self.set_value(k))).collect();
         let mut flags: HashMap<&'static str, bool> = HashMap::new();
         for k in ["playBook", "commentary", "commentaryInNotation", "saveAnalysed", "dbBackups", "onlineTablebase", "autoFlip", "showClocks", "boardNames", "coords", "lastMove", "legalMoves", "checkGlow", "animate", "assisted", "blunderCheck", "moveBadges", "arrows", "newMoveDialog", "sound", "dgtConnect"] { flags.insert(k, *self.set_flag(k)); }
@@ -604,6 +616,20 @@ impl RsApp {
             select!("liveDepth", t("Depth limit of the live analysis"));
             path_field!("evalFile", t("NNUE network (EvalFile)"), t("If empty, the engine uses rsengine.rsnnue from its own folder (or its built-in network)."));
             path_field!("syzygyPath", t("Syzygy tablebase folder"), String::new());
+            if let Some(crate::tbfetch::Stage::Download(n, all)) = tables {
+                y += 8.0;
+                y += hint_block(&mut c, ctl_x, y, ctl_w, &tv("Downloading the tablebases: file {n} of {total}", &[("n", &n.to_string()), ("total", &all.to_string())]));
+                y += 6.0;
+                if btn(&mut c, ctl_x, y, "tb-stop", &t("Cancel"), true, true) { acts.push(Act::StopTables); }
+                y += 32.0;
+            } else if paths["syzygyPath"].is_empty() {
+                y += 8.0;
+                y += hint_block(&mut c, ctl_x, y, ctl_w, &t("The tables for 3 to 5 pieces make endings exact. They come from Lichess and need 1 GB."));
+                y += 6.0;
+                if btn(&mut c, ctl_x, y, "tb-get", &t("Download the tablebases"), true, false) { acts.push(Act::GetTables); }
+                y += 32.0;
+                if let Some(e) = &tables_error { y += 4.0; y += hint_block(&mut c, ctl_x, y, ctl_w, e); }
+            }
             path_field!("bookFile", t("Polyglot opening book"), t("If empty, the book that ships with rsBase is used (engine\\books\\rsbase_book.bin, built from recent master games)."));
             check!("playBook", t("Use the opening book in games against the engine (never in analysis)"));
             number!("analysisMs", t("Time per move in game analysis (ms)"), String::new());
@@ -774,6 +800,20 @@ impl RsApp {
             if btn(&mut c, ctl_x + bw + 8.0, y, "errlog", &t("Error log…"), true, true) { acts.push(Act::ErrorLog); }
             y += 32.0;
             gap!();
+            if let Some(Ok(Some(v))) = &found {
+                if btn(&mut c, ctl_x, y, "open-rel", &t("Open the download page"), true, false) { acts.push(Act::OpenReleases); }
+                y += 32.0 + 6.0;
+                y += hint_block(&mut c, ctl_x, y, ctl_w, &tv("rsBase {version} is available.", &[("version", v)]));
+            } else {
+                if btn(&mut c, ctl_x, y, "check-update", &if checking { t("Checking…") } else { t("Check for updates") }, !checking, true) { acts.push(Act::CheckUpdate); }
+                y += 32.0 + 6.0;
+                y += hint_block(&mut c, ctl_x, y, ctl_w, &match &found {
+                    Some(Ok(_)) => t("This is the newest version."),
+                    Some(Err(e)) => tv("Could not check for updates: {e}", &[("e", &crate::i18n::t_err(e))]),
+                    None => t("Asks GitHub for the newest version number. Nothing is downloaded or installed."),
+                });
+            }
+            gap!();
             y += hint_block(&mut c, cx, y, cw, &t("Not in the backup: your PGN databases (they are your own files) and \"My analysed games\" and the puzzle set file, which are in the app’s data folder:"));
             gap!();
             let fs = gfx::ellipsize(&p, &data_folder, &gfx::mono(12.0), cw);
@@ -887,6 +927,19 @@ impl RsApp {
         for a in acts { self.settings_act(&ctx, a); }
     }
 
+    /// Takes the results of the update check and of the tablebase download, whatever screen is shown.
+    pub(super) fn poll_settings_jobs(&mut self, ctx: &egui::Context) {
+        if let Some(r) = self.set_ui.update.as_ref().and_then(|u| u.try_take()) { self.set_ui.update = None; self.set_ui.update_found = Some(r); }
+        use crate::tbfetch::Stage;
+        match self.set_ui.tables.as_ref().map(|f| f.stage()) {
+            None | Some(Stage::Download(..)) => return,
+            Some(Stage::Ready) => { self.restart_engine(ctx); self.show_toast(&t("The tablebases are ready."), false); }
+            Some(Stage::Failed(e)) => { let m = tv("Could not download the tablebases: {e}", &[("e", &crate::i18n::t_err(&e))]); self.show_toast(&m, true); self.set_ui.tables_error = Some(m); }
+            Some(Stage::Cancelled) => {}
+        }
+        self.set_ui.tables = None;
+    }
+
     fn settings_act(&mut self, ctx: &egui::Context, a: Act) {
         match a {
             Act::Set(k, v) => self.apply_text(ctx, k, &v),
@@ -899,6 +952,10 @@ impl RsApp {
             Act::SaveBackup => self.save_backup(),
             Act::RestoreBackup => self.pick_backup(),
             Act::CopyLink => { ctx.copy_text(RELEASES_URL.to_string()); self.show_toast(&tv("{what} copied", &[("what", &t("Link"))]), false); }
+            Act::CheckUpdate => { let c = ctx.clone(); self.set_ui.update_found = None; self.set_ui.update = Some(crate::online::UpdateCheck::start(move || c.request_repaint())); }
+            Act::OpenReleases => if let Err(e) = super::print::open_with_system(std::path::Path::new(RELEASES_URL)) { self.show_toast(&e.to_string(), true); },
+            Act::GetTables => { let c = ctx.clone(); self.set_ui.tables_error = None; self.set_ui.tables = Some(crate::tbfetch::TbFetch::start(crate::settings::data_dir(), move || c.request_repaint())); }
+            Act::StopTables => if let Some(f) = &self.set_ui.tables { f.cancel(); },
             Act::ErrorLog => { self.set_ui.errlog = true; crashlog::mark_seen(&mut self.store); }
             Act::Record(id) => self.set_ui.recording = Some(id),
             Act::RemoveKey(id) => { self.set_ui.recording = None; self.set_key(&id, ""); }

@@ -6,6 +6,8 @@
 //! The rules for counting and annotating are in src/batch.rs. One job runs at a time, and a dialog shows its
 //! progress.
 
+use crate::anacache::Cache;
+use crate::patterns::{self, Facts};
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -31,6 +33,7 @@ const TIMES: [(u64, &str); 4] = [(200, "0.2 s"), (500, "0.5 s"), (1000, "1 s"), 
 #[derive(Default)]
 pub struct Jobs {
     pub online: Option<super::online::OnlineDlg>,
+    pub sync: Option<super::online::Sync>,
     pub batch_ask: Option<BatchAsk>,
     /// A finished broadcast round on its way to "Analyze games": 1 = its games are being opened, 2 = they are open
     /// and the list is still to come. Then the dialog opens.
@@ -94,6 +97,10 @@ pub struct JobRun {
     status: String,
     detail: String,
     progress: f32,
+    /// Find mistakes / Error report: the games that were looked at before, the key of this game, and whether it was there
+    cache: Option<Cache>,
+    cache_key: u64,
+    cached: bool,
 }
 
 /// The message at the end of "Analyze games"
@@ -370,7 +377,7 @@ impl RsApp {
         let n = count.min(self.db.view);
         self.jobs.run = Some(JobRun { kind, ms, gids: vec![None; n], pages: 0, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: false,
             found: HashMap::new(), choices: HashMap::new(), side: Side::W, tag: 0, own, eng_name, t0: Instant::now(),
-            ident: self.db_ident(), was_on, status: String::new(), detail: String::new(), progress: 0.0 });
+            ident: self.db_ident(), was_on, status: String::new(), detail: String::new(), progress: 0.0, cache: None, cache_key: 0, cached: false });
         // fix the list of games before the job changes them, because a filter on comments could otherwise reorder it
         let mut i = 0;
         let mut pages = 0;
@@ -420,6 +427,7 @@ impl RsApp {
         let names = self.my_names();
         let kind = Kind::Mistakes { report, names, sides: vec![], puzzles, rep: Default::default(), added: 0, analysed: 0, failed: 0 };
         self.new_run(kind, count, ms, None, eng_name, was_on);
+        if let Some(r) = self.jobs.run.as_mut() { r.cache = Some(Cache::open(crate::settings::data_dir().join("analysis-cache.txt"))); }
     }
 
     // ------------------------------------------------------------------ replies of the database core
@@ -457,6 +465,7 @@ impl RsApp {
     }
 
     fn job_game_text(&mut self, text: &str) {
+        let engine = crate::anacache::engine_id(&self.main_engine_path());
         let r = self.jobs.run.as_mut().unwrap();
         let g = pgn::parse_game(text).ok().filter(|_| !text.trim().is_empty());
         let Some(g) = g else {
@@ -501,6 +510,19 @@ impl RsApp {
         r.found.clear();
         r.choices.clear();
         r.phase = Phase::Search;
+        // a game that was looked at before with this engine and this time is not searched again
+        r.cached = false;
+        if let (Some(c), Kind::Mistakes { sides, .. }) = (&r.cache, &r.kind) {
+            let g = r.game.as_ref().unwrap();
+            let moves: Vec<&str> = r.nodes.iter().map(|&n| g.node(n).uci.as_str()).collect();
+            let who: String = sides.iter().map(|s| s.ch()).collect();
+            r.cache_key = crate::anacache::hash(&["1", &engine, &r.ms.to_string(), &who, &g.start_fen, &moves.join(" ")]);
+            if let Some(e) = c.get(r.cache_key, r.nodes.len()) {
+                for (i, ev) in e.evals.iter().enumerate() { if let Some(ev) = ev { r.found.insert(r.nodes[i], Found { ev: *ev, pv: e.lines.get(&i).cloned().unwrap_or_default(), wdl: None }); } }
+                (r.cached, r.quick) = (true, false);
+                r.order.clear();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ the job's steps
@@ -617,6 +639,10 @@ impl RsApp {
             Kind::Mistakes { report, sides, puzzles, rep, added, analysed, .. } => {
                 use crate::trainlogic as tl;
                 let nodes = r.nodes.clone();
+                let tc = tl::time_control(g.header("TimeControl").unwrap_or(""));
+                let clocks: Vec<Option<f64>> = nodes[1..].iter().map(|&n| tl::clock_seconds(&g.node(n).clock)).collect();
+                let spent = tl::move_times(&clocks, tc.map(|x| x.0), tc.map(|x| x.1).unwrap_or(0.0));
+                let mut entry = crate::anacache::Entry { evals: nodes.iter().map(|x| r.found.get(x).map(|f| f.ev)).collect(), ..Default::default() };
                 let mut recs = vec![];
                 for i in 1..nodes.len() {
                     let (p, nd) = (nodes[i - 1], nodes[i]);
@@ -626,9 +652,18 @@ impl RsApp {
                     let (wb, wa) = (fp.ev.win(), fnd.ev.win());
                     let loss = if mover == Side::W { wb - wa } else { wa - wb };
                     let pp = g.node(p).pos;
+                    let phase = tl::phase_of(&pp);
+                    let error = loss >= crate::review::LOSS_MISTAKE;
+                    if error { for (k, f) in [(i - 1, fp), (i, fnd)] { entry.lines.insert(k, f.pv.clone()); } }
+                    let facts = Facts {
+                        kind: if error { patterns::kind_of(&pp, &g.node(nd).uci, &fp.pv, &fnd.pv, fp.ev, fnd.ev) } else { "" },
+                        ending: if phase == "endgame" { patterns::ending_of(&pp) } else { "" },
+                        fast: patterns::too_fast(spent[i - 1], clocks[i - 1], tc),
+                    };
                     recs.push(tl::MoveRec { fen: pp.to_fen(), mover, uci: g.node(nd).uci.clone(), san: g.node(nd).san.clone(), loss, best: fp.pv.clone(), move_no: pp.fullmove, ply: i,
-                        win_before: if mover == Side::W { wb } else { 1.0 - wb }, phase: tl::phase_of(&pp), clock: g.node(nd).clock.clone() });
+                        win_before: if mover == Side::W { wb } else { 1.0 - wb }, phase, clock: g.node(nd).clock.clone(), facts });
                 }
+                if let (false, Some(c)) = (r.cached, r.cache.as_mut()) { c.put(r.cache_key, &entry); }
                 *analysed += 1;
                 let gid = r.gids[r.gi].unwrap_or(0);
                 if *report && !recs.is_empty() {

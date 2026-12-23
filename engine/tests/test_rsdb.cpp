@@ -811,7 +811,9 @@ int main() {
         // the repertoire in two chunks, as the app sends it
         in << "3 putchunk " << enc(white_rep.substr(0, 100)) << "\n4 putchunk " << enc(white_rep.substr(100)) << "\n5 repscan w 50\n";
         in << "6 putchunk " << enc(black_rep) << "\n7 repscan b\n8 repscan x\n9 repscan w\n";
-        in << "10 filter q=nobody\n11 putchunk " << enc(white_rep) << "\n12 repscan w\nquit\n";
+        in << "10 filter q=nobody\n11 putchunk " << enc(white_rep) << "\n12 repscan w\n";
+        in << "13 filter\n14 putchunk " << enc(white_rep) << "\n15 repscan w 50 1000\n16 putchunk " << enc(white_rep) << "\n17 repscan w 50 5\n";
+        in << "18 putchunk " << enc(white_rep) << "\n19 prep w B\n20 prep w nobody\n21 prep x B\n22 prep w B\n23 filter black=B exact=1 any=0 pos=" << enc("rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2") << "\nquit\n";
         rs::db::run(in, out);
         const std::string ot = out.str();
         auto r5 = reply_of(ot, 5);
@@ -836,6 +838,34 @@ int main() {
         CHECK(r9.end.size() > 2 && r9.end[2] == "err", "repscan: no repertoire sent is an error");
         auto r12 = reply_of(ot, 12);
         CHECK(info(r12) == "0 0 0 0 0 0" && r12.rows.empty(), "repscan: an empty filtered list [" + info(r12) + "]");
+        // with a goal: of the 8 games after 1.e4, 3 go on with e6, 3 with e5 (of these 2 Nf6 and 1 Nc6), 1 with c5 and
+        // 1 with d5. Every game leaves the repertoire once, so the shares add up to 1.
+        auto r15 = reply_of(ot, 15);
+        std::string seen;
+        long sum = 0;
+        for (const auto& x : r15.rows) if (x.size() >= 11) { seen += x[2] + ":" + x[5] + ":" + x[10] + " "; sum += std::stol(x[10]); }
+        CHECK(r15.rows.size() == 5 && sum == 1000000 && seen.rfind("1:e7e6:375000 2:f3e5:250000 ", 0) == 0, "repscan with a goal: the shares [" + seen + "]");
+        CHECK(seen.find("3:d7d6:125000 ") != std::string::npos && seen.find("3:a7a6:125000 ") != std::string::npos && seen.find("1:d7d5:125000 ") != std::string::npos, "repscan with a goal: the ends of lines [" + seen + "]");
+        CHECK(info(r15) == info(r5), "repscan with a goal: the same summary [" + info(r15) + "]");
+        CHECK(reply_of(ot, 17).rows.size() == 2, "repscan: only the gaps met once in 5 games");
+        // preparation: all ten games are against B, who has Black. The game from a set-up position counts too.
+        auto r19 = reply_of(ot, 19);
+        std::string g19;
+        size_t lines = 0;
+        for (const auto& x : r19.rows) {
+            if (x[1] == "gap" && x.size() >= 12) g19 += x[2] + ":" + x[4] + ":" + x[5] + ":" + x[6] + " ";
+            lines += x[1] == "line";
+        }
+        CHECK(info(r19).rfind("B 10 2 2 6 0 0 0 0 1000000 0", 0) == 0, "prep: summary [" + info(r19) + "]");
+        CHECK(g19.rfind("1:e2e4 e7e6:444444:4 ", 0) == 0, "prep: 1...e6 in 4 of 9 games [" + g19 + "]");
+        CHECK(g19.find("2:e2e4 e7e5 g1f3 g8f6:222222:2 ") != std::string::npos && g19.find("3:e2e4 c7c5 g1f3 d7d6:111111:1 ") != std::string::npos, "prep: no answer, end of a line [" + g19 + "]");
+        CHECK(lines > 0, "prep: lines to expect");
+        CHECK(info(reply_of(ot, 23)) == "4 0", "prep: the filter lists the games behind a number [" + info(reply_of(ot, 23)) + "]");
+        CHECK(reply_of(ot, 20).rows.empty() && reply_of(ot, 20).end.size() > 3 && reply_of(ot, 20).end[3].empty(), "prep: nobody of this name");
+        CHECK(reply_of(ot, 21).end.size() > 2 && reply_of(ot, 21).end[2] == "err", "prep: a bad colour is an error");
+        size_t gaps22 = 0;
+        for (const auto& x : reply_of(ot, 22).rows) gaps22 += x[1] == "gap";
+        CHECK(gaps22 == 0 && !reply_of(ot, 22).rows.empty(), "prep: without a repertoire there are lines and no gaps");
     }
 
     // ---- sorting by interest: a win with a sacrifice by the lower rated side comes first, a short draw last

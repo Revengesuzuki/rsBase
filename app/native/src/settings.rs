@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, TryLockError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -235,10 +236,12 @@ static SAVE_ERROR: Mutex<Option<String>> = Mutex::new(None);
 static SAVE_ERROR_TOLD: AtomicBool = AtomicBool::new(false);
 
 /// Writes a file of rsBase itself. An error reaches the user through `take_notice`.
-fn save_own(p: &std::path::Path, text: &str) {
+fn save_own(p: &std::path::Path, text: &str) -> bool {
     let r = write_atomic(p, text);
-    if r.is_ok() { SAVE_ERROR_TOLD.store(false, Ordering::Relaxed); }
+    let ok = r.is_ok();
+    if ok { SAVE_ERROR_TOLD.store(false, Ordering::Relaxed); }
     if let Ok(mut e) = SAVE_ERROR.lock() { *e = r.err().map(|x| x.to_string()); }
+    ok
 }
 
 /// Something the user has to know about the files of rsBase, once
@@ -251,40 +254,125 @@ pub fn take_notice() -> Option<String> {
 
 type Map = BTreeMap<String, String>;
 
-/// Small values that are stored besides the settings: last game, recent files and so on
+/// Small values that are stored besides the settings: last game, recent files and so on. `set` changes the value in
+/// memory and returns at once; the file is written by a thread of its own (`Saver`).
 #[derive(Default)]
 pub struct Store { map: Map }
 impl Store {
     fn path() -> PathBuf { data_dir().join("store.json") }
-    /// None when there is no file. One that cannot be read is kept as store.json.broken, because the next change
-    /// writes a new file.
-    fn read() -> Option<Map> {
-        let t = std::fs::read(Self::path()).ok()?;
-        let m = serde_json::from_slice(&t).ok();
-        if m.is_none() { let _ = std::fs::rename(Self::path(), Self::path().with_extension("json.broken")); }
-        m
+    pub fn load() -> Store {
+        let saver = Saver::own();
+        saver.flush();
+        let map = read_store(&saver.path).unwrap_or_default();
+        *lock(&saver.known) = map.clone();
+        Store { map }
     }
-    pub fn load() -> Store { Store { map: Self::read().unwrap_or_default() } }
     pub fn get(&self, k: &str) -> Option<&str> { self.map.get(k).map(|s| s.as_str()) }
     pub fn set(&mut self, k: &str, v: &str) {
+        if self.map.get(k).is_some_and(|old| old == v) { return; }
         self.map.insert(k.to_string(), v.to_string());
-        self.write(|m| { m.insert(k.to_string(), v.to_string()); });
+        Saver::own().change(k, Some(v.to_string()));
     }
-    pub fn remove(&mut self, k: &str) { if self.map.remove(k).is_some() { self.write(|m| { m.remove(k); }); } }
+    pub fn remove(&mut self, k: &str) { if self.map.remove(k).is_some() { Saver::own().change(k, None); } }
     pub fn keys(&self) -> Vec<String> { self.map.keys().cloned().collect() }
     /// Replaces every key of rsBase with the keys from a backup.
     pub fn replace_own(&mut self, keys: &Map) {
-        self.map.retain(|k, _| !(k.starts_with("rs.") || k.starts_with("rsbase.")));
-        for (k, v) in keys { self.map.insert(k.clone(), v.clone()); }
-        let all = self.map.clone();
-        self.write(|m| *m = all);
+        let own = |k: &str| k.starts_with("rs.") || k.starts_with("rsbase.");
+        // all in one step, so that no write in between holds half of the backup
+        let mut changes: BTreeMap<String, Option<String>> = self.map.keys().filter(|k| own(k)).map(|k| (k.clone(), None)).collect();
+        changes.extend(keys.iter().map(|(k, v)| (k.clone(), Some(v.clone()))));
+        self.map.retain(|k, _| !own(k));
+        self.map.extend(keys.iter().map(|(k, v)| (k.clone(), v.clone())));
+        Saver::own().change_all(changes);
+        Self::flush();
     }
-    /// Makes one change in the file. A second window of rsBase may have written other keys since this one read the
-    /// file, so the change goes into the file as it is now.
-    fn write(&self, change: impl FnOnce(&mut Map)) {
-        let mut m = Self::read().unwrap_or_else(|| self.map.clone());
-        change(&mut m);
-        if let Ok(t) = serde_json::to_string(&m) { save_own(&Self::path(), &t); }
+    /// Waits until every change is in the file. For the end of the program, and before the file is read again.
+    pub fn flush() { Saver::own().flush(); }
+    /// Called after a save on the other thread failed, so that the window draws the message.
+    pub fn on_save_error(wake: impl Fn() + Send + Sync + 'static) { let _ = WAKE.set(Box::new(wake)); }
+}
+
+static WAKE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// None when there is no file. One that cannot be read is kept as store.json.broken, because the next change writes a
+/// new file.
+fn read_store(p: &std::path::Path) -> Option<Map> {
+    let t = std::fs::read(p).ok()?;
+    let m = serde_json::from_slice(&t).ok();
+    if m.is_none() { let _ = std::fs::rename(p, p.with_extension("json.broken")); }
+    m
+}
+
+/// How long changes are collected before the file is written. A crash of the computer can cost this much, plus the time
+/// of one write.
+const COLLECT: Duration = Duration::from_millis(300);
+
+/// Writes store.json away from the window's thread. The file is a few megabytes with a large repertoire, and waiting
+/// for the disk after every move would stop the window.
+struct Saver {
+    path: PathBuf,
+    /// Changes that are not in the file yet: the new value, or None for a removed key
+    pending: Mutex<BTreeMap<String, Option<String>>>,
+    more: Condvar,
+    /// What the file held after the last read or write. Used when the file has disappeared. Held during a write.
+    known: Mutex<Map>,
+}
+
+impl Saver {
+    fn new(path: PathBuf) -> Arc<Saver> {
+        let s = Arc::new(Saver { path, pending: Mutex::default(), more: Condvar::new(), known: Mutex::default() });
+        let own = s.clone();
+        let started = std::thread::Builder::new().name("store".into()).spawn(move || own.run());
+        if let Err(e) = started { eprintln!("rsBase: no thread for saving: {e}"); }
+        s
+    }
+    fn own() -> &'static Arc<Saver> {
+        static OWN: OnceLock<Arc<Saver>> = OnceLock::new();
+        OWN.get_or_init(|| Saver::new(Store::path()))
+    }
+    fn change(&self, k: &str, v: Option<String>) { self.change_all(BTreeMap::from([(k.to_string(), v)])); }
+    fn change_all(&self, all: BTreeMap<String, Option<String>>) {
+        lock(&self.pending).extend(all);
+        self.more.notify_one();
+    }
+    fn run(&self) {
+        loop {
+            {
+                let mut p = lock(&self.pending);
+                while p.is_empty() { p = self.more.wait(p).unwrap_or_else(|e| e.into_inner()); }
+            }
+            std::thread::sleep(COLLECT);
+            if self.flush() { continue; }
+            if let Some(w) = WAKE.get() { w(); }
+            // the changes are still pending; try again a little later
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    }
+    /// Writes what is pending. False when that failed; the changes then stay pending.
+    fn flush(&self) -> bool {
+        // The panic hook comes here too, perhaps while a write is under way, so this does not wait forever.
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut known = loop {
+            match self.known.try_lock() {
+                Ok(g) => break g,
+                Err(TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(2)),
+                Err(TryLockError::WouldBlock) => return false,
+            }
+        };
+        let changes = std::mem::take(&mut *lock(&self.pending));
+        if changes.is_empty() { return true; }
+        // A second window of rsBase may have written other keys, so the changes go into the file as it is now.
+        let mut m = read_store(&self.path).unwrap_or_else(|| known.clone());
+        for (k, v) in &changes { match v { Some(v) => { m.insert(k.clone(), v.clone()); } None => { m.remove(k); } } }
+        let ok = serde_json::to_string(&m).is_ok_and(|t| save_own(&self.path, &t));
+        if ok { *known = m; } else {
+            let mut p = lock(&self.pending);
+            for (k, v) in changes { p.entry(k).or_insert(v); }   // a newer change of the same key wins
+        }
+        ok
     }
 }
 
@@ -370,6 +458,85 @@ mod path_tests {
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "two");
         assert!(write_atomic(&dir.join("missing").join("game.pgn"), "x").is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn saver(name: &str) -> (PathBuf, Arc<Saver>) {
+        let dir = std::env::temp_dir().join(format!("rsbase-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        (dir.clone(), Saver::new(dir.join("store.json")))
+    }
+
+    #[test]
+    fn changes_reach_the_file_without_a_flush() {
+        let (dir, s) = saver("store-later");
+        std::fs::write(&s.path, r#"{"other": "kept", "gone": "x"}"#).unwrap();
+        for i in 0..500 { s.change("rs.current", Some(i.to_string())); }
+        s.change("gone", None);
+        let until = Instant::now() + Duration::from_secs(20);
+        while read_store(&s.path).unwrap().get("rs.current").map(String::as_str) != Some("499") {
+            assert!(Instant::now() < until, "the change was not written");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let m = read_store(&s.path).unwrap();
+        assert!(m["other"] == "kept" && !m.contains_key("gone"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_store_save_is_made_up_for() {
+        let (dir, s) = saver("store-retry");
+        std::fs::remove_dir_all(&dir).unwrap();
+        s.change("a", Some("1".into()));
+        s.change("b", Some("1".into()));
+        assert!(!s.flush());
+        s.change("a", Some("2".into()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(s.flush());
+        let m = read_store(&s.path).unwrap();
+        assert!(m["a"] == "2" && m["b"] == "1");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The other half of the next test: changes a large store until it is killed.
+    #[test]
+    #[ignore]
+    fn store_writer_process() {
+        let Some(p) = std::env::var_os("RSBASE_TEST_STORE") else { return };
+        let s = Saver::new(p.into());
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(60) {
+            s.change("time", Some(now_ms().to_string()));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn now_ms() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() }
+
+    /// RSBASE_TEST_KILLS sets the number of rounds; the default is short.
+    #[test]
+    fn a_killed_program_leaves_a_whole_store() {
+        let dir = std::env::temp_dir().join(format!("rsbase-store-kill-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("store.json");
+        let big = Map::from([("rsbase.repertoire".to_string(), "e4 e5 ".repeat(300_000)), ("time".to_string(), "0".to_string())]);
+        write_atomic(&p, &serde_json::to_string(&big).unwrap()).unwrap();
+        let rounds: u64 = std::env::var("RSBASE_TEST_KILLS").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
+        let mut worst = 0;
+        for i in 0..rounds {
+            let mut c = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "settings::path_tests::store_writer_process"])
+                .env("RSBASE_TEST_STORE", &p).stdout(std::process::Stdio::null()).spawn().unwrap();
+            std::thread::sleep(Duration::from_millis(700 + i * 37 % 450));
+            c.kill().unwrap();
+            let killed = now_ms();
+            c.wait().unwrap();
+            let m: Map = serde_json::from_slice(&std::fs::read(&p).unwrap()).expect("store.json is damaged");
+            assert_eq!(m["rsbase.repertoire"], big["rsbase.repertoire"]);
+            worst = worst.max(killed.saturating_sub(m["time"].parse::<u128>().unwrap()));
+        }
+        println!("{rounds} kills, at most {worst} ms lost");
+        if rounds >= 100 { assert!(worst < 1000, "{worst} ms lost"); }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

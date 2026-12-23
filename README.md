@@ -55,8 +55,8 @@ ten languages.
 | **Analysis** | Up to five lines from one or two engines, Deep Analysis that grows a tree, a blunder check while you enter moves, any UCI engine |
 | **Game report** | Accuracy, the moments that decided the game, a strip that shows where it was hard, the first new move |
 | **Databases** | PGN and ChessBase files, tested with ten million games. Search by position, material, pawn structure, manoeuvre or theme |
-| **Openings** | Tree and report for any position, a repertoire with spaced repetition, a scan for the moves you have no answer to |
-| **Training** | About four million puzzles by level, theme and opening, endgames against perfect defence, puzzles from your own mistakes |
+| **Openings** | Tree and report for any position, from titled players or players of your strength. Several repertoires with spaced repetition, a scan for the moves you have no answer to, preparation for an opponent |
+| **Training** | About four million puzzles by level, theme and opening, endgames against perfect defence, puzzles and a weekly study list from your own mistakes |
 | **Playing** | Games against rsengine from 800 to full strength, engine matches and tournaments, Chess960 |
 | **Live** | Official tournament broadcasts with the engine on. Online games in progress are refused |
 
@@ -92,6 +92,9 @@ and start `rsbase`. There is no installer and nothing else to set up.
 | Windows 10, 11 | `rsBase-windows-x64.zip` | "Windows protected your PC" → *More info* → *Run anyway* |
 | macOS 11 and later | `rsBase-macos-arm64.dmg` (Apple Silicon), `rsBase-macos-x64.dmg` (Intel) | see below |
 | Linux, 64-bit | `rsBase-linux-x64.tar.gz` | start `rsBase/rsbase`; `add-to-menu.sh` puts it into the program menu |
+
+Each file also comes as `-small`, about a tenth of the size: without the puzzles and the endgame tables. You can download
+both later from inside rsBase, under *Training* and *Settings → Engine*.
 
 The builds are not signed ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS may ask again for every
 new version. `SHA256SUMS-app.txt` on the release page lists the hash of every file.

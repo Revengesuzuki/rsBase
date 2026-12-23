@@ -183,7 +183,7 @@ fn local_date() -> Option<(i64, u32, u32)> {
 
 #[cfg(not(any(windows, unix)))]
 fn local_date() -> Option<(i64, u32, u32)> { None }
-fn civil(z: i64) -> (i64, u32, u32) {
+pub fn civil(z: i64) -> (i64, u32, u32) {
     let z = z + 719468;
     let era = z.div_euclid(146097);
     let doe = z - era * 146097;
@@ -443,6 +443,10 @@ impl RsApp {
     /// Runs an item of the game menu (⋯) or of the menu Repertoire….
     pub(super) fn game_menu_action(&mut self, k: &str, at: Pos2) {
         match k {
+            "gm-src-gm" => self.tree_source(super::database::Src::Gm),
+            "gm-src-db" => self.tree_source(super::database::Src::Db),
+            "gm-src-am" => self.tree_source(super::database::Src::Am),
+            "gm-src-new" => self.am_dialog(),
             "gm-tab" => { self.new_tab(); }
             "gm-scratch" => self.open_scratch(),
             "gm-save" => self.save_to_db(),
@@ -459,6 +463,12 @@ impl RsApp {
             "gm-rep-hardw" => { if let Some(c) = self.ctx.clone() { self.start_rep_review(&c, Side::W, true); } }
             "gm-rep-hardb" => { if let Some(c) = self.ctx.clone() { self.start_rep_review(&c, Side::B, true); } }
             "gm-rep-remove" => self.rep_remove_current(),
+            "gm-rep-linesw" => { if let Some(c) = self.ctx.clone() { self.start_rep_lines(&c, Side::W, None); } }
+            "gm-rep-linesb" => { if let Some(c) = self.ctx.clone() { self.start_rep_lines(&c, Side::B, None); } }
+            "gm-rep-scan" => { if let Some(c) = self.ctx.clone() { let s = if self.md.rep.color_black { Side::B } else { Side::W }; self.start_repscan(&c, s); } }
+            "gm-rep-prep" => { let w = !self.md.rep.color_black; self.open_prep_dialog(None, Some(w)); }
+            "gm-rep-list" => self.open_rep_list(at),
+            k if k.starts_with("gm-rep-") => self.rep_list_action(k),
             _ => {}
         }
     }

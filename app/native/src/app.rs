@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use egui::{Color32, Context, Key, Modifiers, Pos2, Rect, Vec2};
 
+mod amateur;
 mod assist;
 mod bookview;
 mod database;
@@ -29,12 +30,12 @@ mod cbops;
 mod cbimport;
 mod tdupdate;
 mod tabs;
-mod mygames;
+pub mod mygames;
 mod shortcuts;
 mod form;
 mod dbjobs;
 mod online;
-mod modes;
+pub mod modes;
 mod play;
 mod matches;
 mod training;
@@ -42,6 +43,9 @@ mod replay;
 mod quiz;
 mod playout;
 mod repertoire;
+mod prep;
+mod repline;
+mod replist;
 mod broadcasts;
 mod welcome;
 mod live;
@@ -169,6 +173,8 @@ impl RsApp {
         crate::overflow::init();
         gfx::install_fonts(&cc.egui_ctx);
         let store = Store::load();
+        let ctx = cc.egui_ctx.clone();
+        Store::on_save_error(move || ctx.request_repaint());
         let mut game = Game::default();
         // restore the last game
         if let Some(txt) = store.get("rs.current") { if let Ok(g) = pgn::parse_game(txt) { game = g; } }
@@ -638,7 +644,7 @@ impl RsApp {
             if !self.tree.gm_is_ready() { self.gm_start_pub(ctx); return; }
             let parent = self.game.node(c).parent.unwrap();
             let fen = self.game.node(parent).pos.to_fen();
-            match self.tree_moves(false, &fen) {
+            match self.tree_moves(database::Src::Gm, &fen) {
                 None => { ctx.request_repaint_after(std::time::Duration::from_millis(100)); return; }
                 Some(None) => { self.gm_not.insert(c); return; }
                 Some(Some((rows, _))) => {
@@ -676,6 +682,7 @@ fn shipped_book(engine_path: &str) -> String {
 impl eframe::App for RsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         crate::a11y::begin(ui.ctx());
+        crate::wheel::begin(ui.ctx());
         let ctx = &ui.ctx().clone();
         self.frame += 1;
         if self.auto_engine { self.auto_engine = false; self.toggle_engine(ctx, Some(true)); }
@@ -687,6 +694,7 @@ impl eframe::App for RsApp {
         self.follow_system_theme(ctx);
         if let Some(m) = crate::settings::take_notice() { self.show_toast(&m, true); }
         if let Some(p) = self.open_arg.take().or_else(crate::onewindow::asked_file) { self.open_path(ctx, &p); }
+        self.poll_settings_jobs(ctx);
         self.poll_engine();
         self.engine2_tick();
         self.mode_tick(ctx);
@@ -710,6 +718,7 @@ impl eframe::App for RsApp {
         self.db_pump(ctx);
         self.job_tick();
         self.online_tick(ctx);
+        self.sync_tick(ctx);
         self.dgt_tick(ctx);
         self.novelty_tick();
         self.cb_shot_tick(ctx);
@@ -758,12 +767,15 @@ impl eframe::App for RsApp {
             self.cb_report_modal(ui, full);
             self.cbz_modal(ui, full);
             self.td_modal(ui, full);
+            self.am_modal(ui, full);
             self.copy_to_modal(ui, full);
             self.backups_modal(ui, full);
             self.names_modal(ui, full);
             self.repscan_modal(ui, full);
             self.dossier_ask_modal(ui, full);
             self.dossier_modal(ui, full);
+            self.prep_ask_modal(ui, full);
+            self.prep_modal(ui, full);
             self.similar_ask_modal(ui, full);
             self.similar_modal(ui, full);
             self.openrep_modal(ui, full);
@@ -824,7 +836,7 @@ impl eframe::App for RsApp {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.db_leave(); self.quit_mode_engines(); self.e2.e.quit(); self.engine.quit(); self.s.save(); self.save_tabs(); self.set_ui.dgt.disconnect(); }
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.db_leave(); self.quit_mode_engines(); self.e2.e.quit(); self.engine.quit(); self.s.save(); self.save_tabs(); Store::flush(); self.set_ui.dgt.disconnect(); }
 }
 
 impl RsApp {
@@ -846,6 +858,7 @@ impl RsApp {
         if name.contains("-dbgm") { self.db.shot_gm = true; }
         if name.contains("-cbreport") { self.cb_report_sample(); }
         for k in ["ask", "run", "done", "fail"] { if name.contains(&format!("-td{k}")) { self.td_sample(k); } }
+        for k in ["ask", "run", "fail"] { if name.contains(&format!("-am{k}")) { self.am_sample(k); } }
         if name.contains("-tdopen") { self.db.td.shot_open = true; }
         if name.contains("-bclist") { if let Some(j) = std::env::var("RSBASE_BROADCASTS").ok().and_then(|p| std::fs::read_to_string(p).ok()) { self.shot_broadcasts(&j); } }
         if name.contains("-repadd") { self.shot_rep_add(); }
@@ -861,7 +874,7 @@ impl RsApp {
         if name.contains("-pickp") { self.db.shot_index = Some("players"); self.db.shot_pick = true; }
         if let Some(i) = name.find("-masktab") { let tab = name[i + 8..].chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0) as usize; self.db.shot_mask = Some((tab, name.contains("-maskfill"))); }
         for k in ["menu", "medals", "del", "undel"] { if name.contains(&format!("-row{k}.")) || name.contains(&format!("-row{k}-")) { self.db.shot_row = Some(k); } }
-        for k in ["tools", "dups", "backups", "unsaved", "savehere", "names", "copyto", "dossier", "dosask", "clip", "merge", "simask", "similar", "openrep", "printdb", "batchask", "batchrun", "confask", "confrun", "mistakesrun", "online"] { if name.contains(&format!("-{k}.")) || name.contains(&format!("-{k}-")) { self.db.shot_tool = Some(k); } }
+        for k in ["tools", "dups", "backups", "unsaved", "savehere", "names", "copyto", "dossier", "dosask", "prep", "prepask", "clip", "merge", "simask", "similar", "openrep", "printdb", "batchask", "batchrun", "confask", "confrun", "mistakesrun", "online"] { if name.contains(&format!("-{k}.")) || name.contains(&format!("-{k}-")) { self.db.shot_tool = Some(k); } }
         if name.contains("-xt") { self.db.shot_index = Some("events"); self.db.shot_xt = true; }
         if name.contains("-repscan") { self.db.shot_repscan = true; }
         if name.contains("-namesapply") { self.db.shot_names_apply = true; }

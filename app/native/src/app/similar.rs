@@ -5,6 +5,7 @@
 use egui::{Color32, Key, Pos2, Rect, Vec2};
 
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::gfx;
 use crate::i18n::{format_int, t, tn, tv};
 use crate::theme;
@@ -241,7 +242,7 @@ impl RsApp {
         let mut open: Option<SimRow> = None;
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(wrap));
-            egui::ScrollArea::both().id_salt("sim-wrap").max_width(wrap.width()).max_height(wrap.height()).auto_shrink([true, true]).show(&mut cui, |ui| {
+            egui::ScrollArea::both().id_salt("sim-wrap").max_width(wrap.width()).max_height(wrap.height()).auto_shrink([true, true]).show_in_dialog(&mut cui, |ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::new(table_w, table_h), egui::Sense::hover());
                 let tp = ui.painter().clone();
                 for (i, row) in cells.iter().enumerate() {

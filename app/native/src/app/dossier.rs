@@ -5,6 +5,7 @@
 use egui::{Color32, Pos2, Rect, Vec2};
 
 use super::RsApp;
+use crate::wheel::DialogScroll as _;
 use crate::gfx;
 use crate::i18n::{local_san, t, tn, tv};
 use crate::pattern::Mask;
@@ -16,7 +17,7 @@ use crate::widgets::Kit;
 pub struct W4 { pub n: u64, pub w: u64, pub d: u64, pub l: u64 }
 
 impl W4 {
-    fn pct(&self) -> Option<i64> { let t = self.w + self.d + self.l; if t == 0 { None } else { Some((((self.w as f64 + self.d as f64 / 2.0) / t as f64) * 100.0).round() as i64) } }
+    pub fn pct(&self) -> Option<i64> { let t = self.w + self.d + self.l; if t == 0 { None } else { Some((((self.w as f64 + self.d as f64 / 2.0) / t as f64) * 100.0).round() as i64) } }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -95,7 +96,7 @@ fn tag(v: &W4) -> Option<(String, bool)> {
 pub(super) fn gold(pal: &Palette) -> Color32 { if pal.dark { theme::rgb(0xc6, 0xc0, 0xb6) } else { theme::rgb(0x4a, 0x47, 0x41) } }
 
 /// What a click in the dossier does
-enum Act { None, All, Eco(char, String), Event(String), Game(u32, i64), Copy }
+enum Act { None, All, Prep, Eco(char, String), Event(String), Game(u32, i64), Copy }
 
 const LH: f32 = 13.0 * 1.45;
 const ROW: f32 = 4.0 + LH + 4.0;
@@ -197,7 +198,7 @@ impl RsApp {
         let mut svg = std::mem::take(&mut self.svg);
         let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body.expand2(Vec2::new(20.0, 16.0))));
         cui.set_clip_rect(body.expand2(Vec2::new(20.0, 16.0)));
-        let content_h = egui::ScrollArea::vertical().id_salt("dossier-scroll").auto_shrink([false, false]).show(&mut cui, |ui| {
+        let content_h = egui::ScrollArea::vertical().id_salt("dossier-scroll").auto_shrink([false, false]).show_in_dialog(&mut cui, |ui| {
             let top = ui.cursor().min.y + 16.0;
             let p = ui.painter().clone();
             let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
@@ -213,6 +214,7 @@ impl RsApp {
         self.db.dossier = Some(d);
         match act {
             Act::All => self.dossier_filter(Mask { white: name, any_color: true, ..Default::default() }),
+            Act::Prep => { self.db.dossier = None; self.open_prep_dialog(Some(name), None); }
             Act::Event(ev) => self.dossier_filter(Mask { white: name, any_color: true, event: ev, event_exact: true, ..Default::default() }),
             Act::Eco(c, eco) => {
                 let e = if eco == "?" { String::new() } else { eco };
@@ -251,6 +253,10 @@ fn dossier_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32
     let bw = 10.0 + gfx::text_width(p, &bl, gfx::font(12.5, 500)) + 10.0;
     let (resp, _) = kit.button(Pos2::new(x0 + w - bw.round(), y), 28.0, "dos-all", None, &bl, None, true, "");
     if resp.clicked() { *act = Act::All; }
+    let pl = t("Prepare for this player");
+    let pw = 10.0 + gfx::text_width(p, &pl, gfx::font(12.5, 500)) + 10.0;
+    if kit.button(Pos2::new(x0 + w - bw.round() - 8.0 - pw.round(), y), 28.0, "dos-prep", None, &pl, None, true, "").0.clicked() { *act = Act::Prep; }
+    let bw = bw + 8.0 + pw;
     gfx::text_in_line(p, x0, y, 28.0, &gfx::ellipsize(p, &head, &gfx::font(13.5, 400), w - bw - 20.0), gfx::font(13.5, 400), pal.muted);
     y += 28.0;
     // the Elo chart
@@ -277,7 +283,7 @@ fn dossier_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32
         let mut cui = kit.ui.new_child(egui::UiBuilder::new().max_rect(br));
         cui.set_clip_rect(br.intersect(kit.ui.clip_rect()));
         let mut svg2 = std::mem::take(kit.svg);
-        egui::ScrollArea::vertical().id_salt("dos-events").auto_shrink([false, false]).show(&mut cui, |ui| {
+        egui::ScrollArea::vertical().id_salt("dos-events").auto_shrink([false, false]).show_in_dialog(&mut cui, |ui| {
             let t0 = ui.cursor().min.y;
             let p = ui.painter().clone();
             let mut k2 = Kit { ui, pal, svg: &mut svg2 };

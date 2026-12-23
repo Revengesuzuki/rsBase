@@ -188,7 +188,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **PGN from ChessBase:** `[%evp]` gives the main-line moves their evaluations, `[%mdl]` becomes the `[Medals]` tag,
   `[%tqu]` becomes a training question; unknown `[%...]` commands are kept.
 - **Online games:** downloads public games by Lichess or Chess.com user name (last 50–5000 games, by speed class:
-  bullet/blitz/rapid/classical/correspondence). They open as a new database. No login needed. Downloaded, pasted and
+  bullet/blitz/rapid/classical/correspondence). They open as a new database. No login needed. With "Keep these
+  games and update them later" they go to a PGN in rsBase's data folder (`online`), and **Get new games** in the list of
+  databases asks each site only for what was played since the newest game there (Chess.com: from that month on). Games
+  are told apart by their address, so none comes twice, deleted ones stay deleted, and edited ones are left alone.
+  Nothing is downloaded without a click. Downloaded, pasted and
   dropped games are handed to the C++ core as an in-memory database, so every search and index works on them too.
 - **Saving a database** needs no button. Deleting, removing duplicates, correcting names, medals and replaced games are
   noted in a journal at once, and the file is written when the user leaves the database: back to the list of
@@ -238,13 +242,24 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   material; from 60% to the same structure only. Best first; a game opens where it comes closest. In the C++ core.
 - **Player dossier** (Database → Tools): every game of a player: results, openings (ECO) and first moves with each
   colour, score bars, weak and strong spots; click an opening to list those games. Computed in the C++ core.
+- **Prepare for an opponent** (Database → Tools, Scan on the Repertoire screen, or the Player dossier): type a name and
+  choose your colour. It shows the lines this player is likely to play against you, where your repertoire has no answer to
+  them, and the positions in which the player scores badly or well, from all games or the last years. “Games” lists the
+  games behind a number, a click on a line opens it on the board, and Print makes a page of it. With fewer than 20 games
+  it says that the numbers are only a hint. For an opponent from Lichess or Chess.com, download their games first
+  (Database → Online games).
 - **Style report** (in the Player dossier): how the player's games tend to go next to the whole open database:
   decisive games, short draws, games decided in 30 moves, sacrifices made and faced, attacks on the king, kings on
   opposite wings, queens off by move 20, endgames reached and the score in them, average lengths; a risk index (0–100,
   50 = the database, from 20 games), game lengths and first endgames with results, and the player's wins with a beauty
   mark (click to open at the first sacrifice); Copy as text. Counts without an engine, not a verdict. In the C++ core.
 - **Error report** (Database → Tools, as in ChessBase 18): analyzes a player's games and shows where the points are lost:
-  by phase, when winning or losing, in time trouble, by opening, plus the biggest errors (click to open) and findings.
+  by phase, when winning or losing, by opening, plus the biggest errors (click to open). **Recurring mistakes** are
+  kinds of errors (missed or allowed mates, pieces that could simply be taken, tactics allowed or missed) and groups in
+  which errors are more frequent than on average (a phase, pawn or rook endings, an opening with one colour, time
+  trouble, moves played too fast). Each needs at least five different games and lists them. One click puts a pattern on
+  the study list of the week at the top of Training, with up to ten of its positions. The result of every game is kept
+  in `analysis-cache.txt` in the data folder, so the same games give the same findings and only new ones are searched.
 - **Analyze games** (Database → Tools, as ChessBase's database analysis): the engine goes through the first 10–1,000
   games of the list (current filter and sort) at 0.2–2 s per position, from the last move back, and writes an
   evaluation after every move (`[%eval]`), ?! ? ?? on the mistakes with its own line as a variation, the Annotator tag
@@ -263,6 +278,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 
 - **Opening tree:** move statistics (games, score, results, average Elo) built in the C++ core; without an open
   database it uses the titled players' games.
+- **Amateur games** (the source menu of the opening tree, or the Database start page): what players of a Lichess rating
+  range play, from 20,000 to 100,000 games. The app reads the file of last month's rated games on database.lichess.org
+  (CC0) from its beginning, keeps the games in which both players are in the range, and stops as soon as there are
+  enough, or after 2 GB. The games are therefore from the first days of that month. Bullet, games against bots and
+  games under five moves are left out. One range is kept at a time, in `databases/amateur` of the data folder.
 - **Opening report** (Report button above the opening tree, or Database → Tools → Opening report for the board
   position): for the position on the board, from the open database's list (filters apply) or the titled players' games:
   a short summary on top, the moves played with share, results, score, Elo and years, the main line after each, how the
@@ -274,14 +294,25 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   Transpositions count. Computed in the C++ core.
 - **Repertoire** (“⋯” menu in the side panel header → Repertoire…): add the current line to your White or Black repertoire; the commentary box says when a game
   leaves your preparation or meets a reply you have not prepared.
+  **Several repertoires**: the name next to “Repertoire” on the Repertoire screen opens the list, to choose, add, copy,
+  rename or delete one (up to 20). The chosen one is used everywhere: the commentary, the review, the scan and printing.
   **Repertoire review** (⋯ menu → Repertoire… → Review my White/Black repertoire, or Review on the Repertoire screen):
   every position where it is your move is a card with spaced repetition (1, 3, 7, 16, 35, 80 days). A session takes
   the positions that are due, then up to ten you have not been asked yet; the moves that lead to the position are
   shown above it, and any prepared move counts. A miss comes back after ten minutes. Positions you missed twice or
   more are on the **Hard positions** list, which you can review on its own.
+  **Lines from start to end** (Review on the Repertoire screen, or the target button in the row of a line): you play your
+  moves of the line and the opponent answers with its moves. A session has up to ten lines, those with the most moves in
+  due or new positions first. Each position is graded on its review card; a right answer counts only when the card is due
+  or new. Another move you have prepared is taken back without a miss.
+  **Notes**: “Add a note” below the board writes a note on the position shown; a dot marks moves that have one. The
+  commentary box and the line practice show it, and PGN files carry it as a comment.
   **Scan a database** (Repertoire screen) follows every game of the open database (its filtered list; without one, the
   titled players' games) through your repertoire and lists where opponents leave it: a move you have not prepared for, or a
-  prepared move with no answer after it, with games and your score. Click a line to open it on the board.
+  prepared move with no answer after it, with games and your score. Choose a **goal**, such as being ready for every move
+  that comes up once in 100 games: the list then has what is still missing for it, also where a line of yours ends, most
+  frequent first. How often a move comes up is worked out as if you always play your repertoire. Click a line to open it
+  on the board.
 
 </details>
 
@@ -390,8 +421,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   of their own and are not in the backup.
 - **Error log** (Settings → Your data): errors of the app, and rsengine or the database core closing by themselves,
   are kept on this computer (file paths cut to the file name, no games). After such an error the next start offers to
-  show the log or copy a ready issue text for GitHub. rsBase never checks for updates by itself: new versions are on
-  GitHub Releases (the link is in the same section).
+  show the log or copy a ready issue text for GitHub.
+- **Updates:** rsBase never checks for updates by itself. "Check for updates" (Settings → Your data) asks GitHub for the
+  newest version number, and a button then opens the download page. Nothing is installed.
 - **Settings:** engine file, Threads, Hash, evaluation mode (the app always searches with alpha-beta), NNUE net, Syzygy folder, Polyglot book.
 - The last game is saved on exit and restored on start.
 - **Extras:** recent databases, drag and drop a PGN or FEN file, board diagram (SVG file or image copied to the clipboard),
@@ -407,9 +439,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - Engine commands cannot contain control characters (no line injection), very long engine output is cut. Saved engine
   options are checked against the engine's own option list (type, range, allowed values, printable text) before they
   are sent. The engine starts without a window and no process is left behind when the app closes.
-- The app goes online only for a game download, the puzzle file ("Download puzzles"), the update of the titled
-  players' games ("Update now"), Live analysis (opening it loads the list of broadcasts) and the online tablebase when
-  it is turned on: only the official Lichess and Chess.com API addresses and the broadcast and puzzle files on
+- The app goes online only for a game download, the puzzle file ("Download puzzles"), the Syzygy tables ("Download the
+  tablebases" in the settings; every file is checked by SHA-256), "Check for updates" (api.github.com), the update of the titled
+  players' games ("Update now"), the amateur games ("Download"), Live analysis (opening it loads the list of broadcasts) and the online tablebase when
+  it is turned on: only the official Lichess and Chess.com API addresses and the broadcast, puzzle and rated games files on
   database.lichess.org, with a validated user name, an 8-character Lichess id or a checked year and month; the
   address is built by the app. The request is made with the operating system's own `curl` (bundled
   with Windows 10/11, macOS and Linux; no shell, https only, size and time limited).
@@ -461,7 +494,8 @@ cd native && cargo test
 The Rust tests cover the chess rules (perft), PGN, the engine list, UCI parsing, the commentary, the review and
 accuracy, batch analysis, search patterns, the crash log, the opening report, Live links, training puzzles and the
 error report, training questions, replay grading, tournaments, playing out, time controls, the repertoire, the
-tablebase line and the update of the titled players' games (which months and tournaments to fetch, the addresses). The database core has its own C++ tests in the engine: `tests/test_rsdb.cpp`; Deep Analysis's tree:
+tablebase line, the update of the titled players' games (which months and tournaments to fetch, the addresses) and the
+filter of the amateur games. The database core has its own C++ tests in the engine: `tests/test_rsdb.cpp`; Deep Analysis's tree:
 `tests/test_deep.cpp`; the puzzle set file: `tests/test_puzzles.cpp`; the titled players' database and its update:
 `tests/test_titled.cpp`.
 
