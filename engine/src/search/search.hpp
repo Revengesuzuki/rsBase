@@ -4,7 +4,7 @@
 #include "../core/position.hpp"
 #include "../core/tt.hpp"
 #include "../core/timeman.hpp"
-#include "../eval/nnue.hpp"
+#include "../eval/eval.hpp"
 #include "../tb/syzygy.hpp"
 #include "tune.hpp"
 #include <atomic>
@@ -24,9 +24,16 @@ struct RelaxedCounter {
 };
 
 struct PVLine {
-    Move moves[MAX_PLY];
+    union { Move moves[MAX_PLY]; };   // left unset until length says otherwise, because every node makes such a line
     int  length = 0;
 
+    PVLine() {}
+    PVLine(const PVLine& o) { *this = o; }
+    PVLine& operator=(const PVLine& o) {
+        length = o.length;
+        std::copy(o.moves, o.moves + o.length, moves);
+        return *this;
+    }
     void clear() { length = 0; }
     void update(Move m, const PVLine& child) {
         moves[0] = m;
@@ -107,6 +114,8 @@ private:
         Position pos;
         NNUE::AccumulatorStack acc_stack;
         bool use_nnue_acc = false;
+        Eval::EvalCache eval_cache;
+        Value evaluate();   // the evaluation of pos, from eval_cache if possible
         const SearchLimits* limits = nullptr;
         std::vector<Move> root_excluded;   // MultiPV: root moves already used by earlier lines
         std::vector<Move> root_allowed;    // Syzygy: only these root moves may be played (empty = all)
@@ -175,8 +184,19 @@ private:
         void update_low_ply(int ply, Move m, int bonus);
         void update_capture_history(Piece pc, Square to, PieceType captured, int bonus);
         void update_cont_history(int ply, Piece pc, Square to, int bonus);
-        int  cont_score(int ply, Piece pc, Square to) const;
-        int  score_move(Move m, Move tt_move, const SearchStack* st, Move prev_move, Piece prev_piece) const;
+        // The continuation history tables of the earlier moves that count at one node, looked up once per node
+        struct ContRows {
+            const ContHist* row[4];
+            int n = 0;
+            int score(Piece pc, Square to) const {
+                int sc = 0;
+                for (int i = 0; i < n; ++i) sc += (*row[i])[pc][to];
+                return sc;
+            }
+        };
+        ContRows cont_rows(int ply) const;
+        int  score_move(Move m, Move tt_move, const SearchStack* st, Move prev_move, Piece prev_piece,
+                        const ContRows& cont) const;
 
         Value qsearch(Value alpha, Value beta, int ply);
         Value alphabeta(Depth depth, Value alpha, Value beta, int ply, bool cut_node, PVLine& pv);

@@ -1,4 +1,5 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "Falta o arquivo. Descompacte ou instale o rsBase de novo para recuperá-lo.",
  "Rated puzzles from Lichess, after one download": "Problemas do Lichess com rating, após um único download",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Falta o arquivo com as partidas dos jogadores titulados: {path}. Descompacte ou instale o rsBase de novo para recuperá-lo.",
  "The first 6 moves are skipped.": "Os 6 primeiros lances são pulados.",
@@ -1523,9 +1524,9 @@
  "The user name must be 2-30 characters (letters, digits, _ and -).": "O nome de usuário precisa ter 2-30 caracteres (letras, números, _ e -).",
  "Downloading… Chess.com games are fetched month by month, so this can take a while.": "Baixando… As partidas do Chess.com vêm mês a mês, então pode demorar.",
  "Downloading…": "Baixando…",
- "{n} game downloaded": [
-  "{n} partida baixada",
-  "{n} partidas baixadas"
+ "{n} game opened": [
+  "{n} partida aberta",
+  "{n} partidas abertas"
  ],
  "{beTotal} games read in {round} ms. Building the opening tree…": "{beTotal} partidas lidas em {round} ms. Montando a árvore de aberturas…",
  "{length} games read in {round} ms.": "{length} partidas lidas em {round} ms.",
@@ -2609,5 +2610,30 @@
  "{n} training record": [
   "{n} marca de treino",
   "{n} marcas de treino"
- ]
+ ],
+ " (both)": " (ambos)",
+ "A value has to follow the colon without a space.": "Depois dos dois-pontos deve vir um valor, sem espaço.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "O ano tem quatro dígitos, como em year:2015, year:2015-2020 ou year:>2015.",
+ "At least one player above this Elo": "Pelo menos um jogador acima deste Elo",
+ "Black is this player; words with a space stand in quotation marks": "As pretas são este jogador; palavras com espaço ficam entre aspas",
+ "Both players above this Elo": "Os dois jogadores acima deste Elo",
+ "Cannot read “{term}”.": "Não foi possível ler “{term}”.",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "Os códigos ECO vão de A00 a E99, como em eco:B90 ou eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "O Elo só pode ser pesquisado a partir de um número, como em elo:>2600 ou elo:>=2600.",
+ "It cannot stand beside “{other}”.": "Não pode ficar junto de “{other}”.",
+ "One of the players, with either color": "Um dos jogadores, com qualquer cor",
+ "Opening codes; eco:B9 means the same": "Códigos de abertura; eco:B9 significa o mesmo",
+ "Possible are: {list}.": "Valores possíveis: {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "Termos com dois-pontos reduzem a lista, e todos precisam ser verdadeiros. Palavras sem dois-pontos pesquisam jogador, torneio e ECO. Clique em um exemplo para colocá-lo no campo.",
+ "The closing quotation mark is missing.": "Faltam as aspas de fechamento.",
+ "The rest of the search is in use.": "O resto da pesquisa está em uso.",
+ "The range ends before it begins.": "O intervalo termina antes de começar.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "O resultado pode ser 1-0, 0-1 ou 1/2-1/2.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "O resultado: 1-0, 0-1 ou 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "Não há pesquisa por “{name}”. Nomes possíveis: {list}. Coloque o texto entre aspas para pesquisá-lo como está.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "Ritmo de jogo: bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "As brancas são este jogador",
+ "Years; also year:2020 or year:>2015": "Anos; também year:2020 ou year:>2015",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "“{term}” não combina com um filtro já ativo: {filter}. Mude primeiro esse filtro.",
+ "Search terms and examples (arrow down in the field)": "Termos de pesquisa e exemplos (seta para baixo no campo)"
 }

@@ -1,4 +1,5 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "Le fichier est introuvable. Décompressez ou installez rsBase de nouveau pour le récupérer.",
  "Rated puzzles from Lichess, after one download": "Problèmes classés de Lichess, après un seul téléchargement",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Le fichier des parties de joueurs titrés est introuvable : {path}. Décompressez ou installez rsBase de nouveau pour le récupérer.",
  "The first 6 moves are skipped.": "Les 6 premiers coups sont passés.",
@@ -1523,9 +1524,9 @@
  "The user name must be 2-30 characters (letters, digits, _ and -).": "Le nom d’utilisateur doit avoir 2 à 30 caractères (lettres, chiffres, _ et -).",
  "Downloading… Chess.com games are fetched month by month, so this can take a while.": "Téléchargement… Les parties Chess.com sont récupérées mois par mois, cela peut prendre un moment.",
  "Downloading…": "Téléchargement…",
- "{n} game downloaded": [
-  "{n} partie téléchargée",
-  "{n} parties téléchargées"
+ "{n} game opened": [
+  "{n} partie ouverte",
+  "{n} parties ouvertes"
  ],
  "{beTotal} games read in {round} ms. Building the opening tree…": "{beTotal} parties lues en {round} ms. Construction de l’arbre d’ouvertures…",
  "{length} games read in {round} ms.": "{length} parties lues en {round} ms.",
@@ -2609,5 +2610,30 @@
  "{n} training record": [
   "{n} résultat d’entraînement",
   "{n} résultats d’entraînement"
- ]
+ ],
+ " (both)": " (les deux)",
+ "A value has to follow the colon without a space.": "Une valeur doit suivre les deux-points sans espace.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "Une année a quatre chiffres, comme dans year:2015, year:2015-2020 ou year:>2015.",
+ "At least one player above this Elo": "Au moins un joueur au-dessus de cet Elo",
+ "Black is this player; words with a space stand in quotation marks": "Les Noirs sont ce joueur ; les mots avec une espace se mettent entre guillemets",
+ "Both players above this Elo": "Les deux joueurs au-dessus de cet Elo",
+ "Cannot read “{term}”.": "Impossible de lire « {term} ».",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "Les codes ECO vont de A00 à E99, comme dans eco:B90 ou eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "L'Elo ne peut être cherché qu'à partir d'un nombre, comme dans elo:>2600 ou elo:>=2600.",
+ "It cannot stand beside “{other}”.": "Il ne peut pas figurer avec « {other} ».",
+ "One of the players, with either color": "L'un des joueurs, avec n'importe quelle couleur",
+ "Opening codes; eco:B9 means the same": "Codes d'ouverture ; eco:B9 signifie la même chose",
+ "Possible are: {list}.": "Valeurs possibles : {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "Les termes avec deux-points réduisent la liste et doivent tous être vrais. Les mots sans deux-points cherchent le joueur, le tournoi et l'ECO. Cliquez sur un exemple pour le mettre dans le champ.",
+ "The closing quotation mark is missing.": "Le guillemet fermant manque.",
+ "The rest of the search is in use.": "Le reste de la recherche est appliqué.",
+ "The range ends before it begins.": "L'intervalle se termine avant de commencer.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "Le résultat peut être 1-0, 0-1 ou 1/2-1/2.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "Le résultat : 1-0, 0-1 ou 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "Il n'y a pas de recherche par « {name} ». Noms possibles : {list}. Mettez le texte entre guillemets pour le chercher tel quel.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "Cadence : bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "Les Blancs sont ce joueur",
+ "Years; also year:2020 or year:>2015": "Années ; aussi year:2020 ou year:>2015",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "« {term} » n'est pas compatible avec un filtre déjà actif : {filter}. Changez d'abord ce filtre.",
+ "Search terms and examples (arrow down in the field)": "Termes de recherche et exemples (flèche bas dans le champ)"
 }

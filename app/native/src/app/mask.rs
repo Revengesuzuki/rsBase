@@ -291,7 +291,7 @@ fn pb_mark(p: &egui::Painter, c: Pos2, m: char, small: bool) {
 impl RsApp {
     pub(super) fn open_mask(&mut self) {
         if self.db.total == 0 { return; }
-        self.db.form = Some(MaskForm::new(self.db.mask.as_ref(), self.db.pattern.as_ref(), self.db.mq.as_ref(), self.db.pos_filter.is_some()));
+        self.db.form = Some(MaskForm::new(self.mask_in_use().0.as_ref(), self.db.pattern.as_ref(), self.db.mq.as_ref(), self.db.pos_filter.is_some()));
         self.mask_names();
     }
 
@@ -378,6 +378,7 @@ impl RsApp {
     /// Searches with the fields of the dialog. Returns false when a field is not valid.
     fn mask_apply(&mut self, f: &mut MaskForm) -> bool {
         let Some(s) = self.mask_read(f) else { return false };
+        self.terms_to_mask();
         self.db.mask = s.mask;
         self.db.pattern = s.pattern;
         self.db.mq = s.moves;
@@ -776,14 +777,15 @@ impl RsApp {
 
     /// The short texts of the filters in use
     pub(super) fn mask_chips(&self) -> Vec<String> {
-        pat::chips(self.db.mask.as_ref(), self.db.pos_filter.is_some(), self.db.pattern.as_ref(), self.db.mq.as_ref())
+        pat::chips(self.mask_in_use().0.as_ref(), self.db.pos_filter.is_some(), self.db.pattern.as_ref(), self.db.mq.as_ref())
     }
 
     pub(super) fn mask_args(&self) -> Vec<String> {
-        pat::filter_args(self.db.mask.as_ref(), self.db.pos_filter.as_deref(), self.db.pattern.as_ref(), self.db.mq.as_ref())
+        pat::filter_args(self.mask_in_use().0.as_ref(), self.db.pos_filter.as_deref(), self.db.pattern.as_ref(), self.db.mq.as_ref())
     }
 
     pub(super) fn mask_clear(&mut self) {
+        self.terms_drop();
         self.db.mask = None; self.db.pattern = None; self.db.mq = None; self.db.pos_filter = None;
         self.db_apply_filter();
     }
@@ -791,14 +793,16 @@ impl RsApp {
     /// A player was picked from the list: filters the games of this player with either colour, by the exact name. The
     /// rest of the mask stays.
     pub(super) fn mask_pick_player(&mut self, name: String) {
+        self.terms_to_mask();
         let m = self.db.mask.get_or_insert_with(Mask::default);
         m.white = name; m.black.clear(); m.any_color = true; m.exact = true;
     }
 
     pub(super) fn mask_pick_event(&mut self, name: String) {
+        self.terms_to_mask();
         let m = self.db.mask.get_or_insert_with(Mask::default);
         m.event = name; m.event_exact = true;
     }
 
-    pub(super) fn mask_any(&self) -> bool { self.db.mask.is_some() || self.db.pattern.is_some() || self.db.mq.is_some() || self.db.pos_filter.is_some() }
+    pub(super) fn mask_any(&self) -> bool { self.db.typed.has_terms() || self.db.term_err.is_some() || self.db.mask.is_some() || self.db.pattern.is_some() || self.db.mq.is_some() || self.db.pos_filter.is_some() }
 }

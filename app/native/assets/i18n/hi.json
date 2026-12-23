@@ -1,4 +1,5 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "फ़ाइल नहीं है। उसे वापस पाने के लिए rsBase फिर से अनपैक या इंस्टॉल करें।",
  "Rated puzzles from Lichess, after one download": "Lichess की रेटिंग वाली पहेलियाँ, एक बार डाउनलोड के बाद",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "ख़िताबी खिलाड़ियों की बाज़ियों की फ़ाइल नहीं है: {path}। उसे वापस पाने के लिए rsBase फिर से अनपैक या इंस्टॉल करें।",
  "The first 6 moves are skipped.": "पहली 6 चालें छोड़ी जाती हैं।",
@@ -2045,9 +2046,9 @@
   "{n} डेटाबेस",
   "{n} डेटाबेस"
  ],
- "{n} game downloaded": [
-  "{n} बाज़ी डाउनलोड हुई",
-  "{n} बाज़ियाँ डाउनलोड हुईं"
+ "{n} game opened": [
+  "{n} बाज़ी खुली",
+  "{n} बाज़ियाँ खुलीं"
  ],
  "{n} game found": [
   "{n} बाज़ी मिली",
@@ -2464,5 +2465,30 @@
  "{n} training record": [
   "{n} अभ्यास रिकॉर्ड",
   "{n} अभ्यास रिकॉर्ड"
- ]
+ ],
+ " (both)": " (दोनों)",
+ "A value has to follow the colon without a space.": "कोलन के बाद बिना खाली जगह के कोई मान होना चाहिए.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "साल चार अंकों का होता है, जैसे year:2015, year:2015-2020 या year:>2015.",
+ "At least one player above this Elo": "कम से कम एक खिलाड़ी इस Elo से ऊपर",
+ "Black is this player; words with a space stand in quotation marks": "काले से यह खिलाड़ी; खाली जगह वाले शब्द उद्धरण चिह्नों में लिखें",
+ "Both players above this Elo": "दोनों खिलाड़ी इस Elo से ऊपर",
+ "Cannot read “{term}”.": "“{term}” पढ़ा नहीं जा सका.",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "ECO कोड A00 से E99 तक होते हैं, जैसे eco:B90 या eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "Elo केवल किसी संख्या से ऊपर की ओर खोजा जा सकता है, जैसे elo:>2600 या elo:>=2600.",
+ "It cannot stand beside “{other}”.": "यह “{other}” के साथ नहीं आ सकता.",
+ "One of the players, with either color": "खिलाड़ियों में से एक, किसी भी रंग से",
+ "Opening codes; eco:B9 means the same": "ओपनिंग कोड; eco:B9 का अर्थ भी यही है",
+ "Possible are: {list}.": "संभावित मान: {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "कोलन वाले शब्द सूची को छोटा करते हैं, और सभी का सही होना ज़रूरी है. बिना कोलन के शब्द खिलाड़ी, टूर्नामेंट और ECO में खोजे जाते हैं. किसी उदाहरण को फ़ील्ड में डालने के लिए उस पर क्लिक करें.",
+ "The closing quotation mark is missing.": "बंद करने वाला उद्धरण चिह्न नहीं है.",
+ "The rest of the search is in use.": "खोज का बाकी हिस्सा लागू है.",
+ "The range ends before it begins.": "सीमा शुरू होने से पहले ही समाप्त हो जाती है.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "परिणाम 1-0, 0-1 या 1/2-1/2 हो सकता है.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "परिणाम: 1-0, 0-1 या 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "“{name}” से खोज नहीं होती. संभावित नाम: {list}. पाठ को ज्यों का त्यों खोजने के लिए उसे उद्धरण चिह्नों में लिखें.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "समय नियंत्रण: bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "सफ़ेद से यह खिलाड़ी",
+ "Years; also year:2020 or year:>2015": "साल; year:2020 या year:>2015 भी",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "“{term}” पहले से लगे फ़िल्टर के साथ मेल नहीं खाता: {filter}. पहले वह फ़िल्टर बदलें.",
+ "Search terms and examples (arrow down in the field)": "खोज के शब्द और उदाहरण (फ़ील्ड में नीचे तीर)"
 }

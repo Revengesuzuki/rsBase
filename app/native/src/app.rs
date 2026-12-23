@@ -54,6 +54,7 @@ mod whynot;
 mod live;
 mod engine2;
 mod tbnote;
+mod terms;
 mod tour;
 pub mod cmarks;
 

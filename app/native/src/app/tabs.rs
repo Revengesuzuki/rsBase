@@ -62,7 +62,7 @@ fn tab_rows(natural: &[f32], width: f32) -> Vec<(std::ops::Range<usize>, f32)> {
 }
 
 impl RsApp {
-    fn busy_reason(&self) -> Option<String> {
+    pub(super) fn busy_reason(&self) -> Option<String> {
         if self.deep.is_some() { return Some(t("Deep Analysis is running; stop it first")); }
         if self.run.is_some() { return Some(t("A game analysis is running; stop it first")); }
         if matches!(self.md.mode, super::modes::Mode::Match(_)) { return Some(t("An engine match is running; stop it first")); }
@@ -160,7 +160,7 @@ impl RsApp {
 
     /// Training, replay training and questions have a board of their own. They end before the tabs change, and the
     /// game of the tab comes back to the board.
-    fn end_exercise(&mut self) { if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); } }
+    pub(super) fn end_exercise(&mut self) { if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); } }
 
     pub(super) fn cycle_tab(&mut self, d: i64) {
         let n = self.tabs.list.len() as i64;
@@ -237,6 +237,20 @@ impl RsApp {
         if !list.iter().any(|tb| tb.game.is_none()) { return; }
         self.tabs.list = list;
         self.tabs.i = active;
+    }
+
+    /// After a backup was restored: the games of the backup take the place of the open ones. A backup without a game
+    /// leaves the board as it is.
+    pub(super) fn reload_tabs(&mut self) {
+        let Some(g) = self.store.get("rs.current").and_then(|x| pgn::parse_game(x).ok()) else { self.save_tabs(); return };
+        self.tabs = Tabs::default();
+        self.ed.undo.clear();
+        self.db.cur = None;
+        self.flipped = false;
+        self.game = g;
+        self.restore_tabs();
+        self.after_game_swap();
+        self.save_tabs();
     }
 
     /// The tabs above the head of the side panel, shown only when there are two or more. Returns the height.
@@ -420,6 +434,30 @@ mod tests {
         restart(&mut a);
         assert!(a.open_pgn_text(text, ""));
         assert_eq!(a.tabs.list.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_restored_backup_brings_its_games_back() {
+        let (mut a, dir, _one) = app();
+        while a.tabs.list.len() > 1 { a.close_tab(0, true); }
+        a.reset_board();
+        play(&mut a, "e4");
+        assert!(a.new_tab());
+        play(&mut a, "d4");
+        a.save_tabs();
+        let (current, tabs) = (a.store.get("rs.current").unwrap().to_string(), a.store.get("rs.tabs").unwrap().to_string());
+        // other work in its place
+        a.close_tab(0, true);
+        a.reset_board();
+        play(&mut a, "c4");
+        a.store.set("rs.current", &current);
+        a.store.set("rs.tabs", &tabs);
+        a.reload_tabs();
+        assert_eq!((a.tabs.list.len(), a.tabs.i), (2, 1));
+        assert!(crate::chess::pgn::write_pgn(&a.game, true, true).contains("1. d4"));
+        assert!(crate::chess::pgn::write_pgn(a.game_of(0), true, true).contains("1. e4"));
+        assert!(a.store.get("rs.current").unwrap().contains("1. d4") && a.store.get("rs.tabs").unwrap().contains("1. e4"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -129,7 +129,7 @@ impl RsApp {
     /// The games the opponent can follow in the opening, with their names
     fn opening_sources(&mut self) -> Vec<(Option<Src>, String)> {
         let mut v = vec![(None, t("Engine"))];
-        if !self.tree.gm_failed() { v.push((Some(Src::Gm), t("Titled players' games"))); }
+        if !self.tree.gm_failed() && self.gm_missing().is_none() { v.push((Some(Src::Gm), t("Titled players' games"))); }
         if self.am_have().is_some() { v.push((Some(Src::Am), self.am_title())); }
         if self.db.total > 0 && !matches!(self.db.kind, "gm" | "am") { v.push((Some(Src::Db), self.db.title_text().chars().take(40).collect())); }
         v

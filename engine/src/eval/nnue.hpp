@@ -3,6 +3,7 @@
 #include "../core/types.hpp"
 #include "../core/position.hpp"
 #include "nnue_threats.hpp"
+#include "../core/tt.hpp"
 
 #include <cstring>
 #include <array>
@@ -145,7 +146,8 @@ private:
     friend class ::rs::Data::NNUETrainer;
 
     // Feature transformer: INPUT_DIM -> ft_dim_, plus PSQT_BUCKETS
-    std::vector<int16_t> ft_weights_; // [INPUT_DIM * ft_dim_]
+    // In large pages like the transposition table: an update reads rows from all over these 23 MB (at width 512).
+    std::vector<int16_t, TableAllocator<int16_t>> ft_weights_; // [INPUT_DIM * ft_dim_]
     alignas(64) int16_t  ft_biases_[MAX_FT_DIM];
     std::vector<int32_t> psqt_weights_; // [INPUT_DIM * PSQT_BUCKETS]
     // Threat input rows; empty for nets without threat inputs

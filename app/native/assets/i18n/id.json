@@ -1,4 +1,5 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "Berkasnya tidak ada. Ekstrak atau pasang ulang rsBase untuk mendapatkannya kembali.",
  "Rated puzzles from Lichess, after one download": "Puzzle Lichess dengan rating, setelah sekali unduh",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Berkas partai pemain bergelar tidak ada: {path}. Ekstrak atau pasang ulang rsBase untuk mendapatkannya kembali.",
  "The first 6 moves are skipped.": "6 langkah pertama dilewati.",
@@ -2007,8 +2008,8 @@
  "{n} database": [
   "{n} database"
  ],
- "{n} game downloaded": [
-  "{n} partai diunduh"
+ "{n} game opened": [
+  "{n} partai dibuka"
  ],
  "{n} game found": [
   "{n} partai ditemukan"
@@ -2401,5 +2402,30 @@
  ],
  "{n} training record": [
   "{n} catatan latihan"
- ]
+ ],
+ " (both)": " (keduanya)",
+ "A value has to follow the colon without a space.": "Setelah titik dua harus ada nilai tanpa spasi.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "Tahun terdiri dari empat angka, seperti year:2015, year:2015-2020 atau year:>2015.",
+ "At least one player above this Elo": "Setidaknya satu pemain di atas Elo ini",
+ "Black is this player; words with a space stand in quotation marks": "Hitam adalah pemain ini; kata dengan spasi ditulis dalam tanda kutip",
+ "Both players above this Elo": "Kedua pemain di atas Elo ini",
+ "Cannot read “{term}”.": "“{term}” tidak dapat dibaca.",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "Kode ECO mulai dari A00 sampai E99, seperti eco:B90 atau eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "Elo hanya dapat dicari mulai dari suatu angka ke atas, seperti elo:>2600 atau elo:>=2600.",
+ "It cannot stand beside “{other}”.": "Tidak dapat dipakai bersama “{other}”.",
+ "One of the players, with either color": "Salah satu pemain, dengan warna apa pun",
+ "Opening codes; eco:B9 means the same": "Kode pembukaan; eco:B9 berarti sama",
+ "Possible are: {list}.": "Nilai yang mungkin: {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "Istilah dengan titik dua mempersempit daftar, dan semuanya harus terpenuhi. Kata tanpa titik dua mencari pemain, turnamen dan ECO. Klik contoh untuk memasukkannya ke kolom.",
+ "The closing quotation mark is missing.": "Tanda kutip penutup tidak ada.",
+ "The rest of the search is in use.": "Sisa pencarian tetap dipakai.",
+ "The range ends before it begins.": "Rentang berakhir sebelum dimulai.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "Hasil dapat berupa 1-0, 0-1 atau 1/2-1/2.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "Hasil: 1-0, 0-1 atau 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "Tidak ada pencarian menurut “{name}”. Nama yang mungkin: {list}. Tulis teks dalam tanda kutip untuk mencarinya apa adanya.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "Kontrol waktu: bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "Putih adalah pemain ini",
+ "Years; also year:2020 or year:>2015": "Tahun; juga year:2020 atau year:>2015",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "“{term}” tidak cocok dengan filter yang sudah dipasang: {filter}. Ubah filter itu dulu.",
+ "Search terms and examples (arrow down in the field)": "Istilah pencarian dan contoh (panah bawah di kolom)"
 }

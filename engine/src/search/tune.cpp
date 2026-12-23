@@ -47,7 +47,8 @@ int NmpGuard = 0;   // +2.8 +/- 4.2 Elo in 12000 games, not clear
 int LdPrune = 1, LdFutBase = 107, LdFutMult = 106;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
 int LmrChecks = 1;                                   // +16.7 +/- 4.8 Elo in 12000 games
 int ChkOrder = 0, ChkOrderBonus = 12000;
-int AlphaRed = 0, QsBlend = 0, LmrDrop = 0, CutCnt = 0;
+int AlphaRed = 0, QsBlend = 0, CutCnt = 0;   // no clear gain in 12000 games each (-0.2, -1.2 and +3.1 Elo)
+int LmrDrop = 1;                             // +9.1 +/- 4.7 Elo in 12000 games
 int SingTriple = 0, SingTripleMargin = 80;
 int Hindsight = 0, HindsightMargin = 50;
 int CorrLmr = 0, CorrLmrMin = 32;
@@ -112,7 +113,7 @@ const std::vector<Param>& params() {
         {"LmrChecks", &LmrChecks, 1, 0, 1},
         {"ChkOrder", &ChkOrder, 0, 0, 1},         {"ChkOrderBonus", &ChkOrderBonus, 12000, 0, 60000},
         {"AlphaRed", &AlphaRed, 0, 0, 2},         {"QsBlend", &QsBlend, 0, 0, 2},
-        {"LmrDrop", &LmrDrop, 0, 0, 1},
+        {"LmrDrop", &LmrDrop, 1, 0, 1},
         {"SingTriple", &SingTriple, 0, 0, 1},     {"SingTripleMargin", &SingTripleMargin, 80, 20, 400},
         {"CutCnt", &CutCnt, 0, 0, 2},
         {"Hindsight", &Hindsight, 0, 0, 1},       {"HindsightMargin", &HindsightMargin, 50, 0, 400},

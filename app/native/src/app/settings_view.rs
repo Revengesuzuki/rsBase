@@ -369,7 +369,7 @@ impl RsApp {
         let txt = match std::fs::read(&p) { Ok(b) if b.len() <= 50 * 1024 * 1024 => String::from_utf8_lossy(&b).to_string(), Ok(_) => { self.show_toast(&t("The file is too large for an rsBase backup."), true); return; } Err(e) => { self.show_toast(&e.to_string(), true); return; } };
         match crashlog::parse_backup(&txt) {
             Ok(parsed) => {
-                let when = if parsed.created.len() >= 19 { format!("{} {}", &parsed.created[..10], &parsed.created[11..16]) } else { t("an unknown date") };
+                let when = if parsed.created.len() >= 19 { format!("{} {} UTC", &parsed.created[..10], &parsed.created[11..16]) } else { t("an unknown date") };
                 if merge {
                     let (_, gain) = backmerge::merge(&self.own_keys(), &parsed.keys);
                     if gain.is_empty() && gain.left_out.is_empty() { self.show_toast(&t("This backup has nothing that is not already here."), false); return; }
@@ -400,6 +400,8 @@ impl RsApp {
 
     fn do_restore(&mut self, ctx: &egui::Context) {
         let Some(p) = self.set_ui.restore.take() else { return };
+        if let Some(why) = self.busy_reason() { self.show_toast(&why, true); return; }
+        self.end_exercise();
         let settings_json = p.keys.get("rs.settings.v1").cloned();
         let rest: BTreeMap<String, String> = p.keys.into_iter().filter(|(k, _)| k != "rs.settings.v1").collect();
         self.store.replace_own(&rest);
@@ -414,6 +416,7 @@ impl RsApp {
         self.apply_style(ctx);
         self.db_leave();
         self.db = Default::default();
+        self.reload_tabs();
         self.restart_engine(ctx);
         self.show_toast(&t("The backup was restored. The language changes when rsBase is restarted."), false);
     }

@@ -3,6 +3,8 @@
 #include "../core/types.hpp"
 #include "../core/position.hpp"
 #include "nnue.hpp"
+#include <algorithm>
+#include <iterator>
 #include <string>
 
 namespace rs::Eval {
@@ -59,5 +61,28 @@ WDL score_to_wdl(Value score, int ply);
 // The same model with the game phase taken from the material on the board and not from the move number (as Stockfish
 // does), so that an early trade-down is judged as the endgame it is. This is the "wdl" shown to the user.
 WDL score_to_wdl(Value score, const Position& pos);
+
+// The evaluations of the last positions of one thread. A search often comes back to a position whose entry in the
+// transposition table is gone or was never written. An entry holds 48 bits of the key and the value. With the index
+// that is 62 bits, so two positions are never mixed up in practice. Clear the table when the net or an evaluation
+// setting may have changed.
+class EvalCache {
+public:
+    void clear() { std::fill(std::begin(entry_), std::end(entry_), 0); }
+    // The evaluation depends on the fifty-move counter only above 20 (see dampen_rule50).
+    static Key key_of(const Position& pos) {
+        return pos.key() ^ Key(std::max(pos.rule50_count() - 20, 0)) * 0x9E3779B97F4A7C15ULL;
+    }
+    bool probe(Key k, Value& v) const {
+        const uint64_t e = entry_[k % SIZE];
+        if ((e ^ k) >> 16 || e == 0) return false;
+        v = Value(int16_t(e & 0xFFFF));
+        return true;
+    }
+    void store(Key k, Value v) { entry_[k % SIZE] = (k & ~uint64_t(0xFFFF)) | uint16_t(int16_t(v)); }
+private:
+    static constexpr size_t SIZE = 16384;
+    uint64_t entry_[SIZE] = {};
+};
 
 } // namespace rs::Eval

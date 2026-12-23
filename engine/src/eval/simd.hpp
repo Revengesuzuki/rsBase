@@ -85,37 +85,60 @@ inline void vec_sub_i16(int16_t* dst, const int16_t* src, size_t len) {
 }
 
 // dst[i] = src[i] + sum(add[k][i]) - sum(sub[k][i]) in one pass, for accumulator updates. int16 arithmetic wraps the
-// same way in any order, so this equals a copy followed by vec_add_i16 and vec_sub_i16.
-inline void vec_copy_update_i16(int16_t* dst, const int16_t* src, const int16_t* const* add, int na,
-                                const int16_t* const* sub, int ns, size_t len) {
+// same way in any order, so this equals a copy followed by vec_add_i16 and vec_sub_i16. The numbers of rows are
+// template parameters, so the compiler unrolls the inner loops.
+template<int NA, int NS>
+inline void vec_copy_update_rows(int16_t* dst, const int16_t* src, const int16_t* const* add,
+                                 const int16_t* const* sub, size_t len) {
+    const int16_t* a[NA + 1] = {};
+    const int16_t* b[NS + 1] = {};
+    for (int k = 0; k < NA; ++k) a[k] = add[k];
+    for (int k = 0; k < NS; ++k) b[k] = sub[k];
     size_t i = 0;
 #if defined(RS_SIMD_AVX512)
     for (; i + 32 <= len; i += 32) {
         __m512i v = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(src + i));
-        for (int k = 0; k < na; ++k) v = _mm512_add_epi16(v, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(add[k] + i)));
-        for (int k = 0; k < ns; ++k) v = _mm512_sub_epi16(v, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(sub[k] + i)));
+        for (int k = 0; k < NA; ++k) v = _mm512_add_epi16(v, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(a[k] + i)));
+        for (int k = 0; k < NS; ++k) v = _mm512_sub_epi16(v, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(b[k] + i)));
         _mm512_storeu_si512(reinterpret_cast<__m512i*>(dst + i), v);
     }
 #elif defined(RS_SIMD_AVX2)
     for (; i + 16 <= len; i += 16) {
         __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i));
-        for (int k = 0; k < na; ++k) v = _mm256_add_epi16(v, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(add[k] + i)));
-        for (int k = 0; k < ns; ++k) v = _mm256_sub_epi16(v, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sub[k] + i)));
+        for (int k = 0; k < NA; ++k) v = _mm256_add_epi16(v, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a[k] + i)));
+        for (int k = 0; k < NS; ++k) v = _mm256_sub_epi16(v, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b[k] + i)));
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), v);
     }
 #elif defined(RS_SIMD_NEON)
     for (; i + 8 <= len; i += 8) {
         int16x8_t v = vld1q_s16(src + i);
-        for (int k = 0; k < na; ++k) v = vaddq_s16(v, vld1q_s16(add[k] + i));
-        for (int k = 0; k < ns; ++k) v = vsubq_s16(v, vld1q_s16(sub[k] + i));
+        for (int k = 0; k < NA; ++k) v = vaddq_s16(v, vld1q_s16(a[k] + i));
+        for (int k = 0; k < NS; ++k) v = vsubq_s16(v, vld1q_s16(b[k] + i));
         vst1q_s16(dst + i, v);
     }
 #endif
     for (; i < len; ++i) {
         int16_t v = src[i];
-        for (int k = 0; k < na; ++k) v = static_cast<int16_t>(v + add[k][i]);
-        for (int k = 0; k < ns; ++k) v = static_cast<int16_t>(v - sub[k][i]);
+        for (int k = 0; k < NA; ++k) v = static_cast<int16_t>(v + a[k][i]);
+        for (int k = 0; k < NS; ++k) v = static_cast<int16_t>(v - b[k][i]);
         dst[i] = v;
+    }
+}
+
+// The same for na <= 3 and ns <= 3, the most that one move can change
+inline void vec_copy_update_i16(int16_t* dst, const int16_t* src, const int16_t* const* add, int na,
+                                const int16_t* const* sub, int ns, size_t len) {
+    switch (na * 4 + ns) {
+        case 0 * 4 + 1: vec_copy_update_rows<0, 1>(dst, src, add, sub, len); break;
+        case 1 * 4 + 0: vec_copy_update_rows<1, 0>(dst, src, add, sub, len); break;
+        case 1 * 4 + 1: vec_copy_update_rows<1, 1>(dst, src, add, sub, len); break;   // quiet move
+        case 1 * 4 + 2: vec_copy_update_rows<1, 2>(dst, src, add, sub, len); break;   // capture
+        case 2 * 4 + 1: vec_copy_update_rows<2, 1>(dst, src, add, sub, len); break;   // capture undone
+        case 2 * 4 + 2: vec_copy_update_rows<2, 2>(dst, src, add, sub, len); break;   // castling
+        default:
+            vec_copy_update_rows<0, 0>(dst, src, add, sub, len);
+            for (int k = 0; k < na; ++k) vec_add_i16(dst, add[k], len);
+            for (int k = 0; k < ns; ++k) vec_sub_i16(dst, sub[k], len);
     }
 }
 

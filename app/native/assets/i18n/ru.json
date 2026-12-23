@@ -1,4 +1,5 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "Файла нет. Распакуйте или установите rsBase заново, чтобы вернуть его.",
  "Rated puzzles from Lichess, after one download": "Задачи Lichess с рейтингом, после одной загрузки",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Нет файла с партиями титулованных игроков: {path}. Распакуйте или установите rsBase заново, чтобы вернуть его.",
  "The first 6 moves are skipped.": "Первые 6 ходов пропускаются.",
@@ -1557,10 +1558,10 @@
  "The user name must be 2-30 characters (letters, digits, _ and -).": "Имя пользователя: 2–30 символов (буквы, цифры, _ и -).",
  "Downloading… Chess.com games are fetched month by month, so this can take a while.": "Скачиваем… Партии Chess.com загружаются помесячно, это может занять время.",
  "Downloading…": "Скачиваем…",
- "{n} game downloaded": [
-  "Скачана {n} партия",
-  "Скачаны {n} партии",
-  "Скачано {n} партий"
+ "{n} game opened": [
+  "Открыта {n} партия",
+  "Открыты {n} партии",
+  "Открыто {n} партий"
  ],
  "{beTotal} games read in {round} ms. Building the opening tree…": "{beTotal} партий прочитано за {round} мс. Строим дерево дебютов…",
  "{length} games read in {round} ms.": "{length} партий прочитано за {round} мс.",
@@ -2673,5 +2674,30 @@
   "{n} результат тренировки",
   "{n} результата тренировки",
   "{n} результатов тренировки"
- ]
+ ],
+ " (both)": " (оба)",
+ "A value has to follow the colon without a space.": "После двоеточия без пробела должно стоять значение.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "Год состоит из четырёх цифр, например year:2015, year:2015-2020 или year:>2015.",
+ "At least one player above this Elo": "Хотя бы один игрок выше этого Эло",
+ "Black is this player; words with a space stand in quotation marks": "Чёрными играет этот игрок; слова с пробелом пишутся в кавычках",
+ "Both players above this Elo": "Оба игрока выше этого Эло",
+ "Cannot read “{term}”.": "Не удаётся прочитать «{term}».",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "Коды ECO идут от A00 до E99, например eco:B90 или eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "Эло можно искать только от числа и выше, например elo:>2600 или elo:>=2600.",
+ "It cannot stand beside “{other}”.": "Нельзя использовать вместе с «{other}».",
+ "One of the players, with either color": "Один из игроков, любым цветом",
+ "Opening codes; eco:B9 means the same": "Коды дебютов; eco:B9 означает то же самое",
+ "Possible are: {list}.": "Возможные значения: {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "Условия с двоеточием сужают список, и все они должны выполняться. Слова без двоеточия ищутся среди игроков, турниров и кодов ECO. Нажмите на пример, чтобы вставить его в поле.",
+ "The closing quotation mark is missing.": "Не хватает закрывающей кавычки.",
+ "The rest of the search is in use.": "Остальные условия поиска действуют.",
+ "The range ends before it begins.": "Диапазон заканчивается раньше, чем начинается.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "Результат может быть 1-0, 0-1 или 1/2-1/2.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "Результат: 1-0, 0-1 или 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "Поиска по «{name}» нет. Возможные названия: {list}. Возьмите текст в кавычки, чтобы искать его дословно.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "Контроль времени: bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "Белыми играет этот игрок",
+ "Years; also year:2020 or year:>2015": "Годы; также year:2020 или year:>2015",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "«{term}» не сочетается с уже заданным фильтром: {filter}. Сначала измените этот фильтр.",
+ "Search terms and examples (arrow down in the field)": "Условия поиска и примеры (стрелка вниз в поле)"
 }

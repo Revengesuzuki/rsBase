@@ -8,6 +8,7 @@ mod accounts;
 mod anacache;
 mod patterns;
 mod progress;
+mod query;
 mod app;
 mod badges;
 mod board;

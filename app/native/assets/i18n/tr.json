@@ -1,4 +1,5 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "Dosya eksik. Geri almak için rsBase arşivini yeniden açın ya da rsBase'i yeniden kurun.",
  "Rated puzzles from Lichess, after one download": "Lichess'ten puanlı bulmacalar, tek bir indirmeden sonra",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Unvanlı oyuncuların oyunlarının dosyası eksik: {path}. Geri almak için rsBase arşivini yeniden açın ya da rsBase'i yeniden kurun.",
  "The first 6 moves are skipped.": "İlk 6 hamle atlanır.",
@@ -1489,8 +1490,8 @@
  "The user name must be 2-30 characters (letters, digits, _ and -).": "Kullanıcı adı 2-30 karakter olmalı (harf, rakam, _ ve -).",
  "Downloading… Chess.com games are fetched month by month, so this can take a while.": "İndiriliyor… Chess.com oyunları ay ay alındığı için bu biraz sürebilir.",
  "Downloading…": "İndiriliyor…",
- "{n} game downloaded": [
-  "{n} oyun indirildi"
+ "{n} game opened": [
+  "{n} oyun açıldı"
  ],
  "{beTotal} games read in {round} ms. Building the opening tree…": "{beTotal} oyun {round} ms'de okundu. Açılış ağacı oluşturuluyor…",
  "{length} games read in {round} ms.": "{length} oyun {round} ms'de okundu.",
@@ -2545,5 +2546,30 @@
  ],
  "{n} training record": [
   "{n} çalışma kaydı"
- ]
+ ],
+ " (both)": " (ikisi de)",
+ "A value has to follow the colon without a space.": "İki noktadan sonra boşluk bırakmadan bir değer gelmelidir.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "Yıl dört rakamlıdır; örneğin year:2015, year:2015-2020 veya year:>2015.",
+ "At least one player above this Elo": "En az bir oyuncu bu Elo'nun üzerinde",
+ "Black is this player; words with a space stand in quotation marks": "Siyah bu oyuncu; boşluk içeren sözler tırnak içinde yazılır",
+ "Both players above this Elo": "İki oyuncu da bu Elo'nun üzerinde",
+ "Cannot read “{term}”.": "“{term}” okunamıyor.",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "ECO kodları A00 ile E99 arasındadır; örneğin eco:B90 veya eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "Elo yalnızca bir sayıdan yukarı doğru aranabilir; örneğin elo:>2600 veya elo:>=2600.",
+ "It cannot stand beside “{other}”.": "“{other}” ile birlikte kullanılamaz.",
+ "One of the players, with either color": "Oyunculardan biri, rengi fark etmez",
+ "Opening codes; eco:B9 means the same": "Açılış kodları; eco:B9 aynı anlama gelir",
+ "Possible are: {list}.": "Olası değerler: {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "İki nokta içeren terimler listeyi daraltır ve hepsinin doğru olması gerekir. İki nokta içermeyen sözler oyuncu, turnuva ve ECO içinde aranır. Bir örneği alana eklemek için tıklayın.",
+ "The closing quotation mark is missing.": "Kapanış tırnağı eksik.",
+ "The rest of the search is in use.": "Aramanın geri kalanı geçerli.",
+ "The range ends before it begins.": "Aralık başlamadan bitiyor.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "Sonuç 1-0, 0-1 veya 1/2-1/2 olabilir.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "Sonuç: 1-0, 0-1 veya 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "“{name}” ile arama yok. Olası adlar: {list}. Metni olduğu gibi aramak için tırnak içine alın.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "Süre: bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "Beyaz bu oyuncu",
+ "Years; also year:2020 or year:>2015": "Yıllar; year:2020 veya year:>2015 de olur",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "“{term}” zaten seçili olan bir süzgeçle bağdaşmıyor: {filter}. Önce o süzgeci değiştirin.",
+ "Search terms and examples (arrow down in the field)": "Arama terimleri ve örnekler (alanda aşağı ok)"
 }

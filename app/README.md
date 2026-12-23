@@ -221,6 +221,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 <summary><b>Searches and reports</b> &nbsp;From the search mask and the Tools menu.</summary>
 <br>
 
+- **Search by typing** (field over the game list): plain words search names and events as before; terms such as
+  `white:carlsen eco:B90-B99 year:2015-2020 elo:>2600 result:1-0` narrow the list by colour, opening, year, minimum
+  rating (`elo` for one player, `bothelo` for both), result, event, speed or medal. "?" in the field lists all terms with examples.
 - **Material and pawn structure search** (search mask, Ctrl+F, as in ChessBase): pieces per side as a number or a
   range (with quick choices such as rook endgame, bishop against knight, queens off), and a small pawn board where
   each square can require a white or black pawn or forbid one; typical structures (isolated queen's pawn, hanging

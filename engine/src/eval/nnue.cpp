@@ -837,7 +837,7 @@ void Network::sort_neurons_by_threats() {
     for (int i = 0; i < d; ++i) p[size_t(i)] = i;
     std::stable_sort(p.begin(), p.end(), [&](int a, int b) { return mass[size_t(a)] > mass[size_t(b)]; });
     std::vector<int16_t> tmp(static_cast<size_t>(d));
-    auto permute_rows = [&](std::vector<int16_t>& w) {
+    auto permute_rows = [&](auto& w) {
         for (size_t r = 0; r < w.size() / size_t(d); ++r) {
             int16_t* row = &w[r * size_t(d)];
             for (int i = 0; i < d; ++i) tmp[size_t(i)] = row[p[size_t(i)]];

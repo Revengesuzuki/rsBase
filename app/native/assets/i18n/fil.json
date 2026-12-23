@@ -1,4 +1,5 @@
 {
+ "The file is missing. Unpack or install rsBase again to get it back.": "Nawawala ang file. I-unpack o i-install muli ang rsBase para maibalik ito.",
  "Rated puzzles from Lichess, after one download": "Mga puzzle ng Lichess na may rating, pagkatapos ng isang download",
  "The file with the titled players' games is missing: {path}. Unpack or install rsBase again to get it back.": "Nawawala ang file ng mga laro ng mga titled player: {path}. I-unpack o i-install muli ang rsBase para maibalik ito.",
  "The first 6 moves are skipped.": "Nilalaktawan ang unang 6 na tira.",
@@ -2007,8 +2008,8 @@
  "{n} database": [
   "{n} database"
  ],
- "{n} game downloaded": [
-  "{n} laro ang na-download"
+ "{n} game opened": [
+  "{n} laro ang nabuksan"
  ],
  "{n} game found": [
   "{n} laro ang nakita"
@@ -2401,5 +2402,30 @@
  ],
  "{n} training record": [
   "{n} rekord ng pagsasanay"
- ]
+ ],
+ " (both)": " (pareho)",
+ "A value has to follow the colon without a space.": "Dapat may halagang kasunod ang tutuldok nang walang puwang.",
+ "A year has four digits, as in year:2015, year:2015-2020 or year:>2015.": "Apat na digit ang taon, tulad ng year:2015, year:2015-2020 o year:>2015.",
+ "At least one player above this Elo": "Kahit isang manlalaro na mas mataas sa Elo na ito",
+ "Black is this player; words with a space stand in quotation marks": "Itim ang manlalarong ito; nasa panipi ang mga salitang may puwang",
+ "Both players above this Elo": "Parehong manlalaro na mas mataas sa Elo na ito",
+ "Cannot read “{term}”.": "Hindi mabasa ang “{term}”.",
+ "ECO codes go from A00 to E99, as in eco:B90 or eco:B90-B99.": "Mula A00 hanggang E99 ang mga ECO code, tulad ng eco:B90 o eco:B90-B99.",
+ "Elo can only be searched from a number upwards, as in elo:>2600 or elo:>=2600.": "Mahahanap lang ang Elo mula sa isang numero pataas, tulad ng elo:>2600 o elo:>=2600.",
+ "It cannot stand beside “{other}”.": "Hindi ito puwedeng isama sa “{other}”.",
+ "One of the players, with either color": "Isa sa mga manlalaro, alinmang kulay",
+ "Opening codes; eco:B9 means the same": "Mga code ng opening; pareho ang kahulugan ng eco:B9",
+ "Possible are: {list}.": "Puwede ang: {list}.",
+ "Terms with a colon narrow the list, and all of them have to be true. Words without a colon search player, event and ECO. Click an example to put it into the field.": "Pinaliliit ng mga terminong may tutuldok ang listahan, at dapat totoo ang lahat. Hinahanap ng mga salitang walang tutuldok ang manlalaro, torneo at ECO. I-click ang isang halimbawa para ilagay ito sa field.",
+ "The closing quotation mark is missing.": "Kulang ang pansarang panipi.",
+ "The rest of the search is in use.": "Ginagamit ang natitirang bahagi ng paghahanap.",
+ "The range ends before it begins.": "Natatapos ang saklaw bago ito magsimula.",
+ "The result can be 1-0, 0-1 or 1/2-1/2.": "Puwedeng 1-0, 0-1 o 1/2-1/2 ang resulta.",
+ "The result: 1-0, 0-1 or 1/2-1/2": "Ang resulta: 1-0, 0-1 o 1/2-1/2",
+ "There is no search by “{name}”. Possible are: {list}. Put the text in quotation marks to search for it as it is.": "Walang paghahanap ayon sa “{name}”. Puwede ang: {list}. Ilagay sa panipi ang teksto para hanapin ito nang eksakto.",
+ "Time control: bullet, blitz, rapid, classical, correspondence, unknown": "Time control: bullet, blitz, rapid, classical, correspondence, unknown",
+ "White is this player": "Puti ang manlalarong ito",
+ "Years; also year:2020 or year:>2015": "Mga taon; puwede rin ang year:2020 o year:>2015",
+ "“{term}” does not go together with a filter that is set already: {filter}. Change that filter first.": "Hindi tugma ang “{term}” sa filter na nakatakda na: {filter}. Baguhin muna ang filter na iyon.",
+ "Search terms and examples (arrow down in the field)": "Mga termino sa paghahanap at halimbawa (pababang arrow sa field)"
 }
