@@ -2524,5 +2524,10 @@
  "The disk is full": "डिस्क भर गई है",
  "Another program changed this file. Open the database again.": "किसी दूसरे प्रोग्राम ने इस फ़ाइल को बदल दिया है। डेटाबेस फिर से खोलें।",
  "Not saved in a file yet. Open it and choose “Save as…” to keep the games.": "अभी किसी फ़ाइल में सहेजा नहीं गया है। बाज़ियाँ रखने के लिए इसे खोलें और “इस रूप में सहेजें…” चुनें।",
- "These games are already in this database": "ये बाज़ियाँ पहले से इस डेटाबेस में हैं"
+ "These games are already in this database": "ये बाज़ियाँ पहले से इस डेटाबेस में हैं",
+ "Games without a file": "बिना फ़ाइल की बाज़ियाँ",
+ "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "“{name}” ({count}) किसी फ़ाइल में सहेजा नहीं गया है और खो जाएगा। पहले PGN फ़ाइल के रूप में सहेजें?",
+ "The file of “{name}” was changed by another program. rsBase has read it again.": "“{name}” की फ़ाइल किसी दूसरे प्रोग्राम ने बदल दी। rsBase ने उसे फिर से पढ़ लिया है।",
+ "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "“{name}” की फ़ाइल किसी दूसरे प्रोग्राम ने बदल दी। rsBase ने उसे फिर से पढ़ लिया है। यहाँ बदली गई बाज़ियाँ: {n}, “{file}” में रखी गई हैं।",
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "“{name}” की फ़ाइल किसी दूसरे प्रोग्राम ने बदल दी। rsBase ने उसे फिर से पढ़ लिया है; यहाँ किए गए बदलाव ({n}) खो गए।"
 }

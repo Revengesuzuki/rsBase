@@ -2461,5 +2461,10 @@
  "The disk is full": "Puno na ang disk",
  "Another program changed this file. Open the database again.": "Binago ng ibang program ang file na ito. Buksan muli ang database.",
  "Not saved in a file yet. Open it and choose “Save as…” to keep the games.": "Hindi pa naka-save sa file. Buksan ito at piliin ang “I-save bilang…” para manatili ang mga laro.",
- "These games are already in this database": "Nasa database na ito na ang mga larong ito"
+ "These games are already in this database": "Nasa database na ito na ang mga larong ito",
+ "Games without a file": "Mga larong walang file",
+ "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "Hindi naka-save sa file ang “{name}” ({count}) at mawawala ito. I-save muna bilang PGN file?",
+ "The file of “{name}” was changed by another program. rsBase has read it again.": "Binago ng ibang program ang file ng “{name}”. Binasa itong muli ng rsBase.",
+ "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "Binago ng ibang program ang file ng “{name}”. Binasa itong muli ng rsBase. Mga larong binago rito: {n}, nakatago sa “{file}”.",
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Binago ng ibang program ang file ng “{name}”. Binasa itong muli ng rsBase; nawala ang mga pagbabagong ginawa rito ({n})."
 }

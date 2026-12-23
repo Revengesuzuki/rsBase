@@ -31,7 +31,9 @@
 //                              BlackElo, Date. Events that differ only in a round at the end of the name ("X - Round 3")
 //                              are one tournament. end ok <name>, without the round if several were joined
 //   report <player>            player dossier: results, openings (ECO) and first moves by colour; per year (games, score,
-//                              peak and last Elo, performance) and per tournament (score, average opponent, performance)
+//                              peak and last Elo, performance) and per tournament (score, average opponent, performance;
+//                              named rounds are joined as for "event"). One player only, as for "prep", and also
+//                              name\t<name>\t<games>       the names that match, the one that was read first
 //   style <player>             style report: how the player's games go against the whole database (decisive games,
 //                              short draws, sacrifices, attacks, endgames, length), a risk index and the player's wins
 //                              with beauty stars (see cmd_style)
@@ -101,11 +103,15 @@
 //                              Unchanged stretches are copied in large blocks and the game list is kept.
 //                              end ok <games> <backup file name, empty without one> <1 when no game changed its
 //                              number, else 0>
+//   rescue <path>              write the games that were changed in memory to a new file, for when the database itself
+//                              can no longer take them. Without such games no file is made. end ok <games>
 //   backups [path]             the backups of a database (default: the open one), newest first:
 //                              rows "bk\t<stamp>\t<bytes>\t<file name>"; end ok <count> <backup folder>
 //   restore <stamp>            put a backup of the open database back and reopen it. The present file becomes a
 //                              backup first, and changes that were not saved are dropped. end ok <games>
 //   recover apply|drop         see "change journal" below. end ok <commands carried out again> <games>
+// A command that reads or changes games fails with "Another program changed this file..." when the size or time of the
+// open file is no longer that from when it was read; the client then opens it again.
 //   (save and export report how far they are: 0\tprogress\tsave|export\t<games done>\t<games>)
 // Changes that are not saved yet:
 //   0\tchanges\t<n>            unsolicited, after every command that changed games and after open, save, restore
@@ -1556,7 +1562,9 @@ private:
     void cmd_repscan(long id, const std::vector<std::string>& a);
     void cmd_prep(long id, const std::vector<std::string>& a);
     void cmd_save(long id, const std::vector<std::string>& a, bool view_only);
+    void cmd_rescue(long id, const std::vector<std::string>& a);
     void cmd_backups(long id, const std::vector<std::string>& a);
+    bool changed_outside() const;
     void cmd_restore(long id, const std::vector<std::string>& a);
     void cmd_recover(long id, const std::vector<std::string>& a);
 
@@ -1597,6 +1605,12 @@ private:
     int ply_of(uint32_t gi) const;
     static int hit_in(const std::vector<int32_t>& plies, uint32_t gi) { return gi < plies.size() ? plies[gi] : NO_HIT; }
     std::vector<char> match_names(const std::string& folded_query) const;
+    // The players whose name matches a folded query, the one that is meant first
+    struct NameHit { std::string folded; uint32_t games = 0, pool = 0; };
+    std::vector<NameHit> find_players(const std::string& folded_query) const;
+    // One flag per string of the pool: a spelling of this player's name
+    std::vector<char> spellings(const std::vector<NameHit>& hits) const;
+    void reply_names(long id, const std::vector<NameHit>& hits);
     void start_tree();
     void stop_tree();
     // the list is about to hold other games
@@ -1873,6 +1887,26 @@ void Database::watch(std::vector<std::thread>& th, const std::atomic<uint32_t>& 
     if (stop_) throw Cancelled{};
 }
 
+// "Tata Steel - Round 3", "Tata Steel (rd. 3.2)" -> "Tata Steel"; any other name stays as it is
+static std::string_view event_without_round(std::string_view name) {
+    std::string_view s = name;
+    auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    auto trim = [&](const char* set) { while (!s.empty() && std::strchr(set, s.back())) s.remove_suffix(1); };
+    trim(" )");
+    const size_t n = s.size();
+    while (!s.empty() && (digit(s.back()) || (s.back() == '.' && s.size() < n && s.size() > 1 && digit(s[s.size() - 2])))) s.remove_suffix(1);
+    if (s.size() == n) return name;
+    trim(" .");
+    size_t w = s.size();
+    while (w && std::isalpha(static_cast<unsigned char>(s[w - 1]))) --w;
+    const std::string word = fold(s.substr(w));
+    if (word != "round" && word != "rd" && word != "r" && word != "runde" && word != "ronde") return name;
+    if (!w || !std::strchr(" -:|,/(", s[w - 1])) return name;
+    s = s.substr(0, w);
+    trim(" -:|,/(");
+    return s.empty() ? name : s;
+}
+
 void Database::rebuild_view() {
     auto get = [&](const char* k) -> std::string { auto it = filter_.find(k); return it == filter_.end() ? std::string() : it->second; };
     const std::string q = fold(get("q")), white = fold(get("white")), black = fold(get("black")), event = get("event");
@@ -1901,6 +1935,13 @@ void Database::rebuild_view() {
     if (!white.empty()) mw = mark(white, exact);
     if (!black.empty()) mb = mark(black, exact);
     if (!event.empty() && !event_exact) me = mark(event_f, false);
+    if (!event.empty() && event_exact) {
+        // the name itself, or the rounds of the tournament if no event has just this name
+        me.assign(P, 0);
+        bool found = false;
+        for (const Game& g : games_) if (!g.deleted && pool_.str[g.event] == event) { me[g.event] = 1; found = true; break; }
+        if (!found) for (size_t i = 0; i < P; ++i) me[i] = event_without_round(pool_.str[i]) == event;
+    }
 
     view_.clear();
     for (uint32_t gi = 0; gi < games_.size(); ++gi) {
@@ -1917,7 +1958,7 @@ void Database::rebuild_view() {
             if (!direct && !swapped) continue;
         }
         if (!event.empty()) {
-            if (event_exact ? pool_.str[g.event] != event : !(me[g.event] || me[g.site])) continue;
+            if (!(me[g.event] || (!event_exact && me[g.site]))) continue;
         }
         if (elo || elo_max) {   // 0 is an unknown Elo and is in no range
             auto in = [&](int e) { return e && e >= elo && (!elo_max || e <= elo_max); };
@@ -2584,6 +2625,9 @@ bool stamp_of(const std::string& path, FileStamp& st) {
     return !ec;
 }
 
+constexpr const char* CHANGED_OUTSIDE =
+    "Another program changed this file after rsBase opened it. Open the database again; the changes made here cannot be saved.";
+
 uint64_t fnv64(std::string_view s) {
     uint64_t h = 1469598103934665603ull;
     for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
@@ -2728,6 +2772,9 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
         fs::remove(tmp, ec);
         append_recover(upath(a[0]));
     }
+    // Taken before the file is read: a program that writes to it meanwhile is noticed by the next command.
+    FileStamp before;
+    stamp_of(a[0], before);
     try {
         if (!load_index_cache(a[0]) && !index_file(a[0], err)) { end_err(id, err); return; }
     } catch (const Cancelled&) {   // no database is open then
@@ -2739,7 +2786,7 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
     start_tree();
     journal_look();
     no_changes();
-    stamp_of(path_, opened_);
+    opened_ = before;
     end_ok(id, std::to_string(games_.size()) + '\t' + std::to_string(journal_pending_));
 }
 
@@ -3085,18 +3132,66 @@ std::vector<char> Database::match_names(const std::string& q) const {
     return m;
 }
 
-// Opponent preparation: every game of one player in the whole database (the filter is ignored), from that player's
-// side
+// One player only: the name itself if it occurs, otherwise the matching name with the most games. The others are
+// listed, because games of a namesake would make every number of a report wrong.
+std::vector<Database::NameHit> Database::find_players(const std::string& q) const {
+    const std::vector<char> mark = match_names(q);
+    std::unordered_map<uint32_t, uint32_t> by;
+    for (const Game& g : games_) {
+        if (g.deleted) continue;
+        if (mark[g.white]) ++by[g.white];
+        if (mark[g.black] && g.black != g.white) ++by[g.black];
+    }
+    std::map<std::string, std::pair<NameHit, uint32_t>> names;   // folded name -> the player, games of the most frequent spelling
+    for (auto [nm, n] : by) {
+        if (!nm) continue;
+        auto& [x, top] = names[pool_.folded[nm]];
+        x.games += n;
+        if (n > top || (n == top && nm < x.pool)) { top = n; x.pool = nm; }
+    }
+    std::vector<NameHit> order;
+    for (auto& [key, x] : names) { order.push_back(x.first); order.back().folded = key; }
+    std::stable_sort(order.begin(), order.end(), [&](const NameHit& x, const NameHit& y) {
+        if ((x.folded == q) != (y.folded == q)) return x.folded == q;
+        return x.games > y.games;
+    });
+    return order;
+}
+
+std::vector<char> Database::spellings(const std::vector<NameHit>& hits) const {
+    std::vector<char> m(pool_.folded.size(), 0);
+    if (!hits.empty()) for (size_t i = 0; i < m.size(); ++i) m[i] = pool_.folded[i] == hits[0].folded;
+    return m;
+}
+
+void Database::reply_names(long id, const std::vector<NameHit>& hits) {
+    for (size_t i = 0; i < hits.size() && i < 12; ++i) reply(id, "name", {clean_field(pool_.str[hits[i].pool]), std::to_string(hits[i].games)});
+}
+
+// Player dossier: every game of one player in the whole database (the filter is ignored), from that player's side
 void Database::cmd_report(long id, const std::vector<std::string>& a) {
     if (a.empty()) { end_err(id, "no player"); return; }
     const std::string q = fold(a[0]);
     if (q.empty()) { end_err(id, "no player"); return; }
-    const std::vector<char> mark = match_names(q);
+    const std::vector<NameHit> hits = find_players(q);
+    const std::vector<char> mark = spellings(hits);
+    // rounds with a name of their own ("X - Round 3") are one tournament, unless there is also one called just "X"
+    std::vector<char> is_event(pool_.str.size(), 0);
+    for (const Game& g : games_) if (!g.deleted) is_event[g.event] = 1;
+    std::unordered_map<uint32_t, std::string> tournament;
+    auto event_name = [&](uint32_t ev) -> const std::string& {
+        auto [it, added] = tournament.try_emplace(ev);
+        if (added) {
+            it->second = std::string(event_without_round(pool_.str[ev]));
+            const auto same = pool_.ids.find(it->second);
+            if (same != pool_.ids.end() && is_event[same->second]) it->second = pool_.str[ev];
+        }
+        return it->second;
+    };
     auto matches = [&](uint32_t nm) { return mark[nm] != 0; };
     struct S { uint32_t n = 0, w = 0, d = 0, l = 0; };
     S tot[2];
     std::map<std::string, S> eco[2], line[2];
-    std::unordered_map<uint32_t, uint32_t> names;
     std::ifstream f(upath(path_), std::ios::binary);
     std::vector<std::string> sans;
     int first = 0, last = 0;
@@ -3104,9 +3199,9 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
     // Performance. Only games against a rated opponent count; score in half points, opponents' Elo summed.
     struct Perf { uint32_t n = 0, score2 = 0, rated = 0, rated_score2 = 0; uint64_t opp = 0; };
     struct Year { Perf p; uint16_t peak = 0, last_elo = 0; std::string last_date; };
-    struct Event { uint32_t name = 0; int year = 0; Perf p; std::string last_date; };
+    struct Event { std::string name; int year = 0; Perf p; std::string last_date; };
     std::map<int, Year> years;
-    std::map<std::pair<uint32_t, int>, Event> events;
+    std::map<std::pair<std::string, int>, Event> events;
     for (const Game& g : games_) {
         if (g.deleted) continue;
         int side = matches(g.white) ? 0 : matches(g.black) ? 1 : -1;
@@ -3127,13 +3222,13 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
                 if (own && (y.last_date.empty() || date >= y.last_date)) { y.last_date = date; y.last_elo = own; }
             }
             if (g.event) {
-                Event& e = events[{g.event, g.year}];
-                e.name = g.event; e.year = g.year;
+                const std::string& name = event_name(g.event);
+                Event& e = events[{name, g.year}];
+                e.name = name; e.year = g.year;
                 count(e.p);
                 if (date > e.last_date) e.last_date = date;
             }
         }
-        names[side ? g.black : g.white]++;
         auto add = [&](S& x) {
             x.n++;
             if (g.result == R_DRAW) x.d++;
@@ -3176,11 +3271,10 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
     std::sort(ev.begin(), ev.end(), [](const Event* x, const Event* y) { return x->last_date != y->last_date ? x->last_date > y->last_date : x->year > y->year; });
     if (ev.size() > 40) ev.resize(40);
     for (const Event* e : ev)
-        reply(id, "event", {clean_field(pool_.str[e->name]), e->year ? std::to_string(e->year) : "", std::to_string(e->p.n),
+        reply(id, "event", {clean_field(e->name), e->year ? std::to_string(e->year) : "", std::to_string(e->p.n),
             std::to_string(e->p.score2), avg(e->p), tpr(e->p)});
-    uint32_t best = 0, bn = 0;
-    for (auto& [nm, k] : names) if (k > bn) { bn = k; best = nm; }
-    end_ok(id, clean_field(pool_.str[best]) + "\t" + std::to_string(first) + "\t" + std::to_string(last) + "\t" + std::to_string(elo));
+    reply_names(id, hits);
+    end_ok(id, (hits.empty() ? std::string() : clean_field(pool_.str[hits[0].pool])) + "\t" + std::to_string(first) + "\t" + std::to_string(last) + "\t" + std::to_string(elo));
 }
 
 void Database::cmd_events(long id, const std::vector<std::string>& a) {
@@ -3225,26 +3319,6 @@ void Database::cmd_events(long id, const std::vector<std::string>& a) {
             std::to_string(e.n), std::to_string(e.players)});
     }
     end_ok(id, std::to_string(list.size()));
-}
-
-// "Tata Steel - Round 3", "Tata Steel (rd. 3.2)" -> "Tata Steel"; any other name stays as it is
-static std::string_view event_without_round(std::string_view name) {
-    std::string_view s = name;
-    auto digit = [](char c) { return c >= '0' && c <= '9'; };
-    auto trim = [&](const char* set) { while (!s.empty() && std::strchr(set, s.back())) s.remove_suffix(1); };
-    trim(" )");
-    const size_t n = s.size();
-    while (!s.empty() && (digit(s.back()) || (s.back() == '.' && s.size() < n && s.size() > 1 && digit(s[s.size() - 2])))) s.remove_suffix(1);
-    if (s.size() == n) return name;
-    trim(" .");
-    size_t w = s.size();
-    while (w && std::isalpha(static_cast<unsigned char>(s[w - 1]))) --w;
-    const std::string word = fold(s.substr(w));
-    if (word != "round" && word != "rd" && word != "r" && word != "runde" && word != "ronde") return name;
-    if (!w || !std::strchr(" -:|,/(", s[w - 1])) return name;
-    s = s.substr(0, w);
-    trim(" -:|,/(");
-    return s.empty() ? name : s;
 }
 
 void Database::cmd_event(long id, const std::vector<std::string>& a) {
@@ -3662,34 +3736,9 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
     const Repertoire rep = read_repertoire(text);
     constexpr size_t MAX_PLY = 40;
 
-    // One player only: the name itself if it occurs, otherwise the matching name with the most games. The others are
-    // listed, because games of a namesake would make every number below wrong.
-    struct Name { uint32_t games = 0, pool = 0; };
-    std::map<std::string, Name> names;
-    {
-        const std::vector<char> mark = match_names(q);
-        std::unordered_map<uint32_t, uint32_t> by;
-        for (const Game& g : games_) {
-            if (g.deleted) continue;
-            if (mark[g.white]) ++by[g.white];
-            if (mark[g.black] && g.black != g.white) ++by[g.black];
-        }
-        std::map<std::string, uint32_t> top;
-        for (auto [nm, n] : by) {
-            if (!nm) continue;
-            const std::string& key = pool_.folded[nm];
-            Name& x = names[key];
-            x.games += n;
-            if (n > top[key] || (n == top[key] && nm < x.pool)) { top[key] = n; x.pool = nm; }
-        }
-    }
-    std::vector<std::pair<std::string, Name>> order(names.begin(), names.end());
-    std::stable_sort(order.begin(), order.end(), [&](const auto& x, const auto& y) {
-        if ((x.first == q) != (y.first == q)) return x.first == q;
-        return x.second.games > y.second.games;
-    });
+    const std::vector<NameHit> order = find_players(q);
     if (order.empty()) { end_ok(id, "\t0\t0\t0\t0\t0\t0\t0\t0\t0"); return; }
-    const std::string& who = order[0].first;
+    const std::string& who = order[0].folded;
     auto is_opp = [&](const Game& g) { return pool_.folded[me == WHITE ? g.black : g.white] == who; };
 
     const std::shared_ptr<const MoveCache> cache = moves(0);
@@ -3787,7 +3836,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
     Position start;
     start.set_fen(Position::START_FEN);
 
-    for (size_t i = 0; i < order.size() && i < 12; ++i) reply(id, "name", {clean_field(pool_.str[order[i].second.pool]), num(order[i].second.games)});
+    reply_names(id, order);
 
     // ---- the lines to expect: always goes on with the likeliest line, until there are eight that matter
     struct Line { Position pos; std::vector<uint16_t> path; double share = 1; bool open = true; };
@@ -3924,7 +3973,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
             if (kept.size() == 5) break;
         }
     }
-    end_ok(id, clean_field(pool_.str[order[0].second.pool]) + '\t' + num(tot.n) + '\t' + num(tot.w) + '\t' + num(tot.d) + '\t' + num(tot.l) + '\t' + num(first) + '\t' + num(last)
+    end_ok(id, clean_field(pool_.str[order[0].pool]) + '\t' + num(tot.n) + '\t' + num(tot.w) + '\t' + num(tot.d) + '\t' + num(tot.l) + '\t' + num(first) + '\t' + num(last)
         + '\t' + num(elo) + '\t' + num(since) + '\t' + millionths(all_gaps) + '\t' + millionths(unseen));
 }
 
@@ -4233,6 +4282,8 @@ void Database::index_after_save(const std::vector<uint64_t>& starts, uint64_t by
 bool Database::reopen_after_write(const std::string& target, std::string& err, bool indexed) {
     journal_drop();
     auto keep_filter = filter_;
+    FileStamp before;
+    stamp_of(target, before);
     if (indexed) path_ = target;
     else { forget_moves(); if (!index_file(target, err)) return false; }
     interest_.clear();
@@ -4246,7 +4297,7 @@ bool Database::reopen_after_write(const std::string& target, std::string& err, b
     start_tree();
     journal_look();
     no_changes();
-    stamp_of(path_, opened_);
+    opened_ = before;
     return true;
 }
 
@@ -4326,9 +4377,6 @@ private:
     bool failed_ = false;
 };
 
-constexpr const char* CHANGED_OUTSIDE =
-    "Another program changed this file after rsBase opened it. Open the database again; the changes made here cannot be saved.";
-
 void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_only) {
     if (a.empty()) { end_err(id, "no path"); return; }
     const std::string target = a[0];
@@ -4337,11 +4385,7 @@ void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_on
     ec.clear();
     // The games are read from the file by the offsets found when it was opened. If another program has written to
     // the file since, those offsets point anywhere, and what would be written is not the database.
-    FileStamp now;
-    if (!path_.empty() && stamp_of(path_, now) && (now.size != opened_.size || now.mtime != opened_.mtime)) {
-        end_err(id, CHANGED_OUTSIDE);
-        return;
-    }
+    if (changed_outside()) { end_err(id, CHANGED_OUTSIDE); return; }
     // save <path> backup <n>
     const int keep = !view_only && a.size() > 2 && a[1] == "backup" ? std::clamp(to_int(a[2], 0), 0, 99) : 0;
     fs::path tp = real_file(target);
@@ -4410,6 +4454,34 @@ void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_on
     } else if (!tree_ready_) start_tree();
     const auto name = backup.filename().u8string();
     end_ok(id, std::to_string(written) + '\t' + std::string(name.begin(), name.end()) + '\t' + (same_numbers ? "1" : "0"));
+}
+
+// Has another program written to the open file since it was read? A file that cannot be reached, for example on a drive
+// that is away, does not count: its games cannot be read, and the same file may come back.
+bool Database::changed_outside() const {
+    FileStamp now;
+    return !path_.empty() && stamp_of(path_, now) && (now.size != opened_.size || now.mtime != opened_.mtime);
+}
+
+// The games that were changed in memory, for when the file can no longer take them: they go into a new file.
+void Database::cmd_rescue(long id, const std::vector<std::string>& a) {
+    if (a.empty()) { end_err(id, "no path"); return; }
+    std::error_code ec;
+    const fs::path tp = upath(a[0]);
+    if (fs::exists(tp, ec)) { end_err(id, "Could not write the file"); return; }
+    size_t n = 0;
+    std::ofstream o;
+    for (const Game& g : games_) {
+        if (g.deleted || g.overlay < 0) continue;
+        if (!n) o.open(tp, std::ios::binary);
+        o << (n++ ? "\n" : "") << overlays_[size_t(g.overlay)];
+        if (overlays_[size_t(g.overlay)].empty() || overlays_[size_t(g.overlay)].back() != '\n') o << '\n';
+    }
+    if (n) {
+        o.close();
+        if (!o || !sync_file(tp)) { fs::remove(tp, ec); end_err(id, "Could not write the file (is the disk full?)"); return; }
+    }
+    end_ok(id, std::to_string(n));
 }
 
 void Database::cmd_backups(long id, const std::vector<std::string>& a) {
@@ -5631,7 +5703,7 @@ void Database::cmd_style(long id, const std::vector<std::string>& a) {
     if (a.empty()) { end_err(id, "no player"); return; }
     const std::string q = fold(a[0]);
     if (q.empty()) { end_err(id, "no player"); return; }
-    const std::vector<char> mark = match_names(q);
+    const std::vector<char> mark = spellings(find_players(q));
     // the baseline is counted once per generation of the games (see games_gen_)
     const bool have_base = style_base_gen_ == games_gen_;
 
@@ -5841,6 +5913,12 @@ void Database::handle(const std::string& raw) {
     while (ss >> tok) args.push_back(pct_decode(tok));
     try {
         if (stop_) throw Cancelled{};
+        // These read games from the file by the places found when it was opened, or change games by their numbers.
+        // Both are wrong once another program has written to the file.
+        static const std::unordered_set<std::string> of_file{"filter", "sort", "rows", "game", "tree", "theory", "players", "report", "openrep",
+            "similar", "style", "events", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall",
+            "repscan", "prep", "dump", "save", "export", "recover"};
+        if (of_file.count(cmd) && changed_outside()) { chunk_.clear(); end_err(id, CHANGED_OUTSIDE); return; }
         if (cmd == "open") cmd_open(id, args);
         else if (cmd == "filter") cmd_filter(id, args);
         else if (cmd == "sort") cmd_sort(id, args);
@@ -5872,6 +5950,7 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "dump") cmd_dump(id);
         else if (cmd == "save") cmd_save(id, args, false);
         else if (cmd == "export") cmd_save(id, args, true);
+        else if (cmd == "rescue") cmd_rescue(id, args);
         else if (cmd == "backups") cmd_backups(id, args);
         else if (cmd == "restore") cmd_restore(id, args);
         else if (cmd == "recover") cmd_recover(id, args);

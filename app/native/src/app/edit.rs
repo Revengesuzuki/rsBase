@@ -28,7 +28,7 @@ enum Item { Sep, Row(Vec<u8>, &'static [u8]), Act(String, &'static str, bool, &'
 pub struct MoveMenu { node: NodeId, at: Pos2, items: Vec<Item> }
 
 #[derive(Clone)]
-pub struct CommentDlg { node: NodeId, before: bool, text: String, focus: bool }
+pub struct CommentDlg { node: NodeId, before: bool, text: String, focus: bool, leave: bool }
 
 #[derive(Clone)]
 pub struct NewMoveAsk { at: NodeId, mv: Move }
@@ -240,7 +240,7 @@ impl RsApp {
         let before = before && self.game.node(n).parent.is_some();
         let nd = self.game.node(n);
         let text = if before { nd.pre_comment.clone() } else { nd.comment.clone() };
-        self.ed.comment = Some(CommentDlg { node: n, before, text, focus: true });
+        self.ed.comment = Some(CommentDlg { node: n, before, text, focus: true, leave: false });
     }
 
     pub(super) fn comment_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
@@ -252,13 +252,14 @@ impl RsApp {
             else if d.before { tv("Comment (before {san})", &[("san", &san)]) } else { tv("Comment (after {san})", &[("san", &san)]) };
         // a text field with 5 rows of 13.5px at a line height of 1.45, with padding and border
         let ta_h = 2.0 + 16.0 + 5.0 * 13.5 * 1.45;
-        let (body, layer, clicked, close) = self.modal_frame(ui, full, "comment", &title, 520.0, ta_h, &[t("Cancel"), t("Save")]);
+        let (body, layer, clicked, close) = self.modal_frame(ui, full, "comment", &title, 520.0, ta_h, &[if d.leave { t("Close without saving") } else { t("Cancel") }, t("Save")]);
         let r = Rect::from_min_size(body.min, Vec2::new(body.width(), ta_h));
         let p = ui.painter().clone().with_layer_id(layer);
         gfx::box_rect(&p, r, 6.0, pal.well, pal.line);
         let mut save = clicked == Some(1);
         {
             let resp = text_area(ui, layer, r, "comment-text", &mut d.text, &pal);
+            if resp.changed() { d.leave = false; }
             if d.focus { resp.request_focus(); d.focus = false; }
             if resp.has_focus() && ctrl_enter(ui.ctx()) { save = true; }
         }
@@ -273,6 +274,9 @@ impl RsApp {
             self.changed(true);
             return;
         }
+        let nd = self.game.node(d.node);
+        let changed = d.text != if d.before { nd.pre_comment.as_str() } else { nd.comment.as_str() };
+        let close = self.close_with_text(egui::Id::new("comment-text"), &mut d.leave, changed, close);
         if close || clicked == Some(0) { self.ed.comment = None; } else { self.ed.comment = Some(d); }
     }
 

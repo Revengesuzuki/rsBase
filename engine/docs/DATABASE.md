@@ -68,6 +68,10 @@ A save copies the stretches of the file between the changed games in blocks of 8
 list on to the new offsets, so the new file is not read again. Only when a pasted game's text is not plainly one game
 does the list come from reading the file. Ten million games (8.1 GB): 10 s, 53 s before.
 
+The games are read from the file by the places found when it was opened. Every command that reads or changes games
+therefore compares the size and time of the file first and fails when another program has written to it. The app then
+opens the file again. `rescue <path>` writes the games changed in memory to a new file before that.
+
 ### Opening tree
 
 Databases up to 50,000 games get an

@@ -30,7 +30,9 @@ pub struct Year { pub year: i32, pub n: u64, pub score: f64, pub peak: u32, pub 
 pub struct Event { pub name: String, pub year: i32, pub n: u64, pub score: f64, pub opp: u32, pub tpr: u32 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Report { pub name: String, pub first: i32, pub last: i32, pub elo: u32, pub w: Side, pub b: Side, pub years: Vec<Year>, pub events: Vec<Event> }
+pub struct Report { pub name: String, pub first: i32, pub last: i32, pub elo: u32, pub w: Side, pub b: Side, pub years: Vec<Year>, pub events: Vec<Event>,
+    /// other names that match, with their games
+    pub others: Vec<(String, u64)> }
 
 /// The question before the dossier: a name, with the two players of the selected game as shortcuts
 #[derive(Clone, Debug)]
@@ -48,6 +50,7 @@ pub fn parse_report(rows: &[Vec<String>], info: &[String], query: &str) -> Repor
         let w4 = |i: usize| W4 { n: g(i) as u64, w: g(i + 1) as u64, d: g(i + 2) as u64, l: g(i + 3) as u64 };
         match f.first().map(|s| s.as_str()) {
             Some("year") => r.years.push(Year { year: g(1) as i32, n: g(2) as u64, score: g(3) / 2.0, peak: g(4) as u32, elo: g(5) as u32, tpr: g(6) as u32 }),
+            Some("name") => { let n = f.get(1).cloned().unwrap_or_default(); if n != r.name { r.others.push((n, g(2) as u64)); } }
             Some("event") => r.events.push(Event { name: f.get(1).cloned().unwrap_or_default(), year: g(2) as i32, n: g(3) as u64, score: g(4) / 2.0, opp: g(5) as u32, tpr: g(6) as u32 }),
             Some(kind @ ("tot" | "eco" | "line")) => {
                 let side = match f.get(1).map(|s| s.as_str()) { Some("w") => &mut r.w, Some("b") => &mut r.b, _ => continue };
@@ -96,7 +99,7 @@ fn tag(v: &W4) -> Option<(String, bool)> {
 pub(super) fn gold(pal: &Palette) -> Color32 { if pal.dark { theme::rgb(0xc6, 0xc0, 0xb6) } else { theme::rgb(0x4a, 0x47, 0x41) } }
 
 /// What a click in the dossier does
-enum Act { None, All, Prep, Eco(char, String), Event(String), Game(u32, i64), Copy }
+enum Act { None, All, Prep, Eco(char, String), Event(String, i32), Name(String), Game(u32, i64), Copy }
 
 const LH: f32 = 13.0 * 1.45;
 const ROW: f32 = 4.0 + LH + 4.0;
@@ -128,7 +131,7 @@ impl RsApp {
         d.style = Some(r.map(|r| style::parse(&r.rows, &r.info)));
     }
 
-    fn dossier_filter(&mut self, m: Mask) {
+    pub(super) fn dossier_filter(&mut self, m: Mask) {
         self.db.dossier = None;
         self.terms_drop();
         self.db.mask = Some(m);
@@ -214,12 +217,13 @@ impl RsApp {
         let style_text = d.style.as_ref().and_then(|s| s.as_ref().ok()).map(style::text);
         self.db.dossier = Some(d);
         match act {
-            Act::All => self.dossier_filter(Mask { white: name, any_color: true, ..Default::default() }),
+            Act::All => self.dossier_filter(Mask { white: name, any_color: true, exact: true, ..Default::default() }),
             Act::Prep => { self.db.dossier = None; self.open_prep_dialog(Some(name), None); }
-            Act::Event(ev) => self.dossier_filter(Mask { white: name, any_color: true, event: ev, event_exact: true, ..Default::default() }),
+            // the same tournament in another year has a row of its own
+            Act::Event(ev, year) => { let y = year.max(0) as u32; self.dossier_filter(Mask { white: name, any_color: true, exact: true, event: ev, event_exact: true, year_from: y, year_to: y, ..Default::default() }); }
+            Act::Name(n) => self.dossier_show(&n),
             Act::Eco(c, eco) => {
-                let e = if eco == "?" { String::new() } else { eco };
-                self.dossier_filter(Mask { white: if c == 'w' { name.clone() } else { String::new() }, black: if c == 'b' { name } else { String::new() }, any_color: false, eco_from: e.clone(), eco_to: e, ..Default::default() });
+                self.dossier_filter(Mask { white: if c == 'w' { name.clone() } else { String::new() }, black: if c == 'b' { name } else { String::new() }, any_color: false, exact: true, eco_from: eco.clone(), eco_to: eco, ..Default::default() });
             }
             Act::Game(gid, ply) => { self.db.dossier = None; self.db_open_gid(gid, ply); }
             Act::Copy => { if let Some(s) = style_text { ui.ctx().copy_text(s); self.show_toast(&t("Style report copied"), false); } }
@@ -260,6 +264,10 @@ fn dossier_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32
     let bw = bw + 8.0 + pw;
     gfx::text_in_line(p, x0, y, 28.0, &gfx::ellipsize(p, &head, &gfx::font(13.5, 400), w - bw - 20.0), gfx::font(13.5, 400), pal.muted);
     y += 28.0;
+    if !r.others.is_empty() {
+        y += 10.0;
+        if let Some(n) = super::prep::other_names(kit, p, x0, w, &mut y, &r.others, "dos-name") { *act = Act::Name(n); }
+    }
     // the Elo chart
     let pts: Vec<&Year> = r.years.iter().filter(|y| y.elo > 0 || y.peak > 0).collect();
     if pts.len() >= 2 {
@@ -310,7 +318,7 @@ fn dossier_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32
                 num(&p, cols[2], yy, &format!("{} / {}", fmt_score(e.score), e.n), f.clone(), pal.text);
                 if e.opp > 0 { num(&p, cols[3], yy, &e.opp.to_string(), f.clone(), pal.text); }
                 if e.tpr > 0 { num(&p, cols[4], yy, &e.tpr.to_string(), gfx::font(13.0, 600), pal.text); }
-                if resp.clicked() { *act = Act::Event(e.name.clone()); }
+                if resp.clicked() { *act = Act::Event(e.name.clone(), e.year); }
                 yy += ROW;
             }
             k2.ui.allocate_rect(Rect::from_min_size(Pos2::new(x0, t0), Vec2::new(w, yy - t0)), egui::Sense::hover());
@@ -378,8 +386,8 @@ fn elo_chart(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, y0: f32, 
         p.circle_filled(*c, 3.0 * s, pal.accent);
         // the tooltip: Elo, score and performance of the year
         let elo = if y.elo > 0 { y.elo } else { y.peak };
-        let peak = if y.peak > 0 && y.peak != y.elo { format!(" (peak {})", y.peak) } else { String::new() };
-        let perf = if y.tpr > 0 { format!(" · performance {}", y.tpr) } else { String::new() };
+        let peak = if y.peak > 0 && y.peak != y.elo { format!(" ({})", tv("peak Elo {elo}", &[("elo", &y.peak.to_string())])) } else { String::new() };
+        let perf = if y.tpr > 0 { format!(" · {}: {}", t("Performance"), y.tpr) } else { String::new() };
         let tip = tv("{year}: Elo {elo}{x} · {score}/{n}{x2}", &[("year", &y.year.to_string()), ("elo", &elo.to_string()), ("x", &peak), ("score", &fmt_score(y.score)), ("n", &y.n.to_string()), ("x2", &perf)]);
         let _ = kit.hit(Rect::from_center_size(*c, Vec2::splat(12.0)), ("dos-dot", k), true).on_hover_text(tip);
         if y.tpr > 0 { p.circle_stroke(Pos2::new(c.x, fy((y.tpr as f32).clamp(lo, hi))), 2.5 * s, egui::Stroke::new(1.2 * s, pal.muted)); }
@@ -397,7 +405,7 @@ fn opp_col(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x: f32, y0: f32, w: 
     if s.tot.n == 0 { gfx::text_in_line(p, x, y, LH, &t("No games."), gfx::font(13.0, 400), pal.muted); return y + LH - y0; }
     let bf = gfx::font(13.0, 700);
     let r1 = gfx::text_in_line(p, x, y, LH, &tn("{n} game", "{n} games", s.tot.n as i64, &[]), bf, pal.text);
-    let rest = format!(" · +{} ={} −{}{}", s.tot.w, s.tot.d, s.tot.l, s.tot.pct().map(|v| format!(" · {v}%")).unwrap_or_default());
+    let rest = format!(" · +{} ={} −{}{}", s.tot.w, s.tot.d, s.tot.l, s.tot.pct().map(|v| format!(" · {}", crate::i18n::pct(v))).unwrap_or_default());
     gfx::text_in_line(p, r1.right(), y, LH, &rest, gfx::font(13.0, 400), pal.text);
     y += LH + 8.0;
     let f = gfx::font(13.0, 400);
@@ -410,15 +418,17 @@ fn opp_col(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x: f32, y0: f32, w: 
     let x_n = x_bar - 5.0;
     for (i, (eco, v)) in s.eco.iter().take(10).enumerate() {
         let rr = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, ROW));
-        let resp = kit.hit(rr, ("dos-eco", c, i), true).on_hover_text(t("Show these games"));
-        if resp.hovered() { p.rect_filled(rr, 0.0, pal.panel2); }
+        // games without an opening code cannot be listed
+        let known = eco != "?";
+        let resp = kit.hit(rr, ("dos-eco", c, i), known).on_hover_text(t("Show these games"));
+        if known && resp.hovered() { p.rect_filled(rr, 0.0, pal.panel2); }
         let er = gfx::text_in_line(p, x + 5.0, y, ROW, eco, gfx::font(13.0, 600), gold(pal));
         let nx = (x + 5.0 + 34.0).max(er.right() + 10.0);
         let nm = crate::eco::name_of(eco).unwrap_or_default();
         gfx::text_in_line(p, nx, y, ROW, &gfx::ellipsize(p, &nm, &f, (x_n - 44.0 - nx - 5.0).min(150.0)), f.clone(), pal.muted);
         num(p, x_n, y, &v.n.to_string(), f.clone(), pal.text);
         rep_bar(p, pal, x_bar, y + ROW / 2.0, v);
-        if let Some(pc) = v.pct() { num(p, x_pct - 5.0, y, &format!("{pc}%"), f.clone(), pal.text); }
+        if let Some(pc) = v.pct() { num(p, x_pct - 5.0, y, &crate::i18n::pct(pc), f.clone(), pal.text); }
         if let Some((tg, weak)) = tag(v) { gfx::text_in_line(p, x_tag + 5.0, y, ROW, &tg, gfx::font(12.0, 600), if weak { pal.blunder } else { pal.good }); }
         if resp.clicked() { let _ = name; *act = Act::Eco(c, eco.clone()); }
         y += ROW;
@@ -431,7 +441,7 @@ fn opp_col(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x: f32, y0: f32, w: 
     for (line, v) in s.line.iter().take(6) {
         let mut rx = x + w;
         if let Some((tg, weak)) = tag(v) { let tw = gfx::text_width(p, &tg, gfx::font(12.0, 600)); rx -= tw; gfx::text_in_line(p, rx, y, lh, &tg, gfx::font(12.0, 600), if weak { pal.blunder } else { pal.good }); rx -= 8.0; }
-        if let Some(pc) = v.pct() { let s = format!("{pc}%"); let tw = gfx::text_width(p, &s, gfx::font(12.0, 400)); rx -= tw; gfx::text_in_line(p, rx, y, lh, &s, gfx::font(12.0, 400), pal.text); rx -= 8.0; }
+        if let Some(pc) = v.pct() { let s = crate::i18n::pct(pc); let tw = gfx::text_width(p, &s, gfx::font(12.0, 400)); rx -= tw; gfx::text_in_line(p, rx, y, lh, &s, gfx::font(12.0, 400), pal.text); rx -= 8.0; }
         rx -= 70.0; rep_bar(p, pal, rx, y + lh / 2.0, v); rx -= 8.0;
         let cnt = format!("{}×", v.n);
         let tw = gfx::text_width(p, &cnt, gfx::font(12.0, 400)); rx -= tw;
@@ -569,9 +579,11 @@ mod tests {
     fn row(s: &str) -> Vec<String> { s.split('\t').map(|x| x.to_string()).collect() }
     #[test]
     fn report_rows() {
-        let rows = vec![row("tot\tw\t10\t5\t3\t2"), row("eco\tw\tB90\t4\t1\t1\t2"), row("line\tb\te4 c5 Nf3 d6\t3\t0\t1\t2"), row("year\t2025\t12\t15\t2810\t2800\t2850"), row("event\tWijk\t2025\t13\t17\t2740\t2851")];
+        let rows = vec![row("tot\tw\t10\t5\t3\t2"), row("eco\tw\tB90\t4\t1\t1\t2"), row("line\tb\te4 c5 Nf3 d6\t3\t0\t1\t2"), row("year\t2025\t12\t15\t2810\t2800\t2850"), row("event\tWijk\t2025\t13\t17\t2740\t2851"),
+            row("name\tCarlsen, Magnus\t12"), row("name\tCarlsen, Hans\t3")];
         let r = parse_report(&rows, &["Carlsen, Magnus".into(), "2025".into(), "2026".into(), "2839".into()], "carlsen");
         assert_eq!(r.name, "Carlsen, Magnus");
+        assert_eq!(r.others, [("Carlsen, Hans".to_string(), 3)]);
         assert_eq!(r.w.tot, W4 { n: 10, w: 5, d: 3, l: 2 });
         assert_eq!(r.w.tot.pct(), Some(65));
         assert_eq!(r.w.eco[0].1.pct(), Some(38));

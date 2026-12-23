@@ -111,7 +111,7 @@ pub fn risk_words(risk: i64) -> String {
     t(if risk < 35 { "much calmer than the database" } else if risk < 45 { "calmer than the database" } else if risk <= 55 { "close to the database" } else if risk <= 65 { "sharper than the database" } else { "much sharper than the database" })
 }
 
-fn fmt_pct(x: Option<f64>) -> String { x.map(|v| format!("{}%", v.round() as i64)).unwrap_or_else(|| "–".into()) }
+fn fmt_pct(x: Option<f64>) -> String { x.map(|v| crate::i18n::pct(v.round() as i64)).unwrap_or_else(|| "–".into()) }
 
 /// Two to four sentences for the top of the section
 pub fn summary(st: &Style) -> Vec<String> {
@@ -148,7 +148,7 @@ pub fn fig_value(f: &Figure, x: Option<f64>, with_unit: bool) -> String {
     match (x, &f.unit) {
         (None, _) => "–".into(),
         (Some(v), Some(u)) => if with_unit { format!("{} {u}", v as i64) } else { format!("{}", v as i64) },
-        (Some(v), None) => format!("{}%", v.round() as i64),
+        (Some(v), None) => crate::i18n::pct(v.round() as i64),
     }
 }
 

@@ -10,7 +10,7 @@ use std::time::Instant;
 use egui::{Color32, Context, Key, Pos2, Rect, Vec2};
 
 use super::RsApp;
-use crate::chess::game::{Eval, NodeId, MOVE_NAGS};
+use crate::chess::game::{Eval, Game, NodeId, MOVE_NAGS};
 use crate::chess::position::Color as Side;
 use crate::commentary::{self as cmt, Ev, NodeEngine};
 use crate::engine::{self, Go, Info, Job};
@@ -112,6 +112,19 @@ pub struct Moment { pub p: NodeId, pub n: NodeId, pub loss: f64, pub lab: Option
 
 /// The rows of the table of move quality, which has White on one side and Black on the other
 const QUALITY: [&str; 9] = ["Brilliant", "Great move", "Best move", "Excellent", "Good", "Book move", "Inaccuracy", "Mistake", "Blunder"];
+/// The move numbers under the graph as (index in `nodes`, number): the first move, and then every `step` moves. A game
+/// from a set-up position keeps its own numbers.
+fn axis_moves(g: &Game, nodes: &[NodeId], step: u32) -> Vec<(usize, u32)> {
+    let mut out: Vec<(usize, u32)> = vec![];
+    for (i, &n) in nodes.iter().enumerate().skip(1) {
+        let Some(p) = g.node(n).parent.map(|p| &g.node(p).pos) else { continue };
+        let m = p.fullmove;
+        let far = out.last().is_none_or(|&(_, last)| m - last.min(m) >= step.div_ceil(2));
+        if out.is_empty() || (m % step == 0 && far) { out.push((i, m)); }
+    }
+    out
+}
+
 fn quality_sign(k: &str) -> &'static str { match k { "Brilliant" => "!!", "Great move" => "!", "Inaccuracy" => "?!", "Mistake" => "?", "Blunder" => "??", _ => "" } }
 /// The columns of the accuracy table in the side panel
 const ACC_COLS: [(&str, &str, &str); 6] = [("Brilliant", "!!", "Brilliant moves"), ("Great move", "!", "Great moves (the only good move)"), ("Best move", "★", "Best moves"),
@@ -775,24 +788,21 @@ impl RsApp {
     /// The heights of the accuracy table and the graph above the buttons for navigation
     pub(super) fn review_heights(&self, tall: bool) -> (f32, f32) {
         let ml = self.game.mainline();
-        if !ml.iter().any(|&n| self.game.node(n).eval.is_some()) { return (0.0, 0.0); }
+        let times = if self.move_times_of(&ml).is_some() { TIME_STRIP_H + 3.0 } else { 0.0 };
+        // without evaluations only the time of the moves can be shown
+        if !ml.iter().any(|&n| self.game.node(n).eval.is_some()) { return (0.0, if times > 0.0 { times + 10.0 } else { 0.0 }); }
         let d = self.report_data();
         let strip = if d.moves[0] == 0 && d.moves[1] == 0 { 0.0 } else if tall { 4.0 + 1.0 + 6.0 + 18.0 + 2.0 + 24.0 + 2.0 + 24.0 + 6.0 + 1.0 + 6.0 } else { 5.0 + 1.0 + 4.0 + 24.0 + 4.0 + 1.0 + 6.0 };
-        let times = if self.move_times_of(&ml).is_some() { TIME_STRIP_H + 3.0 } else { 0.0 };
         (strip, if tall { 58.0 } else { 46.0 } + times)
     }
 
     /// The seconds spent on each move of the main line, if at least half of the moves have a clock ([%clk]), together
     /// with the base time of the game (TimeControl) when it is known
     fn move_times_of(&self, ml: &[NodeId]) -> Option<(Vec<Option<f64>>, Option<f64>, Vec<Option<f64>>)> {
-        let moves = &ml[1.min(ml.len())..];
-        if moves.len() < 4 { return None; }
-        let clocks: Vec<Option<f64>> = moves.iter().map(|&n| crate::trainlogic::clock_seconds(&self.game.node(n).clock)).collect();
+        if ml.len() < 4 { return None; }
+        let clocks: Vec<Option<f64>> = ml.iter().map(|&n| crate::trainlogic::clock_seconds(&self.game.node(n).clock)).collect();
         if clocks.iter().filter(|c| c.is_some()).count() * 2 < clocks.len() { return None; }
-        let tc = self.game.header("TimeControl").and_then(crate::trainlogic::time_control);
-        // some tournament files give minutes ("90+30"), which the clocks reveal
-        let top = clocks.iter().flatten().cloned().fold(0.0f64, f64::max);
-        let tc = tc.map(|(b, i)| if b <= 180.0 && top > 2.0 * (b + 40.0 * i) { (b * 60.0, i) } else { (b, i) });
+        let tc = crate::trainlogic::time_control_of(self.game.header("TimeControl").unwrap_or(""), &clocks);
         let times = crate::trainlogic::move_times(&clocks, tc.map(|x| x.0), tc.map(|x| x.1).unwrap_or(0.0));
         Some((times, tc.map(|x| x.0), clocks))
     }
@@ -811,12 +821,13 @@ impl RsApp {
         let bw = (r.width() / n.max(1) as f32 * 0.7).clamp(2.0, 4.0);
         let low = |left: f64| left < base.map(|b| (b * 0.1).max(60.0).min(300.0)).unwrap_or(60.0);
         let half = r.height() / 2.0 - 1.0;
-        for (k, t) in times.iter().enumerate() {
+        // the position before a move tells whose move it is, also in a game from a set-up position
+        let before = |i: usize| self.game.node(ml[i]).parent.map(|q| &self.game.node(q).pos);
+        for (i, t) in times.iter().enumerate() {
             let Some(t) = t else { continue };
-            let i = k + 1;
             let h = ((t.sqrt() / maxt) as f32 * half).max(1.0);
-            let white = k % 2 == 0;
-            let col = if clocks[k].is_some_and(low) { pal.mistake } else if white { pal.muted } else { pal.faint };
+            let white = before(i).is_none_or(|q| q.turn == Side::W);
+            let col = if clocks[i].is_some_and(low) { pal.mistake } else if white { pal.muted } else { pal.faint };
             let x = xs(i) - bw / 2.0;
             let bar = if white { Rect::from_min_max(Pos2::new(x, mid - h), Pos2::new(x + bw, mid)) } else { Rect::from_min_max(Pos2::new(x, mid + 1.0), Pos2::new(x + bw, mid + 1.0 + h)) };
             p.rect_filled(bar, 0.0, col);
@@ -824,11 +835,10 @@ impl RsApp {
         let resp = kit.hit(r, "time-strip", true);
         let mut hovered = None;
         if let Some(pos) = resp.hover_pos() {
-            let i = (((pos.x - r.left()) / r.width()) * (n as f32 - 1.0)).round().clamp(1.0, n as f32 - 1.0) as usize;
-            if let (Some(t), Some(c)) = (times.get(i - 1).cloned().flatten(), clocks.get(i - 1).cloned().flatten()) {
+            let i = (((pos.x - r.left()) / r.width()) * (n as f32 - 1.0)).round().clamp(0.0, n as f32 - 1.0) as usize;
+            if let (Some(t), Some(c)) = (times[i], clocks[i]) {
                 let node = self.game.node(ml[i]);
-                let ply = i - 1;
-                let mv = format!("{}{} {}", ply / 2 + 1, if ply % 2 == 0 { "." } else { "…" }, local_san(&node.san));
+                let mv = before(i).map(|q| format!("{}{} {}", q.fullmove, if q.turn == Side::W { "." } else { "…" }, local_san(&node.san))).unwrap_or_default();
                 let secs = |x: f64| { let x = x.round() as u64; if x >= 3600 { format!("{}:{:02}:{:02}", x / 3600, (x / 60) % 60, x % 60) } else { format!("{}:{:02}", x / 60, x % 60) } };
                 resp.clone().on_hover_text(tv("{move}: {spent} spent, {left} left", &[("move", &mv), ("spent", &secs(t)), ("left", &secs(c))]));
             }
@@ -847,11 +857,16 @@ impl RsApp {
         let p = kit.painter();
         let x0 = inner.left() + 14.0;
         let w = inner.width() - 28.0;
+        let ml = self.game.mainline();
+        if !ml.iter().any(|&n| self.game.node(n).eval.is_some()) {
+            let tr = Rect::from_min_size(Pos2::new(x0, bottom - TIME_STRIP_H - 6.0), Vec2::new(w, TIME_STRIP_H));
+            if let Some(i) = self.paint_time_strip(kit, tr, &ml) { self.board.cancel_anim(); self.game.go_to(ml[i]); self.changed(false); }
+            return;
+        }
         // ---- the graph
         let gtop = bottom - graph_h + if tall { 6.0 } else { 4.0 };
         let gr = Rect::from_min_size(Pos2::new(x0, gtop), Vec2::new(w, if tall { 46.0 } else { 38.0 }));
         let resp = kit.hit(gr, "eval-graph", true);
-        let ml = self.game.mainline();
         self.paint_side_graph(&p, gr, &ml);
         let tr = Rect::from_min_size(Pos2::new(x0, gr.bottom() + 3.0), Vec2::new(w, TIME_STRIP_H));
         if let Some(i) = self.paint_time_strip(kit, tr, &ml) { self.board.cancel_anim(); self.game.go_to(ml[i]); self.changed(false); }
@@ -1032,7 +1047,9 @@ impl RsApp {
         let was_open = crate::wheel::dialog_open(ui.ctx());
         crate::wheel::dialog(ui.ctx());
         let pal = self.pal;
-        let layer = crate::overflow::layer(egui::LayerId::new(egui::Order::Foreground, egui::Id::new(("modal", key))));
+        // a question can come up while another dialog is open, as when the window is closed, and lies on top of it
+        let order = if key == "confirm" { egui::Order::Tooltip } else { egui::Order::Foreground };
+        let layer = crate::overflow::layer(egui::LayerId::new(order, egui::Id::new(("modal", key))));
         let p = ui.painter().clone().with_layer_id(layer);
         p.rect_filled(full, 0.0, if pal.dark { theme::rgba(8, 7, 5, 0.45) } else { theme::rgba(48, 40, 26, 0.20) });
         let modal_bg = if pal.dark { theme::rgb(0x26, 0x24, 0x1f) } else { pal.menu_bg };
@@ -1060,7 +1077,9 @@ impl RsApp {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(r));
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
             let xr = Rect::from_min_size(Pos2::new(r.right() - 1.0 - 12.0 - 32.0, r.top() + 1.0 + 13.0), Vec2::splat(32.0));
-            if kit.icon_button(xr, (key, "x"), "close", 18.0, pal.muted, 6.0, &t("Close"), true).clicked() { close = true; }
+            let xb = kit.icon_button(xr, (key, "x"), "close", 18.0, pal.muted, 6.0, &t("Close"), true);
+            if xb.clicked() { close = true; }
+            let mut foot = vec![xb.id];
             let fy = r.bottom() - 1.0 - 12.0 - 32.0;
             gfx::hline(&p, r.left() + 1.0, r.right() - 1.0, fy - 12.0 - 1.0, pal.line_soft);
             let mut x = r.right() - 1.0 - 20.0;
@@ -1071,6 +1090,7 @@ impl RsApp {
                 x -= bw;
                 let br = Rect::from_min_size(Pos2::new(x, fy), Vec2::new(bw, 32.0));
                 let resp = kit.hit(br, (key, "btn", i), true);
+                foot.push(resp.id);
                 let hov = resp.hovered();
                 let (bg, border, fg) = if primary {
                     (if hov { pal.panel2 } else if pal.dark { pal.panel3 } else { pal.bg }, if pal.dark { Color32::TRANSPARENT } else { pal.line }, pal.text)
@@ -1080,6 +1100,7 @@ impl RsApp {
                 if resp.clicked() { clicked = Some(i); }
                 x -= 8.0;
             }
+            for &id in foot.iter().rev() { crate::keyfocus::tail(id); }
         }
         self.svg = svg;
         // for test screenshots (-press in the name): the main button of the open dialog
@@ -1090,6 +1111,17 @@ impl RsApp {
         if ui.ctx().input(|i| i.key_pressed(Key::Escape)) { close = true; }
         let body = Rect::from_min_max(Pos2::new(hx, r.top() + 1.0 + head_h + pad), Pos2::new(r.right() - 1.0 - 20.0, r.bottom() - 1.0 - foot_h - pad));
         (body, layer, clicked, close)
+    }
+
+    /// Esc, the close button or a click beside a dialog with a text that was changed: the first time the dialog stays and
+    /// says that the text is not saved, the second time it closes. "Cancel" closes it at once. `field` is the text field, which
+    /// gets the keyboard back. Returns whether to close.
+    pub(super) fn close_with_text(&mut self, field: egui::Id, asked: &mut bool, changed: bool, close: bool) -> bool {
+        if !close || !changed || *asked { return close; }
+        *asked = true;
+        if let Some(c) = &self.ctx { c.memory_mut(|m| m.request_focus(field)); }
+        self.show_toast(&t("The changes are not saved yet."), true);
+        false
     }
 
     /// The dialog "Analyze game": engine, time per move, whether to check mistakes again, and a hint
@@ -1575,13 +1607,10 @@ impl RsApp {
         let plies = nodes.len() - 1;
         let full = plies.div_ceil(2);
         let step = if full > 60 { 20 } else if full > 30 { 10 } else { 5 };
-        let mut m = 1;
-        while m <= full {
-            let x = xs(plies.min((m - 1) * 2 + 1));
+        for (i, m) in axis_moves(&self.game, nodes, step) {
             let s = m.to_string();
             let tw = gfx::text_width(p, &s, gfx::font(12.0, 400));
-            gfx::text_in_line(p, x - tw / 2.0, c.top() + hgt - 8.0 - 12.0, 14.0, &s, gfx::font(12.0, 400), pal.faint);
-            m = if m == 1 { step } else { m + step };
+            gfx::text_in_line(p, xs(i) - tw / 2.0, c.top() + hgt - 8.0 - 12.0, 14.0, &s, gfx::font(12.0, 400), pal.faint);
         }
         for (k, &n) in nodes.iter().enumerate() {
             if !self.game.node(n).parent.is_some_and(|pp| self.rev.critical.contains(&pp)) { continue; }
@@ -1609,6 +1638,13 @@ impl RsApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn move_numbers_under_the_graph() {
+        let axis = |pgn: &str| { let g = crate::chess::pgn::parse_game(pgn).unwrap(); let n: Vec<NodeId> = std::iter::once(g.root).chain(g.mainline()).collect(); axis_moves(&g, &n, 5) };
+        assert_eq!(axis("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5"), [(1, 1), (9, 5)]);
+        assert_eq!(axis("[SetUp \"1\"]\n[FEN \"8/5pk1/6p1/8/3R4/6P1/r4PK1/8 b - - 0 41\"]\n\n41... Ra5 42. Rd7 Ra2 43. Rb7 Kf6 44. Rb6+ Kf5 45. Rb5+ Ke4"), [(1, 41), (8, 45)]);
+    }
 
     #[test]
     fn novelty_sentence() {

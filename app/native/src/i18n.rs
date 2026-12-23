@@ -209,6 +209,9 @@ pub fn tn(one: &str, other: &str, n: i64, vars: &[(&str, &str)]) -> String {
     fill(keys(s).replace("{n}", &format_int(n)), vars)
 }
 
+/// A percentage; the sign stands in front in Turkish
+pub fn pct(v: i64) -> String { if lang() == "tr" { format!("%{v}") } else { format!("{v}%") } }
+
 /// A number with the thousands separators of the language
 pub fn format_int(n: i64) -> String {
     if lang() == "hi" { return indian_int(n); }

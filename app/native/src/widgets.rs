@@ -30,6 +30,7 @@ impl<'a> Kit<'a> {
         let r = self.ui.interact(rect, self.ui.id().with(id), if enabled { Sense::click() } else { Sense::hover() });
         if enabled && r.hovered() { self.ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
         if enabled { crate::a11y::named(&r); }
+        if r.gained_focus() && crate::keyfocus::by_keys() { self.ui.scroll_to_rect(rect.expand(4.0), None); }
         r
     }
 

@@ -16,7 +16,7 @@ pub struct XtPlayer { pub name: String, pub elo: u32, pub pts: f64, pub n: u32, 
 pub struct Crosstable { event: String, editions: Vec<Edition>, at: usize }
 
 #[derive(Clone, Debug)]
-struct Edition { dates: String, games: usize, list: Vec<XtPlayer> }
+struct Edition { dates: String, years: (u32, u32), games: usize, list: Vec<XtPlayer> }
 
 /// Games of one edition of a tournament are at most this many days apart (a league rests over the winter)
 const EDITION_GAP: i64 = 90;
@@ -52,6 +52,12 @@ fn editions(dates: &[String]) -> Vec<Vec<usize>> {
 fn date_span(dates: &[&str]) -> String {
     let known = || dates.iter().filter(|s| s.starts_with(|c: char| c.is_ascii_digit()));
     match (known().min(), known().max()) { (Some(a), Some(b)) if a != b => format!("{a} – {b}"), (Some(a), _) => a.to_string(), _ => "?".into() }
+}
+
+/// The first and the last year, (0, 0) if no game has one
+fn year_span(dates: &[&str]) -> (u32, u32) {
+    let y = || dates.iter().filter_map(|s| s.split('.').next()?.parse::<u32>().ok()).filter(|&y| y > 0);
+    (y().min().unwrap_or(0), y().max().unwrap_or(0))
 }
 
 /// The standings from rows of (White, Black, Result, WhiteElo, BlackElo)
@@ -103,7 +109,8 @@ impl RsApp {
         let at = parts.iter().position(|e| !date.is_empty() && e.iter().any(|&i| dates[i] == date)).unwrap_or(parts.len().saturating_sub(1));
         let editions = parts.iter().map(|e| {
             let games: Vec<[String; 5]> = e.iter().map(|&i| std::array::from_fn(|c| rows[i][c + 1].clone())).collect();
-            Edition { dates: date_span(&e.iter().map(|&i| dates[i].as_str()).collect::<Vec<_>>()), games: games.len(), list: standings(&games) }
+            let days: Vec<&str> = e.iter().map(|&i| dates[i].as_str()).collect();
+            Edition { dates: date_span(&days), years: year_span(&days), games: games.len(), list: standings(&games) }
         }).collect();
         self.xt = Some(Crosstable { event, editions, at });
     }
@@ -111,7 +118,7 @@ impl RsApp {
     pub(super) fn crosstable_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some(all) = self.xt.clone() else { return };
         let count = all.editions.len();
-        let xt = all.editions.get(all.at).cloned().unwrap_or(Edition { dates: String::new(), games: 0, list: vec![] });
+        let xt = all.editions.get(all.at).cloned().unwrap_or(Edition { dates: String::new(), years: (0, 0), games: 0, list: vec![] });
         let pal = self.pal;
         let p0 = ui.painter().clone();
         let f = gfx::font(13.0, 400);
@@ -162,11 +169,19 @@ impl RsApp {
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "xt", &title, 860.0, wrap_h + note_h, &buttons);
         let p = ui.painter().clone().with_layer_id(layer);
         let wrap = Rect::from_min_size(body.min, Vec2::new(body.width(), wrap_h.min(body.height() - note_h).max(60.0)));
+        let mut show: Option<String> = None;
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(wrap));
             egui::ScrollArea::both().id_salt("xt-wrap").max_width(wrap.width()).max_height(wrap.height()).auto_shrink([true, true]).show_in_dialog(&mut cui, |ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::new(table_w, table_h), egui::Sense::hover());
                 let tp = ui.painter().clone();
+                // a click on a player lists the games of this player in the tournament
+                for (i, q) in xt.list.iter().enumerate() {
+                    let rr = Rect::from_min_size(Pos2::new(r.left(), r.top() + head_h + i as f32 * row_h), Vec2::new(table_w, row_h - 1.0));
+                    let resp = ui.interact(rr, ui.id().with(("xt-row", i)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Show these games"));
+                    if resp.hovered() { tp.rect_filled(rr, 0.0, pal.panel2); }
+                    if resp.clicked() { show = Some(q.name.clone()); }
+                }
                 let mut x = r.left();
                 for (c, (h, left, cells)) in cols.iter().enumerate() {
                     let w = widths[c];
@@ -186,6 +201,11 @@ impl RsApp {
             });
         }
         gfx::paint_lines(&p, body.left(), wrap.bottom() + 12.0, 17.4, 12.0, ng, pal.muted);
+        if let Some(name) = show {
+            self.xt = None;
+            self.dossier_filter(crate::pattern::Mask { white: name, any_color: true, exact: true, event: all.event.clone(), event_exact: true, year_from: xt.years.0, year_to: xt.years.1, ..Default::default() });
+            return;
+        }
         match clicked.and_then(|i| go[i].1) {
             Some(at) if !close => if let Some(x) = self.xt.as_mut() { x.at = at; },
             _ => if close || clicked.is_some() { self.xt = None; }
@@ -207,6 +227,8 @@ mod tests {
         assert_eq!(d(&["", ""]), [vec![0, 1]]);
         assert!(d(&[]).is_empty());
         assert_eq!(date_span(&["2024.01.28", "????.??.??", "2024.01.13"]), "2024.01.13 – 2024.01.28");
+        assert_eq!(year_span(&["2023.12.28", "????.??.??", "2024.01.13"]), (2023, 2024));
+        assert_eq!(year_span(&["", "????.??.??"]), (0, 0));
         assert_eq!((date_span(&["2024.01.28"]), date_span(&[""])), ("2024.01.28".into(), "?".into()));
     }
 

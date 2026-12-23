@@ -491,6 +491,8 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
     Move q_best = MOVE_NONE;
     StateInfo st;
     const bool q_evade = Tune::QsEvade && !independent;
+    const int  q_limit = independent ? 0 : Tune::QsCount;   // Tune::QsCount, 0 = no limit
+    int q_searched = 0;
 
     for (int i = 0; i < ml.size(); ++i) {
         const int best_idx = best_score_index(scores, i, ml.size());
@@ -507,11 +509,19 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
 
             // skip losing captures
             if (!pos.see_ge(m, 0)) continue;
+
+            // Tune::QsCount: the best captures have been tried, so of the others only recaptures, promotions and
+            // checks are of interest
+            if (q_limit && q_searched >= q_limit && best_val > VALUE_MATED_IN_MAX_PLY && m.type_of() != PROMOTION
+                && !(ply > 0 && ss[ply - 1].current_move.is_ok() && m.to_sq() == ss[ply - 1].current_move.to_sq())
+                && !pos.gives_check(m))
+                continue;
         } else if (q_evade && best_val > VALUE_MATED_IN_MAX_PLY && !pos.is_capture_or_promo(m)) {
             continue;   // Tune::QsEvade: one evasion avoids the mate, so only captures are still of interest
         }
 
-
+        if (q_limit) ss[ply].current_move = m;   // the next ply looks for recaptures
+        q_searched++;
         pos.do_move(m, st);
         engine->tt_.prefetch(pos.key());
         if (use_nnue_acc) acc_stack.push(pos, st.dirty_piece);
@@ -689,6 +699,10 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     if (!pv_node && !in_chk && !excluded.is_ok() && depth <= Tune::RfpDepth
         && std::abs(beta) < VALUE_MATE_IN_MAX_PLY) {
         int rfp_margin = (depth - (improving ? 1 : 0)) * mg.RfpMargin;
+        // Tune::OppWorse: the eval has gone up for this side with the opponent's last move
+        if (Tune::OppWorse && !independent && ply >= 1 && ss[ply - 1].static_eval != VALUE_NONE
+            && static_eval > -ss[ply - 1].static_eval)
+            rfp_margin = std::max(0, rfp_margin - mg.RfpMargin * Tune::OppWorse / 100);
         if (eval - rfp_margin >= beta)
             return Tune::RfpBlend ? Value((int(eval) + int(beta)) / 2) : eval;
     }
@@ -778,7 +792,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
 
     // 7. Internal iterative reduction: without a TT move the move order of this node is poor, so it is searched one
     //    ply shallower instead of running a separate search for a first move.
-    if ((pv_node || cut_node) && depth >= Tune::IirDepth && !tt_move.is_ok() && !excluded.is_ok())
+    //    Tune::IirTt: the same when the TT move comes from a much shallower search.
+    const bool tt_shallow = Tune::IirTt && !independent && tt_hit && tt_depth < depth - Tune::IirTt;
+    if ((pv_node || cut_node) && depth >= Tune::IirDepth && (!tt_move.is_ok() || tt_shallow) && !excluded.is_ok())
         depth--;
 
     // 7b. Tune::SmallPc: a slightly shallower search has already found a score far above beta
@@ -821,6 +837,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     Move  best_move = MOVE_NONE;
     Value orig_alpha = alpha;
     int   moves_searched = 0;
+    int   moves_seen = 0;   // with the pruned ones
+    const bool count_all = Tune::CountAll && !independent;
+    const bool prune_node = !pv_node || (Tune::PvPrune && !independent);   // moves may be pruned here
     StateInfo st;
 
     for (int i = 0; ; ++i) {
@@ -858,6 +877,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
 
         bool is_cap = pos.is_capture_or_promo(m);
         bool gives_chk = pos.gives_check(m, ci);
+        // how late the move comes, for pruning and reductions (Tune::CountAll)
+        const int move_no = count_all ? moves_seen : moves_searched;
+        moves_seen++;
 
         // Tune::FutBest: the skipped move may reach `fut` by the estimate of the pruning, but not alpha
         const auto futile = [&](int fut) {
@@ -868,14 +890,14 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         // 9. Pruning of quiet and losing moves at shallow depths
         if (!root_node && best_val > VALUE_MATED_IN_MAX_PLY) {
             // late move pruning
-            if (!pv_node && !in_chk && !is_cap && !gives_chk
+            if (prune_node && !in_chk && !is_cap && !gives_chk
                 && (depth <= Tune::LmpDepth || (Tune::LmpDeep && !independent))) {
                 int lmp_limit = (Tune::LmpBase + depth * depth) / (improving ? 1 : 2);
-                if (moves_searched >= lmp_limit) continue;
+                if (move_no >= lmp_limit) continue;
             }
 
             // history pruning (Tune::HistPrune)
-            if (Tune::HistPrune && !pv_node && !in_chk && !is_cap && !gives_chk && depth <= 4 && moves_searched > 0) {
+            if (Tune::HistPrune && prune_node && !in_chk && !is_cap && !gives_chk && depth <= 4 && moves_searched > 0) {
                 int h = hist(pos.side_to_move(), st_cur->threats, m)
                       + cont.score(pos.piece_on(m.from_sq()), m.to_sq());
                 if (h < -Tune::HistPruneMult * depth) continue;
@@ -883,7 +905,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
 
             // Futility pruning. With Tune::FutHist a move with good history gets a larger margin and a bad one a
             // smaller.
-            if (!pv_node && !in_chk && !is_cap && !gives_chk && depth <= Tune::FutDepth) {
+            if (prune_node && !in_chk && !is_cap && !gives_chk && depth <= Tune::FutDepth) {
                 int futility_margin = mg.FutMult * depth + mg.FutBase;
                 if (Tune::FutHist)
                     futility_margin += (hist(pos.side_to_move(), st_cur->threats, m)
@@ -892,33 +914,33 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             }
 
             // the same two prunings by the depth left after the reduction (Tune::LdPrune)
-            if (Tune::LdPrune && !independent && !pv_node && !in_chk && !is_cap && !gives_chk && moves_searched > 0) {
+            if (Tune::LdPrune && !independent && prune_node && !in_chk && !is_cap && !gives_chk && moves_searched > 0) {
                 const int h = hist(pos.side_to_move(), st_cur->threats, m)
                             + cont.score(pos.piece_on(m.from_sq()), m.to_sq());
                 const int ld = std::max(0, depth - 1 + h / mg.LmrHistDiv
-                                           - lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)]);
+                                           - lmr_table[std::min(depth, MAX_PLY - 1)][std::min(move_no, MAX_MOVES - 1)]);
                 const int fut = eval + mg.LdFutBase + mg.LdFutMult * ld;
                 if (ld <= 7 && depth <= 12 && fut <= alpha) { futile(fut); continue; }
                 if (depth <= 12 && !pos.see_ge(m, -mg.QuietSeeMult * ld * ld)) continue;
             }
 
             // Futility pruning of captures (Tune::CapFut)
-            if (Tune::CapFut && !independent && !pv_node && !in_chk && !gives_chk && moves_searched > 0
+            if (Tune::CapFut && !independent && prune_node && !in_chk && !gives_chk && moves_searched > 0
                 && m.type_of() != PROMOTION && pos.is_capture(m)) {
                 const PieceType victim = m.type_of() == EN_PASSANT ? PAWN : type_of(pos.piece_on(m.to_sq()));
                 const int h = capture_history[pos.piece_on(m.from_sq())][m.to_sq()][victim];
                 const int ld = std::max(0, depth + h / 6000
-                                           - lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)]);
+                                           - lmr_table[std::min(depth, MAX_PLY - 1)][std::min(move_no, MAX_MOVES - 1)]);
                 if (ld <= 7 && eval + Tune::CapFutBase + Tune::CapFutMult * ld + PIECE_VALUES[victim] + h / 32 <= alpha)
                     continue;
             }
 
             // bad captures
-            if (!pv_node && depth <= Tune::SeeCapDepth && is_cap && !pos.see_ge(m, -mg.SeeCapMargin * depth))
+            if (prune_node && depth <= Tune::SeeCapDepth && is_cap && !pos.see_ge(m, -mg.SeeCapMargin * depth))
                 continue;
 
             // quiet moves that hang the moved piece (Tune::QuietSee)
-            if (Tune::QuietSee && !pv_node && !in_chk && !is_cap && !gives_chk && depth <= 6
+            if (Tune::QuietSee && prune_node && !in_chk && !is_cap && !gives_chk && depth <= 6
                 && !pos.see_ge(m, -mg.QuietSeeMult * depth * depth))
                 continue;
         }
@@ -974,8 +996,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             const bool drop = Tune::LmrDrop && !independent;   // reductions may end in the quiescence search
             const Depth lmr_min = drop ? 2 : 3;
             const int   max_red = std::max(0, drop ? new_depth : new_depth - 1);
-            if (depth >= lmr_min && moves_searched >= 2 && !is_cap && (!checks || (Tune::LmrChecks && !independent))) {
-                R = lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)];
+            if (depth >= lmr_min && move_no >= 2 && !is_cap && (!checks || (Tune::LmrChecks && !independent))) {
+                R = lmr_table[std::min(depth, MAX_PLY - 1)][std::min(move_no, MAX_MOVES - 1)];
                 if (pv_node) R--;
                 if (cut_node) R++;   // the node is expected to fail high, so late quiet moves rarely matter
                 if (Tune::LmrCutNoTt && !independent && cut_node && !tt_move.is_ok()) R += Tune::LmrCutNoTt;
@@ -996,9 +1018,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 h += pawn_h;
                 R -= h / mg.LmrHistDiv;
                 R = std::clamp(R, 0, max_red);
-            } else if (Tune::CapLmr && depth >= lmr_min && moves_searched >= 3 && is_cap && !in_chk && !gives_chk && !pv_node) {
+            } else if (Tune::CapLmr && depth >= lmr_min && move_no >= 3 && is_cap && !in_chk && !gives_chk && !pv_node) {
                 // late captures (Tune::CapLmr): reduced a little, and less with good history
-                R = lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)] - 1;
+                R = lmr_table[std::min(depth, MAX_PLY - 1)][std::min(move_no, MAX_MOVES - 1)] - 1;
                 PieceType victim = (m.type_of() == EN_PASSANT || st.captured_piece == NO_PIECE)
                                  ? PAWN : type_of(st.captured_piece);
                 R -= capture_history[pos.piece_on(m.to_sq())][m.to_sq()][victim] / 6000;
@@ -1019,6 +1041,12 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 val = -alphabeta(re_depth, -alpha - 1, -alpha, ply + 1, !cut_node, child_pv);
                 if (Tune::LmrDeeper && re_depth < new_depth && val > alpha)
                     val = -alphabeta(new_depth, -alpha - 1, -alpha, ply + 1, !cut_node, child_pv);
+                // Tune::LmrCont: the full depth has confirmed or refuted the reduced search, so the move order learns
+                // from it
+                if (Tune::LmrCont && !independent && !is_cap && !engine->is_stopped()) {
+                    const int bonus = depth * depth * mg.HistBonusMult / 2;
+                    update_cont_history(ply, st_cur->moved_piece, m.to_sq(), val > alpha ? bonus : -bonus);
+                }
             }
 
             // the zero-window search landed inside the PV window: search again with the full window
@@ -1178,6 +1206,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         }
 
         PVLine pv;
+        PVLine high_pv;   // Tune::PartialIter: the line of the last fail high in this iteration
         Value score = VALUE_ZERO;
 
         while (true) {
@@ -1192,16 +1221,29 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                 alpha = std::max(-VALUE_INFINITE, alpha - delta);
                 delta = delta + delta / 2 + 10;
                 fail_high = 0;
+                high_pv.clear();
             } else if (score >= beta) {
                 beta  = std::min(VALUE_INFINITE, beta + delta);
                 delta = delta + delta / 2 + 10;
                 fail_high = std::min(fail_high + 1, 3);
+                high_pv = pv;
             } else {
                 break;
             }
         }
 
-        if (engine->is_stopped()) break;
+        if (engine->is_stopped()) {
+            // Tune::PartialIter: the best move so far is searched first, so another one that raised alpha before the
+            // time ran out has beaten it at this depth
+            const PVLine& got = pv.length > 0 ? pv : high_pv;
+            if (Tune::PartialIter && !independent && opts.multi_pv <= 1 && completed_depth > 0 && got.length > 0
+                && got.moves[0] != best_move) {
+                best_move = got.moves[0];
+                ponder_move = got.length > 1 ? got.moves[1] : MOVE_NONE;
+                root_pv = got;
+            }
+            break;
+        }
 
         Value last_iter_score = prev_score;
         prev_score = score;
@@ -1480,6 +1522,11 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
         w->engine = this;
         w->pos = root_pos;
         w->reset_for_search();
+        // Tune::HistAge: what quiet moves were worth on the previous move counts less now
+        if (Tune::HistAge < 100 && !opts.independent_lines) {
+            int* h = &w->history[0][0][0][0][0];
+            for (size_t k = 0; k < sizeof(w->history) / sizeof(int); ++k) h[k] = h[k] * Tune::HistAge / 100;
+        }
         w->best_move = !allowed.empty() ? allowed[0] : legal[0];
         w->root_allowed = allowed;
         w->tb_probe_in_search = !root_in_tb;

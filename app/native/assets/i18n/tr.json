@@ -1706,7 +1706,7 @@
  " in {year}": " {year} yılında",
  " from {y1} to {y2}": " {y1}–{y2} arasında",
  ", average Elo {elo}": ", ortalama Elo {elo}",
- " White scored {score} ({res}); {draws} draws.": " Beyaz %{score} aldı ({res}); %{draws} berabere.",
+ " White scored {score} ({res}); {draws} draws.": " Beyaz {score} aldı ({res}); {draws} berabere.",
  "Main move: {move}.": "Ana hamle: {move}.",
  "Most played: {first}, then {rest}.": "En çok oynanan: {first}, sonra {rest}.",
  " and ": " ve ",
@@ -2605,5 +2605,10 @@
  "The disk is full": "Disk dolu",
  "Another program changed this file. Open the database again.": "Başka bir program bu dosyayı değiştirdi. Veritabanını yeniden açın.",
  "Not saved in a file yet. Open it and choose “Save as…” to keep the games.": "Henüz bir dosyaya kaydedilmedi. Oyunları saklamak için açıp “Farklı kaydet…” seçin.",
- "These games are already in this database": "Bu oyunlar zaten bu veritabanında"
+ "These games are already in this database": "Bu oyunlar zaten bu veritabanında",
+ "Games without a file": "Dosyası olmayan oyunlar",
+ "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "“{name}” ({count}) bir dosyaya kaydedilmedi ve kaybolacak. Önce PGN dosyası olarak kaydetmek ister misiniz?",
+ "The file of “{name}” was changed by another program. rsBase has read it again.": "“{name}” dosyasını başka bir program değiştirdi. rsBase dosyayı yeniden okudu.",
+ "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "“{name}” dosyasını başka bir program değiştirdi. rsBase dosyayı yeniden okudu. Burada değiştirilen oyunlar: {n}, “{file}” dosyasında saklandı.",
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "“{name}” dosyasını başka bir program değiştirdi. rsBase dosyayı yeniden okudu; burada yapılan değişiklikler ({n}) kayboldu."
 }

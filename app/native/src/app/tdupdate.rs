@@ -18,6 +18,11 @@ use crate::tdfetch::{Fetched, Known, Stage, TdFetch};
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 enum Step { #[default] Closed, Asking, Ready, Fetching, Adding, Done, Failed }
 
+impl TdState {
+    /// Games are being added to the file at this moment.
+    pub(super) fn adding(&self) -> bool { self.step == Step::Adding }
+}
+
 #[derive(Default)]
 pub struct TdState {
     step: Step,

@@ -438,6 +438,7 @@ impl RsApp {
             let text = r.done.iter().map(|g| g.pgn.clone()).collect::<Vec<_>>().join("\n\n") + "\n";
             self.view = View::Database;
             let c = ui.ctx().clone();
+            self.db.want_back = Some(super::database::WantBack::Playout(r));
             self.db_open_text(&c, t("Play-out.pgn"), text);
             return;
         }

@@ -163,6 +163,25 @@ extern int CapFut, CapFutBase, CapFutMult;  // 1: a late capture is skipped when
 extern int SmallPc, SmallPcMargin;          // 1: a node returns beta + SmallPcMargin at once when a TT score from at
                                             // most four plies less depth reaches that as a lower bound, also in check
                                             // (Stockfish's small ProbCut)
+// Off by default (HistAge: 100), not measured yet:
+extern int PartialIter;                     // 1: when the time runs out in the middle of an iteration, a new best move
+                                            // that it has already found is played, instead of the move of the last
+                                            // finished iteration (as in Stockfish)
+extern int PvPrune;                         // 1: the late quiet moves and losing captures of PV nodes are pruned like
+                                            // those of other nodes, except at the root (as in Stockfish)
+extern int CountAll;                        // 1: late move pruning and reductions count the pruned moves too when they
+                                            // ask how late a move comes (as in Stockfish)
+extern int HistAge;                         // the quiet history keeps this many percent of its values from one move of
+                                            // the game to the next, 100 = all of them (75 in Stockfish)
+extern int QsCount;                         // after this many moves in a quiescence node only recaptures, promotions and
+                                            // checks are searched, 0 = no limit (as in Stockfish)
+extern int OppWorse;                        // the reverse futility margin shrinks by this many percent of RfpMargin when
+                                            // the eval went up with the opponent's last move (as in Stockfish)
+extern int IirTt;                           // internal iterative reduction also when the TT entry is more than this many
+                                            // plies shallower than the node, 0 = only without a TT move
+extern int LmrCont;                         // 1: a quiet move searched again at full depth after its reduction gets a
+                                            // continuation history bonus if it beats alpha again and a malus if not
+                                            // (as in Stockfish)
 
 // The margins that the second and third tuning run changed (+10.4 +/- 4.6 and +14.2 +/- 4.6 Elo in 12000 games each, see
 // tools/sprt_results.md). The searches of the commentary and of UCI_LimitStrength keep the values from before: their

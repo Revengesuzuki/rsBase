@@ -26,6 +26,7 @@ mod online;
 mod onewindow;
 mod overflow;
 mod icons;
+mod keyfocus;
 mod pattern;
 mod printdoc;
 mod pieces;

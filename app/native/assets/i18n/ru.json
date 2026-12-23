@@ -2733,5 +2733,10 @@
  "The disk is full": "Диск заполнен",
  "Another program changed this file. Open the database again.": "Другая программа изменила этот файл. Откройте базу снова.",
  "Not saved in a file yet. Open it and choose “Save as…” to keep the games.": "Ещё не сохранено в файле. Откройте и выберите «Сохранить как…», чтобы сохранить партии.",
- "These games are already in this database": "Эти партии уже есть в этой базе"
+ "These games are already in this database": "Эти партии уже есть в этой базе",
+ "Games without a file": "Партии без файла",
+ "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "«{name}» ({count}) не сохранено в файле и будет потеряно. Сначала сохранить как файл PGN?",
+ "The file of “{name}” was changed by another program. rsBase has read it again.": "Другая программа изменила файл «{name}». rsBase прочитал его заново.",
+ "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "Другая программа изменила файл «{name}». rsBase прочитал его заново. Партии, изменённые здесь: {n}, сохранены в «{file}».",
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Другая программа изменила файл «{name}». rsBase прочитал его заново; сделанные здесь изменения ({n}) потеряны."
 }

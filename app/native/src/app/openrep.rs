@@ -217,7 +217,7 @@ pub fn plan_stands_out(r: &Report, p: &Plan) -> Option<bool> {
     if (a - b).abs() < 2.0 * err || (a - b).abs() < 3.0 { None } else { Some(a > b) }
 }
 
-fn pct0(v: f64) -> String { format!("{}%", v.round() as i64) }
+fn pct0(v: f64) -> String { crate::i18n::pct(v.round() as i64) }
 
 /// Short sentences for the top of the report
 pub fn summary_lines(r: &Report) -> Vec<String> {
@@ -277,7 +277,7 @@ pub fn report_text(r: &Report, source: &str) -> String {
         for m in &r.moves {
             let sc = mover_score(&m.r, r.mover).map(|v| format!("{side} {}", pct0(v))).unwrap_or_default();
             l.push(format!("  {} {}  {}  {} {sc}{}{}", pad_end(&move_label(&r.fen, &m.san), 12), pad_start(&m.r.n.to_string(), 6), pad_start(&pct0(m.r.n as f64 / played as f64 * 100.0), 4),
-                pad_end(&res_text(&m.r), 18), if m.elo > 0 { format!("  Elo {}", m.elo) } else { String::new() }, if m.y2 > 0 { format!("  last {}", m.y2) } else { String::new() }));
+                pad_end(&res_text(&m.r), 18), if m.elo > 0 { format!("  Elo {}", m.elo) } else { String::new() }, if m.y2 > 0 { format!("  {}", tv("last in {year}", &[("year", &m.y2.to_string())])) } else { String::new() }));
         }
     }
     if !r.lines.is_empty() {
@@ -313,10 +313,10 @@ pub fn report_text(r: &Report, source: &str) -> String {
             l.push(format!("  {} {}{f}", pad_end(&move_label(&r.fen, &m.san), 12), cells.join("  ")));
         }
     }
-    let titles = ["Games of the strongest players", "Recent games", "Short decisive games", "The lower rated player won"];
+    let titles = ["Strongest players", "Most recent", "Short decisive games", "The lower rated player won"];
     for (k, title) in titles.iter().enumerate() {
         if r.games[k].is_empty() { continue; }
-        l.push(String::new()); l.push(title.to_string());
+        l.push(String::new()); l.push(t(title));
         for g in &r.games[k] {
             l.push(format!("  {}{} – {}{}  {}  {}  {}  {}", g.white, if g.welo.is_empty() { String::new() } else { format!(" ({})", g.welo) }, g.black, if g.belo.is_empty() { String::new() } else { format!(" ({})", g.belo) },
                 g.result, g.date, tn("{n} move", "{n} moves", (g.len + 1) / 2, &[]), g.event));
@@ -403,7 +403,7 @@ fn trend_chart(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, y0: f32
     let tf = gfx::font(10.5 * s, 400);
     for v in [0.0, 25.0, 50.0, 75.0, 100.0] {
         gfx::hline(p, x0 + s * pad_l, x0 + s * (720.0 - pad_r), fy(v).round(), pal.line_soft);
-        let txt = format!("{}%", v as i64);
+        let txt = crate::i18n::pct(v as i64);
         let tw = gfx::text_width(p, &txt, tf.clone());
         gfx::text_in_line(p, x0 + s * (pad_l - 6.0) - tw, fy(v) - 10.5 * s * 0.85, 10.5 * s * 1.2, &txt, tf.clone(), pal.faint);
     }

@@ -586,6 +586,44 @@ int main() {
         CHECK(e11(14, 2) == "err", "similar: bad FEN refused");
     }
 
+    // Round 11b: the player report and the style report count one player, and named rounds are one tournament
+    {
+        const fs::path np = dir / "namesakes.pgn";
+        {
+            std::ofstream o(np, std::ios::binary);
+            auto game = [&](const char* ev, const char* w, const char* b, const char* res, const char* date) {
+                o << "[Event \"" << ev << "\"]\n[Date \"" << date << "\"]\n[White \"" << w << "\"]\n[Black \"" << b << "\"]\n[Result \"" << res << "\"]\n\n1. e4 e5 " << res << "\n\n";
+            };
+            game("Club Cup - Round 1", "Smith, John", "A", "1-0", "2020.01.01");
+            game("Club Cup - Round 2", "B", "SMITH, John", "1/2-1/2", "2020.01.02");
+            game("Club Cup - Round 1", "Smith, John", "C", "0-1", "2021.01.01");
+            game("Open", "Smith, Jane", "Smith, John", "1-0", "2021.02.01");
+            game("Open", "Smith, Jane", "D", "1-0", "2021.02.02");
+            game("Mixed", "A", "B", "1-0", "2021.02.02");
+            game("Mixed - Round 2", "A", "C", "1-0", "2021.02.03");
+        }
+        std::string e;
+        for (unsigned char c : np.string()) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } }
+        std::stringstream in, out;
+        in << "1 open " << e << "\n2 report smith\n3 report Smith,%20Jane\n4 style smith\n5 filter white=Smith,%20John any=1 exact=1 event=Club%20Cup eventExact=1 y1=2020 y2=2020\n"
+           << "6 filter event=Mixed eventExact=1\n7 report a\n8 report nobody\nquit\n";
+        rs::db::run(in, out);
+        const std::string o = out.str();
+        auto find = [&](int i, const std::string& type) {
+            std::string s;
+            for (auto& f : reply_of(o, i).rows) if (f.size() > 1 && f[1] == type) { for (size_t k = 2; k < f.size(); ++k) s += f[k] + "/"; s += ";"; }
+            return s;
+        };
+        CHECK(find(2, "tot") == "w/2/1/0/1/;b/2/0/1/1/;", "report: only the player with the most games [" + find(2, "tot") + "]");
+        CHECK(find(2, "name") == "Smith, John/4/;Smith, Jane/2/;", "report: the other names are listed [" + find(2, "name") + "]");
+        CHECK(find(3, "tot") == "w/2/2/0/0/;b/0/0/0/0/;", "report: the exact name goes first [" + find(3, "tot") + "]");
+        CHECK(find(2, "event") == "Open/2021/1/0///;Club Cup/2021/1/0///;Club Cup/2020/2/3///;", "report: rounds joined, one row a year [" + find(2, "event") + "]");
+        CHECK(reply_of(o, 4).end[4] == "4", "style: the same games as the report");
+        CHECK(reply_of(o, 5).end[3] == "2", "a joined tournament can be listed");
+        CHECK(reply_of(o, 6).end[3] == "1" && find(7, "event") == "Mixed - Round 2/2021/1/2///;Mixed/2021/1/2///;Club Cup/2020/1/0///;", "a tournament with just this name keeps to itself [" + find(7, "event") + "]");
+        CHECK(find(8, "tot") == "w/0/0/0/0/;b/0/0/0/0/;", "report: a player with no games");
+    }
+
     // Round 12: style report (style) and beauty stars (beauty=)
     {
         const fs::path sp = dir / "style.pgn";
@@ -1171,8 +1209,10 @@ int main() {
                     return traits_type::eof();
                 }
             } buf;
-            buf.a = "1 open " + pe(ext.string()) + "\n2 delete 0\n";
-            buf.b = "3 save " + pe(ext.string()) + " backup 2\nquit\n";
+            const fs::path kept = sdir / "kept.pgn", none = sdir / "none.pgn";
+            buf.a = "1 open " + pe(ext.string()) + "\n4 game 1\n5 putchunk " + pe("[Event \"kept\"]\n\n1. b3 *") + "\n6 putend 1\n2 delete 0\n";
+            buf.b = "3 save " + pe(ext.string()) + " backup 2\n7 game 1\n8 filter\n9 putchunk x\n10 putend 2\n11 delete 2\n12 export " + pe(none.string()) + "\n13 rescue " + pe(kept.string())
+                  + "\n14 rescue " + pe(kept.string()) + "\n15 open " + pe(ext.string()) + "\n16 game 4\n17 rescue " + pe(none.string()) + "\nquit\n";
             // the requests are read ahead, so the other program waits until the second one is answered
             struct Watched : std::stringbuf {
                 std::atomic<bool> deleted{false};
@@ -1186,6 +1226,14 @@ int main() {
             std::ostream out(&answers);
             rs::db::run(in, out);
             CHECK(info(answers.str(), 3, 2) == "err" && games_in(ext) == "5" && list_dir_empty(sdir / "rsBase backups", "outside"), "save refuses a file changed from outside; it keeps its 5 games");
+            const std::string s = answers.str();
+            CHECK(info(s, 4, 2) == "ok" && info(s, 6, 2) == "ok", "the game is read and replaced before the file changes");
+            for (const int id : {7, 8, 10, 11, 12})
+                CHECK(info(s, id, 2) == "err" && info(s, id).rfind("Another program changed this file", 0) == 0 && reply_of(s, id).rows.empty(), "request " + std::to_string(id) + " is refused after the file changed [" + info(s, id) + "]");
+            CHECK(info(s, 13) == "1" && games_in(kept) == "1" && info(s, 14, 2) == "err", "the changed game goes to a file of its own, which must be new");
+            const auto late = reply_of(s, 16).rows;
+            CHECK(info(s, 15) == "5" && !late.empty() && late[0].back() == "[Event \"late\"]", "opened again: the games of the file as it is now");
+            CHECK(info(s, 17) == "0" && !fs::exists(none), "nothing changed: no file is made");
         }
         // save answers whether the games kept their numbers
         o = session("1 open " + pe(ext.string()) + "\n2 medals 0 best\n3 save " + pe(ext.string()) + "\n4 delete 1\n5 save " + pe(ext.string()) + "\n");

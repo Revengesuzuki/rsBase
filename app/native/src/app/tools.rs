@@ -188,6 +188,9 @@ impl RsApp {
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "confirm", &c.title, w, body_h, &buttons);
         let p = ui.painter().clone().with_layer_id(layer);
         gfx::paint_lines(&p, body.left(), body.top(), lh, 13.5, g, pal.text);
+        // the keys are for this question, and a dialog under it does not get them
+        ui.ctx().input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Escape | egui::Key::Enter, pressed: true, .. })));
+        if ui.ctx().text_edit_focused() { ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); }); }
         // 1 = the main button, 2 = the one between it and Cancel, 0 = Cancel or the dialog closed
         let answer = match clicked { Some(i) if i + 1 == buttons.len() => 1, Some(0) => 0, Some(_) => 2, None if close => 0, None => return };
         self.db.confirm = None;
@@ -195,6 +198,7 @@ impl RsApp {
         match (c.key, answer) {
             ("dups", 1) => { self.db_dups_request(true); }
             ("unsaved", a) => self.db_unsaved_answer(a, &ctx),
+            ("listfile", a) => self.db_list_answer(a, &ctx),
             _ => {}
         }
     }

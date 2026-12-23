@@ -127,7 +127,7 @@ pub fn norm_name(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         let base = fold_accent(c);
-        for lc in base.to_lowercase() { if lc.is_ascii_alphanumeric() { out.push(lc); } else { out.push(' '); } }
+        for lc in base.to_lowercase() { if lc.is_alphanumeric() { out.push(lc); } else { out.push(' '); } }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -141,10 +141,46 @@ fn fold_accent(c: char) -> char {
     }
 }
 
+/// The names in a comma-separated list. PGN files write "Carlsen, Magnus", so two parts that look like a last and a
+/// first name are one player. Handles ("DrNykterstein, penguin1") and full names ("Magnus Carlsen, Ali Veli") are not.
+pub fn split_names(text: &str) -> Vec<String> {
+    let capital = |w: &str| { let mut c = w.chars(); c.next().is_some_and(char::is_uppercase) && c.all(|c| c.is_alphabetic() && !c.is_uppercase() || c == '.' || c == '\'' || c == '’') };
+    // "McShane" and "O'Neill" have a second capital after their prefix
+    let bare = |w: &str| -> String { ["Mc", "Mac", "O'", "O’", "D'", "D’"].iter().filter_map(|p| w.strip_prefix(p)).find(|r| r.starts_with(char::is_uppercase)).unwrap_or(w).to_string() };
+    let word = |w: &str| w.split('-').all(|x| capital(&bare(x)));
+    // "Carlsen", "van Foreest", "Öztürk-Güneş"
+    let last = |s: &str| { let w: Vec<&str> = s.split_whitespace().collect(); w.split_last().is_some_and(|(l, rest)| word(l) && l.chars().count() > 2 && rest.iter().all(|x| x.chars().all(char::is_lowercase))) };
+    let first = |s: &str| !s.is_empty() && s.split_whitespace().all(word);
+    let parts: Vec<&str> = text.split(',').map(str::trim).filter(|x| !x.is_empty()).collect();
+    let mut out = vec![];
+    let mut i = 0;
+    while i < parts.len() {
+        if i + 1 < parts.len() && last(parts[i]) && first(parts[i + 1]) { out.push(format!("{}, {}", parts[i], parts[i + 1])); i += 2; }
+        else { out.push(parts[i].to_string()); i += 1; }
+    }
+    out
+}
+
+/// Is the player in a header one of `names`? "Carlsen, Magnus" also matches "Magnus Carlsen" and "Carlsen, M.", a name
+/// without a comma every header that contains it as whole words.
 pub fn name_matches(header: &str, names: &[String]) -> bool {
     let h = norm_name(header);
     if h.is_empty() { return false; }
-    names.iter().any(|n| { let m = norm_name(n); !m.is_empty() && (h == m || h.split(' ').any(|w| w == m) || (m.contains(' ') && h.contains(&m))) })
+    let words: Vec<&str> = h.split(' ').collect();
+    names.iter().any(|n| {
+        let m = norm_name(n);
+        if m.is_empty() { return false; }
+        if h == m { return true; }
+        if let Some((l, f)) = n.split_once(',') {
+            let (l, f) = (norm_name(l), norm_name(f));
+            let (lw, fw): (Vec<&str>, Vec<&str>) = (l.split(' ').collect(), f.split(' ').collect());
+            // the last name in front or at the end, and the first name or its initial beside it
+            let given = if words.starts_with(&lw) { &words[lw.len()..] } else if words.ends_with(&lw) { &words[..words.len() - lw.len()] } else { return false };
+            let short = |a: &str, b: &str| a == b || (a.chars().count() == 1 && b.starts_with(a)) || (b.chars().count() == 1 && a.starts_with(b));
+            return given.iter().zip(&fw).all(|(a, b)| short(a, b));
+        }
+        words.contains(&m.as_str()) || (m.contains(' ') && format!(" {h} ").contains(&format!(" {m} ")))
+    })
 }
 
 /// The sides whose player is in `names`. If neither is, both sides with `fallback_both`.
@@ -345,13 +381,21 @@ pub fn time_control(tc: &str) -> Option<(f64, f64)> {
     Some((b, i))
 }
 
+/// The time control of a game in seconds. Some tournament files give minutes ("90+30"), which the clocks reveal.
+pub fn time_control_of(tc: &str, clocks: &[Option<f64>]) -> Option<(f64, f64)> {
+    let top = clocks.iter().flatten().cloned().fold(0.0f64, f64::max);
+    time_control(tc).map(|(b, i)| if b <= 180.0 && top > 2.0 * (b + 40.0 * i) { (b * 60.0, i) } else { (b, i) })
+}
+
 /// The time spent on each move of the main line, from the clocks after the moves ([%clk]): the side's clock two plies
-/// earlier (or `base` for its first move) plus the increment, minus its clock now. None where a clock is missing.
+/// earlier (or `base` for its first move) plus the increment, minus its clock now. None where a clock is missing, and where the clock went up by
+/// more than a minute (time added after move 40, or a corrected clock).
 pub fn move_times(clocks: &[Option<f64>], base: Option<f64>, inc: f64) -> Vec<Option<f64>> {
     (0..clocks.len()).map(|i| {
         let now = clocks[i]?;
         let before = if i >= 2 { clocks[i - 2]? } else { base? };
-        Some((before + inc - now).max(0.0))
+        let spent = before + inc - now;
+        (spent > -60.0).then_some(spent.max(0.0))
     }).collect()
 }
 
@@ -975,6 +1019,9 @@ mod tests {
         let t = move_times(&c, Some(300.0), 3.0);
         assert_eq!(t, vec![Some(5.0), Some(4.0), Some(11.0), None, Some(43.0), None]);
         assert_eq!(move_times(&c, None, 0.0)[0], None);
+        assert_eq!(move_times(&[Some(100.0), Some(90.0), Some(980.0), Some(80.0)], Some(5400.0), 0.0)[2], None, "15 minutes added at move 40");
+        assert_eq!(time_control_of("90+30", &[Some(5390.0)]), Some((5400.0, 30.0)));
+        assert_eq!(time_control_of("180+2", &[Some(179.0)]), Some((180.0, 2.0)));
     }
 
     use super::*;
@@ -986,6 +1033,17 @@ mod tests {
         assert!(name_matches("Carlsen, Magnus", &["carlsen".into()]));
         assert!(name_matches("Çağrı Öztürk", &["cagri ozturk".into()]));
         assert!(!name_matches("Nakamura, Hikaru", &["carlsen".into()]));
+        assert!(name_matches("Иванов, Пётр", &["иванов".into()]), "letters other than Latin ones count");
+        // the way PGN files write a name: the first name alone is somebody else
+        let me = split_names("Keymer, Vincent, DrNykterstein, magnus carlsen");
+        assert_eq!(me, ["Keymer, Vincent", "DrNykterstein", "magnus carlsen"]);
+        for h in ["Keymer, Vincent", "Vincent Keymer", "Keymer, V.", "Keymer,V", "Keymer", "Carlsen, magnus carlsen", "drnykterstein"] { assert!(name_matches(h, &me), "{h}"); }
+        for h in ["Vincent, Paul", "Tsay, Vincent", "Keymer, Anna", "Carlsen, Magnus Karl"] { assert!(!name_matches(h, &me), "{h}"); }
+        assert_eq!(split_names("McShane, Luke, O'Neill, Seán"), ["McShane, Luke", "O'Neill, Seán"]);
+        assert_eq!(split_names("van Foreest, Jorden"), ["van Foreest, Jorden"]);
+        assert_eq!(split_names("DrNykterstein, Magnus Carlsen"), ["DrNykterstein", "Magnus Carlsen"]);
+        assert_eq!(split_names("Magnus Carlsen, Ali Veli"), ["Magnus Carlsen", "Ali Veli"]);
+        assert_eq!(split_names(" ali , ,ali-b"), ["ali", "ali-b"]);
         assert_eq!(sides_for("You", "rsengine", &["You".into()], true), vec![Side::W]);
         assert_eq!(sides_for("A", "B", &["You".into()], true), vec![Side::W, Side::B]);
         let rec = MoveRec { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(), mover: Side::W, uci: "g2g4".into(), san: "g4".into(), loss: 0.3, best: vec!["e2e4".into(), "e7e5".into()],
