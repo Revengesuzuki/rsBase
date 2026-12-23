@@ -43,6 +43,7 @@ int ThreatHist = 0, PawnHist = 0, FutHist = 0, FutHistDiv = 160;   // no clear g
 int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int CutFirst = 1;    // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int TtRule50 = 0, NmpGuard = 0;   // not measured yet
+int LdPrune = 0, LdFutBase = 100, LdFutMult = 120, LmrChecks = 0, TtCutNode = 0;   // not measured yet
 
 const std::vector<Param>& params() {
     static const std::vector<Param> list = {
@@ -93,6 +94,9 @@ const std::vector<Param>& params() {
         {"FutHistDiv", &FutHistDiv, 160, 20, 2000},
         {"FailLowTt", &FailLowTt, 1, 0, 1},       {"TtRule50", &TtRule50, 0, 0, 1},
         {"NmpGuard", &NmpGuard, 0, 0, 1},         {"CutFirst", &CutFirst, 1, 0, 1},
+        {"LdPrune", &LdPrune, 0, 0, 1},
+        {"LdFutBase", &LdFutBase, 100, 0, 600},       {"LdFutMult", &LdFutMult, 120, 20, 600},
+        {"LmrChecks", &LmrChecks, 0, 0, 1},       {"TtCutNode", &TtCutNode, 0, 0, 1},
     };
     return list;
 }

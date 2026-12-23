@@ -548,7 +548,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     if (!excluded.is_ok()) st_cur->tt_pv = pv_node || (tt_hit && tte->is_pv());
 
     if (!pv_node && tt_hit && !excluded.is_ok() && tt_depth >= depth
-        && (!Tune::TtRule50 || pos.rule50_count() < 90)) {
+        && (!Tune::TtRule50 || pos.rule50_count() < 90)
+        && (!Tune::TtCutNode || depth > 5 || cut_node == (tt_val >= beta))) {
         if ((tt_bound == BOUND_EXACT)
             || (tt_bound == BOUND_LOWER && tt_val >= beta)
             || (tt_bound == BOUND_UPPER && tt_val <= alpha)) {
@@ -801,6 +802,16 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 if (eval + futility_margin <= alpha) continue;
             }
 
+            // the same two prunings by the depth left after the reduction (Tune::LdPrune)
+            if (Tune::LdPrune && !pv_node && !in_chk && !is_cap && !gives_chk && moves_searched > 0) {
+                const int h = hist(pos.side_to_move(), st_cur->threats, m)
+                            + cont_score(ply, pos.piece_on(m.from_sq()), m.to_sq());
+                const int ld = std::max(0, depth - 1 + h / Tune::LmrHistDiv
+                                           - lmr_table_[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)]);
+                if (ld <= 7 && depth <= 12 && eval + Tune::LdFutBase + Tune::LdFutMult * ld <= alpha) continue;
+                if (depth <= 12 && !pos.see_ge(m, -Tune::QuietSeeMult * ld * ld)) continue;
+            }
+
             // bad captures
             if (!pv_node && depth <= Tune::SeeCapDepth && is_cap && !pos.see_ge(m, -Tune::SeeCapMargin * depth))
                 continue;
@@ -855,11 +866,13 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             val = -alphabeta(new_depth, -beta, -alpha, ply + 1, first_cut, child_pv);
         } else {
             int R = 0;
-            if (depth >= 3 && moves_searched >= 2 && !is_cap && !in_chk && !gives_chk) {
+            const bool checks = in_chk || gives_chk;
+            if (depth >= 3 && moves_searched >= 2 && !is_cap && (!checks || Tune::LmrChecks)) {
                 R = lmr_table_[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)];
                 if (pv_node) R--;
                 if (cut_node) R++;   // the node is expected to fail high, so late quiet moves rarely matter
                 if (improving) R--;
+                if (checks) R--;
                 if (m == st_cur->killers[0] || m == st_cur->killers[1]) R--;
                 if (Tune::LmrTtCap && tt_cap) R++;
                 // This position was on a PV once, and its moves deserve a closer look. TtPv=2 applies it only in

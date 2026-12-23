@@ -47,6 +47,9 @@ fn amateur(name: &str, choice: amfetch::Choice, minutes: u64) -> amfetch::Have {
         assert!(!g.contains('{') && !g.contains("%clk"), "{g}");
         days.insert(header(g, "Date").unwrap().to_string());
     }
+    // new players start at 1500; if many are left, the filter for them does not work
+    let new = games.iter().filter(|g| header(g, "WhiteElo") == Some("1500") || header(g, "BlackElo") == Some("1500")).count();
+    println!("{name}: {new} games with a rating of 1500");
     println!("{name}: days {:?} to {:?}\n{}", days.first(), days.last(), games[0]);
     amfetch::remember(&have, "").unwrap();
     assert_eq!(amfetch::on_disk(&d).as_ref(), Some(&have));
@@ -64,8 +67,24 @@ fn amateur_games() {
 /// A range far from the middle, slow games only: ends at the limit of what is read, or with fewer games
 #[test]
 #[ignore]
-fn amateur_games_of_a_rare_range() {
-    amateur("rare", amfetch::Choice { from: 2200, to: 2399, blitz: false, slow: true, games: 20_000 }, 45);
+fn rare_range_of_amateur_games() {
+    amateur("rare", amfetch::Choice { from: 2200, to: 2399, blitz: false, slow: true, games: 5_000 }, 80);
+}
+
+/// "Keep these games" in the middle of a download
+#[test]
+#[ignore]
+fn amateur_games_kept_early() {
+    let d = dir("early");
+    let f = amfetch::AmFetch::start(d, amfetch::Choice { from: 1600, to: 1799, blitz: true, slow: true, games: 100_000 }, now_ms(), || {});
+    let have = wait(10, || match f.stage() {
+        amfetch::Stage::Reading(_, _, n) => { if n >= amfetch::WORTH_KEEPING { f.enough(); } None }
+        amfetch::Stage::Ready(h) => Some(h),
+        s => panic!("early: {s:?}"),
+    });
+    let games = split_games(&std::fs::read_to_string(&have.path).unwrap()).len();
+    println!("early: {games} games kept");
+    assert!(games == have.choice.games as usize && (amfetch::WORTH_KEEPING as usize..100_000).contains(&games));
 }
 
 /// The games of an account, then "Get new games" as if the newest ones had not been there yet

@@ -184,15 +184,19 @@ impl RsApp {
             let Some(Stage::Reading(_, bytes, n)) = stage else { return };
             let want = COUNTS[self.tree.am.count];
             let line = tv("{n} of {total} games found, {mb} MB read", &[("n", &format_int(n as i64)), ("total", &format_int(want as i64)), ("mb", &format_int((bytes >> 20) as i64))]);
-            let note = t("You can go on working meanwhile. “Stop” keeps none of the new games; the ones you have stay.");
+            let note = t("You can go on working meanwhile; it often takes several minutes. “Keep these games” ends the download with the games found so far. “Stop” keeps none of the new games; the ones you have stay.");
             let nh = form::small_para_height(&p0, &pal, inner, &note);
-            let (body, layer, clicked, close) = self.modal_frame(ui, full, "amateur", &title, w, lh + 10.0 + 4.0 + 12.0 + nh, &[t("Stop"), t("Continue in the background")]);
+            let mut buttons = vec![t("Stop"), t("Continue in the background")];
+            let keep = n >= amfetch::WORTH_KEEPING;
+            if keep { buttons.insert(1, t("Keep these games")); }
+            let (body, layer, clicked, close) = self.modal_frame(ui, full, "amateur", &title, w, lh + 10.0 + 4.0 + 12.0 + nh, &buttons);
             let p = ui.painter().clone().with_layer_id(layer);
             gfx::text_in_line(&p, body.left(), body.top(), lh, &line, gfx::font(13.5, 400), pal.text);
             form::progress(&p, &pal, body.left(), body.top() + lh + 10.0, inner, n as f32 / want as f32);
             form::small_para(&p, &pal, body.left(), body.top() + lh + 26.0, inner, &note, None);
             if clicked == Some(0) { match &self.tree.am.fetch { Some(f) => f.cancel(), None => self.tree.am.step = Step::Closed } }
-            else if close || clicked == Some(1) { self.tree.am.hidden = true; }
+            else if keep && clicked == Some(1) { if let Some(f) = &self.tree.am.fetch { f.enough(); } }
+            else if close || clicked.is_some() { self.tree.am.hidden = true; }
             return;
         }
 

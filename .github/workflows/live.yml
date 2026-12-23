@@ -45,7 +45,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo '```'; grep -aE '^(test |amateur|rare|lichess|chesscom|broadcasts|round|puzzles|tables|titled|failures|error)|panicked|FAILED|test result' app/native/live.log || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -aE '^(test |amateur|rare|early|lichess|chesscom|broadcasts|round|puzzles|tables|titled|failures|error)|panicked|FAILED|test result' app/native/live.log || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: The database core reads the downloaded games
         if: always() && runner.os == 'Linux'
         run: |

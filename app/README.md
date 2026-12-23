@@ -281,8 +281,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Amateur games** (the source menu of the opening tree, or the Database start page): what players of a Lichess rating
   range play, from 20,000 to 100,000 games. The app reads the file of last month's rated games on database.lichess.org
   (CC0) from its beginning, keeps the games in which both players are in the range, and stops as soon as there are
-  enough, or after 2 GB. The games are therefore from the first days of that month. Bullet, games against bots and
-  games under five moves are left out. One range is kept at a time, in `databases/amateur` of the data folder.
+  enough, or after 2 GB. The games are therefore from the first days of that month. Lichess sends the file slowly, so
+  50,000 games around the middle of the ratings take several minutes; **Keep these games** ends the download with what
+  is there. Bullet, games against bots, games under five moves and games of players who are new to the speed are left
+  out (new players start at 1500 whatever they play like; a rating change of more than 30 points gives them away). One
+  range is kept at a time, in `databases/amateur` of the data folder.
 - **Opening report** (Report button above the opening tree, or Database → Tools → Opening report for the board
   position): for the position on the board, from the open database's list (filters apply) or the titled players' games:
   a short summary on top, the moves played with share, results, score, Elo and years, the main line after each, how the

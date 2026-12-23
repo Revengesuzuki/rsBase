@@ -18,10 +18,13 @@ use crate::pzfetch::{curl_cmd, unzstd, Unzstd};
 
 /// The most that is read of a file. A narrow range far from the middle has few games and would go on for hours.
 pub const MAX_READ: u64 = 2 << 30;
-/// When the download ends early (the limit, a lost connection), this many games are still worth keeping.
-const WORTH_KEEPING: u32 = 1000;
+/// When the download ends early (the limit, a lost connection, `enough`), this many games are still worth keeping.
+pub const WORTH_KEEPING: u32 = 1000;
 /// Shorter games say nothing about an opening.
 const MIN_PLIES: usize = 10;
+/// A game that changes a rating by more than this comes from a player who is new to the speed. New players start at
+/// 1500 whatever they play like, so their games would blur every range around the middle.
+const UNSETTLED: u32 = 30;
 /// The moves of one game with clock times and evaluations stay far below this.
 const MAX_LINE: usize = 1 << 20;
 
@@ -49,8 +52,11 @@ impl AmFetch {
     /// Stops curl as well, so that a stalled connection does not hold the thread.
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
-        if let Ok(mut c) = self.child.lock() { if let Some(c) = c.as_mut() { let _ = c.kill(); } }
+        self.enough();
     }
+
+    /// Ends the download with the games found so far. There must be WORTH_KEEPING of them.
+    pub fn enough(&self) { if let Ok(mut c) = self.child.lock() { if let Some(c) = c.as_mut() { let _ = c.kill(); } } }
 
     /// Writes the games into a new file in `dir`. `now_ms`: the time in milliseconds since 1970.
     pub fn start(dir: PathBuf, choice: Choice, now_ms: i64, wake: impl Fn() + Send + 'static) -> AmFetch {
@@ -196,10 +202,12 @@ impl<'a, W: Write> Picker<'a, W> {
     fn fits(&self) -> bool {
         let c = &self.choice;
         let elo = |k: &str| self.tag(k).parse::<u32>().is_ok_and(|e| (c.from..=c.to).contains(&e));
+        let settled = |k: &str| self.tag(k).trim_start_matches(['+', '-']).parse::<u32>().map_or(true, |d| d <= UNSETTLED);
         // "Rated Blitz game", "Rated Blitz tournament https://…"
         let speed = self.tag("Event").split(' ').nth(1).unwrap_or("").to_ascii_lowercase();
         let speed_ok = match speed.as_str() { "blitz" => c.blitz, "rapid" | "classical" => c.slow, _ => false };
         speed_ok && elo("WhiteElo") && elo("BlackElo")
+            && settled("WhiteRatingDiff") && settled("BlackRatingDiff")
             && matches!(self.tag("Result"), "1-0" | "0-1" | "1/2-1/2")
             && self.tag("WhiteTitle") != "BOT" && self.tag("BlackTitle") != "BOT"
             && !matches!(self.tag("Termination"), "Abandoned" | "Rules infraction")
@@ -325,7 +333,9 @@ mod tests {
             game("Rated Rapid game", "1500", "1500", "", LONG),
             game("Rated Blitz game", "1500", "1500", "[WhiteTitle \"BOT\"]\n", LONG),
             game("Rated Blitz game", "1500", "1500", "", "1. e4 e5 1-0"),
-            game("Rated Blitz game", "1500", "1500", "", LONG).trim_end().to_string(),
+            game("Rated Blitz game", "1500", "1600", "[WhiteRatingDiff \"+172\"]\n[BlackRatingDiff \"-3\"]\n", LONG),
+            game("Rated Blitz game", "1600", "1500", "[WhiteRatingDiff \"+2\"]\n[BlackRatingDiff \"-88\"]\n", LONG),
+            game("Rated Blitz game", "1500", "1500", "[WhiteRatingDiff \"+6\"]\n[BlackRatingDiff \"-30\"]\n", LONG).trim_end().to_string(),
         ].concat();
         let (all, kept, cut) = pick(C, &text, 1 << 20);
         assert_eq!((kept, cut), (2, false));
