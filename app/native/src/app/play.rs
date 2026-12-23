@@ -54,7 +54,9 @@ pub fn parse_time_control(text: &str) -> Option<(f64, f64)> {
 }
 
 #[derive(Clone)]
-pub struct PlayAsk { color: usize, tc: usize, custom: String, st: usize, from_pos: bool, coach: bool, opening: Option<Src>, engine: String, choices: Vec<(String, String)>, focus: bool }
+pub struct PlayAsk { color: usize, tc: usize, custom: String, st: usize, from_pos: bool, coach: bool, opening: Option<Src>, engine: String, choices: Vec<(String, String)>, focus: bool,
+    /// opened for the end of a line of the repertoire: the colour is that of the line and is not remembered
+    line: bool }
 
 pub struct Check { node: NodeId, tags: [u64; 2] }
 
@@ -104,8 +106,24 @@ impl RsApp {
         let engine = self.engine_jobs().get("play").cloned().unwrap_or_else(|| el::BUILTIN.to_string());
         self.md.play_ask = Some(PlayAsk {
             color, tc, custom: st("rs.play.custom").unwrap_or_else(|| "25+10".into()), st: st("rs.play.st").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(STRENGTHS.len() - 1),
-            from_pos: false, coach: st("rs.play.coach").as_deref() == Some("1"), opening, engine, choices, focus: false,
+            from_pos: false, coach: st("rs.play.coach").as_deref() == Some("1"), opening, engine, choices, focus: false, line: false,
         });
+    }
+
+    /// Puts the line on the analysis board and asks how to play on from its end.
+    pub(super) fn play_from_line(&mut self, human: Side, mut line: Game) {
+        // a running game or match has to end first, and the dialog says so
+        if matches!(self.md.mode, Mode::Match(_)) || matches!(&self.md.mode, Mode::Play(p) if !p.over) { self.start_play_dialog(); return; }
+        line.to_end();
+        let end = line.current;
+        if !self.tab_for_open() { return; }
+        self.leave_modes();
+        self.set_mode_game(line);
+        self.game.go_to(end);
+        self.changed(false);
+        self.flipped = human == Side::B;
+        self.start_play_dialog();
+        if let Some(a) = &mut self.md.play_ask { a.color = if human == Side::W { 0 } else { 2 }; a.from_pos = true; a.line = true; }
     }
 
     /// The games the opponent can follow in the opening, with their names
@@ -202,23 +220,25 @@ impl RsApp {
             }
             self.store.set("rs.play.tc", &a.tc.to_string());
             self.store.set("rs.play.st", &a.st.to_string());
-            self.store.set("rs.play.color", ["w", "r", "b"][a.color]);
+            if !a.line { self.store.set("rs.play.color", ["w", "r", "b"][a.color]); }
             self.store.set("rs.play.coach", if a.coach { "1" } else { "0" });
             let opening = a.opening.filter(|o| sources.iter().any(|x| x.0 == Some(*o)));
             self.store.set("rs.play.opening", match opening { None => "", Some(Src::Gm) => "gm", Some(Src::Am) => "am", Some(Src::Db) => "db" });
             if many { self.set_job("play", &a.engine); }
             let human = match a.color { 0 => Side::W, 2 => Side::B, _ => if super::modes::rand_below(2) == 0 { Side::W } else { Side::B } };
             let (_, elo, depth) = STRENGTHS[a.st];
-            let fen = if a.from_pos { self.game.pos().to_fen() } else { START_FEN.to_string() };
+            // the moves that led to the position belong to the game
+            let from = if !a.from_pos { (START_FEN.to_string(), vec![]) } else if self.game.chess960 { (self.game.pos().to_fen(), vec![]) }
+                else { (self.game.start_fen.clone(), self.game.path(self.game.current).into_iter().filter(|&n| n != self.game.root).map(|n| self.game.node(n).uci.clone()).collect()) };
             self.md.play_ask = None;
             let ctx = ui.ctx().clone();
-            self.start_play(&ctx, human, base * 1000.0, inc * 1000.0, elo, depth, &fen, a.coach, &a.engine.clone(), opening);
+            self.start_play(&ctx, human, base * 1000.0, inc * 1000.0, elo, depth, from, a.coach, &a.engine.clone(), opening);
             return;
         }
         self.md.play_ask = Some(a);
     }
 
-    pub(super) fn start_play(&mut self, ctx: &Context, human: Side, base_ms: f64, inc_ms: f64, elo: u32, depth: u32, fen: &str, coach: bool, engine_id: &str, opening: Option<Src>) {
+    pub(super) fn start_play(&mut self, ctx: &Context, human: Side, base_ms: f64, inc_ms: f64, elo: u32, depth: u32, (fen, before): (String, Vec<String>), coach: bool, engine_id: &str, opening: Option<Src>) {
         let list = self.engine_list();
         let main = self.main_engine_path();
         let entry = el::resolve_id(&list, engine_id, &main).or_else(|| el::resolve_id(&list, el::BUILTIN, &main));
@@ -236,7 +256,9 @@ impl RsApp {
         };
         self.leave_modes();
         self.engines_off(ctx);
-        let Ok(mut g) = Game::new(fen, false) else { return };
+        let Ok(mut g) = Game::new(&fen, false) else { return };
+        let mut at = g.root;
+        for u in &before { match g.play_uci(u, at) { Some(n) => at = n, None => break } }
         let eng_name = if entry.builtin { let n = super::modes::short(&self.engine.name); if n.is_empty() { "rsengine".to_string() } else { n } } else { entry.name.clone() };
         g.set_header("Event", "rsBase game");
         g.set_header("Date", &super::modes::today());
@@ -246,6 +268,7 @@ impl RsApp {
         if elo > 0 { g.set_header(&format!("{them}Elo"), &elo.to_string()); }
         g.set_header("TimeControl", &format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0));
         self.set_mode_game(g);
+        self.game.go_to(at);
         self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, message: String::new(), opening, asked: None, opening_note: String::new() }));
         self.flipped = human == Side::B;
         self.view = View::Analysis;

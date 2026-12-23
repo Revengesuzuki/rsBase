@@ -125,7 +125,7 @@ fn options(key: &str, list: &[Entry]) -> Vec<(String, String)> {
         "boardTheme" => p(&[("stone", "Stone"), ("tournament", "Tournament (green)"), ("walnut", "Walnut"), ("slate", "Slate"), ("olive", "Olive"), ("marble", "Marble")]),
         "textScale" => vec![("90".into(), "90%".into()), ("100".into(), t("100% (default)")), ("110".into(), "110%".into()), ("120".into(), "120%".into()), ("130".into(), "130%".into())],
         "notationStyle" => p(&[("table", "Table (number, White, Black)"), ("text", "Text (ChessBase style)")]),
-        "notationZoom" => [80, 90, 100, 110, 120, 135, 150, 170].iter().map(|v| (v.to_string(), if *v == 100 { t("100% (default)") } else { format!("{v}%") })).collect(),
+        "notationZoom" => super::NOTATION_ZOOMS.iter().map(|v| (v.to_string(), if *v == 100 { t("100% (default)") } else { format!("{v}%") })).collect(),
         "hintColors" => p(&[("standard", "Green, yellow, red"), ("colorblind", "For colour blindness: blue dot good, yellow ring so-so, orange square bad")]),
         "liveDepth" => std::iter::once(("0".to_string(), t("No limit"))).chain([16, 20, 24, 28, 32, 40].map(|n| (n.to_string(), tv("depth {n}", &[("n", &n.to_string())])))).collect(),
         "arrowCount" => vec![("0".into(), t("One per engine line (1–5, − / + in the engine panel)")), ("1".into(), t("Best move only")), ("2".into(), t("2 best moves")), ("3".into(), t("3 best moves")), ("4".into(), t("4 best moves")), ("5".into(), t("5 best moves"))],

@@ -2,11 +2,31 @@
 
 # Changelog
 
-## Unreleased
+## 2.2.0
 
 - Play: the opponent can take its opening moves from the titled players' games, the amateur games you downloaded or the
   open database. It plays each move as often as those players did, until fewer than 10 games are left. So you practise an
   opening against the replies you will meet.
+- Repertoire: "Play on from the end of the line", next to each line and after practising one, starts a game against the
+  engine there. A game that starts from the position on the board now keeps the moves that led to it.
+- Amateur games: games of players who are new to Lichess are left out. They start at 1500 whatever they play like and
+  blurred the ranges around the middle. "Keep these games" ends a long download with the games found so far.
+- "Diagram after this move" shows a small board in the notation, also inside variations. Before, the diagram appeared only
+  in print, PDF and HTML, although the README said otherwise. A click on it goes to the move.
+- Three settings could be changed but did nothing, and now work: the notation as text (ChessBase style), the colours of
+  assisted analysis for colour blindness, and the board turned to your side when you load one of your games. A test now
+  fails when no code reads a setting.
+- Page Up and Page Down scroll the notation, and Ctrl+mouse wheel over it changes its text size. The F1 list and the README
+  already promised both.
+- rsengine is stronger. Late quiet moves are pruned by the depth that is left after their reduction (+23 Elo), and quiet
+  moves with check are reduced a little too (+17 Elo). Each was measured alone in 12,000 fast games against the version
+  before. Together they gave +27 Elo (error margin 11) in 1,600 games with ten times as much time.
+- The downloads from Lichess and Chess.com are now tested against the real sites, not only with sample files. That
+  showed two errors, both corrected:
+  - "Update from Lichess" for the titled players' games stopped with "error: 400" once a few weeks of tournaments had
+    to be looked through, because Lichess lists only the newest ones there. The older ones now come from its calendar.
+  - "Get new games" added daily games of Chess.com again each time, because their addresses are longer than rsBase
+    expected. Copies that are there already can be removed with Database → Tools → Find and delete duplicate games.
 
 ## 2.1.0
 

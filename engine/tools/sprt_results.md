@@ -89,3 +89,16 @@ The commentary plans and `UCI_LimitStrength` search without it, as with FailLowT
 |---|---|---|---|---|---|
 | hist_cap | HistBonusCap=1200 (the bonus depth^2 * 16 ends there; code removed again) | 1540 | -5.4 +/- 13.5 | stopped, no sign of a gain, LLR -0.84 | 2026-12-23 |
 | iir6 | IirDepth=6 (default 4) | 1521 | +0.5 +/- 13.6 | stopped, no sign of a gain, LLR -0.21 | 2026-12-23 |
+
+## 23 December 2026: three search changes (four GitHub machines, 1+0.01, fixed 12000 games each)
+Against f9476d8 with the options off. Elo by pairs of games.
+| candidate | options | games | Elo | result | date |
+|---|---|---|---|---|---|
+| ldprune | LdPrune=1 | 12000 | +23.0 +/- 4.8 | gain, LLR +16.70; default since 23 Dec | 2026-12-23 |
+| lmrchecks | LmrChecks=1 | 12000 | +16.7 +/- 4.7 | gain, LLR +11.63; default since 23 Dec | 2026-12-23 |
+| ttcutnode | TtCutNode=1 (a TT cutoff up to depth 5 had to agree with the expected node type; code removed again) | 12000 | -2.9 +/- 4.7 | no gain, LLR -4.42 | 2026-12-23 |
+| nmpguard | NmpGuard=1, both sides with LdPrune=1 LmrChecks=1 | 12000 | +2.8 +/- 4.2 | not clear, LLR +0.21; stays off | 2026-12-23 |
+| ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |
+
+Both new defaults together: bench 37315 -> 36710, bench 13 2249814 -> 1852651. The commentary and `UCI_LimitStrength`
+search without them, as with FailLowTt and CutFirst.

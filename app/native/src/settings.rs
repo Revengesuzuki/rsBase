@@ -432,6 +432,30 @@ fn path_from_stored(p: &str) -> String {
 mod path_tests {
     use super::*;
 
+    /// A setting that the user can change but nothing reads looks like it works and does nothing.
+    #[test]
+    fn every_setting_is_read_somewhere() {
+        let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut code = String::new();
+        let mut dirs = vec![src.clone()];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() { dirs.push(p); }
+                else if p.extension().is_some_and(|x| x == "rs") && p != src.join("settings.rs") && p != src.join("app").join("settings_view.rs") { code += &std::fs::read_to_string(p).unwrap(); }
+            }
+        }
+        let own = std::fs::read_to_string(src.join("settings.rs")).unwrap();
+        let fields = own.split("pub struct Settings {").nth(1).unwrap().split("\n}").next().unwrap();
+        // from version 1 (also engine2_path): read once when an old file is taken over; the two of the DGT board: used in settings_view.rs
+        // live_depth and check_glow: read by Settings::live_go() and Settings::marks()
+        let elsewhere = ["live_depth", "check_glow", "engine2_path", "own_book", "analysis_engine", "dgt_port", "dgt_connect"];
+        for f in fields.lines().filter_map(|l| l.trim().strip_prefix("pub ")?.split(':').next()) {
+            let used = code.match_indices(&format!(".{f}")).any(|(i, m)| !code[i + m.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_'));
+            assert!(used || elsewhere.contains(&f), "nothing reads the setting {f}");
+        }
+    }
+
     #[test]
     fn the_board_marks_stay_on_in_settings_from_an_older_version() {
         let old: Settings = serde_json::from_str(r#"{"coords": false, "theme": "light"}"#).unwrap();

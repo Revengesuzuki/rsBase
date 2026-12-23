@@ -36,7 +36,8 @@ fn days(y: i64, m: i64, d: i64) -> i64 {
 
 /// What the game is called on its site: the end of its address, "q7ZvsdUF" or "live/123456789"
 pub fn game_id(game: &str) -> Option<String> {
-    let ok = |id: &str| (6..=40).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
+    // "live/123456789", or "daily/" and 36 characters
+    let ok = |id: &str| (6..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
     let at = |tag: &str, start: &str| header(game, tag).and_then(|x| x.strip_prefix(start)).map(str::to_string);
     // the first eight letters are the game, the rest of a Lichess address says who looks at it
     at("Site", "https://lichess.org/").map(|x| x.chars().take(8).collect::<String>()).or_else(|| at("Link", "https://www.chess.com/game/")).filter(|x| ok(x))
@@ -119,6 +120,8 @@ mod tests {
         assert_eq!(month_of(1_797_935_405), "2026/12");
         let c = "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2024.01.31\"]\n[UTCDate \"2024.01.31\"]\n[UTCTime \"23:59:00\"]\n[EndDate \"2024.02.01\"]\n[Link \"https://www.chess.com/game/live/123456789\"]\n\n1. d4 *";
         assert_eq!(game_id(c).as_deref(), Some("live/123456789"));
+        let daily = r#"[Link "https://www.chess.com/game/daily/804c837c-ed98-11f1-961a-f1d1c101000b"]"#;
+        assert_eq!(game_id(daily).as_deref(), Some("daily/804c837c-ed98-11f1-961a-f1d1c101000b"));
         assert_eq!(month_of(played(c).unwrap()), "2024/02");
         assert_eq!(played("[Event \"x\"]\n[Date \"????.??.??\"]\n\n*"), None);
         assert_eq!(days(1970, 1, 1), 0);

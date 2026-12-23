@@ -109,6 +109,13 @@ extern int ThreatHist;                      // 1: the quiet history also depends
 extern int PawnHist;                        // 1: a quiet history by pawn structure is added to move ordering and LMR
                                             // (as in Stockfish)
 extern int FutHist, FutHistDiv;             // 1: futility margin + (history + continuation history) / FutHistDiv
+
+// On by default; the searches of the commentary and of UCI_LimitStrength go without them.
+extern int LdPrune, LdFutBase, LdFutMult;   // 1: futility and SEE pruning of quiet moves go by the depth that is left
+                                            // after the late move reduction, so that late moves are also pruned
+                                            // further from the leaves (as in Stockfish)
+extern int LmrChecks;                       // 1: quiet moves that give check or leave check are reduced too, one ply
+                                            // less than the others
 const std::vector<Param>& params();
 // Sets a parameter by name, ignoring case. Returns false if the name is unknown.
 bool set(const std::string& name, const std::string& value);

@@ -55,6 +55,18 @@ pub struct BoardView<'a> {
     pub user_shapes: &'a [Shape],
     pub auto_shapes: &'a [AutoShape],
     pub hints: &'a [(u8, u8)], // (square, 0 good / 1 ok / 2 bad) for assisted analysis
+    pub hint_shapes: bool,     // the set for colour blindness: a shape of its own for each class
+}
+
+/// A target square of the assisted analysis for colour-blind users: blue dot good, yellow ring so-so, orange square bad
+fn hint_shape(p: &egui::Painter, r: Rect, class: u8) {
+    let (c, s) = (r.center(), r.width());
+    let edge = egui::Stroke::new(1.5, rgba(20, 20, 20, 0.75));
+    match class {
+        0 => { p.circle(c, s * 0.17, theme::rgb(0, 114, 178), edge); }
+        1 => { p.circle_stroke(c, s * 0.17, egui::Stroke::new(s * 0.07 + 3.0, rgba(20, 20, 20, 0.75))); p.circle_stroke(c, s * 0.17, egui::Stroke::new(s * 0.07, theme::rgb(240, 228, 66))); }
+        _ => { p.rect(Rect::from_center_size(c, Vec2::splat(s * 0.30)), 0.0, theme::rgb(213, 94, 0), edge, egui::StrokeKind::Middle); }
+    }
 }
 
 impl Board {
@@ -196,11 +208,19 @@ impl Board {
         }
         // targets of the selected piece
         if let Some(sel) = self.selected {
-            for m in if v.marks.legal_moves { v.pos.moves_from(sel) } else { vec![] } {
+            // the colours of the assisted analysis have their own switch, so they are drawn without the other targets too
+            for m in if v.marks.legal_moves || !v.hints.is_empty() { v.pos.moves_from(sel) } else { vec![] } {
                 let r = Self::sq_rect(rect, m.to, v.flipped);
                 let hint = v.hints.iter().find(|h| h.0 == m.to).map(|h| h.1);
+                if hint.is_none() && !v.marks.legal_moves { continue; }
                 let col = match hint { Some(0) => rgba(86, 178, 92, 0.9), Some(1) => rgba(222, 178, 52, 0.9), Some(2) => rgba(214, 78, 66, 0.9), _ => theme::sq_target() };
                 let capture = v.pos.board[m.to as usize] != 0 && m.flag != Flag::CastleK && m.flag != Flag::CastleQ || m.flag == Flag::EnPassant;
+                // on a piece that can be captured the shape goes into the corner, because the piece would cover it
+                if let (true, Some(h)) = (v.hint_shapes, hint) {
+                    let r = if capture { Rect::from_center_size(Pos2::new(r.right() - size * 0.17, r.top() + size * 0.17), Vec2::splat(size * 0.7)) } else { r };
+                    hint_shape(&painter, r, h);
+                    continue;
+                }
                 if capture {
                     let rr = r.shrink(size * 0.04);
                     painter.circle_stroke(rr.center(), rr.width() / 2.0 - 2.5, egui::Stroke::new(5.0, col));
@@ -408,7 +428,7 @@ mod tests {
         for events in frames {
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0))), events, ..Default::default() };
             let mut out = ctx.run_ui(input, |ui| {
-                let v = BoardView { pos: &pos, flipped: false, last_move: Some((59, 31)), can_move: true, coords: true, marks, board_theme: "stone", piece_style: "classic", user_shapes: &[], auto_shapes: &[], hints: &[] };
+                let v = BoardView { pos: &pos, flipped: false, last_move: Some((59, 31)), can_move: true, coords: true, marks, board_theme: "stone", piece_style: "classic", user_shapes: &[], auto_shapes: &[], hints: &[], hint_shapes: false };
                 let rect = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
                 for e in b.show(ui, rect, &v, &mut svg, Color32::WHITE, Color32::WHITE, Color32::WHITE) { if let BoardEvent::Move(m) = e { moves.push(pos.to_uci(&m)); } }
             });

@@ -42,7 +42,10 @@ int ThreatHist = 0, PawnHist = 0, FutHist = 0, FutHistDiv = 160;   // no clear g
                                                                    // +0.7 and -1.6 Elo)
 int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int CutFirst = 1;    // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
-int TtRule50 = 0, NmpGuard = 0;   // not measured yet
+int TtRule50 = 0;   // not measured yet
+int NmpGuard = 0;   // +2.8 +/- 4.2 Elo in 12000 games, not clear
+int LdPrune = 1, LdFutBase = 100, LdFutMult = 120;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
+int LmrChecks = 1;                                   // +16.7 +/- 4.8 Elo in 12000 games
 
 const std::vector<Param>& params() {
     static const std::vector<Param> list = {
@@ -93,6 +96,9 @@ const std::vector<Param>& params() {
         {"FutHistDiv", &FutHistDiv, 160, 20, 2000},
         {"FailLowTt", &FailLowTt, 1, 0, 1},       {"TtRule50", &TtRule50, 0, 0, 1},
         {"NmpGuard", &NmpGuard, 0, 0, 1},         {"CutFirst", &CutFirst, 1, 0, 1},
+        {"LdPrune", &LdPrune, 1, 0, 1},
+        {"LdFutBase", &LdFutBase, 100, 0, 600},       {"LdFutMult", &LdFutMult, 120, 20, 600},
+        {"LmrChecks", &LmrChecks, 1, 0, 1},
     };
     return list;
 }

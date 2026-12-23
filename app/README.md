@@ -86,7 +86,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Notation extras:** clock times from `[%clk]` (Lichess, Chess.com, broadcasts) after each move and in the player
   rows, kept when the game is saved (Settings → Appearance turns them off). A diagram after a move (right-click a move →
   Diagram after this move; saved as NAG `$220`) shows a small board in the notation. Ctrl+mouse wheel over the moves
-  changes the notation's text size (80–170%), also in Settings → Appearance.
+  changes the notation's text size (80–170%), also in Settings → Appearance. There you can also have the moves run on as text
+  (ChessBase style) instead of one pair to a row; clock times and book marks are left out in that style.
 - **Set up position:** piece palette, side to move, castling rights, FEN entry and validation, or paste a PGN to load a
   whole game. The reset button (first under the moves) returns to the starting position; Ctrl+Z brings the game back.
 - **Chess960:** “⋯” menu in the side panel header (random or numbered start position), full castling rules (king takes rook, or drop the king
@@ -103,7 +104,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **ChessBase keyboard shortcuts:** Space and → go to the next move (ChessBase uses Space for the engine's move; rsBase
   keeps it for stepping), Enter plays the engine's best move, arrows/Home/End navigate, Ctrl+Y deletes a variation,
   F10/Ctrl+F10 go to the next/previous game, Alt+F2/Alt+F3 toggle the main/second engine, F1 lists every shortcut.
-- **Your own shortcuts** (Settings → Your shortcuts): 41 actions (moving through the game, engine, Deep Analysis, game
+- **Your own shortcuts** (Settings → Your shortcuts): 42 actions (moving through the game, engine, Deep Analysis, game
   analysis, comment, diagram, save, copy, the screens…) can each get a key of your choice. They come before the
   built-in ChessBase keys, and F1 lists them first.
 
@@ -281,8 +282,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Amateur games** (the source menu of the opening tree, or the Database start page): what players of a Lichess rating
   range play, from 20,000 to 100,000 games. The app reads the file of last month's rated games on database.lichess.org
   (CC0) from its beginning, keeps the games in which both players are in the range, and stops as soon as there are
-  enough, or after 2 GB. The games are therefore from the first days of that month. Bullet, games against bots and
-  games under five moves are left out. One range is kept at a time, in `databases/amateur` of the data folder.
+  enough, or after 2 GB. The games are therefore from the first days of that month. Lichess sends the file slowly, so
+  50,000 games around the middle of the ratings take several minutes; **Keep these games** ends the download with what
+  is there. Bullet, games against bots, games under five moves and games of players who are new to the speed are left
+  out (new players start at 1500 whatever they play like; a rating change of more than 30 points gives them away). One
+  range is kept at a time, in `databases/amateur` of the data folder.
 - **Opening report** (Report button above the opening tree, or Database → Tools → Opening report for the board
   position): for the position on the board, from the open database's list (filters apply) or the titled players' games:
   a short summary on top, the moves played with share, results, score, Elo and years, the main line after each, how the
@@ -308,7 +312,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   **Lines from start to end** (Review on the Repertoire screen, or the target button in the row of a line): you play your
   moves of the line and the opponent answers with its moves. A session has up to ten lines, those with the most moves in
   due or new positions first. Each position is graded on its review card; a right answer counts only when the card is due
-  or new. Another move you have prepared is taken back without a miss.
+  or new. Another move you have prepared is taken back without a miss. **Play on from the end of the line** (after the
+  practice, or the play button in the row of a line) starts a game against the engine from there.
   **Notes**: “Add a note” below the board writes a note on the position shown; a dot marks moves that have one. The
   commentary box and the line practice show it, and PGN files carry it as a comment.
   **Scan a database** (Repertoire screen) follows every game of the open database (its filtered list; without one, the

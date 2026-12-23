@@ -1,11 +1,14 @@
 # The downloads of the app against the real sites (Lichess, Chess.com): the amateur games of the opening tree,
 # "Get new games", broadcasts, puzzles and endgame tables. ci.yml tests them with sample answers only.
-# Runs by hand, and when the tests themselves change.
+# By hand it runs every test (about an hour and a half on each system) or those you name. When the tests themselves
+# change, it runs the quick ones.
 
 name: live
 
 on:
   workflow_dispatch:
+    inputs:
+      tests: { description: 'Names of tests, or parts of names, separated by spaces', default: 'livetest' }
   push:
     paths: [app/native/src/livetest.rs, .github/workflows/live.yml]
 
@@ -26,6 +29,7 @@ jobs:
       run:
         shell: bash
     env:
+      TESTS: ${{ inputs.tests || 'livetest::lichess livetest::chesscom livetest::titled' }}
       RSBASE_LIVE_DIR: ${{ github.workspace }}/live
       CARGO_PROFILE_RELEASE_LTO: 'off'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
@@ -41,17 +45,19 @@ jobs:
         working-directory: app/native
         run: |
           set -o pipefail
-          cargo test --release --locked livetest -- --ignored --nocapture --test-threads=1 2>&1 | tee live.log
+          cargo test --release --locked -- --ignored --nocapture --test-threads=1 $TESTS 2>&1 | tee live.log
       - name: Summary
         if: always()
         run: |
-          { echo '```'; grep -aE '^(test |amateur|rare|lichess|chesscom|broadcasts|round|puzzles|tables|titled|failures|error)|panicked|FAILED|test result' app/native/live.log || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -aE '^(test |amateur|rare|early|lichess|chesscom|broadcasts|round|puzzles|tables|titled|failures|error)|panicked|FAILED|test result' app/native/live.log || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: The database core reads the downloaded games
         if: always() && runner.os == 'Linux'
         run: |
+          [ -d live/amateur ] || [ -d live/rare ] || exit 0
           make -C engine -j4 ARCH=x86-64-avx2 > /dev/null
           exe=$(ls engine/rsengine*x86-64-avx2* | head -1)
           for d in amateur rare; do
+            [ -d live/$d ] || continue
             f=$(ls live/$d/*.pgn | head -1); [ -n "$f" ] || exit 1
             cp "$f" /tmp/$d.pgn
             printf 'rsdb\n1 open /tmp/%s.pgn\n2 openrep rnbqkbnr%%2Fpppppppp%%2F8%%2F8%%2F8%%2F8%%2FPPPPPPPP%%2FRNBQKBNR%%20w%%20KQkq%%20-%%200%%201\nquit\n' $d | "$exe" > /tmp/$d.out

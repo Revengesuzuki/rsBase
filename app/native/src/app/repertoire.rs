@@ -186,6 +186,15 @@ pub fn lines_of(g: &Game) -> Vec<Vec<NodeId>> {
     out
 }
 
+/// A line of the tree as a game of its own, with its last move on the board
+fn line_game(tree: &Game, path: &[NodeId]) -> Game {
+    let mut g = Game::default();
+    let mut at = g.root;
+    for &n in path { match g.play_uci(&tree.node(n).uci, at) { Some(c) => at = c, None => break } }
+    g.go_to(at);
+    g
+}
+
 fn move_text(g: &Game, path: &[NodeId]) -> String {
     path.iter().enumerate().map(|(i, &n)| {
         let p = &g.node(g.node(n).parent.unwrap()).pos;
@@ -492,6 +501,7 @@ impl RsApp {
         let note_h = if note.is_empty() { 0.0 } else { (ng.rows.len() as f32).min((room / 19.5).floor().max(1.0)) * 19.5 + 8.0 };
         if note_btn { cap_h += note_h + 34.0; }
         let mut practise: Option<Vec<String>> = None;
+        let mut play_on: Option<Vec<NodeId>> = None;
         let lbox = Rect::from_min_size(left.min, Vec2::new(bs + 2.0 * lp + 2.0, 1.0 + lp + bs + 12.0 + nav_h + cap_h + lp + 1.0));
         gfx::shadow(&p, lbox, 8.0, pal.shadow_a * 0.5);
         gfx::box_rect(&p, lbox, 8.0, pal.panel, pal.line_soft);
@@ -501,7 +511,7 @@ impl RsApp {
         let bt_ = self.s.board_theme.clone();
         let ps = self.s.piece_style.clone();
         {
-            let v = BoardView { pos: &pos, flipped: color == Side::B, last_move: last, can_move: false, coords: self.s.coords, marks: self.s.marks(), board_theme: &bt_, piece_style: &ps, user_shapes: &[], auto_shapes: &[], hints: &[] };
+            let v = BoardView { pos: &pos, flipped: color == Side::B, last_move: last, can_move: false, coords: self.s.coords, marks: self.s.marks(), board_theme: &bt_, piece_style: &ps, user_shapes: &[], auto_shapes: &[], hints: &[], hint_shapes: false };
             let _ = self.md.rep.board.show(ui, br, &v, &mut svg, pal.panel, pal.panel2, pal.line);
         }
         let mut y = br.bottom() + 12.0;
@@ -582,7 +592,7 @@ impl RsApp {
             // the places of all rows
             struct Row { group: Option<(Option<String>, String, usize)>, path: Option<Vec<NodeId>>, toks: Vec<(f32, f32, String, Option<usize>)>, h: f32 }
             let mut rows: Vec<Row> = vec![];
-            let mw = clip.width() - 14.0 - 10.0 - 8.0 - 78.0;
+            let mw = clip.width() - 14.0 - 10.0 - 8.0 - 104.0;
             for (_, op, paths) in &groups {
                 rows.push(Row { group: Some((op.as_ref().map(|o| o.eco.clone()), op.as_ref().map(|o| o.name.clone()).unwrap_or_else(|| t("Other lines")), paths.len())), path: None, toks: vec![], h: 10.0 + 16.25 + 8.0 + 1.0 });
                 for path in paths {
@@ -649,13 +659,14 @@ impl RsApp {
                     // the buttons of a line, shown when the mouse is over it or it is selected
                     let mut btn_clicked = None;
                     if on || resp.hovered() {
-                        let bx = rr.right() - 10.0 - 24.0 * 3.0 - 4.0;
-                        for (k, (ic, tip)) in [("target", t("Practise this line from start to end")), ("next", t("Open this line on the analysis board")), ("close", t("Remove this line from the repertoire"))].iter().enumerate() {
+                        let bx = rr.right() - 10.0 - 24.0 * 4.0 - 6.0;
+                        for (k, (ic, tip)) in [("target", t("Practise this line from start to end")), ("play", t("Play on from the end of the line")), ("next", t("Open this line on the analysis board")), ("close", t("Remove this line from the repertoire"))].iter().enumerate() {
                             if kit.icon_button(Rect::from_min_size(Pos2::new(bx + k as f32 * 26.0, rr.top() + 7.0), Vec2::splat(24.0)), ("rep-act", ri, k), ic, 14.0, pal.faint, 4.0, tip, true).clicked() { btn_clicked = Some(k); }
                         }
                     }
                     if btn_clicked == Some(0) { practise = Some(ml); act = Some("line"); }
-                    else if let Some(k) = btn_clicked { self.md.rep.sel_line = None; self.md.rep.sel = None; if k == 1 { self.rep_open_line(&tree, path); } else { self.rep_remove_line(color, &tree, path); } return_after(&mut act); }
+                    else if btn_clicked == Some(1) { play_on = Some(path.clone()); }
+                    else if let Some(k) = btn_clicked { self.md.rep.sel_line = None; self.md.rep.sel = None; if k == 2 { self.rep_open_line(&tree, path); } else { self.rep_remove_line(color, &tree, path); } return_after(&mut act); }
                     else if let Some(i) = clicked_move { self.md.rep.sel_line = Some(ml); self.md.rep.sel = Some(i); }
                     else if resp.double_clicked() { self.rep_open_line(&tree, path); return_after(&mut act); }
                     else if resp.clicked() { self.md.rep.sel_line = Some(ml); self.md.rep.sel = Some(path.len() - 1); }
@@ -670,6 +681,7 @@ impl RsApp {
         drop(kit);
         self.svg = svg;
         if let Some(at) = list_at { self.open_rep_list(at); }
+        if let Some(path) = play_on { self.play_from_line(color, line_game(&tree, &path)); return; }
         match act {
             Some("tab-w") => { self.md.rep.color_black = false; self.md.rep.sel_line = None; self.md.rep.sel = None; self.md.rep.q.clear(); self.md.rep.scroll = 0.0; }
             Some("tab-b") => { self.md.rep.color_black = true; self.md.rep.sel_line = None; self.md.rep.sel = None; self.md.rep.q.clear(); self.md.rep.scroll = 0.0; }
@@ -735,9 +747,8 @@ impl RsApp {
     }
 
     fn rep_open_line(&mut self, tree: &Game, path: &[NodeId]) {
-        let mut g = Game::default();
-        let mut at = g.root;
-        for &n in path { match g.play_uci(&tree.node(n).uci, at) { Some(c) => at = c, None => break } }
+        let g = line_game(tree, path);
+        let at = g.current;
         if !self.tab_for_open() { return; }
         self.leave_modes();
         self.set_mode_game(g);

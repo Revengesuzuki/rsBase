@@ -161,7 +161,7 @@ leaves a question it cannot read in the file as it is.
 
 The keys follow ChessBase wherever rsBase has the same function: Ctrl+N, Ctrl+S, Ctrl+R, Ctrl+F to flip the board, Ctrl+A for
 a comment, Alt+F2 for the engine, F10 for the next game, Ctrl+Y to delete a variation. **F1** shows the full list, and
-Settings → Your shortcuts gives 41 actions a key of your own.
+Settings → Your shortcuts gives 42 actions a key of your own.
 
 One key is different on purpose: **Space** steps to the next move.
 

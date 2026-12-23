@@ -2,9 +2,10 @@
 //! database does not have yet, and the tournaments that ended after the last of them. Runs on a background thread
 //! and only when the user asked for the update. rsengine's `tdupdate` then filters the files and adds the new games.
 //!
-//! Two addresses are used, and nothing is sent but the request itself:
+//! These addresses are used, and nothing is sent but the request itself:
 //!   https://database.lichess.org/broadcast/lichess_db_broadcast_<year>-<month>.pgn.zst   one file a month
 //!   https://lichess.org/api/broadcast/top?page=<n>   the tournaments of the weeks since
+//!   https://lichess.org/api/broadcast/calendar/<year>/<month>   the ones of a month that this list no longer has
 //!   https://lichess.org/broadcast/<id>/players       who played in one of them, with titles
 //!   https://lichess.org/api/broadcast/<id>.pgn       its games
 //! Lichess sends the games of a tournament at about ten a second and asks for one request at a time. A tournament
@@ -28,7 +29,8 @@ const MAX_MONTH: u64 = 400 << 20;
 const MAX_MONTH_UNPACKED: u64 = 4 << 30;
 const MAX_TOUR: u64 = 100 << 20;
 /// The list of finished tournaments has 24 a page and about a week on a page and a half.
-const MAX_PAGES: u32 = 20;
+/// Lichess has five pages and answers "400" to a request for a sixth.
+const MAX_PAGES: u32 = 5;
 /// Tournaments taken in one run. More than that wait for the next run, or for the monthly file.
 pub const MAX_TOURS: usize = 120;
 
@@ -178,6 +180,22 @@ pub fn pick_tours(v: &Value, cutoff_ms: i64, known: &HashSet<String>) -> (Vec<To
     (out, more)
 }
 
+/// The same choice from the calendar of a month (a plain list). Its round is the first one of the month, so a
+/// tournament counts as finished a day after its last round began.
+pub fn pick_calendar(v: &Value, cutoff_ms: i64, now_ms: i64, known: &HashSet<String>) -> Vec<Tour> {
+    let mut out: Vec<Tour> = vec![];
+    for x in v.as_array().into_iter().flatten() {
+        let tour = &x["tour"];
+        let Some(end) = tour["dates"].as_array().and_then(|d| d.last()).and_then(|d| d.as_i64()) else { continue };
+        if end < cutoff_ms || end + 86_400_000 > now_ms { continue; }
+        if !(3..=5).contains(&tour["tier"].as_i64().unwrap_or(0)) || !tour["communityOwner"].is_null() { continue; }
+        let Some(id) = tour["id"].as_str().filter(|s| crate::online::valid_lichess_id(s)) else { continue };
+        if known.contains(id) || out.iter().any(|t| t.id == id) { continue; }
+        out.push(Tour { id: id.to_string(), day: day_of(end), name: tour["name"].as_str().unwrap_or("").trim().to_string(), finished: end });
+    }
+    out
+}
+
 /// From the list of players of a tournament: is it worth its download, and how many games does it have? At least
 /// half of the seats must be taken by players with a title, which makes about a quarter of the games ones we keep.
 /// A list that says nothing about games (a tournament without a table) gives the benefit of the doubt.
@@ -207,6 +225,8 @@ pub fn tour_url(id: &str) -> Option<String> {
 fn players_url(id: &str) -> Option<String> {
     if crate::online::valid_lichess_id(id) { Some(format!("https://lichess.org/broadcast/{id}/players")) } else { None }
 }
+
+fn calendar_url((y, m): (i64, u32)) -> String { format!("https://lichess.org/api/broadcast/calendar/{y}/{m}") }
 
 fn list_url(page: u32) -> String { format!("https://lichess.org/api/broadcast/top?page={page}") }
 
@@ -348,8 +368,19 @@ fn run(dir: &Path, known: &Known, now_ms: i64, st: &Arc<Mutex<Stage>>, cancel: &
         let v: Value = serde_json::from_str(&json).map_err(|_| "Unexpected answer from Lichess.".to_string())?;
         let (found, more) = pick_tours(&v, cutoff, &known.tours);
         for t in found { if !tours.iter().any(|x| x.id == t.id) { tours.push(t); } }
-        if !more { break; }
         pause(700, cancel)?;
+        if !more { break; }
+        if page < MAX_PAGES { continue; }
+        // the list ends before the cutoff: the older tournaments are in the calendars of the months
+        let (y, mo, _) = ymd(now_ms);
+        let mut at = parse_month(&month).map(next_month).unwrap_or((y, mo));
+        while at <= (y, mo) {
+            let json = crate::online::fetch_text(&calendar_url(at), "application/json", 60)?;
+            let v: Value = serde_json::from_str(&json).map_err(|_| "Unexpected answer from Lichess.".to_string())?;
+            for t in pick_calendar(&v, cutoff, now_ms, &known.tours) { if !tours.iter().any(|x| x.id == t.id) { tours.push(t); } }
+            at = next_month(at);
+            pause(700, cancel)?;
+        }
     }
     // oldest first, so that what one run leaves over is the newest and the next run goes on from there
     tours.sort_by_key(|t| t.finished);
@@ -492,6 +523,20 @@ mod tests {
         assert_eq!(pick_tours(&old, cutoff, &known), (vec![], false), "a page from before the cutoff ends the search");
         let last = page(vec![entry("aaaaaaa2", 4, cutoff + day, cutoff + day - 4 * h, None, true)], None);
         assert!(!pick_tours(&last, cutoff, &known).1, "no next page");
+        // the calendar: the same tournaments in a plain list, with the first round of the month
+        let now = cutoff + 9 * day;
+        let v = serde_json::json!([
+            entry("aaaaaaa1", 4, cutoff + 2 * day, cutoff + 2 * day, Some(cutoff + 7 * day), true),
+            entry("known000", 4, cutoff + 2 * day, cutoff + 2 * day, None, true),
+            entry("notier00", 0, cutoff + 2 * day, cutoff + 2 * day, None, true),
+            entry("running1", 5, cutoff + 2 * day, cutoff + 2 * day, Some(cutoff + 12 * day), true),
+            entry("lastrnd1", 5, cutoff + 2 * day, cutoff + 2 * day, Some(now - 5 * h), true),
+            entry("november", 4, cutoff - 3 * day, cutoff - 3 * day, Some(cutoff - 2 * day), true),
+        ]);
+        let tours = pick_calendar(&v, cutoff, now, &known);
+        assert_eq!(tours.iter().map(|t| (t.id.as_str(), t.day.as_str())).collect::<Vec<_>>(), [("aaaaaaa1", "2026-12-08")]);
+        assert_eq!(pick_calendar(&serde_json::json!({"error": "x"}), cutoff, now, &known), vec![]);
+        assert_eq!(calendar_url((2026, 12)), "https://lichess.org/api/broadcast/calendar/2026/12");
         assert_eq!(pick_tours(&serde_json::json!({"error": "x"}), cutoff, &known), (vec![], false));
     }
 

@@ -8,7 +8,7 @@ use crate::chess::game::ShapeColor;
 use crate::chess::pgn;
 use crate::i18n::{t, tn, tv};
 
-fn hex(c: egui::Color32) -> String { format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b()) }
+pub(super) fn hex(c: egui::Color32) -> String { format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b()) }
 
 impl RsApp {
     /// The board as it is on the screen (orientation, last move, arrows and squares), with a caption below it if
