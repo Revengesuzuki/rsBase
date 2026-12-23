@@ -237,7 +237,8 @@ enum Get { Done, Missing, Busy, Failed(String) }
 fn curl_error(err: &str) -> Get {
     if err.contains(" 404") { Get::Missing }
     else if err.contains(" 429") { Get::Busy }
-    else if err.contains("Could not resolve") || err.contains("Failed to connect") || err.contains("Couldn't connect") { Get::Failed("No internet connection, or Lichess cannot be reached".into()) }
+    else if crate::online::refused(err) { Get::Failed(crate::online::REFUSED.into()) }
+    else if crate::online::no_connection(err) { Get::Failed("No internet connection, or Lichess cannot be reached".into()) }
     else { Get::Failed(format!("Download failed: {}", err.trim())) }
 }
 
@@ -546,6 +547,7 @@ mod tests {
         assert_eq!(curl_error("curl: (22) The requested URL returned error: 429"), Get::Busy);
         assert!(matches!(curl_error("curl: (6) Could not resolve host: lichess.org"), Get::Failed(e) if e.starts_with("No internet")));
         assert!(matches!(curl_error("curl: (28) Operation timed out"), Get::Failed(e) if e.contains("timed out")));
+        assert_eq!(curl_error("curl: (22) The requested URL returned error: 403"), Get::Failed(crate::online::REFUSED.into()));
     }
 
     #[test]

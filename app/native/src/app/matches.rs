@@ -181,7 +181,10 @@ impl RsApp {
         let ops = vec![t("Random opening"), t("Start position"), t("Board position")];
         let hint = if a.opts.len() < 2 { t("rsengine plays itself. Add another engine under Settings → Engines.") } else { t("Each opening is played twice with colors reversed. The engines share the cores half and half, unless an engine has its own Threads or Hash in the engine list.") };
         let fh = |o: &[String], wrap: bool| form::seg_field_h(&form::seg_rows(&p0, o, bw, wrap)) + 16.0;
-        let h = fh(&labels, true) * 2.0 + fh(&tcs, true) + fh(&ns, true) + fh(&ops, false) + form::small_para_height(&p0, &pal, bw, &hint);
+        let mut h = fh(&labels, true) * 2.0 + fh(&tcs, true) + fh(&ns, true) + fh(&ops, false) + form::small_para_height(&p0, &pal, bw, &hint);
+        // a low window has no room for the hint
+        let hinted = h + 150.0 < full.height();
+        if !hinted { h -= form::small_para_height(&p0, &pal, bw, &hint) + 16.0; }
         let mut buttons = vec![];
         if a.opts.len() >= 3 { buttons.push(t("Tournament…")); }
         buttons.push(t("Cancel"));
@@ -198,7 +201,7 @@ impl RsApp {
             let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "m-tc", &t("Time (each side)"), &tcs, a.tc, true); if let Some(i) = c { a.tc = i; } y += hh + 16.0;
             let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "m-n", &t("Number of games"), &ns, a.n, true); if let Some(i) = c { a.n = i; } y += hh + 16.0;
             let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "m-op", &t("Openings"), &ops, a.op, false); if let Some(i) = c { a.op = i; } y += hh + 16.0;
-            form::small_para(&p, &pal, x, y, bw, &hint, Some(pal.faint));
+            if hinted { form::small_para(&p, &pal, x, y, bw, &hint, Some(pal.faint)); }
         }
         self.svg = svg;
         let nb = buttons.len();

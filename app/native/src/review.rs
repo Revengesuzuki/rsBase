@@ -76,11 +76,12 @@ pub struct Ply { pub no: String, pub san: String, pub mover: Side, pub be: Ev, p
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part { pub text: String, pub ply: Option<usize> }
 
-/// -3 (Black winning) .. 3 (White winning)
+/// -3 (Black winning) .. 3 (White winning). The steps are at about +0.8, +1.7 and +2.6, where the verdict line of the
+/// commentary box changes its words in a middlegame, so that the report does not deny an advantage that the box names.
 pub fn standing(e: Ev) -> i32 {
     if let Some(m) = e.mate { if m != 0 { return if m > 0 { 3 } else { -3 }; } }
     let w = e.win();
-    if w >= 0.9 { 3 } else if w >= 0.75 { 2 } else if w >= 0.6 { 1 } else if w > 0.4 { 0 } else if w > 0.25 { -1 } else if w > 0.1 { -2 } else { -3 }
+    if w >= 0.72 { 3 } else if w >= 0.65 { 2 } else if w >= 0.57 { 1 } else if w > 0.43 { 0 } else if w > 0.35 { -1 } else if w > 0.28 { -2 } else { -3 }
 }
 
 pub fn standing_text(s: i32) -> String {
@@ -327,6 +328,11 @@ mod tests {
         let s = game_story(&plies, "0-1", "", "");
         assert_eq!(s[0].iter().find(|p| p.ply.is_some()).unwrap().text, "2.Qh5");
         assert!(story_text(&s).ends_with("Black won."), "{}", story_text(&s));
+    }
+
+    #[test]
+    fn standing_agrees_with_the_verdict_line() {
+        for (cp, s) in [(0, 0), (60, 0), (110, 1), (200, 2), (289, 3), (-200, -2), (-289, -3)] { assert_eq!(standing(Ev::cp(cp)), s, "{cp}"); }
     }
 
     fn board(fen: &str) -> Vec<u8> { crate::chess::position::Position::from_fen(fen, false).unwrap().board.to_vec() }

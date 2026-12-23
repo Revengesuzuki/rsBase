@@ -19,6 +19,7 @@ mod mask;
 mod rowmenu;
 mod tools;
 mod names;
+mod repmine;
 mod repscan;
 mod dossier;
 mod backmerge;
@@ -167,6 +168,27 @@ pub struct RsApp {
     pv_preview: Option<(crate::chess::position::Position, Option<(u8, u8)>)>,
 }
 
+/// Shift with a digit is a move annotation on every keyboard, whatever character it types: Shift+2 is " on a German keyboard
+/// and ' on a Turkish one, where egui reports the key of that character. + stays the key for more engine lines (Shift+4 on
+/// a Turkish keyboard) while the engine runs.
+fn digit_key(key: Key, physical: Option<Key>, m: Modifiers, engine_on: bool) -> Key {
+    const DIGITS: [Key; 7] = [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6];
+    match physical {
+        Some(p) if m.shift && !m.ctrl && !m.command && !m.alt && DIGITS.contains(&p) && !(engine_on && key == Key::Plus) => p,
+        _ => key,
+    }
+}
+
+/// Does a text field have the keyboard? With a screen reader any control that has it counts.
+pub(crate) fn typing(ctx: &Context) -> bool { if crate::a11y::on() { ctx.egui_wants_keyboard_input() } else { ctx.text_edit_focused() } }
+
+/// Tab gives the keyboard to the first control of the window. The controls do not show that they have it, and Enter would
+/// press one unseen, so a screen with keys of its own takes it back. A screen reader needs it and keeps it.
+pub(crate) fn free_keys(ctx: &Context) {
+    if crate::a11y::on() || ctx.text_edit_focused() { return; }
+    ctx.memory_mut(|m| { m.move_focus(egui::FocusDirection::None); if let Some(id) = m.focused() { m.surrender_focus(id); } });
+}
+
 impl RsApp {
     pub fn new(cc: &eframe::CreationContext) -> RsApp {
         let first_run = Settings::first_run();
@@ -247,7 +269,7 @@ impl RsApp {
             c.request_repaint();
             if self.board_drawn == self.frame { c.request_discard("the position changed after the board was drawn"); }
         }
-        if structure { self.store.set("rs.current", &pgn::write_pgn(&self.game, true, true)); self.book_for = usize::MAX; }
+        if structure { self.store.set("rs.current", &pgn::write_pgn(self.md.own_game().unwrap_or(&self.game), true, true)); self.book_for = usize::MAX; }
         self.board.clear_selection();
         self.scroll_to_current = true;
         self.move_sound();
@@ -540,8 +562,10 @@ impl RsApp {
 
     fn keyboard(&mut self, ctx: &Context) {
         if self.settings_record_key(ctx) { return; }
-        let modal = self.book_view.is_some() || self.jobs.any() || self.md.any_dialog() || self.md.playout_ask.is_some() || self.e2.choose.is_some() || self.setup.is_some() || self.tabs.ask_close.is_some() || self.set_ui.opts.is_some() || self.set_ui.confirm.is_some() || self.set_ui.errlog || self.set_ui.f1;
-        if !ctx.egui_wants_keyboard_input() && !modal && self.dialog.is_none() && self.ask.is_none() && self.report.is_none() && self.deep_ask.is_none() && self.menu.is_none() {
+        let modal = crate::wheel::dialog_open(ctx) || self.book_view.is_some() || self.jobs.any() || self.md.any_dialog() || self.md.playout_ask.is_some() || self.e2.choose.is_some() || self.setup.is_some() || self.tabs.ask_close.is_some() || self.set_ui.opts.is_some() || self.set_ui.confirm.is_some() || self.set_ui.errlog || self.set_ui.f1;
+        let no_dialog = !modal && self.dialog.is_none() && self.ask.is_none() && self.report.is_none() && self.deep_ask.is_none() && self.menu.is_none() && !self.ed.busy();
+        if no_dialog && matches!(self.view, View::Analysis) { free_keys(ctx); }
+        if !typing(ctx) && !modal && self.dialog.is_none() && self.ask.is_none() && self.report.is_none() && self.deep_ask.is_none() && self.menu.is_none() {
             let keys: Vec<(Key, Modifiers)> = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None }).collect());
             for (k, m) in keys {
                 if self.run_user_key(ctx, k, m) { ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, pressed: true, .. } if *key == k))); return; }
@@ -549,8 +573,8 @@ impl RsApp {
             }
         }
         if modal { return; }
-        if ctx.egui_wants_keyboard_input() || self.dialog.is_some() || self.ask.is_some() || self.report.is_some() || self.deep_ask.is_some() || self.menu.is_some() || self.ed.busy() { return; }
-        let keys: Vec<(Key, Modifiers)> = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None }).collect());
+        if typing(ctx) || self.dialog.is_some() || self.ask.is_some() || self.report.is_some() || self.deep_ask.is_some() || self.menu.is_some() || self.ed.busy() { return; }
+        let keys: Vec<(Key, Modifiers)> = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } = e { Some((digit_key(*key, *physical_key, *modifiers, self.engine_on), *modifiers)) } else { None }).collect());
         let mut nag_key = false;
         let star = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == "*")));
         for (k, m) in keys {
@@ -579,6 +603,7 @@ impl RsApp {
                 (Key::F2, false, false, true) => { let c = ctx.clone(); self.toggle_engine(&c, None); }
                 (Key::O, true, false, false) => self.open_pgn_file(),
                 (Key::S, true, true, false) => self.save_game(),
+                (Key::C, true, true, false) => self.run_action(ctx, "copyFen"),
                 (Key::N, true, false, false) => { self.open_new_game(START_FEN); }
                 (Key::Escape, _, _, _) => self.board.clear_selection(),
                 (Key::E, false, false, false) => self.explain_current(ctx),
@@ -589,18 +614,15 @@ impl RsApp {
         if self.view == View::Analysis {
             let texts: Vec<String> = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(s) = e { Some(s.clone()) } else { None }).collect());
             for s in texts {
-                if s == "!" && nag_key { continue; }
+                if nag_key { continue; }
                 match s.as_str() {
                     "*" => self.toggle_autoplay(),
                     "+" | "-" | "−" if self.engine_on => { let n = self.s.multipv as i32 + if s == "+" { 1 } else { -1 }; self.set_multipv(n.max(1) as u32); }
                     _ => self.edit_text(&s),
                 }
             }
-            // Ctrl+C copies the game as PGN, Ctrl+Shift+C the position as FEN; egui turns Ctrl+C into a copy event
-            if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
-                if ctx.input(|i| i.modifiers.shift) { let f = self.game.pos().to_fen(); ctx.copy_text(f); self.show_toast(&t("FEN copied"), false); }
-                else { ctx.copy_text(pgn::write_pgn(&self.game, true, true)); self.show_toast(&t("PGN copied"), false); }
-            }
+            // Ctrl+C copies the game as PGN; egui turns it into a copy event
+            if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) { self.run_action(ctx, "copyPgn"); }
         }
         // Ctrl+V pastes a PGN or a FEN
         let pasted: Option<String> = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Paste(s) = e { Some(s.clone()) } else { None }));
@@ -933,6 +955,12 @@ impl RsApp {
         let mode = &self.md.mode;
         let play_on = self.view == View::Analysis && matches!(mode, modes::Mode::Play(_) | modes::Mode::Match(_));
         let train_on = self.view == View::Analysis && matches!(mode, modes::Mode::Train(_) | modes::Mode::Replay(_) | modes::Mode::Quiz(_));
+        // Where the names are too long for the window (large text, a small window), first the icons go, then space and size.
+        let avail = bar.right() - 14.0 - 32.0 - 6.0 - if chip.is_some() { 64.0 } else { 0.0 } - x;
+        let need = |icons: bool, pad: f32, size: f32| -> f32 { all.iter().map(|a| gfx::text_width(&p, &a.2, gfx::font(size, 600)) + 2.0 * pad + if icons { 23.0 } else { 0.0 } + 4.0).sum() };
+        const STEPS: [(bool, f32, f32); 5] = [(true, 11.0, 13.0), (false, 11.0, 13.0), (false, 7.0, 13.0), (false, 6.0, 12.0), (false, 4.0, 11.0)];
+        let (icons, pad, size) = STEPS.into_iter().find(|s| need(s.0, s.1, s.2) <= avail).unwrap_or(STEPS[4]);
+        let lead = pad + if icons { 23.0 } else { 0.0 };
         for (i, (v, ic, label)) in all.iter().enumerate() {
             let active = match (*v, *ic) {
                 _ if self.welcome => false,
@@ -941,16 +969,16 @@ impl RsApp {
                 (None, "play") => play_on,
                 _ => train_on,
             };
-            let f = gfx::font(13.0, if active { 600 } else { 500 });
+            let f = gfx::font(size, if active { 600 } else { 500 });
             let tw = gfx::text_width(&p, label, f.clone());
-            let w = (11.0 + 16.0 + 7.0 + tw + 11.0).round();
+            let w = (lead + tw + pad).round();
             let r = Rect::from_min_size(Pos2::new(x, bar.top() + 7.0), Vec2::new(w, 30.0));
             let resp = kit.hit(r, ("nav", i), true);
             let col = if active || resp.hovered() { pal.text } else { pal.muted };
             let icol = if active { theme::with_alpha(pal.text, 0.85) } else { theme::with_alpha(col, 0.7) };
-            kit.icon(ic, Pos2::new(r.left() + 11.0 + 8.0, r.center().y), 16.0, icol);
-            gfx::text_vcenter(&p, r.left() + 34.0, r.top(), 30.0, label, f, col);
-            if active { gfx::fill_rect(&p, Rect::from_min_max(Pos2::new(r.left() + 10.0, bar.bottom() - 2.0), Pos2::new(r.right() - 10.0, bar.bottom())), 1.0, pal.text); }
+            if icons { kit.icon(ic, Pos2::new(r.left() + pad + 8.0, r.center().y), 16.0, icol); }
+            gfx::text_vcenter(&p, r.left() + lead, r.top(), 30.0, label, f, col);
+            if active { gfx::fill_rect(&p, Rect::from_min_max(Pos2::new(r.left() + pad - 1.0, bar.bottom() - 2.0), Pos2::new(r.right() - pad + 1.0, bar.bottom())), 1.0, pal.text); }
             if resp.clicked() { clicked = Some((*v, *ic)); }
             x += w + 4.0;
         }
@@ -1271,9 +1299,11 @@ impl RsApp {
             let s = if gfx::text_width(&p, n, f.clone()) > name_w(x) { n.rsplit_once(' ').map_or(n, |a| a.0) } else { n };
             gfx::ellipsize(&p, s, f, name_w(x))
         };
+        // with the game over in this position there is nothing to calculate
+        let over = self.game.outcome(self.game.current).is_some();
         if on {
             // the score of the best line, 17px semibold, centred in at least 56px
-            let txt = match &top_line { Some(i) => engine::format_score(i.cp, i.mate), None => "…".into() };
+            let txt = match &top_line { Some(i) => engine::format_score(i.cp, i.mate), None if over => "–".into(), None => "…".into() };
             let f = gfx::font(17.0, 600);
             let w = (gfx::text_width(&p, &txt, f.clone()) + 8.0).max(56.0);
             let er = Rect::from_min_size(Pos2::new(meta_x, cy - 13.35), Vec2::new(w, 26.7));
@@ -1281,7 +1311,10 @@ impl RsApp {
             gfx::text_in_line(&p, er.center().x - tw / 2.0, er.top() + 4.0, 18.7, &txt, f, pal.text);
             meta_x = er.right() + 8.0;
         }
-        let stats = if let Some((_, _, st)) = &deep_view { st.clone() } else { match &top_line {
+        let stats = if let Some((_, _, st)) = &deep_view {
+            // the number of positions goes when it would run under the buttons
+            if gfx::text_width(&p, st, gfx::font(11.5, 400)) > name_w(meta_x) { st.split(" · ").next().unwrap_or("").to_string() } else { st.clone() }
+        } else { match &top_line {
             Some(i) => {
                 let mut v = vec![tv("depth {n}", &[("n", &i.depth.unwrap_or(0).to_string())])];
                 if let Some(n) = i.nps.filter(|&n| n > 0) { v.push(if n >= 1_000_000 { format!("{:.1} MN/s", n as f64 / 1e6) } else { format!("{} kN/s", (n as f64 / 1000.0).round()) }); }
@@ -1300,7 +1333,7 @@ impl RsApp {
                 }
                 v.join(" · ")
             }
-            None if self.engine_on => t("calculating…"),
+            None if self.engine_on && !over => t("calculating…"),
             None => String::new(),
         } };
         if on {
@@ -1709,6 +1742,8 @@ impl RsApp {
             }
             y += 10.0;
             ui.allocate_rect(Rect::from_min_max(origin, Pos2::new(origin.x + w, y)), egui::Sense::hover());
+            // at the starting position the list goes back to its first line
+            if scroll_to && self.game.current == self.game.root { cur_rect = Some(Rect::from_min_size(origin, Vec2::new(1.0, row_h))); }
             if scroll_to { if let Some(r) = cur_rect { ui.scroll_to_rect(r.expand2(Vec2::new(0.0, row_h)), None); } }
         });
         if let Some(id) = goto { self.go_to(id); }
@@ -2110,7 +2145,12 @@ impl RsApp {
                 let g = gfx::galley_lines_hang(&p, &pos_text, f.clone(), pal.text, pw, 21.75);
                 pos_rows = gfx::row_texts(&g);
                 pos_g = Some(g);
-                let clamp = if tall { 5 } else { 3 };
+                // in a low window fewer lines, so that about three rows of the notation stay in sight
+                let clamp = if tall { 5 } else {
+                    let (strip_h, graph_h) = self.review_heights(tall);
+                    let others = parts.iter().map(|x| x.h).sum::<f32>() + tb_g.as_ref().map_or(0.0, |g| 6.0 + g.rows.len() as f32 * lh(12.5)) + 26.0 + 20.8;
+                    (((room - 90.0 - strip_h - graph_h - others) / 21.75).floor().max(1.0) as usize).min(3)
+                };
                 if !self.cm.full && pos_rows.len() > clamp {
                     clamped = true;
                     let rest: String = pos_rows[clamp - 1..].concat();
@@ -2343,6 +2383,8 @@ impl RsApp {
         let node = j.node;
         self.explain_finish();
         if move_text.is_none() && pos_text.is_none() { self.show_toast(&t("This engine cannot write commentary; it is an rsengine feature"), true); return; }
+        let said = |x: &Option<String>| x.as_ref().is_some_and(|x| !x.trim().is_empty());
+        if !said(&move_text) && !said(&pos_text) { self.show_toast(&t("Nothing to explain here yet. Go to a move first."), false); return; }
         let nd = self.game.node(node);
         let title = match nd.parent {
             Some(pp) => { let pp = &self.game.node(pp).pos; tv("After {x}{san}", &[("x", &format!("{}{}", pp.fullmove, if pp.turn == Side::W { "." } else { "..." })), ("san", &nd.san)]) }
@@ -2478,5 +2520,23 @@ fn save_png(path: &str, img: &egui::ColorImage) {
     if let Ok(mut w) = enc.write_header() {
         let data: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
         let _ = w.write_image_data(&data);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_annotations_on_other_keyboards() {
+        // German Shift+2, Turkish Shift+2 and Shift+4, US Shift+1
+        for (key, physical) in [(Key::Num2, Key::Num2), (Key::Quote, Key::Num2), (Key::Plus, Key::Num4), (Key::Exclamationmark, Key::Num1)] {
+            assert_eq!(digit_key(key, Some(physical), Modifiers::SHIFT, false), physical);
+        }
+        // more engine lines, + without Shift, Ctrl+Shift, a digit that has no annotation
+        assert_eq!(digit_key(Key::Plus, Some(Key::Num4), Modifiers::SHIFT, true), Key::Plus);
+        assert_eq!(digit_key(Key::Plus, Some(Key::Num4), Modifiers::NONE, false), Key::Plus);
+        assert_eq!(digit_key(Key::Quote, Some(Key::Num2), Modifiers::CTRL | Modifiers::SHIFT, false), Key::Quote);
+        assert_eq!(digit_key(Key::Slash, Some(Key::Num7), Modifiers::SHIFT, false), Key::Slash);
     }
 }

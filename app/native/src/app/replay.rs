@@ -140,7 +140,7 @@ impl RsApp {
         self.md.replay_ask = Some(a);
     }
 
-    fn start_replay(&mut self, ctx: &Context, sides: &str, from_ply: usize, check: bool) {
+    pub(super) fn start_replay(&mut self, ctx: &Context, sides: &str, from_ply: usize, check: bool) {
         // started from Training: use the game that was on the board before
         let src = if matches!(self.md.mode, Mode::Train(_)) { self.md.saved.as_ref().map(|s| s.game.clone()).unwrap_or_else(|| self.game.clone()) } else { self.game.clone() };
         let moves: Vec<String> = src.mainline().iter().map(|&n| src.node(n).uci.clone()).collect();
@@ -166,17 +166,26 @@ impl RsApp {
         self.flipped = sides == "b";
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
-        self.changed(false);
+        self.changed(true);
         self.replay_advance();
     }
 
     pub(super) fn end_replay(&mut self) {
         if let Mode::Replay(r) = &self.md.mode { let res = r.result.clone(); self.game.set_header("Result", &res); }
+        let none = matches!(&self.md.mode, Mode::Replay(r) if r.guesses.is_empty());
         self.md.mode = Mode::Analysis;
         self.md.shapes.clear();
         self.view = View::Analysis;
-        // the replayed game with the guesses stays on the board, and the copy of the original is dropped
-        self.md.saved = None;
+        // nothing guessed: the game comes back as it was
+        if none { self.restore_board(); return; }
+        // the replayed game with the guesses stays on the board, and an original with unsaved work gets its own tab
+        if let Some(s) = self.md.saved.take() {
+            let replayed = std::mem::replace(&mut self.game, s.game);
+            self.db.cur = s.db_cur;
+            if !self.tab_for_open() { self.snapshot_as(true); }
+            self.game = replayed;
+            self.db.cur = None;
+        }
         self.changed(true);
     }
 

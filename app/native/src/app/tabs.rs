@@ -92,8 +92,7 @@ impl RsApp {
 
     /// Called before another game replaces the one on the board. Opens a new tab if that game has work in it.
     pub(super) fn tab_for_open(&mut self) -> bool {
-        // training ends first, and its saved game comes back to the board
-        if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); }
+        self.end_exercise();
         if self.busy_reason().is_some() || self.reusable() { return true; }
         if self.tabs.list.len() >= MAX_TABS { self.show_toast(&tv("{MAX_TABS} games are open; close one (Ctrl+W) or open the game in this tab after saving it", &[("MAX_TABS", &MAX_TABS.to_string())]), false); return false; }
         self.store_tab();
@@ -153,10 +152,15 @@ impl RsApp {
     pub(super) fn switch_tab(&mut self, k: usize) {
         if k == self.tabs.i || k >= self.tabs.list.len() { return; }
         if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return; }
+        self.end_exercise();
         self.store_tab();
         self.show_tab(k);
         self.view = super::View::Analysis;
     }
+
+    /// Training, replay training and questions have a board of their own. They end before the tabs change, and the
+    /// game of the tab comes back to the board.
+    fn end_exercise(&mut self) { if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); } }
 
     pub(super) fn cycle_tab(&mut self, d: i64) {
         let n = self.tabs.list.len() as i64;
@@ -167,6 +171,7 @@ impl RsApp {
     pub(super) fn new_tab(&mut self) -> bool {
         if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return false; }
         if self.tabs.list.len() >= MAX_TABS { self.show_toast(&tv("{MAX_TABS} games are open; close one (Ctrl+W) to open another", &[("MAX_TABS", &MAX_TABS.to_string())]), false); return false; }
+        self.end_exercise();
         self.store_tab();
         let mut tb = Tab::new(self.flipped);
         tb.game = Some(Game::default());
@@ -184,8 +189,6 @@ impl RsApp {
         let flipped = self.flipped;
         let Ok(mut g) = Game::new(&pos.to_fen(), pos.chess960) else { return };
         g.set_header("Event", &t("Scratch board"));
-        // from a puzzle: training ends first, and its saved game goes back to its tab
-        if matches!(self.md.mode, super::modes::Mode::Train(_) | super::modes::Mode::Replay(_) | super::modes::Mode::Quiz(_)) { self.open_analysis(); }
         if !self.new_tab() { return; }
         self.flipped = flipped;
         self.set_mode_game(g);
@@ -194,7 +197,7 @@ impl RsApp {
     pub(super) fn close_tab(&mut self, k: usize, asked: bool) {
         if k >= self.tabs.list.len() { return; }
         if self.tabs.list.len() < 2 { self.show_toast(&t("This is the only open game"), false); return; }
-        if k == self.tabs.i { if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return; } }
+        if k == self.tabs.i { if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return; } self.end_exercise(); }
         let clean = { let g = self.game_of(k); is_empty(g) || self.tabs.list[k].clean.as_deref() == Some(pgn::write_pgn(g, true, true).as_str()) };
         if !clean && !asked { self.tabs.ask_close = Some(k); return; }
         if k == self.tabs.i {
@@ -319,10 +322,13 @@ mod tests {
     }
 
     /// The app without a window, with an empty data folder
-    fn app() -> (RsApp, std::path::PathBuf) {
+    /// The tests that use it run one after another: the folder comes from the environment, which they share.
+    fn app() -> (RsApp, std::path::PathBuf, std::sync::MutexGuard<'static, ()>) {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rsbase-tabs-test-{}", std::process::id()));
         for k in ["APPDATA", "XDG_DATA_HOME", "HOME"] { std::env::set_var(k, &dir); }
-        (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir)
+        (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir, one)
     }
 
     fn play(a: &mut RsApp, san: &str) { let at = a.game.current; let n = a.game.play_san(san, at).unwrap(); a.game.go_to(n); a.changed(true); }
@@ -330,7 +336,7 @@ mod tests {
     /// A game written back with Ctrl+R has to land on the game it came from.
     #[test]
     fn a_game_keeps_its_own_place_in_the_database() {
-        let (mut a, dir) = app();
+        let (mut a, dir, _one) = app();
         assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 *"));
         a.db.cur = Some((0, 7));
         a.mark_clean();
@@ -365,6 +371,15 @@ mod tests {
         assert!(a.open_new_game(START_FEN));
         assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (3, 0));
 
+        // Chess960: unsaved moves keep their tab, and the new game belongs to no database
+        play(&mut a, "g3");
+        a.db.cur = Some((5, 11));
+        a.new_chess960(100);
+        assert_eq!((a.tabs.list.len(), a.db.cur), (4, None));
+        a.close_tab(3, true);
+        a.switch_tab(2);
+        a.reset_board();
+
         // other games in the database: no open game may be written back by its old number
         play(&mut a, "Nf3");
         a.db.cur = Some((4, 10));
@@ -374,7 +389,38 @@ mod tests {
         assert_eq!((a.game.mainline().len(), a.db.cur), (1, None));
         a.switch_tab(0);
         assert_eq!(a.db.cur, None);
-        std::fs::remove_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A puzzle or an exercise on the board must not take the place of the user's game, in the tabs or in the store.
+    #[test]
+    fn an_exercise_keeps_the_games_of_the_tabs() {
+        let (mut a, dir, _one) = app();
+        let ctx = egui::Context::default();
+        while a.tabs.list.len() > 1 { a.close_tab(0, true); } // from another test, when the folder was chosen before
+        let whites = |a: &mut RsApp| (0..a.tabs.list.len()).map(|k| { a.switch_tab(k); a.game.header("White").unwrap_or("").to_string() }).collect::<Vec<_>>();
+        assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 e5 *"));
+        assert!(a.new_tab() && a.load_pgn_text("[White \"B\"]\n\n1. d4 d5 2. c4 e6 *"));
+        a.open_training_menu(&ctx);
+        assert!(a.store.get("rs.current").unwrap().contains("1. d4 d5"), "closing the app in Training keeps the game");
+        a.switch_tab(0);
+        assert_eq!(a.game.header("White"), Some("A"));
+        a.open_analysis();
+        assert_eq!(whites(&mut a), ["A", "B"]);
+
+        // replay training: the game with the guesses is a new one, and unsaved work of the original stays in its tab
+        a.start_replay(&ctx, "w", 0, false);
+        assert!(a.store.get("rs.current").unwrap().contains("2. c4 e6"));
+        a.open_analysis();
+        assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (2, 4), "left without a guess");
+        a.start_replay(&ctx, "w", 0, false);
+        let m = a.game.pos().move_from_uci("d2d4").unwrap();
+        a.mode_user_move(&ctx, m, true);
+        a.open_analysis();
+        assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (3, 1));
+        a.switch_tab(1);
+        assert_eq!((a.game.header("White"), a.game.mainline().len()), (Some("B"), 4));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

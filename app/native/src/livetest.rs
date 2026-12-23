@@ -121,11 +121,12 @@ fn lichess_account() { account("lichess", "thibault", ""); }
 fn chesscom_account() { account("chesscom", "erik", ""); }
 
 /// GitHub's machines share their addresses, so Lichess may already have had enough of this one. Its rule is to wait a
-/// minute, which is also what the app tells the user.
+/// minute, which is also what the app tells the user. Another machine may use the address up again meanwhile, so the
+/// pauses grow: 1, 2, 4 and 8 minutes.
 fn patient(f: impl Fn() -> Result<String, String>) -> String {
-    for _ in 0..3 {
+    for minutes in [1, 2, 4, 8] {
         match f() {
-            Err(m) if m.contains("too many requests") => { println!("{m}"); std::thread::sleep(Duration::from_secs(65)); }
+            Err(m) if m.contains("too many requests") => { println!("{m}"); std::thread::sleep(Duration::from_secs(60 * minutes + 5)); }
             r => return r.unwrap(),
         }
     }

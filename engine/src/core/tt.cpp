@@ -23,7 +23,7 @@ void TranspositionTable::resize(size_t mb_size) {
         size_t pow2 = 1;   // a power of two, so that the index is a simple bit mask
         while ((pow2 << 1) <= count) pow2 <<= 1;
         try {
-            std::vector<TTCluster> fresh(pow2);
+            std::vector<TTCluster, TableAllocator<TTCluster>> fresh(pow2);
             table_.swap(fresh);
             cluster_count_ = pow2;
             break;

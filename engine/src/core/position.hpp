@@ -32,6 +32,12 @@ struct StateInfo {
     StateInfo* previous = nullptr;
 };
 
+// What the enemy king sees, to tell quickly whether a move gives check
+struct CheckInfo {
+    Bitboard squares[PIECE_TYPE_NB];   // the squares from which a piece of this type gives check
+    Bitboard first;                    // the first piece from the king in each direction: only these can uncover a check
+};
+
 class Position {
 public:
     static constexpr const char* START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -79,6 +85,13 @@ public:
     Bitboard attackers_to(Square s) const { return attackers_to(s, pieces()); }
     bool is_square_attacked(Square s, Color by) const;
     bool gives_check(Move m) const;
+    CheckInfo check_info() const;
+    // the same answer as gives_check(m), faster for several moves of one position
+    bool gives_check(Move m, const CheckInfo& ci) const {
+        if (m.type_of() == NORMAL && !(ci.first & Bitboards::square_bb(m.from_sq())))
+            return (ci.squares[type_of(board_[m.from_sq()])] & Bitboards::square_bb(m.to_sq())) != 0;
+        return gives_check(m);
+    }
     bool is_capture(Move m) const {
         return (!empty(m.to_sq()) && m.type_of() != CASTLING) || m.type_of() == EN_PASSANT;
     }

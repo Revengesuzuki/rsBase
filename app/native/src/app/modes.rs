@@ -82,6 +82,10 @@ pub struct ModeState {
 }
 
 impl ModeState {
+    /// The user's game while an exercise has the board: it is what the next start of the app brings back.
+    pub fn own_game(&self) -> Option<&Game> {
+        match &self.mode { Mode::Train(_) | Mode::Replay(_) => self.saved.as_ref().map(|s| &s.game), Mode::Quiz(q) => Some(&q.src), _ => None }
+    }
     /// are searches for a mode waiting or running in the main engine?
     pub fn mq_busy(&self) -> bool { self.mq.values().any(|m| m.done.is_none()) }
     pub fn any_dialog(&self) -> bool {
@@ -466,6 +470,7 @@ impl RsApp {
             "gm-rep-linesw" => { if let Some(c) = self.ctx.clone() { self.start_rep_lines(&c, Side::W, None); } }
             "gm-rep-linesb" => { if let Some(c) = self.ctx.clone() { self.start_rep_lines(&c, Side::B, None); } }
             "gm-rep-scan" => { if let Some(c) = self.ctx.clone() { let s = if self.md.rep.color_black { Side::B } else { Side::W }; self.start_repscan(&c, s); } }
+            "gm-rep-mine" => { if let Some(c) = self.ctx.clone() { let s = if self.md.rep.color_black { Side::B } else { Side::W }; self.run_repscan(&c, s, super::repscan::From::Mine); } }
             "gm-rep-prep" => { let w = !self.md.rep.color_black; self.open_prep_dialog(None, Some(w)); }
             "gm-rep-list" => self.open_rep_list(at),
             k if k.starts_with("gm-rep-") => self.rep_list_action(k),

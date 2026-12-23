@@ -6,11 +6,14 @@ use egui::{Context, Id, ScrollArea, Ui, Vec2};
 
 fn open_id() -> Id { Id::new("wheel-dialog") }
 fn kept_id() -> Id { Id::new("wheel-kept") }
+fn seen_id() -> Id { Id::new("wheel-seen") }
 
 /// At the start of a frame: with a dialog open in the frame before, the wheel is kept back from what lies behind it.
 pub fn begin(ctx: &Context) {
     ctx.data_mut(|d| d.remove::<Vec2>(kept_id()));
-    if !ctx.data_mut(|d| d.remove_temp::<bool>(open_id())).unwrap_or(false) { return; }
+    let open = ctx.data_mut(|d| d.remove_temp::<bool>(open_id())).unwrap_or(false);
+    ctx.data_mut(|d| d.insert_temp(seen_id(), open));
+    if !open { return; }
     let v = ctx.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta));
     if v != Vec2::ZERO { ctx.data_mut(|d| d.insert_temp(kept_id(), v)); }
 }
@@ -20,6 +23,10 @@ pub fn dialog(ctx: &Context) {
     ctx.data_mut(|d| d.insert_temp(open_id(), true));
     if let Some(v) = ctx.data_mut(|d| d.remove_temp::<Vec2>(kept_id())) { ctx.input_mut(|i| i.smooth_scroll_delta += v); }
 }
+
+/// Was a dialog on the screen in the frame before? Then the keys are for the dialog, and what lies behind it has to leave
+/// them alone: the Escape that closes a dialog must not also leave the list under it.
+pub fn dialog_open(ctx: &Context) -> bool { ctx.data(|d| d.get_temp(seen_id())).unwrap_or(false) }
 
 /// How far a scroll area can follow the wheel: `view` and `content` as (start, end) on one axis
 fn follow(delta: f32, view: (f32, f32), content: (f32, f32)) -> f32 {
@@ -77,6 +84,7 @@ mod tests {
             let input = RawInput { screen_rect: Some(screen), time: Some(k as f64 / 60.0), events, ..Default::default() };
             let mut out = ctx.run_ui(input, |ui| {
                 begin(ui.ctx());
+                assert_eq!(dialog_open(ui.ctx()), k > 0, "the keys belong to the dialog from the next frame on");
                 let mut b = ui.new_child(egui::UiBuilder::new().max_rect(screen));
                 back = ScrollArea::vertical().id_salt("back").show(&mut b, |ui| { ui.allocate_space(Vec2::new(300.0, 5000.0)); }).state.offset().y;
                 dialog(ui.ctx());

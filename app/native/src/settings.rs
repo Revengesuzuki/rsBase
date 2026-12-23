@@ -8,7 +8,11 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-pub fn data_dir() -> PathBuf {
+/// The folder with everything rsBase keeps: the standard one, or the one the user moved the data to (datafolder.rs)
+pub fn data_dir() -> PathBuf { crate::datafolder::place(&standard_dir()).dir }
+
+/// The folder the system has for the data of a program
+pub fn standard_dir() -> PathBuf {
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {

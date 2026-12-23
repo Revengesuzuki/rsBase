@@ -193,13 +193,13 @@ pub struct DbState {
     pub names: Option<super::names::NamesDlg>,
     pub shot_names_apply: bool,
     pub shot_repscan: bool,
-    /// Repertoire → Scan a database: the scan of the titled players' games and the result
+    /// Repertoire → Scan a database: the scan that is running outside the open database, and the result
     pub rs_job: Option<super::repscan::RepScanJob>,
     pub repscan: Option<super::repscan::RepScan>,
-    /// scan the open database instead of the titled players' games (chosen in the dialog)
-    pub rs_open: bool,
-    /// the source of the scan that is running or was shown last
-    pub rs_last_open: bool,
+    /// the games to scan, as chosen in the dialog the last time
+    pub rs_from: super::repscan::From,
+    /// "My games": show the opponents' moves instead of the user's own
+    pub rs_mine_opp: bool,
     pub clip_count: Option<usize>,
     clip_asked: bool,
     /// the player dossier: first the question, then the report
@@ -767,7 +767,7 @@ impl RsApp {
                     self.db.unsaved = 0; self.db.after_save = None;
                     if self.db.cb.as_ref().is_some_and(|c| !c.done) { self.cb_import_failed(&t("The database core closed; reopen the database")); }
                     if self.db.total > 0 { self.show_toast(&t("The database core closed; reopen the database"), true); }
-                    self.db.total = 0; self.db.view = 0; self.db.tree_ready = false; self.db.reqs.clear(); self.db.at_home = true;
+                    self.db.total = 0; self.db.view = 0; self.db.tree_ready = false; self.db.reqs.clear(); self.db.job = None; self.db.at_home = true;
                 }
             }
         }
@@ -879,7 +879,7 @@ impl RsApp {
                 (Req::Dups(_), Err(e)) => self.show_toast(&e, true),
                 (Req::Names, r) => self.names_answer(r),
                 (Req::Rename, r) => self.rename_answer(r),
-                (Req::RepScan(c, source), r) => self.repscan_answer(c, source, r),
+                (Req::RepScan(c, source), r) => self.repscan_answer(super::repscan::From::Open, c, source, r),
                 (Req::Export, Ok(r)) => { let n: i64 = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0); self.show_toast(&tn("{n} game saved", "{n} games saved", n, &[]), false); }
                 (Req::MineExport, r) => self.mine_games_ready(r.map(|_| ())),
                 (Req::Export, Err(e)) => self.show_toast(&tv("Could not save: {message}", &[("message", &e)]), true),
@@ -1336,8 +1336,13 @@ impl RsApp {
         }
         p.rect_filled(status, egui::CornerRadius { nw: 0, ne: 0, sw: 8, se: 8 }, pal.panel);
         gfx::hline(&p, status.left(), status.right(), status.top(), pal.line_soft);
-        let cols: Vec<Col> = COLS.iter().filter(|c| match c.0 { "Medals" => self.db.medal_games > 0, "Interest" => self.db.sort.0 == "Interest", _ => true }).copied().collect();
-        let xs = col_xs(&cols, frame.left(), frame.width());
+        let mut cols: Vec<Col> = COLS.iter().filter(|c| match c.0 { "Medals" => self.db.medal_games > 0, "Interest" => self.db.sort.0 == "Interest", _ => true }).copied().collect();
+        // a list too narrow for all columns and readable names goes without the time control
+        let mut xs = col_xs(&cols, frame.left(), frame.width());
+        if xs[2] - xs[1] < 100.0 && self.db.sort.0 != "Time" {
+            cols.retain(|c| c.0 != "Time");
+            xs = col_xs(&cols, frame.left(), frame.width());
+        }
         {
             let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
             for (i, (key, label, _, _, num)) in cols.iter().enumerate() {
@@ -1451,11 +1456,7 @@ impl RsApp {
         }
         if search_changed { self.db_apply_filter(); }
         match act {
-            Some("home") => {
-                self.db.at_home = true;
-                self.db.clip_count = None;
-                if self.db_unsaved() > 0 && self.db.after_save.is_none() { self.db_flush("stay"); }
-            }
+            Some("home") => self.db_go_home(),
             Some("openpgn") => self.db_pick_file(ctx),
             Some("save") => {
                 let name = if self.db.kind == "user" { base_name(&self.db.path) } else if self.db.title.to_lowercase().ends_with(".pgn") { self.db.title.clone() } else { format!("{}.pgn", self.db.title) };
@@ -1478,7 +1479,10 @@ impl RsApp {
             if let Some((_, r)) = rects.iter().find(|x| x.0 == "speed") { self.db_speed_menu(ui, *r); }
         }
         // keys: ↑/↓ move, Enter opens, Ctrl+A selects all
-        if self.db.focus_list && !ctx.egui_wants_keyboard_input() && !self.db.result_open && !self.db.speed_open && self.db.form.is_none() && self.db.confirm.is_none() && self.db.copy_to.is_none() && self.db.names.is_none() && self.menu.is_none() && self.db.dossier.is_none() && self.db.dossier_ask.is_none() && !self.jobs.any() {
+        if self.db.focus_list && !super::typing(ctx) && !crate::wheel::dialog_open(ctx) && !self.db.result_open && !self.db.speed_open && self.db.form.is_none() && self.db.confirm.is_none() && self.db.copy_to.is_none() && self.db.names.is_none() && self.menu.is_none() && self.db.dossier.is_none() && self.db.dossier_ask.is_none() && !self.jobs.any() {
+            super::free_keys(ctx);
+            // Ctrl+C arrives as a copy event and never as a key
+            if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) { self.pick_start("copy"); }
             let keys: Vec<(Key, egui::Modifiers)> = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None }).collect());
             for (k, m) in keys {
                 let cur = self.db.selected;
@@ -1496,10 +1500,10 @@ impl RsApp {
                         if self.db.selected.is_none() && n > 0 { self.db.selected = Some(0); }
                         self.show_toast(&tn("{n} game picked", "{n} games picked", n as i64, &[]), false);
                     }
-                    Key::Escape => { if self.db.index.is_some() { self.db.index = None; } else { self.db.at_home = true; } }
+                    Key::Escape => { if self.db.index.is_some() { self.db.index = None; } else { self.db_go_home(); } }
+                    Key::L if m.ctrl || m.command => self.db.index = None,
                     Key::P if m.ctrl || m.command => self.db_toggle_index("players"),
-                    Key::F if m.ctrl || m.command => self.open_mask(),
-                    Key::C if m.ctrl || m.command => self.pick_start("copy"),
+                    Key::F if (m.ctrl || m.command) && !m.shift => self.open_mask(),
                     Key::Z if m.ctrl || m.command => self.undelete_last(),
                     Key::Delete => self.pick_start("delete"),
                     Key::T if m.ctrl || m.command => self.db_toggle_index("events"),
@@ -1507,6 +1511,13 @@ impl RsApp {
                 }
             }
         }
+    }
+
+    /// Back to the list of databases. The changes go into the file now.
+    fn db_go_home(&mut self) {
+        self.db.at_home = true;
+        self.db.clip_count = None;
+        if self.db_unsaved() > 0 && self.db.after_save.is_none() { self.db_flush("stay"); }
     }
 
     /// The list of players or tournaments
@@ -1517,15 +1528,15 @@ impl RsApp {
         let players = self.db.index == Some("players");
         let inner = Rect::from_min_max(Pos2::new(r.left() + 1.0 + 8.0, r.top() + 1.0), Pos2::new(r.right() - 1.0 - 8.0, r.bottom() - 1.0 - 8.0));
         let cw = inner.width() - 16.0;
-        // The column widths, with gaps of 12. Players: name (at least 180), then 80 110 70 110 110. Tournaments: name
-        // (at least 200) and place (at least 120) share the rest 2:1, then 100 70 70 110.
+        // The column widths, with gaps of 12. Players: name (at least 150), then 80 110 70 110 110. Tournaments: name
+        // (at least 158) and place (at least 98) share the rest 2:1, then 100 70 70 110.
         let cols: Vec<(f32, bool)> = if players {
             let fixed = 80.0 + 110.0 + 70.0 + 110.0 + 110.0 + 5.0 * 12.0;
-            vec![((cw - fixed).max(180.0), false), (80.0, true), (110.0, true), (70.0, true), (110.0, true), (110.0, true)]
+            vec![((cw - fixed).max(150.0), false), (80.0, true), (110.0, true), (70.0, true), (110.0, true), (110.0, true)]
         } else {
             let fixed = 100.0 + 70.0 + 70.0 + 110.0 + 5.0 * 12.0;
             let fr = ((cw - fixed) / 3.0).max(60.0);
-            vec![((fr * 2.0).max(200.0), false), ((fr).max(120.0), false), (100.0, true), (70.0, true), (70.0, true), (110.0, true)]
+            vec![((fr * 2.0).max(158.0), false), ((fr).max(98.0), false), (100.0, true), (70.0, true), (70.0, true), (110.0, true)]
         };
         let mut xs = vec![inner.left() + 8.0];
         for (w, _) in &cols { let x = *xs.last().unwrap() + w + 12.0; xs.push(x); }

@@ -100,6 +100,8 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | nmpguard | NmpGuard=1, both sides with LdPrune=1 LmrChecks=1 | 12000 | +2.8 +/- 4.2 | not clear, LLR +0.21; stays off | 2026-12-23 |
 | ttrule50 | TtRule50=1, against 2.2.0 | 12000 | +0.5 +/- 4.3 | no gain; stays off | 2026-12-23 |
 | cont4_retest | Cont4=1, against 2.2.0 | 12000 | +2.5 +/- 4.6 | not clear; stays off | 2026-12-23 |
+| asp_dyn | AspDyn=1, against 2.2.0 | 12000 | +11.4 +/- 4.6 | gain; default since 23 Dec (bench 13 1852651 -> 1398601) | 2026-12-23 |
+| low_ply | LowPlyHist=1, against 2.2.0 | 12000 | -1.4 +/- 4.7 | no gain; stays off | 2026-12-23 |
 | ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |
 
 Both new defaults together: bench 37315 -> 36710, bench 13 2249814 -> 1852651. The commentary and `UCI_LimitStrength`

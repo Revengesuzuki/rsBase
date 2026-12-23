@@ -36,7 +36,7 @@ int RfpBlend = 1;                  // +13.0 +/- 8.3 Elo in 3916 games
 int Improving4 = 1;                // +5.2 +/- 7.4 Elo in 5000 games
 int EvalHist = 1;                  // +10.3 +/- 7.5 Elo in 5000 games
 int LmrTtCap = 1;                  // +21.1 +/- 11.0 Elo in 2436 games
-int TtPv = 0, LowPlyHist = 0, Cont6 = 0, AspDyn = 0, TmSf = 0;
+int TtPv = 0, LowPlyHist = 0, Cont6 = 0, AspDyn = 1, TmSf = 0;
 int FhBlend = 0, PriorBonus = 0, TtCutHist = 0;   // no clear gain in 1500 to 2600 games each (+3.2, +2.0 and -2.8 Elo)
 int ThreatHist = 0, PawnHist = 0, FutHist = 0, FutHistDiv = 160;   // no clear gain in 1600 to 2200 games each (+2.7,
                                                                    // +0.7 and -1.6 Elo)
@@ -46,6 +46,9 @@ int TtRule50 = 0;   // +0.5 +/- 4.3 Elo in 12000 games, no gain
 int NmpGuard = 0;   // +2.8 +/- 4.2 Elo in 12000 games, not clear
 int LdPrune = 1, LdFutBase = 100, LdFutMult = 120;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
 int LmrChecks = 1;                                   // +16.7 +/- 4.8 Elo in 12000 games
+int ChkOrder = 0, ChkOrderBonus = 12000;
+int AlphaRed = 0, QsBlend = 0, LmrDrop = 0, CutCnt = 0;
+int SingTriple = 0, SingTripleMargin = 80;
 
 const std::vector<Param>& params() {
     static const std::vector<Param> list = {
@@ -86,7 +89,7 @@ const std::vector<Param>& params() {
         {"Improving4", &Improving4, 1, 0, 1},     {"RfpBlend", &RfpBlend, 1, 0, 1},
         {"EvalHist", &EvalHist, 1, 0, 1},
         {"TtPv", &TtPv, 0, 0, 2},                 {"LowPlyHist", &LowPlyHist, 0, 0, 1},
-        {"Cont6", &Cont6, 0, 0, 1},               {"AspDyn", &AspDyn, 0, 0, 1},
+        {"Cont6", &Cont6, 0, 0, 1},               {"AspDyn", &AspDyn, 1, 0, 1},
         {"TmSf", &TmSf, 0, 0, 1},
         {"FhBlend", &FhBlend, 0, 0, 1},           {"PriorBonus", &PriorBonus, 0, 0, 1},
         {"TtCutHist", &TtCutHist, 0, 0, 1},
@@ -99,6 +102,11 @@ const std::vector<Param>& params() {
         {"LdPrune", &LdPrune, 1, 0, 1},
         {"LdFutBase", &LdFutBase, 100, 0, 600},       {"LdFutMult", &LdFutMult, 120, 20, 600},
         {"LmrChecks", &LmrChecks, 1, 0, 1},
+        {"ChkOrder", &ChkOrder, 0, 0, 1},         {"ChkOrderBonus", &ChkOrderBonus, 12000, 0, 60000},
+        {"AlphaRed", &AlphaRed, 0, 0, 2},         {"QsBlend", &QsBlend, 0, 0, 2},
+        {"LmrDrop", &LmrDrop, 0, 0, 1},
+        {"SingTriple", &SingTriple, 0, 0, 1},     {"SingTripleMargin", &SingTripleMargin, 80, 20, 400},
+        {"CutCnt", &CutCnt, 0, 0, 2},
     };
     return list;
 }

@@ -174,9 +174,11 @@ impl RsApp {
             let Some(r) = self.tree_moves(super::database::Src::Db, &fen) else { self.cb.novelty = Some(i); return };
             let Some((moves, _)) = r else { self.cb.novelty = None; return };
             let uci = self.game.node(n).uci.clone();
-            if moves.iter().any(|m| m.uci == uci) { i += 1; continue; }
+            // a game of this database is not a predecessor of itself
+            let own = u64::from(self.db.cur.is_some() && moves.iter().any(|m| m.uci == uci));
+            if moves.iter().any(|m| m.uci == uci && m.n as u64 > own) { i += 1; continue; }
             self.cb.novelty = None;
-            let games: u64 = moves.iter().map(|m| m.n as u64).sum();
+            let games: u64 = moves.iter().map(|m| m.n as u64).sum::<u64>() - own;
             self.snapshot();
             if !self.game.node(n).nags.contains(&146) { self.game.node_mut(n).nags.push(146); }
             self.game.go_to(n);

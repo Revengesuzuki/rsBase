@@ -64,8 +64,9 @@ pub struct QuizEdit { node: NodeId, text: String, points: u32, seconds: u32, had
 pub enum Phase { Ask, Answered, Done }
 
 pub struct QuizState {
-    src: Game,
+    pub(super) src: Game,
     pub(super) db_cur: Option<(usize, u32)>,
+    flipped: bool,
     list: Vec<NodeId>,
     i: usize,
     at: NodeId,
@@ -168,7 +169,7 @@ impl RsApp {
     pub(super) fn start_quiz(&mut self, ctx: &Context) {
         if matches!(self.md.mode, Mode::Match(_)) { self.show_toast(&t("An engine match is running; stop it first"), false); return; }
         if matches!(&self.md.mode, Mode::Play(p) if !p.over) { self.confirm_leave_game("quiz"); return; }
-        let (src, db_cur) = match &self.md.mode { Mode::Quiz(q) => (q.src.clone(), q.db_cur), _ => (self.game.clone(), self.db.cur) };
+        let (src, db_cur, flipped) = match &self.md.mode { Mode::Quiz(q) => (q.src.clone(), q.db_cur, q.flipped), _ => (self.game.clone(), self.db.cur, self.flipped) };
         let list = quiz_nodes(&src);
         if list.is_empty() { self.show_toast(&t("This game has no training questions. Right-click a move → Training question… to write one."), false); return; }
         self.leave_modes();
@@ -180,7 +181,8 @@ impl RsApp {
         g.node_mut(g.root).comment = src.node(src.root).comment.clone();
         self.set_mode_game(g);
         let root = src.root;
-        self.md.mode = Mode::Quiz(Box::new(QuizState { src, db_cur, list, i: 0, at: root, results: vec![], tries: 0, phase: Phase::Ask, title: String::new(), msg: String::new(), kind: Tone::Normal, deadline: None }));
+        self.md.mode = Mode::Quiz(Box::new(QuizState { src, db_cur, flipped, list, i: 0, at: root, results: vec![], tries: 0, phase: Phase::Ask, title: String::new(), msg: String::new(), kind: Tone::Normal, deadline: None }));
+        self.changed(true);
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
         self.next_question();
@@ -192,6 +194,7 @@ impl RsApp {
         self.md.shapes.clear();
         let at = q.at;
         let db_cur = q.db_cur;
+        self.flipped = q.flipped;
         self.set_mode_game(q.src);
         self.db.cur = db_cur;
         self.game.go_to(at);

@@ -119,7 +119,8 @@ fn run(dir: &Path, choice: Choice, now_ms: i64, st: &Arc<Mutex<Stage>>, cancel: 
         }
         let _ = std::fs::remove_file(&part);
         if text.contains(" 404") { continue; }
-        return Err(if text.contains("Could not resolve") || text.contains("Failed to connect") || text.contains("Couldn't connect") { "No internet connection, or Lichess cannot be reached".into() }
+        return Err(if crate::online::refused(&text) { crate::online::REFUSED.into() }
+            else if crate::online::no_connection(&text) { "No internet connection, or Lichess cannot be reached".into() }
             else if !text.trim().is_empty() { format!("Download failed: {}", text.trim()) }
             else if r.is_ok() || read.get() >= MAX_READ { "There are too few games in this rating range. Choose a wider one.".into() }
             else { match r { Err(Unzstd::NotZstd(e) | Unzstd::Damaged(e)) => format!("The downloaded file is damaged ({e})"), Ok(_) => unreachable!() } });

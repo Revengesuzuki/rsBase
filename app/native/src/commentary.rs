@@ -295,6 +295,8 @@ pub fn with_forms(cmd: &str) -> String {
 /// Splits a move text with several wordings, "text0\x1dtext1\tframe0 frame1", into the first text and (frame, text)
 /// pairs. A plain answer, or one whose number of frames does not match, gives no pairs.
 pub fn split_forms(text: &str) -> (String, Vec<(String, String)>) {
+    // nothing to say about the move: the line is trimmed when it is read, and of "\t-" only the frame is left
+    if text.trim() == "-" { return (String::new(), vec![]); }
     let Some((body, frames)) = text.split_once('\t') else { return (text.trim().to_string(), vec![]) };
     let texts: Vec<String> = body.split('\u{1d}').map(|s| s.trim().to_string()).collect();
     let frames: Vec<String> = frames.split_whitespace().map(str::to_string).collect();
@@ -841,6 +843,8 @@ pub fn is_error_label(l: &str) -> bool { matches!(l, "Inaccuracy" | "Mistake" | 
 /// VERDICT_QUIET_PLIES plies without one. `book` and `label` are the functions that the rest of the screen uses for
 /// these questions.
 pub fn verdict_line<'a>(game: &Game, cm: &'a Commentary, n: NodeId, book: &dyn Fn(NodeId) -> bool, label: &dyn Fn(NodeId) -> Option<&'static str>) -> Option<&'a str> {
+    // the mate is on the board, and a score such as +100.00 says nothing more
+    if game.node(n).pos.is_checkmate() { return None; }
     let text = |x: NodeId| cm.verdicts.get(&x).map(|v| v.text.as_str()).filter(|t| !t.is_empty());
     let event = |x: NodeId| -> bool {
         let Some(p) = game.node(x).parent else { return true };
@@ -1426,6 +1430,7 @@ mod tests {
         // a single wording ("-"), a plain answer from an older rsengine, and a number of frames that does not match
         // all give no forms
         assert_eq!(super::split_forms("1.e4 takes space in the center.\t-"), ("1.e4 takes space in the center.".to_string(), vec![]));
+        assert_eq!(super::split_forms("-"), (String::new(), vec![]));
         assert_eq!(super::split_forms("1.e4 takes space."), ("1.e4 takes space.".to_string(), vec![]));
         assert!(super::split_forms("a\u{1d}b\tx").1.is_empty());
         // "forms 1" goes right after the played move, where an older rsengine ignores it

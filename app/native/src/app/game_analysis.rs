@@ -1027,6 +1027,7 @@ impl RsApp {
     /// The frame of a dialog: backdrop, box, head with title and close button, foot with the buttons, of which the
     /// last is the main one. Returns the rectangle for the content, the clicked button and whether to close.
     pub(super) fn modal_frame(&mut self, ui: &mut egui::Ui, full: Rect, key: &str, title: &str, w: f32, body_h: f32, buttons: &[String]) -> (Rect, egui::LayerId, Option<usize>, bool) {
+        let was_open = crate::wheel::dialog_open(ui.ctx());
         crate::wheel::dialog(ui.ctx());
         let pal = self.pal;
         let layer = crate::overflow::layer(egui::LayerId::new(egui::Order::Foreground, egui::Id::new(("modal", key))));
@@ -1039,6 +1040,8 @@ impl RsApp {
         let need = 2.0 + head_h + 16.0 + body_h + 16.0 + foot_h;
         // 30px of the window stay free above and below, or 8 in a window that is too low for the dialog
         let h = need.min(if need > full.height() - 60.0 { full.height() - 16.0 } else { need });
+        // and then the space above and below the contents gives way first
+        let pad = (16.0 - (need - h) / 2.0).clamp(5.0, 16.0);
         let r = Rect::from_center_size(full.center(), Vec2::new(w, h));
         let r = Rect::from_min_size(Pos2::new(r.left().round(), r.top().round()), r.size());
         let bresp = ui.interact(full, egui::Id::new(("modal-back", key)), egui::Sense::click());
@@ -1079,8 +1082,11 @@ impl RsApp {
         self.svg = svg;
         // for test screenshots (-press in the name): the main button of the open dialog
         if self.md.press && !buttons.is_empty() { self.md.press = false; clicked = Some(buttons.len() - 1); }
+        // Enter presses the main button of the dialogs that only ask how to do something
+        let asks = matches!(key, "playout-ask" | "match-ask" | "tour-ask" | "replay-ask" | "mistakes-ask" | "copyto" | "medals" | "engine2-choose" | "print" | "rep-print");
+        if asks && was_open && clicked.is_none() && ui.ctx().input(|i| i.key_pressed(Key::Enter)) && !ui.ctx().egui_wants_keyboard_input() { clicked = Some(buttons.len() - 1); }
         if ui.ctx().input(|i| i.key_pressed(Key::Escape)) { close = true; }
-        let body = Rect::from_min_max(Pos2::new(hx, r.top() + 1.0 + head_h + 16.0), Pos2::new(r.right() - 1.0 - 20.0, r.bottom() - 1.0 - foot_h - 16.0));
+        let body = Rect::from_min_max(Pos2::new(hx, r.top() + 1.0 + head_h + pad), Pos2::new(r.right() - 1.0 - 20.0, r.bottom() - 1.0 - foot_h - pad));
         (body, layer, clicked, close)
     }
 

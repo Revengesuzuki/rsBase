@@ -107,17 +107,18 @@ int main() {
 
     // 2. a normal position, two rounds: a well-formed tree with more than one line at the root
     {
-        const char* fen = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4";
+        // after 1.e4 e5 2.Nf3 Nc6 the moves Bb5, Bc4 and d4 are close to each other at every depth
+        const char* fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
         DeepConfig cfg;
         cfg.max_rounds = 2;
-        cfg.start_depth = 8;   // at depth 7 the second move, Ba4, is right at the margin for a root line
+        cfg.start_depth = 8;
         cfg.max_size = 25;
         Run r = run(eng, fen, cfg, no_abort);
-        check(r.best.is_ok(), "Ruy Lopez: a best move");
-        check(r.emits >= 2, "Ruy Lopez: the tree is reported after each round");
-        check(r.da.nodes()[0].kids.size() >= 2, "Ruy Lopez: more than one line at the root");
-        check(r.best == r.da.nodes()[r.da.nodes()[0].kids[0]].move, "Ruy Lopez: bestmove is the first root line");
-        check_tree(r, fen, "Ruy Lopez", cfg.max_size);
+        check(r.best.is_ok(), "open game: a best move");
+        check(r.emits >= 2, "open game: the tree is reported after each round");
+        check(r.da.nodes()[0].kids.size() >= 2, "open game: more than one line at the root");
+        check(r.best == r.da.nodes()[r.da.nodes()[0].kids[0]].move, "open game: bestmove is the first root line");
+        check_tree(r, fen, "open game", cfg.max_size);
     }
 
     // 3. mate in one: found and scored as mate, and the mated position is a leaf without moves

@@ -31,10 +31,7 @@ corr_shared: CorrShared=1 @Threads=4
 # +5.0 +/- 7.4 in 5000 games and +2.5 +/- 4.6 in another 12000 against 2.2.0, so it stays off.
 
 # Ideas from Stockfish's list of features, each against the current defaults. TtPv lost (-36.7 and -9.1 Elo) and is
-# not listed. separate quiet history for the first 4 plies of the search
-low_ply: LowPlyHist=1
-# aspiration window that grows with the score, and a shallower search after a fail high
-asp_dyn: AspDyn=1
+# not listed. AspDyn won (+11.4 +/- 4.6 in 12000 games) and is a default; LowPlyHist showed nothing (-1.4 +/- 4.7).
 # continuation history at 1, 2, 4 and 6 plies (Stockfish's set)
 cont46: Cont4=1 Cont6=1
 # Stockfish's time allocation (can only be measured with a clock, as here)
@@ -51,3 +48,11 @@ hist_combo: ThreatHist=1 PawnHist=1
 # The net with threat inputs on 128 neurons beat rsengine.rsnnue at 1+0.01 (+12.5 +/- 10.0, 3000 games). Check it at
 # 10+0.1 before changing the default net.
 net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue
+
+# Ideas from Stockfish, Stormphrax, Viridithas, Berserk and Alexandria, in the order they are measured
+cut_cnt: CutCnt=1
+chk_order: ChkOrder=1
+alpha_red: AlphaRed=1
+qs_blend: QsBlend=1
+lmr_drop: LmrDrop=1
+sing_triple: SingTriple=1

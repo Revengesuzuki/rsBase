@@ -116,6 +116,21 @@ extern int LdPrune, LdFutBase, LdFutMult;   // 1: futility and SEE pruning of qu
                                             // further from the leaves (as in Stockfish)
 extern int LmrChecks;                       // 1: quiet moves that give check or leave check are reduced too, one ply
                                             // less than the others
+
+// Off by default, not measured yet. The searches of the commentary and of UCI_LimitStrength go without them.
+extern int ChkOrder, ChkOrderBonus;         // 1: quiet moves that give check and lose at most 75 cp by exchanges get
+                                            // ChkOrderBonus in the move order (as in Stormphrax and Stockfish)
+extern int AlphaRed;                        // when a move raises alpha without a cutoff at depth 3 to 13, the moves after
+                                            // it are searched this many plies shallower (as in Berserk and Stockfish)
+extern int QsBlend;                         // 1: a quiescence node whose static eval reaches beta returns (eval + beta)
+                                            // / 2 (as in Berserk). 2: also when a capture reaches beta (as in Stockfish).
+extern int LmrDrop;                         // 1: late moves are reduced from depth 2 on, and the reduction may lead
+                                            // straight into the quiescence search (as in Berserk)
+extern int SingTriple, SingTripleMargin;    // 1: a quiet TT move that beats the alternatives by SingTripleMargin cp more
+                                            // than the singular test asks for is extended three plies (as in Berserk)
+extern int CutCnt;                          // 1: late moves are reduced one ply more when more than two nodes at the next
+                                            // ply have failed high since the parent of this node was entered (as in
+                                            // Stockfish). 2: only the children of this node count.
 const std::vector<Param>& params();
 // Sets a parameter by name, ignoring case. Returns false if the name is unknown.
 bool set(const std::string& name, const std::string& value);

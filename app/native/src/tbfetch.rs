@@ -98,7 +98,7 @@ fn fetch(data: &Path, list: &[(String, String)], server: &str, proto: &str, canc
         if !ok {
             let mut err = String::new();
             if let Some(mut e) = child.stderr.take() { let _ = e.read_to_string(&mut err); }
-            return Err(if err.contains("Could not resolve") || err.contains("Failed to connect") { "No internet connection, or the site cannot be reached".into() } else { err.lines().next().unwrap_or("Download failed").trim().to_string() });
+            return Err(if crate::online::refused(&err) { crate::online::REFUSED.into() } else if crate::online::no_connection(&err) { "No internet connection, or the site cannot be reached".into() } else { err.lines().next().unwrap_or("Download failed").trim().to_string() });
         }
         for (sum, name) in batch {
             let p = part.join(name);

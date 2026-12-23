@@ -316,12 +316,18 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   practice, or the play button in the row of a line) starts a game against the engine from there.
   **Notes**: “Add a note” below the board writes a note on the position shown; a dot marks moves that have one. The
   commentary box and the line practice show it, and PGN files carry it as a comment.
-  **Scan a database** (Repertoire screen) follows every game of the open database (its filtered list; without one, the
-  titled players' games) through your repertoire and lists where opponents leave it: a move you have not prepared for, or a
+  **Scan a database** (Repertoire screen) follows every game of the open database (its filtered list), of
+  the titled players or of the amateur games you downloaded (the dialog switches between them) through your repertoire and lists where opponents leave it: a move you have not prepared for, or a
   prepared move with no answer after it, with games and your score. Choose a **goal**, such as being ready for every move
   that comes up once in 100 games: the list then has what is still missing for it, also where a line of yours ends, most
   frequent first. How often a move comes up is worked out as if you always play your repertoire. Click a line to open it
   on the board.
+- **My games against my repertoire** (under *Scan a database*) compares your own games with the chosen repertoire: your
+  Lichess and Chess.com accounts in the list of databases, *My analysed games* and the open PGN file (the last two need
+  your player names in Settings → Training). One list has the positions where you played another move than the prepared
+  one, the other the opponent's moves you have no answer to, each with the number of games, your score and the date of
+  the last one, most frequent first. A game that is back in the repertoire within ten half-moves has not left it. Click
+  a line to open it, or practise the positions of the first list, up to 20 at a time.
 
 </details>
 
@@ -432,8 +438,13 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   screens. "Merge a backup…" adds the backup of another computer to the data here instead: repertoires (matched by their
   names) with notes and review dates, own puzzles, the study list, endgame results, records and the puzzle rating with
   more games. Nothing is removed, of two reviews of one position the later one counts, and what was deleted on only one
-  computer comes back. Settings, engines and the database list stay. Only rsBase's own keys are read or written. PGN files, "My analysed games" and the puzzle set file are files
-  of their own and are not in the backup.
+  computer comes back. Settings, engines and the database list stay. Only rsBase's own keys are read or
+  written. PGN files, "My analysed games" and the puzzle set file are files of their own and are not in the backup.
+- **Data folder** (Settings → Your data → "Move the data…"): copies everything rsBase keeps to another folder and uses it
+  from the next start on; the old folder stays as a copy. A folder that already holds data of rsBase is used as it is. When
+  the folder gets another path, for example a USB drive another letter, rsBase corrects the paths inside its files. When
+  the folder is not there, rsBase says so and opens the standard folder. A folder named `rsBase data` next to the program
+  is used before any other. Use one folder on one computer at a time.
 - **Error log** (Settings → Your data): errors of the app, and rsengine or the database core closing by themselves,
   are kept on this computer (file paths cut to the file name, no games). After such an error the next start offers to
   show the log or copy a ready issue text for GitHub.

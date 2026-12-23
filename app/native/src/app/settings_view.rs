@@ -8,8 +8,9 @@ use egui::{Color32, Key, Pos2, Rect, Vec2};
 
 use super::backmerge;
 use super::mask::Ctx;
-use super::RsApp;
+use super::{form, RsApp};
 use crate::crashlog;
+use crate::datafolder;
 use crate::dgt::{DgtEvent, Status};
 use crate::engine::{self, Engine, UciOption};
 use crate::engines::{self as el, Entry};
@@ -35,6 +36,8 @@ enum Act {
     SaveBackup,
     RestoreBackup,
     MergeBackup,
+    MoveData,
+    StandardFolder,
     CopyLink,
     CheckUpdate,
     OpenReleases,
@@ -72,6 +75,11 @@ pub struct SetUi {
     /// a question with Cancel and another button: (title, text, key of the action)
     pub confirm: Option<(String, Vec<String>, String)>,
     restore: Option<crashlog::Parsed>,
+    /// the folder in the question about the data folder, then the copy to it
+    move_to: Option<std::path::PathBuf>,
+    moving: Option<std::sync::Arc<datafolder::Copying>>,
+    /// the user knows that the data folder is missing
+    missing_told: bool,
     pub errlog: bool,
     /// F1: the list of shortcuts in a dialog
     pub f1: bool,
@@ -456,9 +464,6 @@ impl RsApp {
         }
     }
 
-    /// Opens the settings at a section (0 Engine, 1 Engines, 2 Training, …).
-    pub(super) fn settings_at(&mut self, i: usize) { self.view = super::View::Settings; self.set_ui.jump = Some(i); self.set_ui.active = i; }
-
     /// for test screenshots: -setsecN goes to section N, -f1 opens the list of shortcuts, -errlog the error log
     pub(super) fn settings_shot_step(&mut self, name: &str) {
         if let Some(i) = name.find("-setsec") { if let Some(n) = name[i + 7..].chars().next().and_then(|c| c.to_digit(10)) { self.set_ui.jump = Some(n as usize); } }
@@ -479,7 +484,7 @@ impl RsApp {
         let pad_x = if wide_nav { 28.0 } else { 20.0 };
         let inner_w = (body.width() - 2.0 * pad_x).min(1040.0 - 2.0 * pad_x);
         let left = body.left() + ((body.width() - inner_w) / 2.0).max(pad_x);
-        let modal_open = self.set_ui.opts.is_some() || self.set_ui.confirm.is_some() || self.set_ui.errlog;
+        let modal_open = self.set_ui.opts.is_some() || self.set_ui.confirm.is_some() || self.set_ui.moving.is_some() || self.set_ui.errlog;
         // the mouse wheel scrolls the view and closes an open drop-down
         let max_scroll = (self.set_ui.content_h - body.height()).max(0.0);
         if !modal_open && self.set_ui.open.is_none() && ui.rect_contains_pointer(body) {
@@ -849,6 +854,13 @@ impl RsApp {
             let fs = gfx::ellipsize(&p, &data_folder, &gfx::mono(12.0), cw);
             gfx::text_in_line(&p, cx, y, HINT, &fs, gfx::mono(12.0), pal.faint);
             y += HINT;
+            if !datafolder::beside_program(std::path::Path::new(&data_folder)) {
+                gap!();
+                if btn(&mut c, ctl_x, y, "data-move", &t("Move the data…"), true, true) { acts.push(Act::MoveData); }
+                let bw = btn_w(&p, &t("Move the data…"));
+                if crate::settings::standard_dir() != crate::settings::data_dir() && btn(&mut c, ctl_x + bw + 8.0, y, "data-standard", &t("Back to the standard folder…"), true, true) { acts.push(Act::StandardFolder); }
+                y += 32.0;
+            }
             y += 20.0 + 20.0;
 
             section(&mut c, &mut y, &mut tops, &names[7]);
@@ -982,6 +994,8 @@ impl RsApp {
             Act::SaveBackup => self.save_backup(),
             Act::RestoreBackup => self.pick_backup(false),
             Act::MergeBackup => self.pick_backup(true),
+            Act::MoveData => if let Some(d) = rfd::FileDialog::new().pick_folder() { self.ask_move(Some(d)); },
+            Act::StandardFolder => self.ask_move(None),
             Act::CopyLink => { ctx.copy_text(RELEASES_URL.to_string()); self.show_toast(&tv("{what} copied", &[("what", &t("Link"))]), false); }
             Act::CheckUpdate => { let c = ctx.clone(); self.set_ui.update_found = None; self.set_ui.update = Some(crate::online::UpdateCheck::start(move || c.request_repaint())); }
             Act::OpenReleases => if let Err(e) = super::print::open_with_system(std::path::Path::new(RELEASES_URL)) { self.show_toast(&e.to_string(), true); },
@@ -1045,7 +1059,7 @@ impl RsApp {
     pub(super) fn settings_modals(&mut self, ui: &mut egui::Ui, full: Rect) {
         let ctx = ui.ctx().clone();
         if let Some((title, text, action)) = self.set_ui.confirm.clone() {
-            let buttons = [t("Cancel"), if action == "restore" { t("Restore") } else if action == "merge" { t("Merge") } else if action == "puzzles" { t("Delete") } else { t("Remove") }];
+            let buttons = [t("Cancel"), if action == "restore" { t("Restore") } else if action == "merge" { t("Merge") } else if action == "folder" { t("Move") } else if action == "folder-use" { t("Use it") } else if action == "puzzles" { t("Delete") } else { t("Remove") }];
             let pal = self.pal;
             let tw = 460.0;
             let hh: f32 = text.iter().map(|x| { let g = gfx::galley_lines(&ui.painter().clone(), x, gfx::font(13.5, 400), pal.text, tw - 44.0, LINE); g.rows.len() as f32 * LINE + 12.0 }).sum();
@@ -1053,12 +1067,13 @@ impl RsApp {
             let p = ui.painter().clone().with_layer_id(layer);
             let mut y = body.top();
             for x in &text { let g = gfx::galley_lines(&p, x, gfx::font(13.5, 400), pal.text, body.width(), LINE); let n = g.rows.len() as f32; gfx::paint_lines(&p, body.left(), y, LINE, 13.5, g, pal.text); y += n * LINE + 12.0; }
-            if close || clicked == Some(0) { self.set_ui.confirm = None; self.set_ui.restore = None; }
+            if close || clicked == Some(0) { self.set_ui.confirm = None; self.set_ui.restore = None; self.set_ui.move_to = None; }
             else if clicked == Some(1) {
                 self.set_ui.confirm = None;
                 if action == "puzzles" { self.store.remove("rsbase.puzzles"); self.store.remove("rsbase.puzzles.sched"); self.md.tr.puzzles = None; }
                 else if action == "restore" { self.do_restore(&ctx); }
                 else if action == "merge" { self.do_merge(); }
+                else if action == "folder" || action == "folder-use" { self.move_data(&ctx, action == "folder"); }
                 else if let Some(id) = action.strip_prefix("rmeng:") {
                     let l: Vec<Entry> = self.engine_list().into_iter().filter(|e| e.id != id).collect();
                     let j = self.engine_jobs();
@@ -1066,6 +1081,7 @@ impl RsApp {
                 }
             }
         }
+        self.data_folder_modals(ui, full);
         if self.set_ui.errlog { self.errlog_modal(ui, full); }
         if self.set_ui.f1 { self.f1_modal(ui, full); }
         if self.set_ui.notice > 0 && self.shots.is_empty() {
@@ -1085,6 +1101,74 @@ impl RsApp {
             }
         }
         if self.set_ui.opts.is_some() { self.engine_options_modal(ui, full); }
+    }
+
+    /// Asks before the data moves to another folder. `picked`: None for the standard folder
+    fn ask_move(&mut self, picked: Option<std::path::PathBuf>) {
+        let now = crate::settings::data_dir();
+        let back = picked.is_none();
+        let Some(to) = datafolder::target(&now, &picked.unwrap_or_else(crate::settings::standard_dir)) else {
+            self.show_toast(&t("This folder cannot be used. Choose one outside the present data folder in which rsBase may write."), true);
+            return;
+        };
+        let folder = to.to_string_lossy().to_string();
+        let (text, action) = if datafolder::has_data(&to) && !back {
+            (vec![tv("{folder} already holds data of rsBase. rsBase closes and uses that data from the next start on. The data you see now stays in the old folder and is not added; a backup can carry it over.", &[("folder", &folder)])], "folder-use")
+        } else {
+            let mut v = vec![tv("rsBase copies {size} to {folder} and closes. From the next start on it works there. The old folder stays as a copy that you can delete.", &[("size", &datafolder::size_text(datafolder::size(&now))), ("folder", &folder)])];
+            if back { v.push(t("Older data of rsBase in that folder is replaced.")); } else { v.push(t("Do not use the folder on two computers at the same time.")); }
+            (v, "folder")
+        };
+        self.set_ui.move_to = Some(to);
+        self.set_ui.confirm = Some((t("Move the data"), text, action.into()));
+    }
+
+    fn move_data(&mut self, ctx: &egui::Context, copy: bool) {
+        let Some(to) = self.set_ui.move_to.take() else { return };
+        if copy {
+            self.s.save();
+            crate::settings::Store::flush();
+            let c = ctx.clone();
+            self.set_ui.moving = Some(datafolder::Copying::start(crate::settings::data_dir(), to, move || c.request_repaint()));
+        } else {
+            datafolder::use_next(to);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// The progress of the copy, and the message about a data folder that is not there
+    fn data_folder_modals(&mut self, ui: &mut egui::Ui, full: Rect) {
+        let ctx = ui.ctx().clone();
+        let pal = self.pal;
+        if let Some(m) = self.set_ui.moving.clone() {
+            match m.result() {
+                Some(Ok(())) => { self.set_ui.moving = None; ctx.send_viewport_cmd(egui::ViewportCommand::Close); return; }
+                Some(Err(e)) => {
+                    self.set_ui.moving = None;
+                    if !m.cancelled() { self.show_toast(&tv("The data could not be copied: {message}", &[("message", &e)]), true); }
+                    return;
+                }
+                None => {}
+            }
+            let (done, total) = (m.done.load(std::sync::atomic::Ordering::Relaxed), m.total.load(std::sync::atomic::Ordering::Relaxed));
+            let (body, layer, clicked, _) = self.modal_frame(ui, full, "data-move", &t("Move the data"), 460.0, LINE + 20.0, &[t("Cancel")]);
+            let p = ui.painter().clone().with_layer_id(layer);
+            gfx::text_in_line(&p, body.left(), body.top(), LINE, &tv("{done} of {total} copied", &[("done", &datafolder::size_text(done)), ("total", &datafolder::size_text(total))]), gfx::font(13.5, 400), pal.text);
+            form::progress(&p, &pal, body.left(), body.top() + LINE + 10.0, body.width(), done as f32 / total.max(1) as f32);
+            if clicked == Some(0) { m.cancel(); }
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return;
+        }
+        if self.set_ui.missing_told || !self.shots.is_empty() { return; }
+        let Some(gone) = datafolder::place(&crate::settings::standard_dir()).missing else { self.set_ui.missing_told = true; return };
+        let text = tv("rsBase cannot use {folder}, where your data is. Is the drive connected? Until then you see the data of the standard folder, which may be older.", &[("folder", &gone.to_string_lossy())]);
+        let h = gfx::galley_lines(&ui.painter().clone(), &text, gfx::font(13.5, 400), pal.text, 460.0 - 44.0, LINE).rows.len() as f32 * LINE;
+        let (body, layer, clicked, close) = self.modal_frame(ui, full, "data-missing", &t("Data folder not found"), 460.0, h, &[t("Close rsBase"), t("Go on")]);
+        let p = ui.painter().clone().with_layer_id(layer);
+        let g = gfx::galley_lines(&p, &text, gfx::font(13.5, 400), pal.text, body.width(), LINE);
+        gfx::paint_lines(&p, body.left(), body.top(), LINE, 13.5, g, pal.text);
+        if clicked == Some(0) { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+        if close || clicked == Some(1) { self.set_ui.missing_told = true; }
     }
 
     fn f1_modal(&mut self, ui: &mut egui::Ui, full: Rect) {

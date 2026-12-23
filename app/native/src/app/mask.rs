@@ -407,6 +407,8 @@ impl RsApp {
         let (sq_light, sq_dark) = theme::board_colors(&self.s.board_theme);
         let analysis_fen = self.game.pos().to_fen();
         let mut toast: Option<String> = None;
+        // Enter searches also when no field has the keyboard, as after a click on a choice
+        let free_enter = ui.ctx().input(|i| i.key_pressed(Key::Enter)) && !super::typing(ui.ctx());
         let enter;
         let mut open_req: Option<&'static str> = None;
         let (mut save, mut drop_name, mut forget) = (false, false, false);
@@ -711,7 +713,7 @@ impl RsApp {
                 y = (y + rh).max(hy + 30.0);
             }
             f.content_h = (y - top).ceil();
-            enter = c.enter;
+            enter = c.enter || free_enter;
             let _ = c.wants_kb;
             c.kit.ui.allocate_rect(Rect::from_min_max(body.min, Pos2::new(body.right(), body.top() + 1.0)), egui::Sense::hover());
         }
