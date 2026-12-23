@@ -31,7 +31,7 @@ int CorrMinor = 0, CorrNonPawn = 0, CorrCont = 0;
 int UpcomingRep = 1;                   // SPRT: +5.1 Elo
 int CorrShared = 0;
 int TtEval = 0, TtMoveFirst = 0;   // tested without a gain
-int Cont4 = 0, LmrDeeper = 0;     // no clear gain in 5000 games each: Cont4 +5.0 +/- 7.4 Elo, LmrDeeper -0.5 +/- 7.4 Elo
+int Cont4 = 0, LmrDeeper = 0;     // no clear gain in 5000 games each: Cont4 +5.0 +/- 7.4 Elo (+2.5 +/- 4.6 in 12000 later), LmrDeeper -0.5 +/- 7.4 Elo
 int RfpBlend = 1;                  // +13.0 +/- 8.3 Elo in 3916 games
 int Improving4 = 1;                // +5.2 +/- 7.4 Elo in 5000 games
 int EvalHist = 1;                  // +10.3 +/- 7.5 Elo in 5000 games
@@ -42,7 +42,7 @@ int ThreatHist = 0, PawnHist = 0, FutHist = 0, FutHistDiv = 160;   // no clear g
                                                                    // +0.7 and -1.6 Elo)
 int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int CutFirst = 1;    // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
-int TtRule50 = 0;   // not measured yet
+int TtRule50 = 0;   // +0.5 +/- 4.3 Elo in 12000 games, no gain
 int NmpGuard = 0;   // +2.8 +/- 4.2 Elo in 12000 games, not clear
 int LdPrune = 1, LdFutBase = 100, LdFutMult = 120;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
 int LmrChecks = 1;                                   // +16.7 +/- 4.8 Elo in 12000 games

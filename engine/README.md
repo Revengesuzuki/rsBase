@@ -106,12 +106,15 @@ off by default). CMake / Visual Studio: `-DRS_NATIVE=OFF` builds for the minimum
 
 ### Strength limit (UCI_Elo)
 
-`setoption name UCI_LimitStrength value true` and `setoption name UCI_Elo value 1600` (800 to 2600). The engine then
-searches less deeply (depth 2 at 800, 12 at 2600, plus a node limit), looks at four root lines and plays a move
+`setoption name UCI_LimitStrength value true` and `setoption name UCI_Elo value 1600` (600 to 2600). The engine then
+searches less deeply (1 ply at 600, up to 8 at 2600, plus a node limit), looks at 4 to 15 root lines and plays a move
 close to the best one, with a random bonus that grows as the Elo goes down (`src/search/strength.cpp`). A forced
-mate is never thrown away. `go infinite` (analysis) is never limited. The Elo numbers are a rough scale: a short
-test showed that each level beats the one below it, but the levels have not been measured against rated players or
-against Stockfish's `UCI_Elo` yet, and the steps are steeper than the numbers suggest (1500 beat 1200 in 7 of 8 games).
+mate is never thrown away. `go infinite` (analysis) is never limited.
+
+The scale was measured on 23 December 2026 in games against Stockfish 16 with `UCI_Elo`
+([results](tools/sprt_results.md)). Until 2.2.0 the levels were far stronger than their numbers: 800 played like
+Stockfish's 1480 and 1600 like its 2290. Stockfish has no level below 1320, so the levels below about 1100 rest on games
+between neighbouring levels of rsengine. Ratings on chess sites are a different scale and were not measured.
 
 ### Deep Analysis (go deep)
 

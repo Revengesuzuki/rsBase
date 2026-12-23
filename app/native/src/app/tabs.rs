@@ -42,6 +42,25 @@ pub fn tab_label(g: &Game) -> String {
     if is_empty(g) { t("New game") } else if g.start_fen == START_FEN { t("Analysis") } else { t("Position") }
 }
 
+/// Spreads tabs of these widths over one row, or over two when one row would cut the names. Returns the tabs of each row
+/// and the factor for their widths.
+fn tab_rows(natural: &[f32], width: f32) -> Vec<(std::ops::Range<usize>, f32)> {
+    let fit = |r: std::ops::Range<usize>| {
+        let room = width - 4.0 * (r.len() as f32 - 1.0);
+        (r.clone(), (room / natural[r].iter().sum::<f32>()).min(1.0))
+    };
+    let n = natural.len();
+    let one = fit(0..n);
+    if one.1 == 1.0 || n < 3 { return vec![one]; }
+    // the split that cuts the names least; among equals the one with the fuller first row
+    let mut best = vec![fit(0..1), fit(1..n)];
+    for k in 2..n {
+        let two = vec![fit(0..k), fit(k..n)];
+        if two[0].1.min(two[1].1) >= best[0].1.min(best[1].1) { best = two; }
+    }
+    best
+}
+
 impl RsApp {
     fn busy_reason(&self) -> Option<String> {
         if self.deep.is_some() { return Some(t("Deep Analysis is running; stop it first")); }
@@ -219,39 +238,41 @@ impl RsApp {
         if self.tabs.list.len() < 2 { return 0.0; }
         let pal = self.pal;
         let p = ui.painter().clone().with_clip_rect(inner);
-        let h = 8.0 + 28.0 + 6.0;
         let labels: Vec<(String, String)> = (0..self.tabs.list.len()).map(|k| { let g = self.game_of(k); (tab_label(g), g.header("Event").unwrap_or("").to_string()) }).collect();
-        let n = labels.len();
         let add_w = 24.0;
-        let avail = inner.width() - 24.0 - add_w - 4.0 - 4.0 * (n as f32 - 1.0);
+        let width = inner.width() - 24.0 - add_w - 4.0;
         let f = |on: bool| gfx::font(12.0, if on { 600 } else { 400 });
         let natural: Vec<f32> = labels.iter().enumerate().map(|(k, l)| (10.0 + gfx::text_width(&p, &l.0, f(k == self.tabs.i)) + 3.0 + 18.0 + 5.0 + 2.0).min(180.0)).collect();
-        let sum: f32 = natural.iter().sum();
-        let scale = if sum > avail { avail / sum } else { 1.0 };
-        let mut x = inner.left() + 12.0;
+        let rows = tab_rows(&natural, width);
+        let h = 8.0 + 32.0 * rows.len() as f32 + 2.0;
+        let (mut x, mut y) = (inner.left() + 12.0, inner.top() + 8.0);
         let mut kit = Kit { ui, pal: &pal, svg: &mut self.svg };
         let mut act: Option<(usize, bool)> = None;
         let mut add = false;
         for (k, (label, ev)) in labels.iter().enumerate() {
             let on = k == self.tabs.i;
-            let w = (natural[k] * scale).max(50.0);
-            let r = Rect::from_min_size(Pos2::new(x, inner.top() + 8.0), Vec2::new(w, 28.0));
+            let row = rows.iter().position(|r| r.0.contains(&k)).unwrap_or(0);
+            if row > 0 && rows[row].0.start == k { x = inner.left() + 12.0; y += 32.0; }
+            let w = natural[k] * rows[row].1;
+            let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, 28.0));
             let resp = kit.hit(r, ("gtab", k), true);
             let tip = if !ev.is_empty() && ev != "?" { format!("{label} · {ev}") } else { label.clone() };
             if on { if pal.dark { gfx::fill_rect(&p, r, 6.0, pal.panel2); } else { gfx::box_rect(&p, r, 6.0, pal.bg, pal.line_soft); } }
             else if resp.hovered() { gfx::fill_rect(&p, r, 6.0, pal.panel2); }
-            let s = gfx::ellipsize(&p, label, &f(on), w - 10.0 - 3.0 - 18.0 - 5.0 - 2.0);
+            // a cut name gets the room of the close button until the pointer is there
+            let close = on || rows[row].1 == 1.0 || kit.ui.rect_contains_pointer(r);
+            let s = gfx::ellipsize(&p, label, &f(on), w - 10.0 - if close { 28.0 } else { 6.0 });
             gfx::text_in_line(&p, r.left() + 10.0, r.top(), 28.0, &s, f(on), if on || resp.hovered() { pal.text } else { pal.muted });
             let xr = Rect::from_min_size(Pos2::new(r.right() - 5.0 - 1.0 - 18.0, r.top() + 5.0), Vec2::splat(18.0));
             let xresp = kit.hit(xr, ("gtab-x", k), true).on_hover_text(t("Close (Ctrl+W)"));
             if xresp.hovered() { gfx::fill_rect(&p, xr, 4.0, pal.panel3); }
-            kit.icon("close", xr.center(), 12.0, if xresp.hovered() { pal.text } else { pal.faint });
+            if close { kit.icon("close", xr.center(), 12.0, if xresp.hovered() { pal.text } else { pal.faint }); }
             if xresp.clicked() { act = Some((k, true)); }
             else if resp.middle_clicked() { act = Some((k, true)); }
             else if resp.on_hover_text(tip).clicked() { act = Some((k, false)); }
             x += w + 4.0;
         }
-        let ar = Rect::from_min_size(Pos2::new(x, inner.top() + 8.0 + 2.0), Vec2::splat(24.0));
+        let ar = Rect::from_min_size(Pos2::new(x, y + 2.0), Vec2::splat(24.0));
         if kit.icon_button(ar, "gtab-add", "plus", 14.0, pal.muted, 6.0, &t("New game tab (Ctrl+T)"), true).clicked() { add = true; }
         match act { Some((k, true)) => self.close_tab(k, false), Some((k, false)) => self.switch_tab(k), None => {} }
         if add { self.new_tab(); }
@@ -277,9 +298,25 @@ impl RsApp {
 
 #[cfg(test)]
 mod tests {
-    use super::surname;
+    use super::{surname, tab_rows};
     use crate::app::RsApp;
     use crate::chess::position::START_FEN;
+
+    #[test]
+    fn many_tabs_take_two_rows_and_stay_inside() {
+        assert_eq!(tab_rows(&[100.0, 120.0, 90.0], 370.0), vec![(0..3, 1.0)]);
+        // 8 tabs at the least width of the panel
+        for (n, w) in [(4, 120.0), (5, 100.0), (8, 140.0), (8, 180.0)] {
+            let widths = vec![w; n];
+            let rows = tab_rows(&widths, 370.0);
+            assert_eq!(rows.len(), 2);
+            assert_eq!((rows[0].0.start, rows[0].0.end, rows[1].0.end), (0, rows[1].0.start, n));
+            for (r, k) in rows {
+                assert!(w * k * r.len() as f32 + 4.0 * (r.len() as f32 - 1.0) <= 370.1, "{n} tabs: too wide");
+                assert!(w * k > 80.0, "{n} tabs: no room for a name");
+            }
+        }
+    }
 
     /// The app without a window, with an empty data folder
     fn app() -> (RsApp, std::path::PathBuf) {

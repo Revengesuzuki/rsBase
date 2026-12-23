@@ -2,6 +2,13 @@
 
 # Changelog
 
+## Next version
+
+- Play: the Elo levels now fit their numbers. In games against Stockfish's Elo levels the old 800 played like 1480 and the
+  old 1600 like 2290, so beginners had no opponent of their strength. The levels are set anew from these games, and there
+  is a new level, 600. Whoever used a level will find the same number easier now.
+- Many open games: their tabs take two rows, so the names of the players stay readable. Before, eight tabs all showed "…".
+
 ## 2.2.0
 
 - Play: the opponent can take its opening moves from the titled players' games, the amateur games you downloaded or the

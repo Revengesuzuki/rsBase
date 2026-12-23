@@ -28,8 +28,7 @@ corr_shared: CorrShared=1 @Threads=4
 # Already tested and therefore not listed: TtMoveFirst and TtEval (no gain), LmrTtCap (won, now a default).
 
 # EvalHist, RfpBlend and Improving4 won and are defaults. LmrDeeper showed nothing (-0.5 Elo). Cont4 reached
-# +5.0 +/- 7.4 in 5000 games and is tested again against the new defaults.
-cont4_retest: Cont4=1
+# +5.0 +/- 7.4 in 5000 games and +2.5 +/- 4.6 in another 12000 against 2.2.0, so it stays off.
 
 # Ideas from Stockfish's list of features, each against the current defaults. TtPv lost (-36.7 and -9.1 Elo) and is
 # not listed. separate quiet history for the first 4 plies of the search

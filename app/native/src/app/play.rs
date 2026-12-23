@@ -23,7 +23,7 @@ use crate::widgets::Kit;
 const TIME_CONTROLS: [(&str, u32, u32); 7] = [("1+0", 60, 0), ("3+2", 180, 2), ("5+3", 300, 3), ("10+0", 600, 0), ("15+10", 900, 10), ("30+0", 1800, 0), ("Other", 0, 0)];
 const CUSTOM_TC: usize = 6;
 /// (label, UCI_Elo, depth for an engine without UCI_Elo)
-const STRENGTHS: [(&str, u32, u32); 6] = [("Full", 0, 0), ("2400", 2400, 12), ("2000", 2000, 8), ("1600", 1600, 5), ("1200", 1200, 3), ("800", 800, 1)];
+const STRENGTHS: [(&str, u32, u32); 7] = [("Full", 0, 0), ("2400", 2400, 12), ("2000", 2000, 8), ("1600", 1600, 5), ("1200", 1200, 3), ("800", 800, 1), ("600", 600, 1)];
 const COACH_MS: u64 = 300;
 const BLUNDER_LOSS: f64 = 0.2;
 /// The engine plays on alone from positions with fewer games than this.
@@ -150,7 +150,7 @@ impl RsApp {
         let opens: Vec<String> = sources.iter().map(|x| x.1.clone()).collect();
         let open_hint = t("With the games of a database, the opponent plays each opening move as often as the players there did. When fewer than 10 games are left, the engine plays on.");
         let engs: Vec<String> = a.choices.iter().map(|c| c.1.clone()).collect();
-        let hint = t("Below full strength rsengine thinks less deeply and sometimes picks a weaker move. The Elo levels are a rough scale and have not been measured against rated players yet. An engine without an Elo setting plays to a fixed depth instead.");
+        let hint = t("Below full strength rsengine thinks less deeply and sometimes picks a weaker move. The Elo levels were measured in games against Stockfish’s Elo levels; ratings on chess sites can differ. An engine without an Elo setting plays to a fixed depth instead.");
         let c1 = t("Start from the position on the board");
         let c2 = t("Coach: after each of your moves rsengine checks it, and when it throws the game away you may take it back (your clock stops meanwhile)");
         let mut h = 0.0;

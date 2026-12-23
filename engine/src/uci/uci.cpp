@@ -313,7 +313,7 @@ void Interface::cmd_go(std::istringstream& is) {
     // Limited strength (UCI_LimitStrength): a shallower search over a few lines, then a pick among the moves close to
     // the best. Not used for "go infinite", which is analysis.
     if (limit_strength_ && !limits.infinite) {
-        const Search::StrengthPlan plan = Search::plan_for_elo(elo_);
+        const Search::StrengthPlan plan = Search::plan_for_elo(elo_, strength_rng_);
         limits.depth = limits.depth > 0 ? std::min(limits.depth, plan.depth) : plan.depth;
         limits.nodes = limits.nodes > 0 ? std::min<uint64_t>(limits.nodes, plan.nodes) : plan.nodes;
         Search::SearchOptions opts = ab_opts_;

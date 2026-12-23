@@ -8,10 +8,12 @@
 #include "../src/core/zobrist.hpp"
 #include "../src/eval/eval.hpp"
 #include "../src/eval/nnue.hpp"
+#include "../src/search/strength.hpp"
 #include "../src/uci/uci.hpp"
 
 #include <chrono>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -139,6 +141,29 @@ int main() {
             if (!lines.empty())
                 check(has(printed(), "bestmove " + first_move(lines[0])), std::string(go) + ": line 1 is the best move");
         }
+        // limited strength: the settings get stronger with the Elo, and each level plays a legal move
+        {
+            std::mt19937_64 rng(1);
+            double depth_before = 0;
+            Search::StrengthPlan before{};
+            for (int elo = Search::ELO_MIN; elo <= Search::ELO_MAX; elo += 100) {
+                Search::StrengthPlan p{};
+                double depth = 0;
+                for (int i = 0; i < 400; ++i) { p = Search::plan_for_elo(elo, rng); depth += p.depth / 400.0; }
+                if (elo > Search::ELO_MIN)
+                    check(depth >= depth_before - 0.1 && p.nodes >= before.nodes && p.window_cp <= before.window_cp &&
+                          p.noise_cp <= before.noise_cp && p.multi_pv <= before.multi_pv,
+                          "level " + std::to_string(elo) + " is not weaker than the one below");
+                before = p;
+                depth_before = depth;
+            }
+        }
+        for (const char* elo : {"600", "1200", "2600"}) {
+            send(uci, {"setoption name MultiPV value 1", "setoption name UCI_LimitStrength value true",
+                       std::string("setoption name UCI_Elo value ") + elo, "position startpos moves e2e4", "go wtime 60000 btime 60000"});
+            check(wait_for("bestmove", 20000) && !has(printed(), "bestmove 0000"), std::string("level ") + elo + " moves");
+        }
+        send(uci, {"setoption name UCI_LimitStrength value false"});
         send(uci, {"setoption name MultiPV value 10", forced, "go depth 6"});
         check(wait_for("bestmove h1g2", 20000) && last_lines(printed()).size() == 1, "MultiPV 10 with one legal move");
     }
