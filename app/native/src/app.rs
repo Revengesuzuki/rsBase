@@ -322,6 +322,11 @@ impl RsApp {
                 self.bc = None;
                 self.report = None;
                 self.game = g; self.cm.reset(); self.board.cancel_anim(); self.last_sound_node = None; self.lines.clear(); self.changed(true);
+                if self.s.auto_flip {
+                    let h = |k: &str| self.game.header(k).unwrap_or("");
+                    let mine = crate::trainlogic::sides_for(h("White"), h("Black"), &self.my_names(), false);
+                    if mine.len() == 1 { self.flipped = mine[0] == Side::B; }
+                }
                 if self.game.warnings > 0 { self.show_toast(&t("Some moves of this game could not be read and are missing here"), true); }
                 true
             }
@@ -1046,7 +1051,7 @@ impl RsApp {
             if n != self.game.current { self.board.cancel_anim(); }
         }
         let can_move = can_move && !self.sight_on();
-        let v = BoardView { pos: &pos, flipped: self.flipped, last_move: last, can_move, coords: self.s.coords && !self.sight_on(), marks: self.s.marks(), board_theme: &self.s.board_theme.clone(), piece_style: &self.s.piece_style.clone(), user_shapes: &shapes, auto_shapes: &auto, hints: &hints };
+        let v = BoardView { pos: &pos, flipped: self.flipped, last_move: last, can_move, coords: self.s.coords && !self.sight_on(), marks: self.s.marks(), board_theme: &self.s.board_theme.clone(), piece_style: &self.s.piece_style.clone(), user_shapes: &shapes, auto_shapes: &auto, hints: &hints, hint_shapes: self.s.hint_colors == "colorblind" };
         let evs = self.board.show(ui, board_rect, &v, &mut self.svg, self.pal.panel, self.pal.panel2, self.pal.line);
         self.board_drawn = self.frame;
         for e in evs {
@@ -1557,7 +1562,12 @@ impl RsApp {
             let row_h = 28.0 * zoom;
             let num_w = 44.0;
             let cell_w = ((w - num_w) / 2.0).floor();
+            // "text": the moves follow each other like words, as in a book, instead of one move pair to a row
+            let text = self.s.notation_style == "text";
+            let (tl, tr) = (14.0, w - 14.0);
+            let mut tx = tl;
             let p = ui.painter().clone();
+            let marks = |n: &crate::chess::game::Node| n.nags.iter().filter_map(|&g| crate::chess::game::nag_symbol(g)).map(|s| gfx::text_width(&p, s, gfx::font(14.5 * zoom, 700)) + 2.0).sum::<f32>();
             let origin = ui.cursor().min;
             let mut y = origin.y;
             let start_ply = self.game.start_ply();
@@ -1577,21 +1587,34 @@ impl RsApp {
             while let Some(id) = node {
                 let ply = start_ply + self.game.ply(id) - 1;
                 let white = ply % 2 == 0;
-                if white || !open {
+                if text {
+                    let n = self.game.node(id);
+                    let num = if white { format!("{}.", ply / 2 + 1) } else if !open { format!("{}…", ply / 2 + 1) } else { String::new() };
+                    let nw = if num.is_empty() { 0.0 } else { gfx::text_width(&p, &num, fnum.clone()) + 3.0 };
+                    let mw = gfx::text_width(&p, &local_san(&n.san), gfx::font(14.5 * zoom, 600)) + marks(n) + 8.0;
+                    if tx + nw + mw > tr && tx > tl { tx = tl; y += row_h; }
+                    if nw > 0.0 { gfx::text_in_line(&p, origin.x + tx + 4.0, y, row_h, &num, fnum.clone(), pal.faint); }
+                    cells.push((id, Rect::from_min_size(Pos2::new(origin.x + tx + nw, y + 2.0), Vec2::new(mw, row_h - 4.0))));
+                    tx += nw + mw + if white { 1.0 } else { 7.0 };
+                    open = true;
+                } else if white || !open {
                     gfx::text_in_line(&p, origin.x + num_w - 10.0 - gfx::text_width(&p, &(ply / 2 + 1).to_string(), fnum.clone()), y, row_h, &(ply / 2 + 1).to_string(), fnum.clone(), pal.faint);
                 }
-                if !white && !open {
+                if !text && !white && !open {
                     gfx::text_in_line(&p, origin.x + num_w + 4.0 + 10.0, y, row_h, "…", gfx::font(14.5 * zoom, 400), pal.faint);
                 }
-                let x = origin.x + num_w + if white { 0.0 } else { cell_w };
-                let r = Rect::from_min_size(Pos2::new(x + 4.0, y), Vec2::new(cell_w - 8.0, row_h));
-                cells.push((id, r));
-                if white { open = true; } else { open = false; y += row_h; }
+                if !text {
+                    let x = origin.x + num_w + if white { 0.0 } else { cell_w };
+                    let r = Rect::from_min_size(Pos2::new(x + 4.0, y), Vec2::new(cell_w - 8.0, row_h));
+                    cells.push((id, r));
+                    if white { open = true; } else { open = false; y += row_h; }
+                }
                 let n = self.game.node(id);
                 let at_tip = tip == Some(id);
-                let has_extra = !n.pre_comment.is_empty() || !n.comment.is_empty() || n.quiz.is_some() || self.game.node(n.parent.unwrap()).children.len() > 1 && self.game.node(n.parent.unwrap()).children[0] == id
+                let has_extra = !n.pre_comment.is_empty() || !n.comment.is_empty() || n.quiz.is_some() || n.nags.contains(&edit::DIAGRAM_NAG) || self.game.node(n.parent.unwrap()).children.len() > 1 && self.game.node(n.parent.unwrap()).children[0] == id
                     || at_tip && !n.children.is_empty();
                 if has_extra {
+                    if text { tx = tl; open = false; y += row_h; }
                     if open {
                         gfx::text_in_line(&p, origin.x + num_w + cell_w + 4.0 + 10.0, y, row_h, "…", gfx::font(14.5 * zoom, 400), pal.faint);
                         open = false;
@@ -1602,7 +1625,7 @@ impl RsApp {
                 // the main line ends at the newest live move; what follows are the user's own tries
                 node = if at_tip { None } else { self.game.node(id).children.first().copied() };
             }
-            if open { y += row_h; }
+            if open && (!text || tx > tl) { y += row_h; }
             // the cells of the moves, drawn after the layout so that the marks for hover and the current move lie
             // under the text
             for (id, r) in &cells {
@@ -1615,7 +1638,7 @@ impl RsApp {
                 if resp.secondary_clicked() { menu_req = Some((*id, resp.interact_pointer_pos().unwrap_or(r.center()))); }
                 let n = self.game.node(*id);
                 let f = gfx::font(14.5 * zoom, if current { 600 } else { 500 });
-                let mut x = r.left() + 10.0;
+                let mut x = r.left() + if text { 4.0 } else { 10.0 };
                 let san = local_san(&n.san);
                 let sr = gfx::text_in_line(&p, x, r.top(), r.height(), &san, f, pal.text);
                 x = sr.right() + 2.0;
@@ -1627,6 +1650,7 @@ impl RsApp {
                         x = rr.right() + 2.0;
                     }
                 }
+                if text { continue; }
                 if self.is_book(*id) {
                     let mut kit = Kit { ui, pal: &pal, svg: &mut self.svg };
                     kit.icon("book", Pos2::new(x + 3.0 + 6.0, r.center().y), 12.0, theme::with_alpha(pal.faint, 0.7));
@@ -1710,6 +1734,12 @@ impl RsApp {
             ops.push((Pos2::new(left + tw + 6.0, y), label, gfx::font(fs, 400), pal.text, None));
             y += lh * rows;
         }
+        let mut boards: Vec<(NodeId, Rect)> = vec![];   // the diagrams after moves
+        let side = (DIAGRAM_SIDE * zoom).min(max_w).round();
+        if n.nags.contains(&edit::DIAGRAM_NAG) {
+            boards.push((id, Rect::from_min_size(Pos2::new(left, y + 4.0), Vec2::splat(side))));
+            y += side + 8.0;
+        }
         let parent = n.parent.unwrap();
         let mut alts: Vec<NodeId> = if self.game.node(parent).children[0] == id { self.game.node(parent).children[1..].to_vec() } else { vec![] };
         if self.live_tip() == Some(id) { alts.extend(self.game.node(id).children.iter().copied()); }
@@ -1733,6 +1763,13 @@ impl RsApp {
                     let rows = gfx::galley_wrap(p, &txt, f.clone(), pal.muted, max_w - 8.0).rows.len().max(1) as f32;
                     ops.push((Pos2::new(left + 4.0, line_y), txt.clone(), f, pal.muted, None));
                     line_y += lh * rows;
+                    x = left;
+                    continue;
+                }
+                if kind == BOARD {
+                    if x > left { line_y += lh; }
+                    boards.extend(nid.map(|n| (n, Rect::from_min_size(Pos2::new(left, line_y + 4.0), Vec2::splat(side)))));
+                    line_y += side + 8.0;
                     x = left;
                     continue;
                 }
@@ -1765,6 +1802,20 @@ impl RsApp {
             gfx::fill_rect(p, r, 4.0, pal.panel2);
             gfx::text_center(p, r.center(), &tag, gfx::font(11.0 * zoom, 600), pal.muted);
             ui.interact(r, ui.id().with(("quiz-tag", id)), egui::Sense::hover()).on_hover_text(t("Training question: ⋯ menu → Solve the training questions"));
+        }
+        for (nid, r) in boards {
+            if !ui.is_rect_visible(r) { continue; }
+            let nd = self.game.node(nid);
+            let (pos, last) = (nd.pos.clone(), nd.mv.map(|m| (m.from, m.to)));
+            let (flip, style) = (self.flipped, self.s.piece_style.clone());
+            let (light, dark) = theme::board_colors(&self.s.board_theme);
+            let key = format!("nd-{}-{last:?}-{flip}-{style}-{}", pos.to_fen(), self.s.board_theme);
+            let tex = self.svg.get(ui.ctx(), &key, || crate::printdoc::board_svg(&pos, last, flip, &style, (&extras::hex(light), &extras::hex(dark)), "#ded250"), r.size());
+            if let Some(tex) = tex { gfx::paint_texture(p, &tex, r, Color32::WHITE); }
+            let resp = ui.interact(r, ui.id().with(("diagram", nid)), egui::Sense::click()); crate::a11y::named(&resp);
+            if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+            if resp.clicked() { *goto = Some(nid); }
+            if resp.secondary_clicked() { let at = resp.interact_pointer_pos().unwrap_or(r.center()); self.open_move_menu(nid, at); }
         }
         let mut toggle: Option<NodeId> = None;
         for (alt, ly) in folds {
@@ -1851,6 +1902,7 @@ impl RsApp {
             if id == first && n.folded { out.push((format!("+{}", self.game.moves_after(id)), Some(id), FOLD, depth)); return; }
             if !n.comment.is_empty() { out.push((n.comment.clone(), None, 2, depth)); force = true; }
             if let Some(q) = &n.quiz { out.push((format!("{}: {}", t("Question"), quiz::quiz_label(q, n.pos.turn)), None, 2, depth)); force = true; }
+            if n.nags.contains(&edit::DIAGRAM_NAG) { out.push((String::new(), Some(id), BOARD, depth)); force = true; }
             let parent = n.parent.unwrap();
             // the tries after the newest live move are listed one by one by extra_box and not nested
             if self.game.node(parent).children[0] == id && self.live_tip() != Some(parent) {
@@ -1899,6 +1951,10 @@ impl RsApp {
 
 /// The kind of the token that stands for the hidden moves of a variation
 const FOLD: u8 = 3;
+/// The kind of the token that stands for the diagram after a move
+const BOARD: u8 = 4;
+/// The side of a diagram in the notation at 100 % text size
+const DIAGRAM_SIDE: f32 = 190.0;
 /// A variation with this many moves after its first one has an arrow in the margin
 const FOLD_ARROW_FROM: usize = 4;
 

@@ -34,6 +34,11 @@ fn span(cls: &str, text: &str) -> String { if cls.is_empty() { format!("<span>{}
 
 /// The board for paper: grey squares, a thin frame, the last move marked, seen from Black's side if asked
 pub fn diagram_svg(pos: &Position, last: Option<(u8, u8)>, flip: bool, piece_style: &str) -> String {
+    board_svg(pos, last, flip, piece_style, (PAPER_LIGHT, PAPER_DARK), "#8a8a8a")
+}
+
+/// The same board in colours of your choice: the light and dark squares, and the mark of the last move
+pub fn board_svg(pos: &Position, last: Option<(u8, u8)>, flip: bool, piece_style: &str, (light_sq, dark_sq): (&str, &str), mark: &str) -> String {
     let size = DIAGRAM_PX;
     let q = size / 8.0;
     let xy = |s: u8| { let (f, r) = ((s % 8) as f32, (s / 8) as f32); if flip { ((7.0 - f) * q, r * q) } else { (f * q, (7.0 - r) * q) } };
@@ -41,9 +46,9 @@ pub fn diagram_svg(pos: &Position, last: Option<(u8, u8)>, flip: bool, piece_sty
     for s in 0..64u8 {
         let (x, y) = xy(s);
         let light = ((s % 8) + s / 8) % 2 == 1;
-        out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"{}\"/>", if light { PAPER_LIGHT } else { PAPER_DARK }));
+        out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"{}\"/>", if light { light_sq } else { dark_sq }));
     }
-    if let Some((a, b)) = last { for s in [a, b] { let (x, y) = xy(s); out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"#8a8a8a\" fill-opacity=\"0.35\"/>")); } }
+    if let Some((a, b)) = last { for s in [a, b] { let (x, y) = xy(s); out.push(format!("<rect x=\"{x}\" y=\"{y}\" width=\"{q}\" height=\"{q}\" fill=\"{mark}\" fill-opacity=\"0.35\"/>")); } }
     for s in 0..64u8 {
         let p = pos.board[s as usize];
         if p == 0 { continue; }

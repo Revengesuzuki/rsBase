@@ -11,6 +11,11 @@
   engine there. A game that starts from the position on the board now keeps the moves that led to it.
 - Amateur games: games of players who are new to Lichess are left out. They start at 1500 whatever they play like and
   blurred the ranges around the middle. "Keep these games" ends a long download with the games found so far.
+- "Diagram after this move" shows a small board in the notation, also inside variations. Before, the diagram appeared only
+  in print, PDF and HTML, although the README said otherwise. A click on it goes to the move.
+- Three settings could be changed but did nothing, and now work: the notation as text (ChessBase style), the colours of
+  assisted analysis for colour blindness, and the board turned to your side when you load one of your games. A test now
+  fails when no code reads a setting.
 - The downloads from Lichess and Chess.com are now tested against the real sites, not only with sample files.
 
 ## 2.1.0

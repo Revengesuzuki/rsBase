@@ -86,7 +86,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Notation extras:** clock times from `[%clk]` (Lichess, Chess.com, broadcasts) after each move and in the player
   rows, kept when the game is saved (Settings → Appearance turns them off). A diagram after a move (right-click a move →
   Diagram after this move; saved as NAG `$220`) shows a small board in the notation. Ctrl+mouse wheel over the moves
-  changes the notation's text size (80–170%), also in Settings → Appearance.
+  changes the notation's text size (80–170%), also in Settings → Appearance. There you can also have the moves run on as text
+  (ChessBase style) instead of one pair to a row; clock times and book marks are left out in that style.
 - **Set up position:** piece palette, side to move, castling rights, FEN entry and validation, or paste a PGN to load a
   whole game. The reset button (first under the moves) returns to the starting position; Ctrl+Z brings the game back.
 - **Chess960:** “⋯” menu in the side panel header (random or numbered start position), full castling rules (king takes rook, or drop the king
