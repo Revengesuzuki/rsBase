@@ -469,7 +469,7 @@ impl RsApp {
         self.live_stop();
         self.jobs.round_ask = 1;
         self.view = View::Database;
-        self.db_open_text(ctx, label, text);
+        self.db_open_list(ctx, label, text, true);
     }
 
     /// The bar in the side panel while the followed game is on the board. Returns its height with the margin.

@@ -78,7 +78,13 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
+enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, bool, Instant), Job(JobReq), CbImport(String) }
+
+/// The results of engine games that go back to their dialog when the user keeps the open list
+pub enum WantBack { Match((String, String)), Table(super::matches::TourTable), Playout(super::playout::PlayoutResults) }
+
+/// What the core answers when the open file no longer has the size and time it was read with
+const CHANGED_OUTSIDE: &str = "Another program changed this file";
 
 /// Requests made by the jobs of the Tools menu (batch analysis, engine conformity)
 #[derive(Clone, Copy, Debug)]
@@ -104,6 +110,18 @@ pub struct DbState {
     unsaved_ask: Option<&'static str>,
     /// what to go on with when the changes are in the file: "open", "quit" or "stay"
     after_save: Option<&'static str>,
+    /// a list without a file: it can be had again as it was, as the games of a broadcast round can
+    list_again: bool,
+    /// a list without a file that was saved or given up: how many changes it had then
+    list_kept: Option<u64>,
+    /// the file that such a list is being written to
+    list_file: Option<String>,
+    /// where the games of a list that waits in want_text come from, for when it is not opened after all
+    pub(super) want_back: Option<WantBack>,
+    /// when the open file was last read again because another program had changed it, and until when to wait before that
+    /// is done once more
+    reread: Option<Instant>,
+    reread_wait: Option<Instant>,
     /// the file that already has a backup from this session: one before the first change is enough
     backed_up: String,
     /// games to store in "My analysed games" once the changes to that open list are in its file
@@ -194,8 +212,8 @@ pub struct DbState {
     pub restoring: (usize, usize),
     pub medals: Option<super::rowmenu::MedalsDlg>,
     pub copy_text: Option<String>,
-    /// downloaded games to open when the core has started: (title, PGN text)
-    pub want_text: Option<(String, String)>,
+    /// games without a file that wait to be opened: (title, PGN text, they can be had again)
+    pub want_text: Option<(String, String, bool)>,
     pub shot_row: Option<&'static str>,
     /// the dialogs of the Tools menu; the number of games in the clip database (None: not counted yet)
     pub confirm: Option<super::tools::Confirm>,
@@ -458,6 +476,11 @@ impl RsApp {
     /// The core is about to go while changes may not be in the file: keeps its journal, see Rsdb::abandon.
     pub(super) fn db_leave(&mut self) { if self.db_unsaved() > 0 || self.db_saving() { self.db.be.abandon(); } }
 
+    /// Is the open list one that has no file and would be lost with games or changes that are nowhere else?
+    pub(super) fn db_list_at_risk(&self) -> bool {
+        self.db_in_memory() && match self.db.list_kept { Some(n) => self.db.unsaved != n, None => !self.db.list_again || self.db.unsaved > 0 }
+    }
+
     pub(super) fn db_saving(&self) -> bool { self.db.reqs.values().any(|r| matches!(r, Req::SaveHere)) }
 
     /// There is no button for saving changes. The core notes each one in its journal at once, so a change survives a
@@ -495,6 +518,69 @@ impl RsApp {
         });
     }
 
+    /// The open list has no file: asks whether to save it as one before it goes. `why` as in db_ask_unsaved.
+    pub(super) fn db_ask_list(&mut self, why: &'static str) {
+        self.db.unsaved_ask = Some(why);
+        self.db.confirm = Some(super::tools::Confirm {
+            key: "listfile",
+            title: t("Games without a file"),
+            text: tv("“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?", &[("name", self.db.title_text()), ("count", &tn("{n} game", "{n} games", self.db.total as i64, &[]))]),
+            ok: t("Save as…"),
+            alt: Some(t("Don’t save")),
+        });
+    }
+
+    /// The answer from that dialog: 1 = save as a file, 2 = give the list up, 0 = cancel.
+    pub(super) fn db_list_answer(&mut self, answer: u8, ctx: &egui::Context) {
+        let why = self.db.unsaved_ask.unwrap_or("stay");
+        if answer == 1 {
+            // without a file name everything stays as it is
+            match rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(self.db_file_name()).save_file() {
+                Some(p) => { self.db.unsaved_ask = None; self.db_save_list(p.to_string_lossy().to_string(), why); return; }
+                None => { self.db_unsaved_answer(0, ctx); return; }
+            }
+        }
+        self.db_unsaved_answer(answer, ctx);
+        if answer == 2 { self.db.list_kept = Some(self.db.unsaved); }
+    }
+
+    /// Writes a list without a file to one. The list is that database from then on.
+    pub(super) fn db_save_list(&mut self, path: String, why: &'static str) {
+        if !self.db_request("save", &[path.clone()], Req::SaveHere) { self.show_toast(&t("The database core closed; reopen the database"), true); return; }
+        self.db.list_file = Some(path);
+        self.db.after_save = Some(why);
+    }
+
+    /// The name that "Save as…" offers
+    fn db_file_name(&self) -> String {
+        if self.db.kind == "user" { base_name(&self.db.path) } else if self.db.title.to_lowercase().ends_with(".pgn") { self.db.title.clone() } else { format!("{}.pgn", self.db.title) }
+    }
+
+    /// The file of the open database is no longer the one that was read, so the core refuses to read or change games by
+    /// their places in it. Games changed here go into a file of their own, and the database is read again.
+    fn db_file_changed(&mut self) {
+        if self.db.path.is_empty() { return; }
+        self.job_finish();   // it goes by the numbers of the old games
+        let name = self.db.title_text().to_string();
+        self.show_toast(&tv("The file of “{name}” was changed by another program. rsBase has read it again.", &[("name", &name)]), true);
+        let n = self.db_unsaved();
+        if n > 0 {
+            let p = std::path::Path::new(&self.db.path);
+            let stem = p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            let file = (1..1000).map(|k| p.with_file_name(if k == 1 { format!("{stem} (changed).pgn") } else { format!("{stem} (changed {k}).pgn") })).find(|f| !f.exists());
+            let file = file.map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            self.db_request("rescue", &[file.clone()], Req::Rescue(file, n));
+        }
+        self.db.unsaved = 0;
+        self.db.after_save = None;
+        if self.db.want_open.is_some() || self.db.want_text.is_some() || self.db.want_cb.is_some() { return; }
+        // a file that a program keeps writing to is read again every few seconds at most
+        let now = Instant::now();
+        self.db.reread_wait = self.db.reread.map(|x| x + std::time::Duration::from_secs(5)).filter(|x| *x > now);
+        self.db.reread = Some(self.db.reread_wait.unwrap_or(now));
+        self.db.want_open = Some((self.db.path.clone(), self.db.kind));
+    }
+
     /// The answer from that dialog: 1 = save, 2 = do not save, 0 = cancel (stay with this database).
     pub(super) fn db_unsaved_answer(&mut self, answer: u8, ctx: &egui::Context) {
         let why = self.db.unsaved_ask.take();
@@ -505,16 +591,27 @@ impl RsApp {
                 self.db.unsaved = 0;
                 if why == Some("quit") { self.db.allow_close = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
             }
-            _ => { self.db.want_open = None; self.db.want_text = None; self.db.want_cb = None; self.db.status.clear(); }
+            _ => {
+                self.db.want_open = None; self.db.want_text = None; self.db.want_cb = None; self.db.status.clear();
+                self.jobs.round_ask = 0;
+                match self.db.want_back.take() {
+                    Some(WantBack::Match(x)) => self.md.results_pgn = Some(x),
+                    Some(WantBack::Table(x)) => self.md.table = Some(x),
+                    Some(WantBack::Playout(x)) => self.md.po_results = Some(x),
+                    None => {}
+                }
+                if self.db.tree_ready { self.tree_status(); }
+            }
         }
     }
 
     /// Called every frame: a window that is asked to close stays open until the changes are in the file.
     pub(super) fn db_guard_close(&mut self, ctx: &egui::Context) {
-        if !ctx.input(|i| i.viewport().close_requested()) || self.db.allow_close || (self.db_unsaved() == 0 && !self.db_saving()) { return; }
+        if !ctx.input(|i| i.viewport().close_requested()) || self.db.allow_close || (self.db_unsaved() == 0 && !self.db_saving() && !self.db_list_at_risk()) { return; }
         // a screenshot run closes the window by itself and has nobody to answer the question
         if std::env::var_os("RSBASE_SHOTS").is_some() { return; }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if self.db_list_at_risk() { if self.db.unsaved_ask.is_none() && !self.db_saving() { self.db_ask_list("quit"); } return; }
         if self.db.unsaved_ask.is_none() && self.db.after_save != Some("quit") {
             self.db_flush("quit");
             self.show_toast(&t("Saving the changes…"), false);
@@ -671,13 +768,19 @@ impl RsApp {
 
     /// Opens a PGN text, such as downloaded games, as a database in memory. The core reads it like a file, so all
     /// searches and the tree work in the same way. Save asks for a file name. Waits while the core is still starting.
-    pub(super) fn db_open_text(&mut self, ctx: &egui::Context, label: String, text: String) {
-        if !self.db.be.ready() {
+    pub(super) fn db_open_text(&mut self, ctx: &egui::Context, label: String, text: String) { self.db_open_list(ctx, label, text, false); }
+
+    /// `again`: the same games can be had again at any time, so nobody has to be asked before the list goes.
+    pub(super) fn db_open_list(&mut self, ctx: &egui::Context, label: String, text: String, again: bool) {
+        // the open list or its changes would be gone: db_pump sees to them first
+        let held = self.db_unsaved() > 0 || self.db_saving() || self.db_list_at_risk();
+        if !self.db.be.ready() || held {
             if !self.db_backend(ctx) { self.show_toast(&t("Database files need the rsengine database core"), true); return; }
-            self.db.want_text = Some((label, text));
+            self.db.want_text = Some((label, text, again));
             self.db.status = t("Opening…");
             return;
         }
+        self.db.want_back = None;
         self.db.status = t("Opening…");
         // the text is sent in pieces one after another without waiting for replies, each at most about 3800 bytes
         // when encoded
@@ -697,7 +800,7 @@ impl RsApp {
             }
             i += n;
         }
-        if !self.db_request("opentext", &[], Req::OpenText(label, Instant::now())) { self.show_toast(&t("The database core closed; reopen the database"), true); }
+        if !self.db_request("opentext", &[], Req::OpenText(label, again, Instant::now())) { self.show_toast(&t("The database core closed; reopen the database"), true); }
     }
 
     pub(super) fn db_job_request(&mut self, cmd: &str, args: &[String], r: JobReq) -> bool { self.db_request(cmd, args, Req::Job(r)) }
@@ -803,10 +906,11 @@ impl RsApp {
         }
         // Another database waits to be opened, or an import may add games to this one's file: the changes to the open
         // one are written first.
-        let held = (self.db_unsaved() > 0 || self.db_saving()) && (self.db.want_open.is_some() || self.db.want_text.is_some() || self.db.want_cb.is_some());
-        if held && self.db.unsaved_ask.is_none() && self.db.after_save.is_none() { self.db_flush("open"); }
+        let risk = self.db_list_at_risk() && (self.db.want_open.is_some() || self.db.want_text.is_some());
+        let held = risk || (self.db_unsaved() > 0 || self.db_saving()) && (self.db.want_open.is_some() || self.db.want_text.is_some() || self.db.want_cb.is_some());
+        if held && self.db.unsaved_ask.is_none() && self.db.after_save.is_none() { if risk { self.db_ask_list("open"); } else { self.db_flush("open"); } }
         if self.db.be.ready() && !held {
-            if let Some((l, txt)) = self.db.want_text.take() { self.db_open_text(ctx, l, txt); }
+            if let Some((l, txt, again)) = self.db.want_text.take() { self.db_open_list(ctx, l, txt, again); }
             if let Some(src) = self.db.want_cb.take() {
                 match super::cbimport::target_file(&src) {
                     Some((dst, update)) => {
@@ -820,7 +924,10 @@ impl RsApp {
                     None => self.cb_import_failed(&t("The folder for imported databases could not be created")),
                 }
             }
-            if let Some((p, k)) = self.db.want_open.take() {
+            let wait = self.db.reread_wait.map(|x| x.saturating_duration_since(Instant::now())).filter(|x| !x.is_zero());
+            if let (Some(x), true) = (wait, self.db.want_open.as_ref().is_some_and(|w| w.0 == self.db.path)) { ctx.request_repaint_after(x); }
+            else if let Some((p, k)) = self.db.want_open.take() {
+                self.db.reread_wait = None;
                 self.db.open_t0 = Some(Instant::now());
                 self.db_request("open", &[p.clone()], Req::Open(p, k, Instant::now()));
             }
@@ -847,8 +954,11 @@ impl RsApp {
         // in the order they were sent: of two answers to the same question the later one stays
         let mut ids: Vec<u64> = self.db.reqs.keys().copied().collect();
         ids.sort_unstable();
+        let mut changed = false;
+        let toast = self.toast.clone();
         for id in ids {
-            let Some(rep) = self.db.be.take(id) else { continue };
+            let Some(mut rep) = self.db.be.take(id) else { continue };
+            if let Err(e) = &mut rep { if e.starts_with(CHANGED_OUTSIDE) { changed = true; *e = t("Another program changed this file. Open the database again."); } }
             let Some(req) = self.db.reqs.remove(&id) else { continue };
             match (req, rep) {
                 (Req::Open(p, kind, t0), Ok(r)) => {
@@ -859,13 +969,14 @@ impl RsApp {
                     // the core found changes of a session that ended before they were in the file (a crash)
                     if r.info.get(1).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) > 0 { self.db_request("recover", &["apply".to_string()], Req::Recover); }
                 }
-                (Req::OpenText(label, t0), Ok(r)) => {
+                (Req::OpenText(label, again, t0), Ok(r)) => {
                     let n: usize = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                     self.db_opened(String::new(), "online", label, n, t0);
+                    self.db.list_again = again;
                     self.show_toast(&tn("{n} game opened", "{n} games opened", n as i64, &[]), false);
                     if self.jobs.round_ask == 1 { self.jobs.round_ask = 2; }
                 }
-                (Req::OpenText(_, _), Err(e)) => { self.jobs.round_ask = 0; self.show_toast(&tv("Could not open: {message}", &[("message", &e)]), true); self.db.status.clear(); }
+                (Req::OpenText(..), Err(e)) => { self.jobs.round_ask = 0; self.show_toast(&tv("Could not open: {message}", &[("message", &e)]), true); self.db.status.clear(); }
                 (Req::Open(..), Err(e)) => {
                     self.show_toast(&tv("Could not open: {message}", &[("message", &e)]), true);
                     self.db.status.clear();
@@ -963,7 +1074,21 @@ impl RsApp {
                 (Req::MineExport, r) => self.mine_games_ready(r.map(|_| ())),
                 (Req::Export, Err(e)) => self.show_toast(&tv("Could not save: {message}", &[("message", &e)]), true),
                 (Req::FileCount, r) => { self.db.clip_asked = false; self.db.clip_count = Some(r.ok().and_then(|r| r.info.first().and_then(|x| x.parse().ok())).unwrap_or(0)); }
+                (Req::Rescue(file, n), r) => {
+                    let k: i64 = r.ok().and_then(|r| r.info.first().and_then(|x| x.parse().ok())).unwrap_or(0);
+                    let (name, n) = (self.db.title_text().to_string(), n.to_string());
+                    if k > 0 {
+                        self.add_library(&file);
+                        self.show_toast(&tv("The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.", &[("name", &name), ("n", &k.to_string()), ("file", &base_name(&file))]), true);
+                    } else { self.show_toast(&tv("The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.", &[("name", &name), ("n", &n)]), true); }
+                }
                 (Req::SaveHere, Ok(r)) => {
+                    if let Some(p) = self.db.list_file.take() {
+                        self.add_library(&p);
+                        self.db.kind = "user";
+                        self.db.title = base_name(&p);
+                        self.db.path = p;
+                    }
                     let n = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                     self.db_file_replaced(n, r.info.get(2).is_some_and(|x| x == "1"));
                     if r.info.get(1).is_some_and(|x| !x.is_empty()) { self.db.backed_up = self.db.path.clone(); }
@@ -973,8 +1098,10 @@ impl RsApp {
                 }
                 (Req::SaveHere, Err(e)) => {
                     let why = self.db.after_save.take();
+                    self.db.list_file = None;
                     self.mine_games_later();
-                    if let Some(w @ ("open" | "quit")) = why { self.db_ask_unsaved(w); }
+                    // a file that was changed takes no save, see db_file_changed
+                    if let (Some(w @ ("open" | "quit")), false) = (why, changed) { if self.db_in_memory() { self.db_ask_list(w); } else { self.db_ask_unsaved(w); } }
                     self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::t_err(&e))]), true); }
                 (Req::Backups, Ok(r)) => {
                     let rows = r.rows.iter().filter(|f| f.len() >= 4 && f[0] == "bk").map(|f| (f[1].clone(), f[2].parse().unwrap_or(0), f[3].clone())).collect();
@@ -992,7 +1119,10 @@ impl RsApp {
                     self.db_apply_filter();
                 }
                 // the new file is one of the user's databases from now on
-                (Req::SaveAs(p), Ok(_)) => { self.add_library(&p); self.show_toast(&t("Database saved"), false); }
+                (Req::SaveAs(p), Ok(r)) => {
+                    // nothing is lost with a list whose games are all in the new file
+                    if r.info.first().and_then(|x| x.parse().ok()) == Some(self.db.total) { self.db.list_kept = Some(self.db.unsaved); }
+                    self.add_library(&p); self.show_toast(&t("Database saved"), false); }
                 (Req::SaveAs(_), Err(e)) => self.show_toast(&e, true),
                 (Req::TreeAsk, Ok(_)) => if !self.db.tree_ready { self.tree_is_ready(); },
                 (Req::Tree(fen), r) => {
@@ -1002,6 +1132,11 @@ impl RsApp {
                 }
                 _ => {}
             }
+        }
+        if changed {
+            // rsBase itself adds games to the titled players' file, and reads it again when that is done
+            let own = self.db.reopen_mine || self.db.kind == "gm" && self.db.td.adding();
+            if own || self.db_is_opening() { self.toast = toast; } else { self.db_file_changed(); }
         }
         if self.db.status_busy && self.db.reqs.is_empty() {
             self.db.status_busy = false;
@@ -1034,6 +1169,8 @@ impl RsApp {
         self.db.title = title;
         self.db.total = total;
         self.db.tree_ready = false;
+        self.db.list_again = false;
+        self.db.list_kept = None;
         self.unlink_games();
         self.tree.forget(Src::Db);
         self.db.selected = None;
@@ -1578,7 +1715,7 @@ impl RsApp {
             Some("home") => self.db_go_home(),
             Some("openpgn") => self.db_pick_file(ctx),
             Some("save") => {
-                let name = if self.db.kind == "user" { base_name(&self.db.path) } else if self.db.title.to_lowercase().ends_with(".pgn") { self.db.title.clone() } else { format!("{}.pgn", self.db.title) };
+                let name = self.db_file_name();
                 if let Some(pth) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(&name).save_file() { let s = pth.to_string_lossy().to_string(); self.db_request("export", &[s.clone()], Req::SaveAs(s)); }
             }
             Some("players") => self.db_toggle_index("players"),
@@ -1694,7 +1831,7 @@ impl RsApp {
                     let resp = kit.hit(rr, ("prow", i), true);
                     if resp.hovered() { gfx::fill_rect(&p, rr, 6.0, pal.panel2); }
                     let cells = [pl.name.clone(), format_int(pl.n as i64), format!("{} / {}", pl.w, pl.b),
-                        if pl.known > 0 { format!("{}%", (pl.score / pl.known as f64 * 100.0).round() as i64) } else { String::new() },
+                        if pl.known > 0 { crate::i18n::pct((pl.score / pl.known as f64 * 100.0).round() as i64) } else { String::new() },
                         if pl.elo > 0 { pl.elo.to_string() } else { String::new() }, years(pl.first, pl.last)];
                     for (c, txt) in cells.iter().enumerate() {
                         let (w, num) = cols[c];
@@ -2015,7 +2152,7 @@ impl RsApp {
                         let tw = w - 12.0;
                         let san_f = gfx::font(14.0, 500);
                         let hf = gfx::font(11.5, 500);
-                        let pct = |v: f64| format!("{}%", v.round() as i64);
+                        let pct = |v: f64| crate::i18n::pct(v.round() as i64);
                         let c1 = moves.iter().map(|m| gfx::text_width(&p, &local_san(&m.san), san_f.clone()) + if book.iter().any(|b| b.uci == m.uci) { 3.0 + 12.0 } else { 0.0 }).fold(gfx::text_width(&p, &t("Move"), hf.clone()), f32::max).max(40.0) + 8.0;
                         let games_w = |m: &TreeMove| gfx::text_width(&p, &format_int(m.n as i64), gfx::font(14.0, 400)) + 6.0 + gfx::text_width(&p, &pct(m.n as f64 / total.max(1) as f64 * 100.0), gfx::font(12.0, 400)).max(32.0);
                         let c2 = moves.iter().map(games_w).fold(gfx::text_width(&p, &t("Games"), hf.clone()), f32::max);
@@ -2204,4 +2341,64 @@ fn flex_wrap(items: &[(&'static str, f32, f32, f32)], left: f32, right: f32, top
         y += h + gap_y;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A list without a file asks before it goes, unless it was saved, was given up, or can be had again.
+    #[test]
+    fn a_list_without_a_file_is_not_lost() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = egui::Context::default();
+        let fresh = |a: &mut crate::app::RsApp, again: bool| {
+            a.db.unsaved = 0;
+            a.db_opened(String::new(), "online", "Engine tournament.pgn".into(), 6, Instant::now());
+            a.db.list_again = again;
+        };
+        assert!(!a.db_list_at_risk(), "no list is open");
+        fresh(&mut a, false);
+        assert!(a.db_list_at_risk());
+        // another list does not take its place before the answer, and "Cancel" keeps this one and the results
+        a.md.results_pgn = None;
+        a.db.want_back = Some(WantBack::Match(("Engine match.pgn".into(), "1. e4 *".into())));
+        a.db.want_text = Some(("Pasted games".into(), "1. d4 *".into(), false));
+        a.db_pump(&ctx);
+        assert_eq!((a.db.unsaved_ask, a.db.confirm.as_ref().map(|c| c.key)), (Some("open"), Some("listfile")));
+        assert!(a.db.want_text.is_some());
+        a.db.confirm = None;
+        a.db_list_answer(0, &ctx);
+        assert!(a.db.want_text.is_none() && a.db.want_back.is_none() && a.md.results_pgn.is_some() && a.db_list_at_risk());
+        a.db_list_answer(2, &ctx);
+        assert!(!a.db_list_at_risk(), "given up");
+        fresh(&mut a, true);
+        assert!(!a.db_list_at_risk(), "a broadcast round can be loaded again");
+        a.db.unsaved = 1;
+        assert!(a.db_list_at_risk(), "its annotations cannot");
+        a.db.list_kept = Some(1);
+        assert!(!a.db_list_at_risk(), "saved with its changes");
+        a.db.unsaved = 2;
+        assert!(a.db_list_at_risk(), "changed after it was saved");
+        a.db.path = dir.join("list.pgn").to_string_lossy().to_string();
+        assert!(!a.db_list_at_risk(), "a file has its own way");
+    }
+
+    /// The open file was changed by another program: it is opened again, at most every few seconds, and an open game is
+    /// no longer tied to a number in it.
+    #[test]
+    fn a_changed_file_is_opened_again() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let path = dir.join("list.pgn").to_string_lossy().to_string();
+        a.db_opened(path.clone(), "user", "list.pgn".into(), 6, Instant::now());
+        a.db_file_changed();
+        assert_eq!(a.db.want_open, Some((path.clone(), "user")));
+        assert!(a.db.reread_wait.is_none() && a.toast.as_ref().is_some_and(|x| x.2 && x.0.contains("list.pgn")));
+        a.db.want_open = None;
+        a.db_file_changed();
+        assert!(a.db.want_open.is_some() && a.db.reread_wait.is_some());
+        // another database waits: it is opened, and not this one
+        a.db.want_open = Some(("other.pgn".into(), "user"));
+        a.db_file_changed();
+        assert_eq!(a.db.want_open, Some(("other.pgn".into(), "user")));
+    }
 }

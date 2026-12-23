@@ -388,7 +388,7 @@ impl RsApp {
     /// The user's player names from the settings, and "You" for games against the engine in this app
     pub(super) fn my_names(&self) -> Vec<String> {
         let mut v = vec![t("You"), "You".to_string()];
-        v.extend(self.s.my_names.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()));
+        v.extend(tl::split_names(&self.s.my_names));
         v
     }
 

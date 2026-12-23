@@ -481,9 +481,11 @@ impl RsApp {
                 Some(s) if !ml.is_empty() => { r.side = s; true }
                 _ => { *not_in += 1; false }
             },
-            Kind::Mistakes { names, sides, .. } => {
-                *sides = crate::trainlogic::sides_for(g.header("White").unwrap_or(""), g.header("Black").unwrap_or(""), names, true);
-                !ml.is_empty()
+            Kind::Mistakes { report, names, sides, .. } => {
+                // A report about a player leaves out the games of others. The first two names are the "You" of the app.
+                let anyone = !*report || names.len() <= 2;
+                *sides = crate::trainlogic::sides_for(g.header("White").unwrap_or(""), g.header("Black").unwrap_or(""), names, anyone);
+                !ml.is_empty() && !sides.is_empty()
             }
         };
         if !ok { r.gi += 1; r.phase = Phase::Start; return; }
@@ -642,8 +644,8 @@ impl RsApp {
             Kind::Mistakes { report, sides, puzzles, rep, added, analysed, .. } => {
                 use crate::trainlogic as tl;
                 let nodes = r.nodes.clone();
-                let tc = tl::time_control(g.header("TimeControl").unwrap_or(""));
                 let clocks: Vec<Option<f64>> = nodes[1..].iter().map(|&n| tl::clock_seconds(&g.node(n).clock)).collect();
+                let tc = tl::time_control_of(g.header("TimeControl").unwrap_or(""), &clocks);
                 let spent = tl::move_times(&clocks, tc.map(|x| x.0), tc.map(|x| x.1).unwrap_or(0.0));
                 let mut entry = crate::anacache::Entry { evals: nodes.iter().map(|x| r.found.get(x).map(|f| f.ev)).collect(), ..Default::default() };
                 let mut recs = vec![];
@@ -765,7 +767,7 @@ impl RsApp {
     }
 
     /// Ends the job: stops the engine's search, reads the list again and shows the summary or the report.
-    fn job_finish(&mut self) {
+    pub(super) fn job_finish(&mut self) {
         let Some(mut r) = self.jobs.run.take() else { return };
         let mut ev = vec![];
         if let Some(mut e) = r.own.take() { e.quit(); } else if r.tag != 0 { self.engine.stop(&mut ev); }

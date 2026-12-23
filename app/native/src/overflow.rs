@@ -42,7 +42,9 @@ pub fn init() {
 pub fn on() -> bool { STATE.with_borrow(|s| s.path.is_some()) }
 
 /// Notes a layer that is painted on without an egui::Area, as the dialogs and menus are: egui does not list these.
+/// The keyboard goes to the topmost of them (keyfocus.rs).
 pub fn layer(id: LayerId) -> LayerId {
+    crate::keyfocus::layer(id);
     STATE.with_borrow_mut(|s| if s.path.is_some() && !s.layers.contains(&id) { s.layers.push(id); });
     id
 }

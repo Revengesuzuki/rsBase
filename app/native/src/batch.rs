@@ -104,7 +104,7 @@ pub const MAX_LOSS: i32 = 500;
 /// how many of the engine's choices are compared
 pub const LINES: usize = 3;
 
-fn norm(s: &str) -> Vec<String> { s.to_lowercase().replace(['.', ','], " ").split_whitespace().map(str::to_string).collect() }
+fn norm(s: &str) -> Vec<String> { crate::trainlogic::norm_name(s).split_whitespace().map(str::to_string).collect() }
 
 /// Which side the player had. Every word of the name must appear in the header, in any order, so "Carlsen" and
 /// "Carlsen Magnus" both find "Carlsen, Magnus". None if the name fits neither side or both.
@@ -306,6 +306,8 @@ mod tests {
         assert_eq!(player_side("Carlsen, Magnus", "Nakamura, Hikaru", "carlsen"), Some(Side::W));
         assert_eq!(player_side("Carlsen, Magnus", "Nakamura, Hikaru", "Hikaru Nakamura"), Some(Side::B));
         assert_eq!(player_side("Carlsen, Magnus", "Carlsen, Henrik", "Carlsen"), None);
+        assert_eq!(player_side("Öztürk, Çağrı", "B", "Ozturk"), Some(Side::W));
+        assert_eq!(player_side("Keymer,Vincent", "B", "Vincent Keymer"), Some(Side::W));
         assert_eq!(player_side("A", "B", "  "), None);
         assert_eq!(mover_cp(Some(Ev::cp(50)), Side::B), Some(-50));
         assert_eq!(mover_cp(Some(Ev { cp: None, mate: Some(-3) }), Side::W), Some(-1000));

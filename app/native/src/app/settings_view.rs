@@ -401,6 +401,7 @@ impl RsApp {
     fn do_restore(&mut self, ctx: &egui::Context) {
         let Some(p) = self.set_ui.restore.take() else { return };
         if let Some(why) = self.busy_reason() { self.show_toast(&why, true); return; }
+        if self.db_list_at_risk() { self.db_ask_list("stay"); return; }   // the restore closes the open list
         self.end_exercise();
         let settings_json = p.keys.get("rs.settings.v1").cloned();
         let rest: BTreeMap<String, String> = p.keys.into_iter().filter(|(k, _)| k != "rs.settings.v1").collect();

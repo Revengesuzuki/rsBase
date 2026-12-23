@@ -59,6 +59,8 @@ int FutBest = 0, RazorTtQuiet = 0, LmrCutNoTt = 0;
 int LesserOrder = 1, LesserOrderMult = 16;   // +9.0 +/- 4.6 Elo in 12000 games
 int CapFut = 0, CapFutBase = 200, CapFutMult = 200;
 int SmallPc = 0, SmallPcMargin = 400;
+int PartialIter = 0, PvPrune = 0, CountAll = 0, HistAge = 100;   // not measured yet
+int QsCount = 0, OppWorse = 0, IirTt = 0, LmrCont = 0;           // not measured yet
 
 Margins margins(bool independent) {
     if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120, 16, 64};
@@ -134,6 +136,10 @@ const std::vector<Param>& params() {
         {"CapFut", &CapFut, 0, 0, 1},             {"CapFutBase", &CapFutBase, 200, 0, 1000},
         {"CapFutMult", &CapFutMult, 200, 0, 1000},
         {"SmallPc", &SmallPc, 0, 0, 1},           {"SmallPcMargin", &SmallPcMargin, 400, 50, 1500},
+        {"PartialIter", &PartialIter, 0, 0, 1},   {"PvPrune", &PvPrune, 0, 0, 1},
+        {"CountAll", &CountAll, 0, 0, 1},         {"HistAge", &HistAge, 100, 0, 100},
+        {"QsCount", &QsCount, 0, 0, 16},          {"OppWorse", &OppWorse, 0, 0, 200},
+        {"IirTt", &IirTt, 0, 0, 16},              {"LmrCont", &LmrCont, 0, 0, 1},
     };
     return list;
 }

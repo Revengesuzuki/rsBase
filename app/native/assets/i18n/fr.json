@@ -2669,5 +2669,10 @@
  "The disk is full": "Le disque est plein",
  "Another program changed this file. Open the database again.": "Un autre programme a modifié ce fichier. Rouvrez la base de données.",
  "Not saved in a file yet. Open it and choose “Save as…” to keep the games.": "Pas encore enregistrée dans un fichier. Ouvrez-la et choisissez « Enregistrer sous… » pour garder les parties.",
- "These games are already in this database": "Ces parties sont déjà dans cette base de données"
+ "These games are already in this database": "Ces parties sont déjà dans cette base de données",
+ "Games without a file": "Parties sans fichier",
+ "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "« {name} » ({count}) n’est enregistrée dans aucun fichier et sera perdue. L’enregistrer d’abord en fichier PGN ?",
+ "The file of “{name}” was changed by another program. rsBase has read it again.": "Un autre programme a modifié le fichier de « {name} ». rsBase l’a relu.",
+ "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "Un autre programme a modifié le fichier de « {name} ». rsBase l’a relu. Parties modifiées ici : {n}, conservées dans « {file} ».",
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "Un autre programme a modifié le fichier de « {name} ». rsBase l’a relu ; les modifications faites ici ({n}) sont perdues."
 }

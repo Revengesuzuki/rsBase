@@ -60,7 +60,7 @@ pub fn guess_plies(start: Side, n: usize, sides: &str, from: usize) -> Vec<usize
 }
 
 #[derive(Clone)]
-pub struct ReplayAsk { sides: usize, from_cur: bool, check: bool, cur_ply: usize, names: [String; 2] }
+pub struct ReplayAsk { sides: usize, from_cur: bool, check: bool, cur_ply: usize, cur_move: u32, names: [String; 2] }
 
 pub struct Last { grade: Grade, guess: String, game: String, no: String }
 
@@ -93,7 +93,7 @@ impl RsApp {
         let cur_ply = if src.is_mainline(cur) { src.ply(cur) } else { 0 };
         let nm = |k: &str| match src.header(k) { Some(v) if !v.is_empty() && v != "?" => v.to_string(), _ => t(k) };
         let sides = match self.store.get("rs.replay.sides") { Some("b") => 1, Some("wb") => 2, _ => 0 };
-        self.md.replay_ask = Some(ReplayAsk { sides, from_cur: cur_ply > 0, check: self.store.get("rs.replay.check") != Some("0"), cur_ply, names: [nm("White"), nm("Black")] });
+        self.md.replay_ask = Some(ReplayAsk { sides, from_cur: cur_ply > 0, check: self.store.get("rs.replay.check") != Some("0"), cur_ply, cur_move: src.node(cur).pos.fullmove, names: [nm("White"), nm("Black")] });
     }
 
     pub(super) fn replay_ask_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
@@ -103,7 +103,7 @@ impl RsApp {
         let w = 460.0f32.min(full.width() - 40.0);
         let bw = w - 42.0;
         let sides = vec![a.names[0].clone(), a.names[1].clone(), t("Both sides")];
-        let from = vec![t("From the first move"), if a.cur_ply > 0 { tv("From move {n}", &[("n", &(a.cur_ply / 2 + 1).to_string())]) } else { t("From the current move") }];
+        let from = vec![t("From the first move"), if a.cur_ply > 0 { tv("From move {n}", &[("n", &a.cur_move.to_string())]) } else { t("From the current move") }];
         let ck = t("Compare other moves with the game move (the engine looks for half a second)");
         let hint = tv("The game move: {game} points. As good as the game move: {good}. Close to it: {ok}. A hint costs 1 point.", &[("game", "3"), ("good", "2"), ("ok", "1")]);
         let h = form::seg_field_h(&form::seg_rows(&p0, &sides, bw, true)) + 14.0 + form::seg_field_h(&form::seg_rows(&p0, &from, bw, false)) + 14.0

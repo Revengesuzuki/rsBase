@@ -26,6 +26,8 @@ pub struct SetupDlg {
     brush: char,
     flipped: bool,
     fen: String,
+    /// asked to close while a pasted game is not loaded yet, see close_with_text
+    leave: bool,
     err: String,
     pgn: String,
     pgn_text: Option<String>,
@@ -39,7 +41,7 @@ pub struct SetupDlg {
 impl SetupDlg {
     fn new(fen: &str, flipped: bool) -> Self {
         let p = Position::from_fen(fen, false).unwrap_or_else(|_| Position::start());
-        let mut d = SetupDlg { board: [0; 64], white: true, castle: [false; 4], ep: "-".into(), counters: (0, 1), c960: false, brush: 'P', flipped, fen: String::new(), err: String::new(), pgn: String::new(), pgn_text: None, pgn_info: String::new(), painting: None, last_sq: None, turn_open: None };
+        let mut d = SetupDlg { board: [0; 64], white: true, castle: [false; 4], ep: "-".into(), counters: (0, 1), c960: false, brush: 'P', flipped, fen: String::new(), leave: false, err: String::new(), pgn: String::new(), pgn_text: None, pgn_info: String::new(), painting: None, last_sq: None, turn_open: None };
         d.load(&p);
         d.sync(false);
         d
@@ -125,7 +127,7 @@ impl RsApp {
         let Some(mut d) = self.setup.take() else { return };
         let pal = self.pal;
         let ok_label = if d.pgn_text.is_some() { t("Load this game") } else { t("Start from this position") };
-        let buttons = [t("Cancel"), ok_label];
+        let buttons = [if d.leave { t("Close without saving") } else { t("Cancel") }, ok_label];
         let right_w = 330.0;
         // squares of 48px, or smaller ones when the window is too low for the board and the pieces below it
         // (164 = the frame of the dialog and its distance from the window, 102 = the pieces)
@@ -147,7 +149,7 @@ impl RsApp {
             // ---- board
             let br = Rect::from_min_size(body.min, Vec2::splat(side + 2.0));
             gfx::box_rect(&p, br, 6.0, pal.panel, pal.line);
-            let resp = c.kit.ui.interact(br, egui::Id::new("setup-board"), egui::Sense::click_and_drag());
+            let resp = c.kit.ui.interact(br, egui::Id::new("setup-board"), egui::Sense::drag());
             let (down_l, down_r, pos) = c.kit.ui.ctx().input(|i| (i.pointer.primary_down(), i.pointer.secondary_down(), i.pointer.interact_pos()));
             for i in 0..64 {
                 let (row, col) = (i / 8, i % 8);
@@ -256,7 +258,7 @@ impl RsApp {
                 let mut tx = d.pgn.clone();
                 let r = egui::ScrollArea::vertical().id_salt("setup-pgn-sc").max_height(er.height()).show_in_dialog(&mut iu, |su| su.add_sized(Vec2::new(er.width(), er.height()), egui::TextEdit::multiline(&mut tx).id(egui::Id::new("setup-pgn")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(gfx::mono(11.5)).text_color(pal.text)
                     .hint_text(egui::RichText::new(t("Paste a PGN (moves, optionally with headers) to load a whole game")).color(pal.faint)).desired_width(er.width()))).inner;
-                if r.changed() { d.pgn = tx; d.pgn_changed(); }
+                if r.changed() { d.pgn = tx; d.leave = false; d.pgn_changed(); }
             }
             y += 23.0 + pgn_h + 4.0;
             if !d.pgn_info.is_empty() { y += c.hint(x, y, rw, &d.pgn_info) + 4.0; }
@@ -292,7 +294,13 @@ impl RsApp {
                 }
             }
             Some(_) => {}
-            None => if !close || d.turn_open.is_some() { if close { d.turn_open = None; } self.setup = Some(d); },
+            None => {
+                // the first Esc closes an open list of choices
+                let list = d.turn_open.is_some();
+                if close { d.turn_open = None; }
+                let typed = !d.pgn.trim().is_empty();
+                if list || !self.close_with_text(egui::Id::new("setup-pgn"), &mut d.leave, typed, close) { self.setup = Some(d); }
+            }
         }
         let _ = Color32::TRANSPARENT;
     }

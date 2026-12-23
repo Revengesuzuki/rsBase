@@ -58,7 +58,7 @@ fn move_name(g: &Game, n: NodeId) -> String {
 }
 
 #[derive(Clone)]
-pub struct QuizEdit { node: NodeId, text: String, points: u32, seconds: u32, had: bool, focus: bool }
+pub struct QuizEdit { node: NodeId, text: String, points: u32, seconds: u32, had: bool, focus: bool, leave: bool }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase { Ask, Answered, Done }
@@ -87,7 +87,7 @@ impl RsApp {
         if self.game.node(n).children.is_empty() { self.show_toast(&t("Play the answer first: the question asks for the move after this position"), false); return; }
         let q = self.game.node(n).quiz.clone();
         self.md.quiz_edit = Some(QuizEdit { node: n, text: q.as_ref().map(|q| q.text.clone()).unwrap_or_default(), points: q.as_ref().map(|q| q.points).filter(|p| QUIZ_POINTS.contains(p)).unwrap_or(3),
-            seconds: q.as_ref().map(|q| q.seconds).filter(|s| QUIZ_TIMES.contains(s)).unwrap_or(60), had: q.is_some(), focus: true });
+            seconds: q.as_ref().map(|q| q.seconds).filter(|s| QUIZ_TIMES.contains(s)).unwrap_or(60), had: q.is_some(), focus: true, leave: false });
     }
 
     pub(super) fn quiz_edit_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
@@ -112,7 +112,7 @@ impl RsApp {
         let title = match self.game.node(d.node).parent { Some(_) => tv("Training question after {moveName}", &[("moveName", &move_name(&self.game, d.node))]), None => t("Training question at the start") };
         let mut buttons = vec![];
         if d.had { buttons.push(t("Remove")); }
-        buttons.push(t("Cancel"));
+        buttons.push(if d.leave { t("Close without saving") } else { t("Cancel") });
         buttons.push(t("Save"));
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "quiz-edit", &title, w, h, &buttons);
         let p = ui.painter().clone().with_layer_id(layer);
@@ -143,6 +143,8 @@ impl RsApp {
         }
         self.svg = svg;
         let n = buttons.len();
+        let changed = d.text != self.game.node(d.node).quiz.as_ref().map(|q| q.text.as_str()).unwrap_or("");
+        let close = self.close_with_text(egui::Id::new(("form-in", "quiz-text".to_string())), &mut d.leave, changed, close);
         if close || clicked == Some(n - 2) { self.md.quiz_edit = None; return; }
         if clicked == Some(n - 1) || enter {
             self.snapshot();

@@ -584,7 +584,11 @@ impl RsApp {
                 self.show_toast(&if tour { t("Stopping the tournament…") } else { t("Stopping the match…") }, false);
             }
             "opendb" => {
-                if let Some((title, text)) = self.md.results_pgn.take() { self.view = View::Database; self.db_open_text(ctx, title, text); }
+                if let Some((title, text)) = self.md.results_pgn.take() {
+                    self.view = View::Database;
+                    self.db.want_back = Some(super::database::WantBack::Match((title.clone(), text.clone())));
+                    self.db_open_text(ctx, title, text);
+                }
             }
             _ => {}
         }
@@ -638,7 +642,7 @@ impl RsApp {
         let th = form::paint_xt(&p, &pal, body.left(), body.top(), &widths, &head, &body_rows);
         form::small_para(&p, &pal, body.left(), body.top() + th + 14.0, body.width(), &note, None);
         if close || clicked == Some(0) { self.md.table = None; }
-        if clicked == Some(1) { self.md.table = None; self.view = View::Database; let c = ui.ctx().clone(); self.db_open_text(&c, t("Engine tournament.pgn"), tt.pgns.join("\n\n") + "\n"); }
+        if clicked == Some(1) { self.md.table = None; self.view = View::Database; let c = ui.ctx().clone(); let text = tt.pgns.join("\n\n") + "\n"; self.db.want_back = Some(super::database::WantBack::Table(tt)); self.db_open_text(&c, t("Engine tournament.pgn"), text); }
     }
 }
 

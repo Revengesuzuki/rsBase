@@ -56,10 +56,28 @@ net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue
 
 # From the logs of Stockfish, Alexandria, Berserk and Reckless, in the order they are measured.
 # QsTtEval (+8.4 +/- 4.5) and LesserOrder (+9.0 +/- 4.6) won and are defaults. QsEvade (+3.6) and NmpTtCap (+4.5) were
-# not clear alone.
-qs_evade_nmp_tt_cap: QsEvade=1 NmpTtCap=1
+# not clear alone, nor together (+2.3 +/- 4.5).
 
 # From the sources and logs of Stockfish and Reckless, in the order they are measured. LmrCutNoTt (-1.2 +/- 4.5),
-# FutBest (-7.2 +/- 4.5) and SmallPc (-12.7 +/- 4.5) gained nothing.
-razor_tt_quiet: RazorTtQuiet=1
-cap_fut: CapFut=1
+# FutBest (-7.2 +/- 4.5) and SmallPc (-12.7 +/- 4.5) gained nothing, nor did RazorTtQuiet
+# (-1.9 +/- 4.1). CapFut (+3.2 +/- 4.3) was not clear.
+
+# Gaps against the usual search and ideas from Stockfish's log, in the order they should be measured. In self-play at
+# 1+0.01 the clock ended 4.5 % of the searches in the middle of an iteration, and in every sixth of these a better move
+# was already found and thrown away. PartialIter plays it. A bench does not show it, because its depth is fixed.
+partial_iter: PartialIter=1
+# the late move count of pruning and reductions includes the moves that were pruned
+count_all: CountAll=1
+# continuation history learns from the full depth search after a reduction
+lmr_cont: LmrCont=1
+# late move, futility and SEE pruning also in PV nodes
+pv_prune: PvPrune=1
+# after two captures in a quiescence node only recaptures, promotions and checks
+qs_count: QsCount=2
+# smaller reverse futility margin (by a third of RfpMargin) when the opponent's last move raised the eval
+opp_worse: OppWorse=33
+# internal iterative reduction also when the TT entry is more than four plies shallower
+iir_tt: IirTt=4
+# three quarters of the quiet history are kept from one move to the next. A bench does not show it either, because it
+# clears the histories before every position.
+hist_age: HistAge=75

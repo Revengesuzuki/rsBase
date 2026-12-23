@@ -743,6 +743,7 @@ impl eframe::App for RsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         crate::a11y::begin(ui.ctx());
         crate::wheel::begin(ui.ctx());
+        crate::keyfocus::begin(ui.ctx());
         let ctx = &ui.ctx().clone();
         self.frame += 1;
         if self.auto_engine { self.auto_engine = false; self.toggle_engine(ctx, Some(true)); }
@@ -811,6 +812,7 @@ impl eframe::App for RsApp {
                 View::Live => self.live_view(ui, body),
                 View::Repertoire => self.repertoire_view(ui, body),
             }
+            self.confirm_modal(ui, full);
             self.explain_modal(ui, full);
             self.ask_modal(ui, full);
             self.report_modal(ui, full);
@@ -824,7 +826,6 @@ impl eframe::App for RsApp {
             self.mask_modal(ui, full);
             self.crosstable_modal(ui, full);
             self.medals_modal(ui, full);
-            self.confirm_modal(ui, full);
             self.cb_report_modal(ui, full);
             self.cbz_modal(ui, full);
             self.td_modal(ui, full);
@@ -870,6 +871,7 @@ impl eframe::App for RsApp {
             self.paint_move_menu(ui, full);
             self.paint_toast(ui, full);
         }
+        crate::keyfocus::end(ctx, self.pal.accent);
         if self.engine.state == engine::State::Searching { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
         // for tests: RSBASE_SHOTS=path1,... saves screenshots of the first frames
         let wait_ms: u128 = std::env::var("RSBASE_SHOT_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -2529,7 +2531,9 @@ impl RsApp {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(r));
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
             let xr = Rect::from_min_size(Pos2::new(r.right() - 1.0 - 12.0 - 32.0, r.top() + 1.0 + 13.0), Vec2::splat(32.0));
-            if kit.icon_button(xr, "explain-x", "close", 18.0, pal.muted, 6.0, &t("Close"), true).clicked() { close = true; }
+            let xb = kit.icon_button(xr, "explain-x", "close", 18.0, pal.muted, 6.0, &t("Close"), true);
+            if xb.clicked() { close = true; }
+            let mut foot = vec![xb.id];
             let mut y = r.top() + 1.0 + head_h + 16.0;
             if let Some(v) = &d.why { whynot::paint_rows(&p, &pal, &v.rows, Pos2::new(hx, y), bw); y += rows_h; }
             if let Some(g) = mg.clone() { let n = g.rows.len() as f32; gfx::paint_lines(&p, hx, y, 23.25, 15.0, g, pal.text); y += 23.25 * n + 10.0; }
@@ -2543,6 +2547,7 @@ impl RsApp {
                 x -= bw;
                 let br = Rect::from_min_size(Pos2::new(x, fy), Vec2::new(bw, 32.0));
                 let resp = kit.hit(br, ("explain-btn", i), true);
+                foot.push(resp.id);
                 let hov = resp.hovered();
                 let (bg, border, fg) = if *primary {
                     (if hov { pal.panel2 } else if pal.dark { pal.panel3 } else { pal.bg }, if pal.dark { Color32::TRANSPARENT } else { pal.line }, pal.text)
@@ -2552,6 +2557,7 @@ impl RsApp {
                 if resp.clicked() { if *primary { add = true; } else { close = true; again = d.why.is_some(); } }
                 x -= 8.0;
             }
+            for &id in foot.iter().rev() { crate::keyfocus::tail(id); }
         }
         self.svg = svg;
         let keys = ctx.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::Enter)));

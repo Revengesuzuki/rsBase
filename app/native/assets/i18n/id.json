@@ -2461,5 +2461,10 @@
  "The disk is full": "Disk penuh",
  "Another program changed this file. Open the database again.": "Program lain mengubah file ini. Buka lagi databasenya.",
  "Not saved in a file yet. Open it and choose “Save as…” to keep the games.": "Belum disimpan dalam file. Buka dan pilih “Simpan sebagai…” untuk menyimpan partainya.",
- "These games are already in this database": "Partai ini sudah ada di database ini"
+ "These games are already in this database": "Partai ini sudah ada di database ini",
+ "Games without a file": "Partai tanpa file",
+ "“{name}” ({count}) is not saved in a file and will be lost. Save it as a PGN file first?": "“{name}” ({count}) belum disimpan dalam file dan akan hilang. Simpan dulu sebagai file PGN?",
+ "The file of “{name}” was changed by another program. rsBase has read it again.": "File “{name}” diubah oleh program lain. rsBase telah membacanya kembali.",
+ "The file of “{name}” was changed by another program. rsBase has read it again. Games changed here: {n}, kept in “{file}”.": "File “{name}” diubah oleh program lain. rsBase telah membacanya kembali. Partai yang diubah di sini: {n}, disimpan di “{file}”.",
+ "The file of “{name}” was changed by another program. rsBase has read it again; the changes made here ({n}) are lost.": "File “{name}” diubah oleh program lain. rsBase telah membacanya kembali; perubahan yang dibuat di sini ({n}) hilang."
 }

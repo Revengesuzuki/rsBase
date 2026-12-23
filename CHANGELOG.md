@@ -15,8 +15,19 @@
   file that holds no game no longer replaces the board with an empty one.
 - "Copy to another database" refuses the file of the open database, which it used to empty.
 - Ctrl+O opens a file with several games as a database.
-- Games without a file, such as those of an engine tournament, stay reachable in Databases until another database opens
-  or rsBase closes.
+- Games without a file, such as pasted games or those of an engine tournament, stay reachable in Databases. rsBase asks
+  before they are lost, when another database opens or the window closes.
+- A database that another program changes is noticed and read again before a wrong game opens. Changed games that were
+  not saved yet go to a file of their own beside it.
+- Esc no longer throws away a typed comment, repertoire note, training question or pasted game.
+- Dialogs, menus and drop-down lists work with Tab, the arrow keys, Space and Enter, and show where the focus is.
+- The player dossier counts one player only and offers other matching names as buttons. Rounds that are stored as events
+  of their own count as one tournament.
+- "Last, First" is read as one player, names in other alphabets are recognised, and the error report about a player
+  leaves out other people's games.
+- The time bars under the graph belong to the right move and colour, and are there without an analysis too. Move numbers
+  in the graph and in replay training follow a set-up position.
+- A click on a player in the crosstable lists their games.
 - Searching for move symbols such as `!!` is many times faster, and the style report takes about a third less time.
 - The commentary names a threat to a piece only when a short search confirms it. A "key defender" must guard a square
   that the other side needs.

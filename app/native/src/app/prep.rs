@@ -12,7 +12,7 @@ use crate::wheel::DialogScroll as _;
 use crate::chess::game::Game;
 use crate::chess::position::Color as Side;
 use crate::gfx;
-use crate::i18n::{format_int, lang, t, tn, tv};
+use crate::i18n::{format_int, pct, t, tn, tv};
 use crate::pattern::Mask;
 use crate::printdoc::esc;
 use crate::theme;
@@ -86,7 +86,6 @@ pub fn parse(rows: &[Vec<String>], info: &[String]) -> Data {
     d
 }
 
-fn pct(v: i64) -> String { if lang() == "tr" { format!("%{v}") } else { format!("{v}%") } }
 fn share_text(share: u64) -> String { if share < 10_000 { format!("< {}", pct(1)) } else { pct(((share + 5_000) / 10_000) as i64) } }
 
 impl Prep {
@@ -327,6 +326,28 @@ fn side_control(kit: &mut Kit, p: &egui::Painter, body: Rect, y: &mut f32, white
     super::deep::seg_control(kit, p, body, y, &t("You play"), &opts, &[row], if white { 0 } else { 1 }, id).map(|i| i == 0)
 }
 
+/// Other players whose name matches too, as buttons. Returns the one that was clicked.
+pub(super) fn other_names(kit: &mut Kit, p: &egui::Painter, x0: f32, w: f32, y: &mut f32, others: &[(String, u64)], id: &'static str) -> Option<String> {
+    let lh = 13.5 * 1.45;
+    let c = kit.pal.text;
+    let g = gfx::galley_lines(p, &t("Other names match too. Click one if it is the player you mean:"), gfx::font(13.5, 400), c, w, lh);
+    let n = g.rows.len() as f32;
+    gfx::paint_lines(p, x0, *y, lh, 13.5, g, c);
+    *y += n * lh + 8.0;
+    let mut x = x0;
+    let mut out = None;
+    for (i, (nm, n)) in others.iter().enumerate() {
+        let label = gfx::ellipsize(p, &format!("{nm} ({})", format_int(*n as i64)), &gfx::font(12.5, 500), w - 24.0);
+        let bw = gfx::text_width(p, &label, gfx::font(12.5, 500)) + 20.0;
+        if x > x0 && x + bw > x0 + w { x = x0; *y += 34.0; }
+        let (r, br) = kit.button(Pos2::new(x, *y), 28.0, (id, i), None, &label, None, true, "");
+        if r.clicked() { out = Some(nm.clone()); }
+        x = br.right() + 8.0;
+    }
+    *y += 28.0 + 10.0;
+    out
+}
+
 /// Paints the preparation from the top and returns its height
 fn prep_body(kit: &mut Kit, p: &egui::Painter, x0: f32, w: f32, top: f32, d: &Prep, act: &mut Act) -> f32 {
     let pal = *kit.pal;
@@ -352,21 +373,7 @@ fn prep_body(kit: &mut Kit, p: &egui::Painter, x0: f32, w: f32, top: f32, d: &Pr
         gfx::paint_lines(p, x0, *y, lh, 13.5, g, c);
         *y += n * lh + 4.0;
     };
-    // other players whose name matches too
-    if !d.d.others.is_empty() {
-        para(&t("Other names match too. Click one if it is the player you mean:"), &mut y, pal.text);
-        let mut x = x0;
-        y += 4.0;
-        for (i, (nm, n)) in d.d.others.iter().enumerate() {
-            let label = gfx::ellipsize(p, &format!("{nm} ({})", format_int(*n as i64)), &gfx::font(12.5, 500), w - 24.0);
-            let bw = gfx::text_width(p, &label, gfx::font(12.5, 500)) + 20.0;
-            if x > x0 && x + bw > x0 + w { x = x0; y += 34.0; }
-            let (r, br) = kit.button(Pos2::new(x, y), 28.0, ("prep-name", i), None, &label, None, true, "");
-            if r.clicked() { *act = Act::Name(nm.clone()); }
-            x = br.right() + 8.0;
-        }
-        y += 28.0 + 10.0;
-    }
+    if !d.d.others.is_empty() { if let Some(n) = other_names(kit, p, x0, w, &mut y, &d.d.others, "prep-name") { *act = Act::Name(n); } }
     if d.d.tot.n == 0 {
         para(&if d.white { t("There are no games in which this player has Black.") } else { t("There are no games in which this player has White.") }, &mut y, pal.text);
         return y - top;

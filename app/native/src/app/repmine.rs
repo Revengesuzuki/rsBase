@@ -148,7 +148,7 @@ impl RsApp {
         // for a game against the engine here the user is "You"
         v.push(Source { label: t("My analysed games"), path: super::mygames::my_games_path().to_string_lossy().to_string(), names: self.my_names() });
         let open = self.db_path();
-        let names: Vec<String> = self.s.my_names.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+        let names = crate::trainlogic::split_names(&self.s.my_names);
         if !names.is_empty() && self.db.total > 0 && self.db.kind == "user" && open.to_lowercase().ends_with(".pgn") && !v.iter().any(|s| s.path == open) {
             v.push(Source { label: self.db.title_text().to_string(), path: open, names });
         }

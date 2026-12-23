@@ -21,7 +21,7 @@ const SESSION: usize = 10;
 const NOTE_LEN: usize = 4000;
 
 /// The dialog for the note on a position
-pub struct NoteDlg { key: String, title: String, text: String, focus: bool }
+pub struct NoteDlg { key: String, title: String, text: String, focus: bool, before: String, leave: bool }
 
 /// A line as an exercise, from the first move of the user to the last one. None if the user has no move in it.
 fn line_puzzle(rep: &Repertoire, id: u32, c: Side, g: &Game, path: &[NodeId]) -> Option<Puzzle> {
@@ -112,7 +112,7 @@ impl RsApp {
         let fen = tree.node(n).pos.to_fen();
         let title = if tree.node(n).parent.is_none() { t("Note on the starting position") } else { tv("Note after {san}", &[("san", &local_san(&tree.node(n).san))]) };
         let text = self.rep().note(&fen).to_string();
-        self.md.rep.note = Some(NoteDlg { key: pos_key(&fen), title, text, focus: true });
+        self.md.rep.note = Some(NoteDlg { key: pos_key(&fen), title, before: text.clone(), text, focus: true, leave: false });
     }
 
     pub(super) fn rep_note_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
@@ -120,13 +120,14 @@ impl RsApp {
         let pal = self.pal;
         // a text field with 5 rows of 13.5px at a line height of 1.45, with padding and border
         let h = 2.0 + 16.0 + 5.0 * 13.5 * 1.45;
-        let (body, layer, clicked, close) = self.modal_frame(ui, full, "rep-note", &d.title, 520.0, h, &[t("Cancel"), t("Save")]);
+        let (body, layer, clicked, close) = self.modal_frame(ui, full, "rep-note", &d.title, 520.0, h, &[if d.leave { t("Close without saving") } else { t("Cancel") }, t("Save")]);
         let r = Rect::from_min_size(body.min, Vec2::new(body.width(), h));
         let p = ui.painter().clone().with_layer_id(layer);
         gfx::box_rect(&p, r, 6.0, pal.well, pal.line);
         let mut save = clicked == Some(1);
         {
             let resp = super::edit::text_area(ui, layer, r, "rep-note-text", &mut d.text, &pal);
+            if resp.changed() { d.leave = false; }
             if d.focus { resp.request_focus(); d.focus = false; }
             if resp.has_focus() && super::edit::ctrl_enter(ui.ctx()) { save = true; }
         }
@@ -134,7 +135,11 @@ impl RsApp {
             self.rep().set_note(&d.key, &d.text);
             self.rep_save_notes();
             self.cm.schedule();
-        } else if !close && clicked != Some(0) { self.md.rep.note = Some(d); }
+            return;
+        }
+        let changed = d.text != d.before;
+        let close = self.close_with_text(egui::Id::new("rep-note-text"), &mut d.leave, changed, close);
+        if !close && clicked != Some(0) { self.md.rep.note = Some(d); }
     }
 }
 
