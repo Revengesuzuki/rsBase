@@ -21,7 +21,12 @@
 - rsengine is stronger. Late quiet moves are pruned by the depth that is left after their reduction (+23 Elo), and quiet
   moves with check are reduced a little too (+17 Elo). Each was measured alone in 12,000 fast games against the version
   before; the two together are still being measured.
-- The downloads from Lichess and Chess.com are now tested against the real sites, not only with sample files.
+- The downloads from Lichess and Chess.com are now tested against the real sites, not only with sample files. That
+  showed two errors, both corrected:
+  - "Update from Lichess" for the titled players' games stopped with "error: 400" once a few weeks of tournaments had
+    to be looked through, because Lichess lists only the newest ones there. The older ones now come from its calendar.
+  - "Get new games" added daily games of Chess.com again each time, because their addresses are longer than rsBase
+    expected. Copies that are there already can be removed with Database → Tools → Find and delete duplicate games.
 
 ## 2.1.0
 

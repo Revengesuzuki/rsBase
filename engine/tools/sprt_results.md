@@ -97,6 +97,7 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | ldprune | LdPrune=1 | 12000 | +23.0 +/- 4.8 | gain, LLR +16.70; default since 23 Dec | 2026-12-23 |
 | lmrchecks | LmrChecks=1 | 12000 | +16.7 +/- 4.7 | gain, LLR +11.63; default since 23 Dec | 2026-12-23 |
 | ttcutnode | TtCutNode=1 (a TT cutoff up to depth 5 had to agree with the expected node type; code removed again) | 12000 | -2.9 +/- 4.7 | no gain, LLR -4.42 | 2026-12-23 |
+| nmpguard | NmpGuard=1, both sides with LdPrune=1 LmrChecks=1 | 12000 | +2.8 +/- 4.2 | not clear, LLR +0.21; stays off | 2026-12-23 |
 
 Both new defaults together: bench 37315 -> 36710, bench 13 2249814 -> 1852651. The commentary and `UCI_LimitStrength`
 search without them, as with FailLowTt and CutFirst.
