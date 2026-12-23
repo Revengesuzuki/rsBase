@@ -1197,6 +1197,9 @@
  "The opponent’s move was played in {pct}% of {n} games.": "Rakibin hamlesi {n} oyunun %{pct}’inde oynanmış.",
  "Too few games from here. The engine plays on.": "Buradan sonra yeterli oyun yok. Motor devam ediyor.",
  "Looking at the games…": "Oyunlara bakılıyor…",
+ "Offer a draw": "Beraberlik teklif et",
+ "{engName} declines the draw": "{engName} beraberliği reddetti",
+ "agreement": "anlaşma",
  "Draw ({reason})": "Berabere ({reason})",
  "You won ({reason})": "Kazandınız ({reason})",
  "You lost ({reason})": "Kaybettiniz ({reason})",
@@ -2636,5 +2639,16 @@
  "Ctrl+Z (in the list)": "Ctrl+Z (listede)",
  "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (Repertuvarda)",
  "Undo / print the repertoire": "Geri al / repertuvarı yazdır",
- "{n} saved search": ["{n} kayıtlı arama"]
+ "{n} saved search": ["{n} kayıtlı arama"],
+ "goes on as from the starting position": "devamı başlangıç konumundan olduğu gibi",
+ "Move removed. Ctrl+Z on the Repertoire screen brings it back.": "Hamle silindi. Repertuvar ekranında Ctrl+Z ile geri alabilirsiniz.",
+ "No other puzzle is due": "Zamanı gelen başka bulmaca yok",
+ "One page up / down": "Bir sayfa yukarı / aşağı",
+ "First / last game": "İlk / son oyun",
+ "Close the index, or the database": "Dizini veya veritabanını kapat",
+ "↑ ↓ (in the list)": "↑ ↓ (listede)",
+ "Page Up / Down (in the list)": "Page Up / Down (listede)",
+ "Home / End (in the list)": "Home / End (listede)",
+ "Enter (in the list)": "Enter (listede)",
+ "Esc (in the list)": "Esc (listede)"
 }

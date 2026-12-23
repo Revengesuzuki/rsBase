@@ -70,7 +70,7 @@ impl RsApp {
             let now = crate::trainlogic::now_ms();
             // a move of the user is known by its tree and node; a position with two prepared moves is wanted once for
             // each of them
-            let moves: Vec<Vec<(usize, NodeId)>> = at.iter().map(|&i| { let l = &view.lines[i]; let g = &games[l.tree]; l.path.iter().filter(|&&n| g.node(n).pos.turn != c).map(|&n| (l.tree, n)).collect() }).collect();
+            let moves: Vec<Vec<(usize, NodeId)>> = at.iter().map(|&i| view.through(&view.lines[i]).1.into_iter().filter(|&(t, n)| games[t].node(n).pos.turn != c).collect()).collect();
             let all: HashSet<(usize, NodeId)> = moves.iter().flatten().copied().collect();
             let due = |&(t, n): &(usize, NodeId)| { let g = &games[t]; review.cards.get(&card_key(id, c, &g.node(g.node(n).parent.unwrap_or(g.root)).pos.to_fen())).is_none_or(|x| x.due <= now) };
             let wanted = all.into_iter().filter(due).collect();
@@ -82,7 +82,9 @@ impl RsApp {
         let rep = self.rep();
         let queue: Vec<Puzzle> = at.iter().filter_map(|&i| {
             let l = &view.lines[i];
-            let mut z = line_puzzle(rep, id, c, &games[l.tree], &l.path)?;
+            // after a transposition the line goes on with the moves prepared there
+            let g = view.through(l).0;
+            let mut z = line_puzzle(rep, id, c, &g, &g.mainline())?;
             let name = view.openings[i].map(|o| format!("{} · ", o.name)).unwrap_or_default();
             z.prompt = Some(Prompt {
                 title: tv("{x} to move: play your prepared move", &[("x", &if c == Side::W { t("White") } else { t("Black") })]),
@@ -178,6 +180,24 @@ mod tests {
         let r = rep(&["e2e4"], Side::B);
         let g = r.tree(Side::B);
         assert!(line_puzzle(&r, 0, Side::B, &g, &lines_of(&g)[0]).is_none());
+    }
+
+    #[test]
+    fn a_line_goes_on_through_a_transposition() {
+        let games = ["1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 4. e3 *", "1. c4 e6 2. d4 Nf6 *"].map(|x| crate::chess::pgn::parse_game(x).unwrap());
+        let mut r = Repertoire::default();
+        for g in &games { r.add_game(Side::W, g); }
+        let v = super::super::repforest::RepView::new(&r, Side::W);
+        assert_eq!(v.lines.iter().map(|l| v.next_of(l).map(|x| super::super::repforest::goes_on_text(&v.games, x))).collect::<Vec<_>>(), [None, Some("goes on as after 1.d4 Nf6 2.c4 e6".to_string())]);
+        let (g, places) = v.through(&v.lines[1]);
+        let z = line_puzzle(&r, 0, Side::W, &g, &g.mainline()).unwrap();
+        assert_eq!((z.line.join(" ").as_str(), z.steps.len(), places.len()), ("c2c4 e7e6 d2d4 g8f6 b1c3 f8b4 e2e3", 4, 7));
+        assert_eq!(v.through(&v.lines[0]).0.mainline().len(), 7);
+        // a line that comes back to a position it had before ends there
+        let r = rep(&["g1f3 g8f6 f3g1 f6g8"], Side::W);
+        let v = super::super::repforest::RepView::new(&r, Side::W);
+        assert_eq!(v.through(&v.lines[0]).0.mainline().len(), 4);
+        assert_eq!(v.next_of(&v.lines[0]).map(|x| super::super::repforest::goes_on_text(&v.games, x)).as_deref(), Some("goes on as from the starting position"));
     }
 
     #[test]

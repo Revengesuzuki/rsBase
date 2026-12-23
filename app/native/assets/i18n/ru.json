@@ -1233,6 +1233,9 @@
  "The opponent’s move was played in {pct}% of {n} games.": "Ход соперника встретился в {pct}% из {n} партий.",
  "Too few games from here. The engine plays on.": "Дальше слишком мало партий. Играет движок.",
  "Looking at the games…": "Просматриваем партии…",
+ "Offer a draw": "Предложить ничью",
+ "{engName} declines the draw": "{engName} отклоняет ничью",
+ "agreement": "по соглашению",
  "Draw ({reason})": "Ничья ({reason})",
  "You won ({reason})": "Вы выиграли ({reason})",
  "You lost ({reason})": "Вы проиграли ({reason})",
@@ -2764,5 +2767,16 @@
  "Ctrl+Z (in the list)": "Ctrl+Z (в списке)",
  "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (в репертуаре)",
  "Undo / print the repertoire": "Отменить / напечатать репертуар",
- "{n} saved search": ["{n} сохранённый поиск", "{n} сохранённых поиска", "{n} сохранённых поисков"]
+ "{n} saved search": ["{n} сохранённый поиск", "{n} сохранённых поиска", "{n} сохранённых поисков"],
+ "goes on as from the starting position": "далее как из начальной позиции",
+ "Move removed. Ctrl+Z on the Repertoire screen brings it back.": "Ход удалён. Ctrl+Z на экране репертуара вернёт его.",
+ "No other puzzle is due": "Других задач на сегодня нет",
+ "One page up / down": "На страницу вверх / вниз",
+ "First / last game": "Первая / последняя партия",
+ "Close the index, or the database": "Закрыть указатель или базу",
+ "↑ ↓ (in the list)": "↑ ↓ (в списке)",
+ "Page Up / Down (in the list)": "Page Up / Down (в списке)",
+ "Home / End (in the list)": "Home / End (в списке)",
+ "Enter (in the list)": "Enter (в списке)",
+ "Esc (in the list)": "Esc (в списке)"
 }

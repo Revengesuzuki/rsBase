@@ -288,7 +288,7 @@ impl RsApp {
             if resp.has_focus() && ctrl_enter(ui.ctx()) { save = true; }
         }
         if save {
-            let txt: String = d.text.chars().filter(|&c| c != '{' && c != '}').collect::<String>().trim().to_string();
+            let txt = crate::chess::pgn::clean_comment(&d.text.replace(['{', '}'], ""));
             let n = d.node;
             let before = d.before;
             self.ed.comment = None;

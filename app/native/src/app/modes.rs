@@ -557,6 +557,7 @@ impl RsApp {
         if act.is_empty() { return; }
         match act {
             "analysis" => self.open_analysis(),
+            "quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             "play-dialog" => self.start_play_dialog(),
             "training" => self.open_training_menu(ctx),
             "replay-dialog" => self.start_replay_dialog(),

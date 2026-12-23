@@ -292,14 +292,10 @@ pub fn repertoire_doc(games: &[Game], white: bool, date: &str, piece_style: &str
             if force { format!("{mv} {}", span("pd-c", &nd.comment)) } else { mv } }).collect::<Vec<_>>().join(" ")
     };
     // the moves behind a position stand once, so a line that reaches it in another order says where they are
-    let mut goes_on: std::collections::HashMap<String, (usize, NodeId)> = Default::default();
-    for (i, g) in games.iter().enumerate() { for l in lines.iter().filter(|l| l.tree == i) { for &n in &l.path { if !g.node(n).children.is_empty() { goes_on.entry(crate::app::repertoire::pos_key(&g.node(n).pos.to_fen())).or_insert((i, n)); } } } }
+    let goes_on = crate::app::repforest::goes_on(games, &lines);
     let see = |tree_no: usize, path: &[NodeId]| -> String {
-        let Some(&(i, n)) = path.last().and_then(|&n| goes_on.get(&crate::app::repertoire::pos_key(&games[tree_no].node(n).pos.to_fen()))) else { return String::new() };
-        let g = &games[i];
-        let text = g.path(n).iter().enumerate().map(|(k, &m)| { let p = &g.node(g.node(m).parent.unwrap()).pos; let san = local_san(&g.node(m).san);
-            if p.turn == Color::W { format!("{}.{san}", p.fullmove) } else if k == 0 { format!("{}...{san}", p.fullmove) } else { san } }).collect::<Vec<_>>().join(" ");
-        format!(" {}", span("pd-c", &tv("goes on as after {moves}", &[("moves", &text)])))
+        let at = path.last().and_then(|&n| goes_on.get(&crate::app::repertoire::pos_key(&games[tree_no].node(n).pos.to_fen())));
+        at.map(|&x| format!(" {}", span("pd-c", &crate::app::repforest::goes_on_text(games, x)))).unwrap_or_default()
     };
     let mut start_noted: std::collections::HashSet<usize> = Default::default();
     let mut sections = vec![];

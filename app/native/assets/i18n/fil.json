@@ -1056,6 +1056,9 @@
  "The opponent’s move was played in {pct}% of {n} games.": "Tinira ang tira ng kalaban sa {pct}% ng {n} laro.",
  "Too few games from here. The engine plays on.": "Kulang na ang mga laro mula rito. Ang engine na ang magpapatuloy.",
  "Looking at the games…": "Tinitingnan ang mga laro…",
+ "Offer a draw": "Mag-alok ng tabla",
+ "{engName} declines the draw": "Tinanggihan ng {engName} ang tabla",
+ "agreement": "kasunduan",
  "Draw ({reason})": "Tabla ({reason})",
  "You won ({reason})": "Nanalo ka ({reason})",
  "You lost ({reason})": "Natalo ka ({reason})",
@@ -2492,5 +2495,16 @@
  "Ctrl+Z (in the list)": "Ctrl+Z (sa listahan)",
  "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (sa Repertoire)",
  "Undo / print the repertoire": "I-undo / i-print ang repertoire",
- "{n} saved search": ["{n} naka-save na paghahanap"]
+ "{n} saved search": ["{n} naka-save na paghahanap"],
+ "goes on as from the starting position": "nagpapatuloy tulad ng mula sa panimulang posisyon",
+ "Move removed. Ctrl+Z on the Repertoire screen brings it back.": "Naalis ang tira. Ibabalik ito ng Ctrl+Z sa screen ng Repertoire.",
+ "No other puzzle is due": "Walang ibang puzzle na nakatakda ngayon",
+ "One page up / down": "Isang pahina pataas / pababa",
+ "First / last game": "Una / huling laro",
+ "Close the index, or the database": "Isara ang index o ang database",
+ "↑ ↓ (in the list)": "↑ ↓ (sa listahan)",
+ "Page Up / Down (in the list)": "Page Up / Down (sa listahan)",
+ "Home / End (in the list)": "Home / End (sa listahan)",
+ "Enter (in the list)": "Enter (sa listahan)",
+ "Esc (in the list)": "Esc (sa listahan)"
 }

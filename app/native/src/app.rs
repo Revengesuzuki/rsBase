@@ -780,7 +780,7 @@ impl eframe::App for RsApp {
         // the verdict follows the score of the node, which is also the score of the evaluation bar
         if self.commentary_visible() && ready { self.cm.verdict_tick(&self.game, &mut self.engine); }
         self.ed.mods = ctx.input(|i| i.modifiers);
-        self.db_guard_close(ctx);
+        if !self.play_guard_close(ctx) { self.db_guard_close(ctx); }
         self.db_pump(ctx);
         self.job_tick();
         self.online_tick(ctx);

@@ -304,7 +304,7 @@ fn san_with(san: &str, l: &[&str; 5]) -> String {
 /// The words to show for the reason why a game ended, which is stored in English (PGN Termination)
 pub fn reason_text(r: &str) -> String {
     match r {
-        "checkmate" | "stalemate" | "resignation" | "insufficient material" | "50-move rule" | "threefold repetition" | "time forfeit" | "adjudicated (level)" | "engine returned no move" => t(r),
+        "checkmate" | "stalemate" | "resignation" | "agreement" | "insufficient material" | "50-move rule" | "threefold repetition" | "time forfeit" | "adjudicated (level)" | "engine returned no move" => t(r),
         _ => {
             if let Some(s) = r.strip_prefix("adjudicated (").and_then(|x| x.strip_suffix(')')) { return tv("adjudicated ({score})", &[("score", &decimal(s))]); }
             if let Some(n) = r.strip_suffix("-move limit") { if n.chars().all(|c| c.is_ascii_digit()) { return tv("{n}-move limit", &[("n", n)]); } }

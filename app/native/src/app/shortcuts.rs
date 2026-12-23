@@ -13,7 +13,7 @@ use crate::i18n::t;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope { Any, Board, Edit }
 
-pub const ACTIONS: [(&str, &str, Scope); 43] = [
+pub const ACTIONS: [(&str, &str, Scope); 44] = [
     ("next", "Next move", Scope::Board), ("prev", "Previous move", Scope::Board), ("start", "Start of the game", Scope::Board), ("end", "End of the game", Scope::Board),
     ("varUp", "Previous variation at this point", Scope::Board), ("varDown", "Next variation at this point", Scope::Board), ("exitVar", "Leave the variation", Scope::Board), ("fold", "Fold or unfold the variation (on the main line: all)", Scope::Board),
     ("goto", "Go to move number", Scope::Board), ("typeMove", "Type a move", Scope::Board), ("autoplay", "Autoplay / stop", Scope::Board), ("flip", "Flip board", Scope::Board),
@@ -22,7 +22,7 @@ pub const ACTIONS: [(&str, &str, Scope); 43] = [
     ("bestLine", "Add the engine’s best line as a variation", Scope::Edit), ("deep", "Deep Analysis (start / stop)", Scope::Board),
     ("playout", "Play out the position (engine games from here)", Scope::Board), ("analyze", "Analyze the whole game", Scope::Board), ("report", "Game report", Scope::Board),
     ("novelty", "Find the novelty", Scope::Board), ("comment", "Comment after the move", Scope::Edit), ("diagram", "Diagram after the move (on / off)", Scope::Edit),
-    ("undo", "Undo", Scope::Edit), ("newGame", "New game", Scope::Any), ("newTab", "New game tab", Scope::Any), ("open", "Open PGN", Scope::Any),
+    ("undo", "Undo", Scope::Edit), ("redo", "Redo", Scope::Edit), ("newGame", "New game", Scope::Any), ("newTab", "New game tab", Scope::Any), ("open", "Open PGN", Scope::Any),
     ("saveDb", "Save to database", Scope::Any), ("savePgn", "Save as PGN file", Scope::Any), ("copyPgn", "Copy PGN", Scope::Board), ("copyFen", "Copy FEN", Scope::Board),
     ("print", "Print the game, PDF or HTML file", Scope::Board), ("replay", "Replay training", Scope::Board), ("quizEdit", "Training question at this position", Scope::Edit),
     ("quizSolve", "Solve the training questions", Scope::Board), ("training", "Training", Scope::Any), ("play", "Play against the engine", Scope::Any),
@@ -105,6 +105,7 @@ impl RsApp {
             "comment" => { let n = self.game.current; self.edit_comment(n, false); }
             "diagram" => { let n = self.game.current; self.toggle_diagram(n); }
             "undo" => self.undo(),
+            "redo" => self.redo(),
             "newGame" => if self.open_new_game(START_FEN) { self.view = View::Analysis; },
             "open" => self.open_pgn_file(ctx),
             "savePgn" => self.save_game(),
@@ -136,5 +137,33 @@ impl RsApp {
             "viewAnalysis" => self.open_analysis(),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redo_can_have_a_key_of_its_own() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        assert!(a.load_pgn_text("1. d4 d5 *"));
+        a.view = View::Analysis;
+        a.s.keys.insert("Ctrl+Alt+U".into(), "redo".into());
+        let d5 = a.game.mainline()[1];
+        a.snapshot();
+        a.game.node_mut(d5).comment = "solid".into();
+        a.undo();
+        assert!(a.game.node(d5).comment.is_empty());
+        assert!(a.run_user_key(&ctx, Key::U, Modifiers::CTRL | Modifiers::ALT));
+        assert_eq!(a.game.node(d5).comment, "solid");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_list_names_the_keys_of_the_game_list() {
+        let all: Vec<String> = crate::app::settings_view::shortcut_groups().into_iter().flat_map(|g| g.1).map(|x| x.0).collect();
+        for k in ["F11 / Ctrl+F11", "↑ ↓ (in the list)", "Page Up / Down (in the list)", "Home / End (in the list)", "Enter (in the list)", "Esc (in the list)"] { assert!(all.iter().any(|x| x == k), "{k}"); }
     }
 }

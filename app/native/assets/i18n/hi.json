@@ -1059,6 +1059,9 @@
  "The opponent’s move was played in {pct}% of {n} games.": "प्रतिद्वंद्वी की चाल {n} बाज़ियों में से {pct}% में चली गई।",
  "Too few games from here. The engine plays on.": "यहाँ से बहुत कम बाज़ियाँ हैं। अब इंजन आगे खेलता है।",
  "Looking at the games…": "बाज़ियाँ देखी जा रही हैं…",
+ "Offer a draw": "ड्रॉ का प्रस्ताव दें",
+ "{engName} declines the draw": "{engName} ने ड्रॉ का प्रस्ताव ठुकरा दिया",
+ "agreement": "आपसी सहमति",
  "Draw ({reason})": "ड्रॉ ({reason})",
  "You won ({reason})": "आप जीते ({reason})",
  "You lost ({reason})": "आप हारे ({reason})",
@@ -2555,5 +2558,16 @@
  "Ctrl+Z (in the list)": "Ctrl+Z (सूची में)",
  "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (रेपर्टॉयर में)",
  "Undo / print the repertoire": "वापस लें / रेपर्टॉयर प्रिंट करें",
- "{n} saved search": ["{n} सहेजी गई खोज", "{n} सहेजी गई खोजें"]
+ "{n} saved search": ["{n} सहेजी गई खोज", "{n} सहेजी गई खोजें"],
+ "goes on as from the starting position": "आगे वैसे ही जैसे शुरुआती स्थिति से",
+ "Move removed. Ctrl+Z on the Repertoire screen brings it back.": "चाल हटाई गई। रेपर्टॉयर स्क्रीन पर Ctrl+Z से वापस आएगी।",
+ "No other puzzle is due": "अभी कोई और पहेली बाकी नहीं है",
+ "One page up / down": "एक पृष्ठ ऊपर / नीचे",
+ "First / last game": "पहली / आख़िरी बाज़ी",
+ "Close the index, or the database": "सूचकांक या डेटाबेस बंद करें",
+ "↑ ↓ (in the list)": "↑ ↓ (सूची में)",
+ "Page Up / Down (in the list)": "Page Up / Down (सूची में)",
+ "Home / End (in the list)": "Home / End (सूची में)",
+ "Enter (in the list)": "Enter (सूची में)",
+ "Esc (in the list)": "Esc (सूची में)"
 }

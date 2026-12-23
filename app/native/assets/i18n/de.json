@@ -1215,6 +1215,9 @@
  "The opponent’s move was played in {pct}% of {n} games.": "Der Gegnerzug kam in {pct} % von {n} Partien vor.",
  "Too few games from here. The engine plays on.": "Ab hier gibt es zu wenige Partien. Die Engine spielt weiter.",
  "Looking at the games…": "Die Partien werden durchgesehen…",
+ "Offer a draw": "Remis anbieten",
+ "{engName} declines the draw": "{engName} lehnt das Remis ab",
+ "agreement": "Einigung",
  "Draw ({reason})": "Remis ({reason})",
  "You won ({reason})": "Sie haben gewonnen ({reason})",
  "You lost ({reason})": "Sie haben verloren ({reason})",
@@ -2700,5 +2703,16 @@
  "Ctrl+Z (in the list)": "Strg+Z (in der Liste)",
  "Ctrl+Z / Ctrl+P (in Repertoire)": "Strg+Z / Strg+P (im Repertoire)",
  "Undo / print the repertoire": "Rückgängig / Repertoire drucken",
- "{n} saved search": ["{n} gespeicherte Suche", "{n} gespeicherte Suchen"]
+ "{n} saved search": ["{n} gespeicherte Suche", "{n} gespeicherte Suchen"],
+ "goes on as from the starting position": "weiter wie aus der Grundstellung",
+ "Move removed. Ctrl+Z on the Repertoire screen brings it back.": "Zug entfernt. Strg+Z auf der Repertoire-Seite bringt ihn zurück.",
+ "No other puzzle is due": "Keine andere Aufgabe ist fällig",
+ "One page up / down": "Eine Seite nach oben / unten",
+ "First / last game": "Erste / letzte Partie",
+ "Close the index, or the database": "Den Index oder die Datenbank schließen",
+ "↑ ↓ (in the list)": "↑ ↓ (in der Liste)",
+ "Page Up / Down (in the list)": "Page Up / Down (in der Liste)",
+ "Home / End (in the list)": "Home / End (in der Liste)",
+ "Enter (in the list)": "Enter (in der Liste)",
+ "Esc (in the list)": "Esc (in der Liste)"
 }

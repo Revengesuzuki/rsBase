@@ -10,7 +10,7 @@ use crate::chess::game::{Game, NodeId};
 use crate::chess::position::{Color as Side, START_FEN};
 use crate::eco::Opening;
 use crate::gfx;
-use crate::i18n::{local_san, t};
+use crate::i18n::{local_san, t, tv};
 
 /// A line: the number of its tree, and its moves from the root to a leaf
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +104,25 @@ pub fn move_text(g: &Game, path: &[NodeId]) -> String {
     }).collect::<Vec<_>>().join(" ")
 }
 
+/// Where the moves behind each position stand, by its key. They stand once, so a line that reaches the position in
+/// another order ends there.
+pub type GoesOn = HashMap<String, (usize, NodeId)>;
+pub fn goes_on(games: &[Game], lines: &[Line]) -> GoesOn {
+    let mut out = GoesOn::new();
+    let mut seen = HashSet::new();
+    for l in lines { let g = &games[l.tree]; for &n in &l.path { if !g.node(n).children.is_empty() && seen.insert((l.tree, n)) { out.entry(pos_key(&g.node(n).pos.to_fen())).or_insert((l.tree, n)); } } }
+    // a line can also come back to the position a tree starts from
+    for (t, g) in games.iter().enumerate() { if !g.node(g.root).children.is_empty() { out.insert(pos_key(&g.node(g.root).pos.to_fen()), (t, g.root)); } }
+    out
+}
+
+/// "goes on as after 1.d4 Nf6 2.c4 e6", for the position after these moves
+pub fn goes_on_text(games: &[Game], (tree, n): (usize, NodeId)) -> String {
+    let g = &games[tree];
+    if n == g.root { return t("goes on as from the starting position"); }
+    tv("goes on as after {moves}", &[("moves", &move_text(g, &g.path(n)))])
+}
+
 /// The name for a line that no opening is known for
 pub fn other_lines(g: &Game) -> String { if g.start_fen == START_FEN { t("Other lines") } else { t("Lines from another position") } }
 
@@ -117,6 +136,7 @@ pub struct RepView {
     /// positions, and those among them that the practice asks about
     pub positions: usize,
     pub drill: usize,
+    goes_on: GoesOn,
     /// the lines in lower case, for the filter
     texts: OnceCell<Vec<String>>,
 }
@@ -127,7 +147,31 @@ impl RepView {
         let lines = lines_of(&games);
         let known: Vec<_> = games.iter().map(crate::eco::openings_in).collect();
         let openings = lines.iter().map(|l| known[l.tree][l.end()]).collect();
-        RepView { games, lines, openings, positions: rep.size(c), drill: rep.drill_count(c), texts: OnceCell::new() }
+        let goes_on = goes_on(&games, &lines);
+        RepView { goes_on, games, lines, openings, positions: rep.size(c), drill: rep.drill_count(c), texts: OnceCell::new() }
+    }
+
+    /// Where the moves after the end of a line stand, if it reaches a position that another line goes on from
+    pub fn next_of(&self, l: &Line) -> Option<(usize, NodeId)> { self.goes_on.get(&pos_key(&self.games[l.tree].node(l.end()).pos.to_fen())).copied() }
+
+    /// A line with the moves behind its transposition, as a game of its own: the first prepared move at each branch, up
+    /// to the end or to a position that the line had before. Beside it the place of each move in the trees.
+    pub fn through(&self, l: &Line) -> (Game, Vec<(usize, NodeId)>) {
+        let mut g = line_game(&self.games[l.tree], &l.path);
+        let mut at = g.current;
+        let mut places: Vec<(usize, NodeId)> = l.path.iter().map(|&n| (l.tree, n)).collect();
+        let mut seen: HashSet<String> = g.path(at).iter().chain([&g.root]).map(|&n| pos_key(&g.node(n).pos.to_fen())).collect();
+        let mut from = self.next_of(l);
+        while let Some((t, n)) = from {
+            let Some(&c) = self.games[t].node(n).children.first() else { break };
+            let nd = self.games[t].node(c);
+            if !seen.insert(pos_key(&nd.pos.to_fen())) { break; }
+            let Some(x) = g.play_uci(&nd.uci, at) else { break };
+            at = x;
+            places.push((t, c));
+            from = if nd.children.is_empty() { self.goes_on.get(&pos_key(&nd.pos.to_fen())).copied() } else { Some((t, c)) };
+        }
+        (g, places)
     }
 
     /// The lines that match the filter, by opening
@@ -156,6 +200,8 @@ pub struct Widths { san: HashMap<String, f32>, num: HashMap<(u32, bool), f32>, s
 /// A piece of a line in the list: its place, and the move it stands for, or None for the move number before it
 pub struct Tok { pub x: f32, pub y: f32, pub mv: usize, pub num: bool }
 pub const TOK_H: f32 = 21.6;
+/// The height of "goes on as after ..." below the moves of a line
+pub const NOTE_H: f32 = 20.0;
 
 pub fn num_text(g: &Game, n: NodeId) -> String { let p = &g.node(g.node(n).parent.unwrap()).pos; format!("{}{}", p.fullmove, if p.turn == Side::W { "." } else { "..." }) }
 
@@ -202,7 +248,7 @@ impl RepRows {
             rows.push(Row { kind: RowKind::Group { eco: op.map(|o| o.eco.as_str()), name, lines: lines.len() }, h: GROUP_H });
             for &i in lines {
                 let l = &v.lines[i];
-                rows.push(Row { kind: RowKind::Line(i), h: 8.0 + layout(p, w, &v.games[l.tree], &l.path, mw, |_| {}) + 8.0 + 1.0 });
+                rows.push(Row { kind: RowKind::Line(i), h: 8.0 + layout(p, w, &v.games[l.tree], &l.path, mw, |_| {}) + if v.next_of(l).is_some() { NOTE_H } else { 0.0 } + 8.0 + 1.0 });
             }
             shown += lines.len();
         }

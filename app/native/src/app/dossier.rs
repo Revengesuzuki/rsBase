@@ -90,9 +90,10 @@ pub(super) fn rep_bar(p: &egui::Painter, pal: &Palette, x: f32, cy: f32, v: &W4)
     }
 }
 
+/// "strong" or "weak spot", from as many games as the preparation asks for
 fn tag(v: &W4) -> Option<(String, bool)> {
     let p = v.pct()?;
-    if v.n < 3 { return None; }
+    if v.n < 5 { return None; }
     if p <= 40 { Some((t("weak spot"), true)) } else if p >= 65 { Some((t("strong"), false)) } else { None }
 }
 
@@ -578,6 +579,13 @@ mod tests {
     use super::*;
     fn row(s: &str) -> Vec<String> { s.split('\t').map(|x| x.to_string()).collect() }
     #[test]
+    fn a_few_games_are_no_weak_spot() {
+        let w = |n, w, d, l| W4 { n, w, d, l };
+        assert!(tag(&w(4, 0, 0, 4)).is_none() && tag(&w(4, 4, 0, 0)).is_none());
+        assert!(tag(&w(5, 1, 1, 3)).is_some_and(|x| x.1) && tag(&w(5, 4, 0, 1)).is_some_and(|x| !x.1) && tag(&w(6, 3, 0, 3)).is_none());
+    }
+
+    #[test]
     fn report_rows() {
         let rows = vec![row("tot\tw\t10\t5\t3\t2"), row("eco\tw\tB90\t4\t1\t1\t2"), row("line\tb\te4 c5 Nf3 d6\t3\t0\t1\t2"), row("year\t2025\t12\t15\t2810\t2800\t2850"), row("event\tWijk\t2025\t13\t17\t2740\t2851"),
             row("name\tCarlsen, Magnus\t12"), row("name\tCarlsen, Hans\t3")];
@@ -587,7 +595,7 @@ mod tests {
         assert_eq!(r.w.tot, W4 { n: 10, w: 5, d: 3, l: 2 });
         assert_eq!(r.w.tot.pct(), Some(65));
         assert_eq!(r.w.eco[0].1.pct(), Some(38));
-        assert_eq!(tag(&r.w.eco[0].1).map(|x| x.1), Some(true));
+        assert!(tag(&r.w.eco[0].1).is_none(), "four games are too few");
         assert_eq!(r.years[0].score, 7.5);
         assert_eq!(fmt_score(8.5), "8½");
         assert_eq!(fmt_score(0.5), "½");

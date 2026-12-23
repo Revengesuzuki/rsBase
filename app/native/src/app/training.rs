@@ -1553,7 +1553,11 @@ impl RsApp {
                 else {
                     // a wrong move counts, also when the puzzle is left without the solution
                     let id = tr.p.id.clone();
-                    if tr.failed && !tr.done && tr.eg.is_none() { self.train_finish(false); }
+                    let own = tr.eg.is_none();
+                    if tr.failed && !tr.done && own { self.train_finish(false); }
+                    // the only puzzle that is due stays on the board
+                    let now = tl::now_ms();
+                    if own && self.md.tr.drill.is_none() && self.puzzles().next(now, Some(&id)).is_some_and(|p| p.id == id) { self.show_toast(&t("No other puzzle is due"), false); return; }
                     self.next_puzzle(Some(id), None);
                 }
             }
@@ -2656,6 +2660,24 @@ mod prompt_tests {
         let id = tr.p.id.clone();
         a.train_act(&ctx, "skip");
         assert!(a.puzzles().items.iter().find(|x| x.id == id).unwrap().bx < 2);
+        a.end_training();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_skip_says_when_no_other_puzzle_is_due() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        let p = |id: &str, due: f64| Puzzle { id: id.into(), fen: crate::chess::position::START_FEN.into(), line: vec!["e2e4".into()], side: "w".into(), bx: 2, due, ..Default::default() };
+        a.md.tr.puzzles = Some(PuzzleStore { items: vec![p("one", 0.0), p("later", f64::MAX)] });
+        a.start_training(&ctx, Some("one".into()));
+        a.toast = None;
+        a.train_act(&ctx, "skip");
+        assert_eq!(a.toast.as_ref().map(|x| x.0.as_str()), Some("No other puzzle is due"));
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id == "one" && !tr.done));
+        a.puzzles().items[1].due = 0.0;
+        a.train_act(&ctx, "skip");
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id == "later"));
         a.end_training();
         let _ = std::fs::remove_dir_all(dir);
     }

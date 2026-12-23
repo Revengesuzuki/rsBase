@@ -4,6 +4,10 @@
 
 ## 2.7.0
 
+- Play: you can offer the engine a draw. Leaving a running game with "Back to analysis" or by closing the window asks
+  first.
+- Comments before a move, line breaks in comments, several signs on one move and arrows before a variation survive
+  saving and reading a PGN file.
 - Redo with Ctrl+Shift+Z. Move symbols and arrows are undo steps of their own.
 - Backups hold the puzzle history and the list of puzzles already shown too, and merging a backup also brings saved
   searches. A backup from another computer finds the files in the rsBase folder, and its settings for threads and hash
@@ -11,6 +15,11 @@
 - Saved searches can be renamed.
 - Printed diagrams show arrows and coloured squares, and a set-up position without moves can be printed. The printed
   repertoire says where a line goes on after a transposition.
+- The repertoire list says the same, and practising a line goes on through a transposition. Removing a move from the
+  repertoire can be undone.
+- Player dossier: "strong" and "weak spot" need at least five games.
+- Redo can have a shortcut of your own, and the list of shortcuts names F11 and the keys of the game list.
+- Skip says when no other puzzle is due.
 - After T the next move becomes a variation without a question, as the shortcut list says. Ctrl+N and Ctrl+O work on
   every screen, and F10 while the list of databases is shown.
 - Fixed: practising the repertoire showed another puzzle when Training was already open.

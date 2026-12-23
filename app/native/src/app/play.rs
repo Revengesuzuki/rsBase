@@ -28,6 +28,11 @@ const COACH_MS: u64 = 300;
 const BLUNDER_LOSS: f64 = 0.2;
 /// The engine plays on alone from positions with fewer games than this.
 const LEAST_GAMES: u64 = 10;
+/// The opponent agrees to a draw when it sees at most this much for itself (centipawns)...
+const DRAW_CP: i32 = 15;
+/// ...and either this many half-moves were played or no more pieces than this are left, kings and pawns included.
+const DRAW_PLIES: usize = 60;
+const DRAW_PIECES: usize = 14;
 /// How long the database may take for an answer. Reading the titled players' games takes a few seconds at first.
 const OPENING_WAIT_S: u64 = 30;
 
@@ -90,10 +95,20 @@ pub struct PlayState {
     asked: Option<(String, Instant)>,
     /// how often its last move was played there
     opening_note: String,
+    /// the opponent's score for its last move, from its side (centipawns, mate)
+    score: Option<(Option<i32>, Option<i32>)>,
+    /// the position in which it declined a draw; it is not asked again there
+    declined: Option<NodeId>,
 }
 
 /// Has the side nothing but its king? Then it cannot win on time.
 pub fn only_king(pos: &Position, side: Side) -> bool { pos.board.iter().all(|&p| p == 0 || Side::of(p) != side || type_of(p) == b'k') }
+
+/// Does the opponent agree to a draw? `score` is its view of its last move, none when it came from a database.
+fn takes_draw(score: Option<(Option<i32>, Option<i32>)>, plies: usize, pieces: usize) -> bool {
+    let level = match score { Some((_, Some(m))) => m < 0, Some((Some(cp), None)) => cp <= DRAW_CP, _ => false };
+    level && (plies >= DRAW_PLIES || pieces <= DRAW_PIECES)
+}
 
 fn ix(s: Side) -> usize { if s == Side::W { 0 } else { 1 } }
 
@@ -288,7 +303,7 @@ impl RsApp {
         g.set_header("TimeControl", &tc_tag(base_ms, inc_ms));
         self.set_mode_game(g);
         self.game.go_to(at);
-        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new() }));
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new(), score: None, declined: None }));
         self.flipped = human == Side::B;
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
@@ -322,6 +337,7 @@ impl RsApp {
         if let Some((uci, n, all)) = found {
             let pct = format!("{:.0}", (n as f64 / all as f64 * 100.0).max(1.0));
             p.opening_note = tv("The opponent’s move was played in {pct}% of {n} games.", &[("pct", &pct), ("n", &crate::i18n::format_int(all as i64))]);
+            p.score = None;
             if self.opponent_moves(ctx, &uci) { return; }
         }
         if let Mode::Play(p) = &mut self.md.mode { p.opening = None; p.opening_note = t("Too few games from here. The engine plays on."); }
@@ -436,10 +452,11 @@ impl RsApp {
         self.opening_tick(ctx);
         for o in outs {
             match o {
-                EngOut::Best { tag, best, .. } => {
+                EngOut::Best { tag, best, lines } => {
                     let Mode::Play(p) = &mut self.md.mode else { return };
                     if tag != p.thinking || p.over { continue; }
                     p.thinking = 0;
+                    p.score = lines.into_iter().next().flatten().map(|l| (l.cp, l.mate));
                     if best.is_empty() || best == "(none)" { continue; }
                     if !self.opponent_moves(ctx, &best) { self.show_toast(&tv("The engine suggested an illegal move: {bestmove}", &[("bestmove", &best)]), true); }
                 }
@@ -480,6 +497,31 @@ impl RsApp {
         if let Mode::Play(p) = &self.md.mode { let r = if p.human == Side::W { "0-1" } else { "1-0" }; self.finish_play(r, "resignation"); }
     }
 
+    /// The user offers a draw; the opponent answers at once.
+    fn offer_draw(&mut self) {
+        let last = self.last_mainline();
+        let plies = self.game.path(last).len();
+        let pos = self.game.node(last).pos;
+        let Mode::Play(p) = &mut self.md.mode else { return };
+        if p.over || pos.turn != p.human || p.thinking != 0 || p.coaching() || p.declined == Some(last) { return; }
+        if takes_draw(p.score, plies, pos.board.iter().filter(|&&x| x != 0).count()) { self.finish_play("1/2-1/2", "agreement"); return; }
+        p.declined = Some(last);
+        let text = tv("{engName} declines the draw", &[("engName", &p.eng_name)]);
+        self.show_toast(&text, false);
+    }
+
+    /// A game with moves in it is running, so it is not left without a question.
+    fn game_at_stake(&self) -> bool { matches!(&self.md.mode, Mode::Play(p) if !p.over && self.last_mainline() != p.start) }
+
+    /// Called every frame: a window that is asked to close during a game asks first. True when it did.
+    pub(super) fn play_guard_close(&mut self, ctx: &Context) -> bool {
+        if !ctx.input(|i| i.viewport().close_requested()) || !self.game_at_stake() || std::env::var_os("RSBASE_SHOTS").is_some() { return false; }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        self.view = View::Analysis;
+        self.confirm_leave_game("quit");
+        true
+    }
+
     /// Ends the opponent's process together with the game.
     pub(super) fn play_end(&mut self, mut p: Box<PlayState>) { p.eng.quit(); }
 
@@ -500,6 +542,8 @@ impl RsApp {
         while steps > 0 && n != start { let Some(pp) = self.game.node(n).parent else { break }; self.game.delete_from(n); n = pp; steps -= 1; }
         self.game.go_to(n);
         self.changed(true);
+        // the score belongs to a move that is gone
+        if let Mode::Play(p) = &mut self.md.mode { p.score = None; p.declined = None; }
         // when the engine's first move from the start position is taken back, the engine has to move again
         if self.game.node(n).pos.turn != human { self.engine_turn(); }
     }
@@ -508,6 +552,8 @@ impl RsApp {
         match a {
             "resign" => self.play_resign(),
             "takeback" => self.takeback(),
+            "draw" => self.offer_draw(),
+            "back" if self.game_at_stake() => self.confirm_leave_game("analysis"),
             "back" | "close" => self.end_play_mode(),
             "new" => self.start_play_dialog(),
             "analyze" => { self.end_play_mode(); self.analyze_game_click(); }
@@ -543,6 +589,7 @@ impl RsApp {
         let mut b = vec![];
         if p.over { b.push(pbtn("play-analyze", t("Analyze game"), BtnKind::Primary)); } else { b.push(pbtn("play-resign", t("Resign"), BtnKind::Normal)); }
         if !p.over { b.push(pbtn("play-takeback", t("Take back"), BtnKind::Normal).off(last == p.start || p.thinking != 0 || p.asked.is_some() || p.coaching())); }
+        if !p.over { b.push(pbtn("play-draw", t("Offer a draw"), BtnKind::Normal).off(last == p.start || p.thinking != 0 || p.asked.is_some() || p.coaching() || p.declined == Some(last))); }
         b.push(pbtn(if p.over { "play-new" } else { "play-back" }, if p.over { t("New game") } else { t("Back to analysis") }, BtnKind::Normal));
         if p.over { b.push(pbtn("play-close", t("Close"), BtnKind::Normal)); }
         let mut v = vec![PItem::Status(status, Tone::Normal)];
@@ -589,6 +636,82 @@ mod tests {
         let Mode::Play(p) = &a.md.mode else { panic!() };
         assert!(!p.coaching() && p.thinking == 0 && p.clock[0] <= 60000.0);
         assert_eq!(a.game.mainline().len(), 2);
+        a.quit_mode_engines();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Every way a game ends reaches the panel and the tags of the game.
+    #[cfg(unix)]
+    #[test]
+    fn games_end_as_the_rules_say() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.s.engine_path = "/bin/cat".into();
+        let ctx = Context::default();
+        let shuffle = ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8"];
+        for (fen, moves, result, reason) in [
+            ("7k/8/6K1/8/8/8/8/1Q6 w - - 0 1", &["b1b8"][..], "1-0", "checkmate"),
+            ("7k/8/6K1/8/8/8/8/5Q2 w - - 0 1", &["f1f7"][..], "1/2-1/2", "stalemate"),
+            ("7k/8/6K1/8/8/8/8/5Q2 w - - 99 80", &["f1f2"][..], "1/2-1/2", "50-move rule"),
+            ("8/6p1/6K1/8/8/8/8/k7 w - - 0 1", &["g6g7"][..], "1/2-1/2", "insufficient material"),
+            (START_FEN, &shuffle[..], "1/2-1/2", "threefold repetition"),
+        ] {
+            a.reset_board();
+            a.start_play(&ctx, Side::W, 60000.0, 0.0, 0, 0, (fen.into(), vec![]), false, el::BUILTIN, None);
+            for (i, u) in moves.iter().enumerate() {
+                assert!(matches!(&a.md.mode, Mode::Play(p) if !p.over), "{reason} came early, at {i}");
+                let n = a.game.play_uci(u, a.last_mainline()).unwrap();
+                a.game.go_to(n);
+                a.after_play_move(&ctx);
+            }
+            assert!(matches!(&a.md.mode, Mode::Play(p) if p.over && !p.message.is_empty()), "{reason}");
+            assert_eq!((a.game.header("Result"), a.game.header("Termination")), (Some(result), Some(reason)));
+        }
+        // out of time: a loss, and a draw against a lone king
+        for (fen, result) in [("7k/8/6K1/8/8/8/8/5Q2 w - - 0 1", "1/2-1/2"), (START_FEN, "0-1")] {
+            a.reset_board();
+            a.start_play(&ctx, Side::W, 1.0, 0.0, 0, 0, (fen.into(), vec![]), false, el::BUILTIN, None);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            a.play_tick(&ctx);
+            assert_eq!(a.game.header("Result"), Some(result));
+        }
+        a.quit_mode_engines();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_draw_is_taken_only_without_an_advantage() {
+        assert!(takes_draw(Some((Some(0), None)), 60, 30) && takes_draw(Some((Some(-300), None)), 4, 8) && takes_draw(Some((None, Some(-3))), 60, 30));
+        assert!(!takes_draw(Some((Some(0), None)), 20, 30), "too early");
+        assert!(!takes_draw(Some((Some(40), None)), 90, 6) && !takes_draw(Some((None, Some(5))), 90, 6) && !takes_draw(None, 90, 6));
+    }
+
+    /// The draw offer, the question before a running game is left, and the result that stays in the game
+    #[cfg(unix)]
+    #[test]
+    fn a_running_game_is_not_left_by_accident() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.s.engine_path = "/bin/cat".into();
+        let ctx = Context::default();
+        a.ctx = Some(ctx.clone());
+        a.reset_board();
+        a.start_play(&ctx, Side::W, 60000.0, 0.0, 0, 0, ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1".into(), vec![]), false, el::BUILTIN, None);
+        let move_now = |a: &mut RsApp, u: &str| { let n = a.game.play_uci(u, a.last_mainline()).unwrap(); a.game.go_to(n); };
+        move_now(&mut a, "e2e4");
+        move_now(&mut a, "e8e7");
+        if let Mode::Play(p) = &mut a.md.mode { p.score = Some((Some(90), None)); }
+        a.play_act(&ctx, "draw");
+        assert!(matches!(&a.md.mode, Mode::Play(p) if !p.over && p.declined.is_some()));
+        a.play_act(&ctx, "back");
+        assert!(matches!(&a.md.mode, Mode::Play(p) if !p.over) && a.md.msg.as_ref().is_some_and(|m| m.key == "leave"));
+        a.md.msg = None;
+        move_now(&mut a, "e1e2");
+        move_now(&mut a, "e7e6");
+        if let Mode::Play(p) = &mut a.md.mode { p.score = Some((Some(-90), None)); }
+        a.play_act(&ctx, "draw");
+        assert!(matches!(&a.md.mode, Mode::Play(p) if p.over));
+        assert_eq!((a.game.header("Result"), a.game.header("Termination")), (Some("1/2-1/2"), Some("agreement")));
+        a.play_act(&ctx, "back");
+        assert!(a.md.mode.is_analysis());
         a.quit_mode_engines();
         let _ = std::fs::remove_dir_all(dir);
     }

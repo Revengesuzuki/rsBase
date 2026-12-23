@@ -1056,6 +1056,9 @@
  "The opponent’s move was played in {pct}% of {n} games.": "Langkah lawan dimainkan dalam {pct}% dari {n} partai.",
  "Too few games from here. The engine plays on.": "Terlalu sedikit partai dari sini. Engine yang melanjutkan.",
  "Looking at the games…": "Memeriksa partai…",
+ "Offer a draw": "Tawarkan remis",
+ "{engName} declines the draw": "{engName} menolak remis",
+ "agreement": "kesepakatan",
  "Draw ({reason})": "Remis ({reason})",
  "You won ({reason})": "Anda menang ({reason})",
  "You lost ({reason})": "Anda kalah ({reason})",
@@ -2492,5 +2495,16 @@
  "Ctrl+Z (in the list)": "Ctrl+Z (di daftar)",
  "Ctrl+Z / Ctrl+P (in Repertoire)": "Ctrl+Z / Ctrl+P (di Repertoar)",
  "Undo / print the repertoire": "Batalkan / cetak repertoar",
- "{n} saved search": ["{n} pencarian tersimpan"]
+ "{n} saved search": ["{n} pencarian tersimpan"],
+ "goes on as from the starting position": "berlanjut seperti dari posisi awal",
+ "Move removed. Ctrl+Z on the Repertoire screen brings it back.": "Langkah dihapus. Ctrl+Z di layar Repertoar mengembalikannya.",
+ "No other puzzle is due": "Tidak ada teka-teki lain yang jatuh tempo",
+ "One page up / down": "Satu halaman ke atas / bawah",
+ "First / last game": "Partai pertama / terakhir",
+ "Close the index, or the database": "Tutup indeks atau basis data",
+ "↑ ↓ (in the list)": "↑ ↓ (di daftar)",
+ "Page Up / Down (in the list)": "Page Up / Down (di daftar)",
+ "Home / End (in the list)": "Home / End (di daftar)",
+ "Enter (in the list)": "Enter (di daftar)",
+ "Esc (in the list)": "Esc (di daftar)"
 }

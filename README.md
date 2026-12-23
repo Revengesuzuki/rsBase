@@ -57,7 +57,7 @@ ten languages.
 | **Databases** | PGN and ChessBase files, tested with ten million games. Search by position, material, pawn structure, manoeuvre or theme |
 | **Openings** | Tree and report for any position, from titled players or players of your strength. Several repertoires with spaced repetition, a scan for the moves you have no answer to, preparation for an opponent |
 | **Training** | About four million puzzles by level, theme and opening, endgames against perfect defence, puzzles and a weekly study list from your own mistakes |
-| **Playing** | Games against rsengine from 800 to full strength, engine matches and tournaments, Chess960 |
+| **Playing** | Games against rsengine from 600 to full strength, engine matches and tournaments, Chess960 |
 | **Live** | Official tournament broadcasts with the engine on. Online games in progress are refused |
 
 Included: 286,060 tournament games between titled players, the Lichess puzzle set and the Syzygy tables for three to

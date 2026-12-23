@@ -347,6 +347,9 @@ pub(super) mod tests {
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rsbase-tabs-test-{}", std::process::id()));
         for k in ["APPDATA", "XDG_DATA_HOME", "HOME"] { std::env::set_var(k, &dir); }
+        // the test before may still have been saving when it removed its folder
+        crate::settings::Store::flush();
+        let _ = std::fs::remove_dir_all(&dir);
         (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir, one)
     }
 
