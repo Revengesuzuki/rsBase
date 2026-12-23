@@ -77,7 +77,7 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), Save, SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
+enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), Save, SaveHere, Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, Instant), Job(JobReq), CbImport(String) }
 
 /// Requests made by the jobs of the Tools menu (batch analysis, engine conformity)
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +124,9 @@ pub struct DbState {
     pub medal_games: usize,
     status: String,
     pub tree_ready: bool,
+    /// positions and milliseconds of the last tree the core built, and when it was last asked for the tree
+    tree_info: (u64, u64),
+    tree_asked: Option<Instant>,
     reqs: HashMap<u64, Req>,
     /// the game on the board came from this list: (index in the view, game id)
     pub cur: Option<(usize, u32)>,
@@ -522,6 +525,25 @@ impl RsApp {
         match self.db.be.request(cmd, &refs) { Some(id) => { self.db.reqs.insert(id, req); true } None => false }
     }
 
+    fn tree_is_ready(&mut self) {
+        let (pos, ms) = self.db.tree_info;
+        self.db.tree_ready = true;
+        self.tree.forget(Src::Db);
+        self.db.status = tv("{length} games. Opening tree ready ({positions} positions, {n} s).", &[("length", &format_int(self.db.total as i64)), ("positions", &format_int(pos as i64)), ("n", &format!("{:.1}", ms as f64 / 1000.0))]);
+    }
+
+    /// The tree of a small database can be ready before the core's answer to "open" or to a change is read, and that
+    /// answer sets tree_ready back. So the core is asked while the tree is missing and nothing else is under way.
+    fn ask_for_tree(&mut self, ctx: &egui::Context) {
+        if self.db.tree_ready || self.db.total == 0 || self.db.at_home || !self.db.be.ready() { return; }
+        let wait = std::time::Duration::from_millis(500);
+        if self.db.reqs.is_empty() && self.db.tree_asked.is_none_or(|t| t.elapsed() >= wait) {
+            self.db.tree_asked = Some(Instant::now());
+            self.db_request("tree", &[crate::chess::position::START_FEN.to_string()], Req::TreeAsk);
+        }
+        ctx.request_repaint_after(wait);
+    }
+
     pub(super) fn db_apply_filter(&mut self) {
         self.db.marked.clear();
         self.db.rows.clear();
@@ -757,11 +779,7 @@ impl RsApp {
                     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).round() as i64 } else { 0 };
                     self.db.status = if crate::i18n::lang() == "tr" { format!("{w}: %{pct}") } else { format!("{w}: {pct}%") };
                 }
-                DbEvent::TreeReady(pos, ms) => {
-                    self.db.tree_ready = true;
-                    self.tree.forget(Src::Db);
-                    self.db.status = tv("{length} games. Opening tree ready ({positions} positions, {n} s).", &[("length", &format_int(self.db.total as i64)), ("positions", &format_int(pos as i64)), ("n", &format!("{:.1}", ms as f64 / 1000.0))]);
-                }
+                DbEvent::TreeReady(pos, ms) => { self.db.tree_info = (pos, ms); self.tree_is_ready(); }
                 DbEvent::Changes(n) => self.db.unsaved = n,
                 DbEvent::Exit => {
                     self.db.unsaved = 0; self.db.after_save = None;
@@ -914,6 +932,7 @@ impl RsApp {
                 }
                 (Req::Save, Ok(_)) => self.show_toast(&t("Database saved"), false),
                 (Req::Save, Err(e)) => self.show_toast(&e, true),
+                (Req::TreeAsk, Ok(_)) => if !self.db.tree_ready { self.tree_is_ready(); },
                 (Req::Tree(fen), r) => {
                     let v = r.ok().map(|r| (parse_tree(&r.rows), r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0)));
                     self.tree.cache.insert((Src::Db, fen), v);
@@ -922,6 +941,7 @@ impl RsApp {
                 _ => {}
             }
         }
+        self.ask_for_tree(ctx);
         if self.db.be.state == State::Starting || !self.db.reqs.is_empty() { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         self.gm_pump(ctx);
         self.am_pump(ctx);
@@ -1813,6 +1833,7 @@ impl RsApp {
         let name = match src { Src::Db => self.db.title.clone(), Src::Gm => t("Titled players' games"), Src::Am => self.am_title() };
         let mut menu_at = None;
         let mut play: Option<String> = None;
+        let mut ask_at: Option<(String, Pos2)> = None;
         let mut act: Option<&'static str> = None;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
         child.set_clip_rect(body);
@@ -1909,6 +1930,7 @@ impl RsApp {
                         for (i, m) in moves.iter().enumerate() {
                             let rr = Rect::from_min_size(Pos2::new(tl, y), Vec2::new(tw, 32.0));
                             let resp = kit.hit(rr, ("tree-row", i), true);
+                            if resp.secondary_clicked() { ask_at = Some((m.uci.clone(), resp.interact_pointer_pos().unwrap_or(rr.center()))); }
                             if resp.hovered() { gfx::fill_rect(&p, rr, 4.0, pal.panel2); }
                             let bk = book.iter().find(|b| b.uci == m.uci);
                             let sr = gfx::text_in_line(&p, x1 + 8.0, y + 5.85, 20.3, &local_san(&m.san), san_f.clone(), pal.text);
@@ -1964,6 +1986,7 @@ impl RsApp {
                     for (i, b) in rest.iter().enumerate() {
                         let rr = Rect::from_min_size(Pos2::new(bl, y), Vec2::new(bw, 30.0));
                         let resp = kit.hit(rr, ("tree-book", i), true);
+                        if resp.secondary_clicked() { ask_at = Some((b.uci.clone(), resp.interact_pointer_pos().unwrap_or(rr.center()))); }
                         if resp.hovered() { gfx::fill_rect(&p, rr, 4.0, pal.panel2); }
                         gfx::text_in_line(&p, rr.left() + 6.0, y + 5.6, 18.85, &local_san(&b.san), gfx::font(13.0, 600), pal.text);
                         let ef = gfx::font(12.0, 400);
@@ -1996,6 +2019,7 @@ impl RsApp {
             items.extend([None, item(if am { t("Choose other amateur games…") } else { t("Amateur games from Lichess…") }, "gm-src-new")]);
             self.menu = Some(super::deep::Menu { at, items });
         }
+        if let Some((u, at)) = ask_at { self.why_menu(vec![u], at); }
         if let Some(u) = play { if let Some(m) = self.game.pos().move_from_uci(&u) { if self.play_move(m, false) { self.ed.bc_pending = true; } } }
     }
 }

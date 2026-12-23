@@ -123,29 +123,29 @@ fn chesscom_account() { account("chesscom", "erik", ""); }
 /// GitHub's machines share their addresses, so Lichess may already have had enough of this one. Its rule is to wait a
 /// minute, which is also what the app tells the user. Another machine may use the address up again meanwhile, so the
 /// pauses grow: 1, 2, 4 and 8 minutes.
-fn patient(f: impl Fn() -> Result<String, String>) -> String {
+fn patient(what: &str, f: impl Fn() -> Result<String, String>) -> String {
     for minutes in [1, 2, 4, 8] {
         match f() {
-            Err(m) if m.contains("too many requests") => { println!("{m}"); std::thread::sleep(Duration::from_secs(60 * minutes + 5)); }
-            r => return r.unwrap(),
+            Err(m) if m.contains("too many requests") => { println!("{what}: {m}"); std::thread::sleep(Duration::from_secs(60 * minutes + 5)); }
+            r => return r.unwrap_or_else(|m| panic!("{what}: {m}")),
         }
     }
-    f().unwrap()
+    f().unwrap_or_else(|m| panic!("{what}: {m}"))
 }
 
 #[test]
 #[ignore]
 fn lichess_pages() {
-    let top: serde_json::Value = serde_json::from_str(&patient(online::broadcast_top)).unwrap();
+    let top: serde_json::Value = serde_json::from_str(&patient("list of broadcasts", online::broadcast_top)).unwrap();
     let past = top["past"]["currentPageResults"].as_array().expect("finished broadcasts");
     println!("broadcasts: {} active, {} finished", top["active"].as_array().map_or(0, |a| a.len()), past.len());
     let (tour, round) = (past[0]["tour"]["id"].as_str().unwrap(), past[0]["round"]["id"].as_str().unwrap());
-    assert!(patient(|| online::live_fetch("tour", tour)).contains(round));
-    assert!(patient(|| online::live_fetch("info", round)).contains(tour));
-    let pgn = patient(|| online::live_fetch("round", round));
+    assert!(patient("tournament", || online::live_fetch("tour", tour)).contains(round));
+    assert!(patient("about the round", || online::live_fetch("info", round)).contains(tour));
+    let pgn = patient("games of the round", || online::live_fetch("round", round));
     println!("round {round}: {} games", split_games(&pgn).len());
     assert!(!split_games(&pgn).is_empty());
-    let t: serde_json::Value = serde_json::from_str(&patient(|| online::tablebase("8/8/8/8/8/4k3/4p3/4K3 w - - 0 1"))).unwrap();
+    let t: serde_json::Value = serde_json::from_str(&patient("tablebase", || online::tablebase("8/8/8/8/8/4k3/4p3/4K3 w - - 0 1"))).unwrap();
     assert_eq!(t["category"].as_str(), Some("draw"));
 }
 

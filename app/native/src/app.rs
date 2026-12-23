@@ -1,7 +1,7 @@
 //! The rsBase window: the top bar, the five views, the analysis screen (board and side panel), keyboard, sounds and
 //! the engine analysis. All sizes are in points.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use egui::{Color32, Context, Key, Modifiers, Pos2, Rect, Vec2};
@@ -50,6 +50,7 @@ mod repline;
 mod replist;
 mod broadcasts;
 mod welcome;
+mod whynot;
 mod live;
 mod engine2;
 mod tbnote;
@@ -118,6 +119,10 @@ pub struct RsApp {
     cm: Commentary,
     explain: Option<ExplainJob>,
     dialog: Option<ExplainDialog>,
+    /// "Why not this move?" waits for a move
+    why_pick: bool,
+    /// the move under the mouse when the menu of the engine lines or the opening tree was opened
+    why_line: Option<cmt::WhyAsk>,
     shot_explain: bool,
     run: Option<game_analysis::Run>,
     rev: game_analysis::Review,
@@ -189,6 +194,9 @@ pub(crate) fn free_keys(ctx: &Context) {
     ctx.memory_mut(|m| { m.move_focus(egui::FocusDirection::None); if let Some(id) = m.focused() { m.surrender_focus(id); } });
 }
 
+/// The height of two rows of the notation, which stay in sight in a low window
+const TWO_ROWS: f32 = 56.0;
+
 impl RsApp {
     pub fn new(cc: &eframe::CreationContext) -> RsApp {
         let first_run = Settings::first_run();
@@ -209,7 +217,7 @@ impl RsApp {
             pal, svg: SvgCache::default(), sound: Sound::new(), view: View::Analysis, game, flipped: false, board: Board::default(), tab: SideTab::Notation,
             engine: Engine::new(), engine_on: false, engine_error: None, lines: vec![], bar_score: None, search_tag: 0, search_node: None, open_lines: HashSet::new(),
             last_sound_node: None, toast: None, scroll_to_current: true, note_page: 0.0, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
-            cm: Commentary::default(), explain: None, dialog: None, shot_explain: false,
+            cm: Commentary::default(), explain: None, dialog: None, why_pick: false, why_line: None, shot_explain: false,
             run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false,
         };
         if std::env::var("RSBASE_SHOTS").is_err() || std::env::var("RSBASE_WELCOME").is_ok() { app.welcome_check(first_run); }
@@ -321,6 +329,7 @@ impl RsApp {
     /// Plays a move from the board. Returns false when the "New move" question took over, whether it is still open or
     /// entered the move.
     fn play_move(&mut self, m: Move, dragged: bool) -> bool {
+        if self.why_pick { let u = self.game.pos().to_uci(&m); self.why_ask(self.game.current, vec![u]); return false; }
         if self.user_move(m, dragged) { return false; }
         let at = self.game.current;
         let before = self.game.node(at).pos;
@@ -444,7 +453,7 @@ impl RsApp {
             return false;
         }
         let why = last_err.map(|e| crate::i18n::t_err(&e)).unwrap_or_else(|| t("engine file not found"));
-        self.engine_error = Some(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &why)]));
+        self.engine_error = Some(crate::i18n::file_names(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &why)])));
         false
     }
 
@@ -500,7 +509,7 @@ impl RsApp {
                     let white = self.game.pos().turn == Side::W;
                     self.lines = lines.iter().map(|l| l.as_ref().map(|x| engine::white_pov(x, white))).collect();
                 }
-                Event::Error(e) => { self.engine_on = false; self.engine_error = Some(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &crate::i18n::t_err(&e))])); }
+                Event::Error(e) => { self.engine_on = false; self.engine_error = Some(crate::i18n::file_names(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &crate::i18n::t_err(&e))]))); }
                 Event::Closed(e) => { if self.engine_on { self.engine_on = false; self.engine_error = e; } self.explain_finish(); self.abort_run(); self.deep_finish(true); self.mq_closed(); }
                 Event::Answer { prefix, text } => {
                     if !self.cx_answer(&prefix, &text) && !self.explain_answer(&prefix, text.clone()) && !self.cm.on_answer(&prefix, text.clone()) && !self.job_answer(&prefix, text.clone()) { self.comment_answer(&prefix, text); }
@@ -585,6 +594,7 @@ impl RsApp {
                 if k == Key::F && !m.any() && self.sight_on() { self.flip(); }
                 continue;
             }
+            if k == Key::Escape && self.why_cancel() { continue; }
             if self.cb_key(ctx, k, m) { continue; }
             if k == Key::F3 && m.alt && !m.ctrl && !m.shift { self.toggle_engine2(ctx); continue; }
             if k == Key::P && (m.ctrl || m.command) && !m.alt && !m.shift && self.view == View::Repertoire { self.md.rep.print_ask = true; continue; }
@@ -607,6 +617,7 @@ impl RsApp {
                 (Key::N, true, false, false) => { self.open_new_game(START_FEN); }
                 (Key::Escape, _, _, _) => self.board.clear_selection(),
                 (Key::E, false, false, false) => self.explain_current(ctx),
+                (Key::E, false, true, false) => self.why_start(ctx),
                 _ => {}
             }
         }
@@ -729,6 +740,7 @@ impl eframe::App for RsApp {
         self.mode_tick(ctx);
         self.live_tick(ctx);
         if self.shot_explain && self.engine.running() { self.shot_explain = false; self.explain_current(ctx); }
+        self.why_tick();
         self.explain_tick();
         if self.shot_analyze { self.shot_analyze = false; self.start_run(ctx, 300, true, crate::engines::BUILTIN); }
         if self.shot_bc { self.shot_bc = false; self.blunder_check(ctx); }
@@ -1108,6 +1120,7 @@ impl RsApp {
         }
         if std::env::var("RSBASE_BADGES").is_ok() { self.paint_badge_sheet(ui, board_rect); }
         self.side_panel(ui, side);
+        self.why_strip(ui, board_rect, side);
     }
 
     fn eval_bar(&mut self, ui: &mut egui::Ui, r: Rect) {
@@ -1247,9 +1260,9 @@ impl RsApp {
         let nav = Rect::from_min_max(Pos2::new(inner.left(), inner.bottom() - nav_h - 1.0), inner.max);
         gfx::hline(&p, nav.left(), nav.right(), nav.top(), pal.line_soft);
         let (mut strip_h, mut graph_h) = self.review_heights(tall);
-        // When the panel is too full to leave room for the notation, as on a long training page, the accuracy strip
-        // and the graph are left out.
-        if tabs_top + tab_h + 20.0 > nav.top() - strip_h - graph_h { strip_h = 0.0; graph_h = 0.0; }
+        // When the panel is too full to leave room for two rows of the notation, as on a long training page, the
+        // accuracy strip and the graph are left out.
+        if tabs_top + tab_h + TWO_ROWS > nav.top() - strip_h - graph_h { strip_h = 0.0; graph_h = 0.0; }
         let body = Rect::from_min_max(Pos2::new(inner.left(), tabs_top + tab_h), Pos2::new(inner.right(), (nav.top() - strip_h - graph_h).max(tabs_top + tab_h)));
         if strip_h + graph_h > 0.0 { self.review_panel(&mut kit, inner, nav.top(), tall); }
         let nav_act = self.nav_bar(&mut kit, nav, tall);
@@ -1407,6 +1420,7 @@ impl RsApp {
             let mut play: Option<(Vec<String>, usize)> = None;
             let mut hover_pv: Option<(Vec<String>, usize)> = None;
             let mut toggle: Option<usize> = None;
+            let mut ask_at: Option<(Vec<String>, Pos2)> = None;
             let lines = if over.is_some() { vec![] } else { lines };
             for (idx, l) in lines.iter().enumerate().take(5) {
                 // A line of the engine: 26 or 28 high, with the score right-aligned in 44px and the moves cut with
@@ -1470,6 +1484,7 @@ impl RsApp {
                     if resp.hovered() { gfx::fill_rect(&p, mr.shrink2(Vec2::new(0.0, 4.0)), 3.0, pal.panel3); hover_pv = Some((l.pv.clone(), i)); }
                     gfx::text_in_line(&p, x + 2.0, ly, lh_, &san, f, pal.text);
                     if resp.clicked() { play = Some((l.pv.clone(), i)); }
+                    if resp.secondary_clicked() && deep_view.is_none() { ask_at = Some((l.pv[..=i].to_vec(), resp.interact_pointer_pos().unwrap_or(mr.center()))); }
                     x += w;
                     pp = pp.apply(&m);
                 }
@@ -1491,12 +1506,15 @@ impl RsApp {
                 let mut n = *root;
                 for u in pv.iter().take(upto + 1) { match self.game.node(n).children.iter().find(|&&c| self.game.node(c).uci == *u) { Some(&c) => n = c, None => break } }
                 self.go_to(n);
+            } else if let Some((pv, upto)) = play.as_ref().filter(|_| self.why_pick) {
+                self.why_ask(self.game.current, pv[..=*upto].to_vec());
             } else if let Some((pv, upto)) = play {
                 let mut node = self.game.current;
                 for u in pv.iter().take(upto + 1) { match self.game.play_uci(u, node) { Some(n) => node = n, None => break } }
                 self.game.go_to(node);
                 self.changed(true);
             }
+            if let Some((line, at)) = ask_at { self.why_menu(line, at); }
         }
         y
     }
@@ -2067,9 +2085,11 @@ impl RsApp {
     fn commentary_box(&mut self, kit: &mut Kit, inner: Rect, side: Rect, top: f32, tall: bool) -> f32 {
         let pointed = self.cm.pointed.take();
         if !self.commentary_visible() { return top; }
-        // In a low window the box leaves room for the engine panel with its buttons (106), the tabs and the buttons at
-        // the bottom (79), and the wheel scrolls the text. With less than two lines left there is no box.
-        let room = inner.bottom() - 79.0 - 106.0 - 10.0 - top;
+        // In a low window the box leaves room for the engine panel with its lines or buttons, two rows of the notation,
+        // the tabs and the buttons at the bottom (79), and the wheel scrolls the text. With less than two lines left
+        // there is no box.
+        let engine_h = if self.engine_on || self.deep.is_some() { 44.0 + 2.0 + self.s.multipv as f32 * if tall { 28.0 } else { 26.0 } + 8.0 } else { 106.0 };
+        let room = inner.bottom() - 79.0 - engine_h - TWO_ROWS - 10.0 - top;
         if room < 60.0 { return top; }
         let pal = *kit.pal;
         let mut p = kit.painter();
@@ -2149,7 +2169,7 @@ impl RsApp {
                 let clamp = if tall { 5 } else {
                     let (strip_h, graph_h) = self.review_heights(tall);
                     let others = parts.iter().map(|x| x.h).sum::<f32>() + tb_g.as_ref().map_or(0.0, |g| 6.0 + g.rows.len() as f32 * lh(12.5)) + 26.0 + 20.8;
-                    (((room - 90.0 - strip_h - graph_h - others) / 21.75).floor().max(1.0) as usize).min(3)
+                    (((room - 34.0 - strip_h - graph_h - others) / 21.75).floor().max(1.0) as usize).min(3)
                 };
                 if !self.cm.full && pos_rows.len() > clamp {
                     clamped = true;
@@ -2291,18 +2311,32 @@ impl RsApp {
 
     fn explain_current(&mut self, ctx: &Context) {
         if self.explain.is_some() || self.dialog.is_some() || self.view != View::Analysis { return; }
+        self.why_pick = false;
+        self.explain_start(ctx, self.game.clone(), self.game.current, None);
+    }
+
+    /// Starts the searches for the move that leads to `node` of `game`
+    fn explain_start(&mut self, ctx: &Context, game: Game, node: NodeId, ask: Option<cmt::WhyAsk>) {
         if !self.ensure_engine(ctx) { return; }
         let was_on = self.engine_on;
         if was_on { let mut ev = vec![]; self.engine.stop(&mut ev); }
-        let node = self.game.current;
-        let first = if self.game.node(node).parent.is_some() { ExplainStep::SearchParent } else { ExplainStep::Answers };
-        self.explain = Some(ExplainJob { node, step: first, tag: 0, was_on, before: None, after: None, move_text: None, pos_text: None });
+        let first = if game.node(node).parent.is_some() { ExplainStep::SearchParent } else { ExplainStep::Answers };
+        self.explain = Some(ExplainJob { game, node, ask, step: first, tag: 0, was_on, before: None, after: None, move_text: None, pos_text: None });
         self.explain_tick();
+    }
+
+    /// Is the game of the Explain job still the one on the board, up to the position that it is about?
+    fn explain_same_game(&self) -> bool {
+        let Some(j) = &self.explain else { return false };
+        let at = j.ask.as_ref().map(|a| a.at).unwrap_or(j.node);
+        let line = |g: &Game| g.path(at).iter().map(|&x| g.node(x).uci.clone()).collect::<Vec<_>>();
+        self.game.start_fen == j.game.start_fen && at < self.game.nodes.len() && line(&self.game) == line(&j.game)
     }
 
     /// Moves the Explain job forward. Its searches start once the engine is ready, and the texts are requested once
     /// the comment box is not waiting for its own.
     fn explain_tick(&mut self) {
+        if self.explain.is_some() && !self.explain_same_game() { self.explain_stop(); return; }
         let Some(job) = &self.explain else { return };
         if job.tag != 0 || job.step == ExplainStep::Done { return; }
         if !self.engine.running() { self.explain_finish(); return; }
@@ -2310,12 +2344,12 @@ impl RsApp {
         let ms = self.s.analysis_ms.clamp(400, 1500) as u64;
         let node = job.node;
         let target = match job.step {
-            ExplainStep::SearchParent => self.game.node(node).parent,
+            ExplainStep::SearchParent => job.game.node(node).parent,
             ExplainStep::SearchNode => Some(node),
             _ => None,
         };
         if let Some(target) = target {
-            if self.game.outcome(target).is_some() {
+            if job.game.outcome(target).is_some() {
                 // a finished game has nothing to search
                 let j = self.explain.as_mut().unwrap();
                 j.step = if j.step == ExplainStep::SearchParent { ExplainStep::SearchNode } else { ExplainStep::Answers };
@@ -2323,8 +2357,8 @@ impl RsApp {
             }
             self.search_tag += 1;
             let tag = self.search_tag;
-            let moves: Vec<String> = self.game.path(target).iter().map(|&x| self.game.node(x).uci.clone()).collect();
-            let job_ = Job { tag, fen: self.game.start_fen.clone(), moves, go: Go::Limits(vec![("movetime", ms)]), multipv: Some(1), searchmoves: vec![] };
+            let moves: Vec<String> = job.game.path(target).iter().map(|&x| job.game.node(x).uci.clone()).collect();
+            let job_ = Job { tag, fen: job.game.start_fen.clone(), moves, go: Go::Limits(vec![("movetime", ms)]), multipv: Some(1), searchmoves: vec![] };
             self.explain.as_mut().unwrap().tag = tag;
             let mut ev = vec![];
             self.engine.search(job_, &mut ev);
@@ -2336,20 +2370,24 @@ impl RsApp {
         let j = self.explain.as_mut().unwrap();
         j.tag = u64::MAX;
         let (before, after) = (j.before.clone(), j.after.clone());
-        let has_parent = self.game.node(node).parent;
+        // what the live analysis found belongs to the nodes of the game on the board, and the copy may have more
+        let g = &j.game;
+        let known: HashMap<NodeId, cmt::NodeEngine> = self.cm.engine.iter().filter(|(&n, _)| n < self.game.nodes.len()).map(|(&n, e)| (n, e.clone())).collect();
+        let has_parent = g.node(node).parent;
         if let Some(p) = has_parent {
-            let ev_after = after.as_ref().map(|a| a.0).or_else(|| self.game.outcome(node).map(|_| Ev { cp: None, mate: Some(0) }));
-            let mut cmd = cmt::explain_cmd(&self.game, p, node, before.as_ref().map(|b| b.1.as_slice()), after.as_ref().map(|a| a.1.as_slice()), before.as_ref().map(|b| b.0), ev_after,
-                self.game.node(p).parent.and_then(|g| cmt::eval_of(&self.game, &self.cm.engine, g)));
-            if let Some(e) = self.cm.engine.get(&p) { cmd.push_str(&cmt::more_lines_arg(&e.more, self.game.node(p).pos.turn)); }
-            cmd.push_str(&cmt::was_arg(&self.game, &self.cm.engine, p));
+            // a draw is worth 0; a mate has no score
+            let ev_after = after.as_ref().map(|a| a.ev).or_else(|| g.outcome(node).map(|_| if g.node(node).pos.is_checkmate() { Ev { cp: None, mate: Some(0) } } else { Ev::cp(0) }));
+            let mut cmd = cmt::explain_cmd(g, p, node, before.as_ref().map(|b| b.pv.as_slice()), after.as_ref().map(|a| a.pv.as_slice()), before.as_ref().map(|b| b.ev), ev_after,
+                g.node(p).parent.and_then(|x| cmt::eval_of(g, &known, x)));
+            if let Some(e) = known.get(&p) { cmd.push_str(&cmt::more_lines_arg(&e.more, g.node(p).pos.turn)); }
+            cmd.push_str(&cmt::was_arg(g, &known, p));
             self.engine.command(&cmd, cmt::EXPLAIN_PREFIX, cmt::ANSWER_MS);
-        } else { self.explain.as_mut().unwrap().move_text = Some(None); }
-        let mut cmd = cmt::describe_cmd(&self.game, &self.cm.engine, node);
+        } else { j.move_text = Some(None); }
+        let mut cmd = cmt::describe_cmd(&j.game, &known, node);
         // when the live analysis has no line for this position yet, use the one that the Explain search found, so
         // that its quiet plan is named
         if !cmd.contains(" pv ") {
-            if let Some((_, pv)) = after.as_ref().filter(|a| !a.1.is_empty()) {
+            if let Some(pv) = after.as_ref().map(|a| &a.pv).filter(|a| !a.is_empty()) {
                 cmd.push_str(" pv ");
                 cmd.push_str(&pv.iter().take(16).cloned().collect::<Vec<_>>().join(" "));
             }
@@ -2360,9 +2398,10 @@ impl RsApp {
     fn explain_best(&mut self, tag: u64, lines: &[Option<Info>]) {
         let Some(j) = &mut self.explain else { return };
         if j.tag != tag || tag == 0 || tag == u64::MAX { return; }
-        let target = if j.step == ExplainStep::SearchParent { self.game.node(j.node).parent.unwrap_or(j.node) } else { j.node };
-        let white = self.game.node(target).pos.turn == Side::W;
-        let top = lines.iter().flatten().find(|l| !l.pv.is_empty()).map(|l| { let w = engine::white_pov(l, white); (Ev { cp: w.cp, mate: w.mate }, l.pv.clone()) });
+        let target = if j.step == ExplainStep::SearchParent { j.game.node(j.node).parent.unwrap_or(j.node) } else { j.node };
+        let white = j.game.node(target).pos.turn == Side::W;
+        let top = lines.iter().flatten().find(|l| !l.pv.is_empty())
+            .map(|l| { let w = engine::white_pov(l, white); cmt::NodeEngine { ev: Ev { cp: w.cp, mate: w.mate }, pv: l.pv.clone(), depth: l.depth.unwrap_or(0), wdl: w.wdl, more: vec![] } });
         j.tag = 0;
         if j.step == ExplainStep::SearchParent { j.before = top; j.step = ExplainStep::SearchNode; } else { j.after = top; j.step = ExplainStep::Answers; }
         self.explain_tick();
@@ -2379,6 +2418,7 @@ impl RsApp {
     }
 
     fn explain_done(&mut self, move_text: Option<String>, pos_text: Option<String>) {
+        if self.explain.as_ref().is_some_and(|j| j.ask.is_some()) { self.why_done(move_text, pos_text); return; }
         let Some(j) = self.explain.as_ref() else { return };
         let node = j.node;
         self.explain_finish();
@@ -2387,12 +2427,12 @@ impl RsApp {
         if !said(&move_text) && !said(&pos_text) { self.show_toast(&t("Nothing to explain here yet. Go to a move first."), false); return; }
         let nd = self.game.node(node);
         let title = match nd.parent {
-            Some(pp) => { let pp = &self.game.node(pp).pos; tv("After {x}{san}", &[("x", &format!("{}{}", pp.fullmove, if pp.turn == Side::W { "." } else { "..." })), ("san", &nd.san)]) }
+            Some(pp) => { let pp = &self.game.node(pp).pos; tv("After {x}{san}", &[("x", &format!("{}{}", pp.fullmove, if pp.turn == Side::W { "." } else { "..." })), ("san", &local_san(&nd.san))]) }
             None => t("Starting position"),
         };
         // the same verdict as in the comment box, if there is one for this node
         let pos_text = pos_text.map(|p| cmt::position_text(&p, self.cm.verdict_text(node)));
-        self.dialog = Some(ExplainDialog { node, title, move_text: move_text.map(crate::i18n::stops), pos_text });
+        self.dialog = Some(ExplainDialog { node, title, move_text: move_text.map(crate::i18n::stops), pos_text, why: None });
     }
 
     /// Ends the job, either because it is done or because the engine is gone. Live analysis continues if it was on
@@ -2402,7 +2442,15 @@ impl RsApp {
         if j.was_on && self.engine_on { self.start_analysis(); }
     }
 
-    /// The Explain dialog: 460px wide, with a foot for Close and Add as comment
+    /// Ends the job before it is done and stops its search
+    fn explain_stop(&mut self) {
+        let mut ev = vec![];
+        self.engine.stop(&mut ev);
+        self.explain_finish();
+    }
+
+    /// The Explain dialog: 460px wide, with a foot for Close and Add as comment. For "Why not this move?" it has the
+    /// scores above the text and other buttons.
     fn explain_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some(d) = self.dialog.clone() else { return };
         let pal = self.pal;
@@ -2412,13 +2460,18 @@ impl RsApp {
         let back = if pal.dark { theme::rgba(8, 7, 5, 0.45) } else { theme::rgba(48, 40, 26, 0.20) };
         p.rect_filled(full, 0.0, back);
         let modal_bg = if pal.dark { theme::rgb(0x26, 0x24, 0x1f) } else { pal.menu_bg };
-        let w = 460.0f32.min(full.width() - 40.0);
+        let buttons: Vec<(String, bool)> = if d.why.is_some() { vec![(t("Try another move"), false), (t("Show on the board as a variation"), true)] }
+            else if d.move_text.is_some() { vec![(t("Close"), false), (t("Add as comment"), true)] } else { vec![(t("Close"), false)] };
+        let foot_w: f32 = buttons.iter().map(|b| gfx::text_width(&p, &b.0, gfx::font(13.0, if b.1 { 600 } else { 500 })) + 26.0 + 8.0).sum::<f32>() - 8.0;
+        let w = 460.0f32.max(foot_w + 42.0).min(full.width() - 40.0);
         let bw = w - 2.0 - 40.0;
         let mg = d.move_text.as_ref().map(|m| gfx::galley_lines_hang(&p, m, gfx::font(15.0, 400), pal.text, bw, 23.25));
         let pg = d.pos_text.as_ref().map(|m| gfx::galley_lines_hang(&p, m, gfx::font(14.0, 400), pal.muted, bw, 21.7));
         let mut body_h = 0.0;
         if let Some(g) = &mg { body_h += 23.25 * g.rows.len() as f32 + 10.0; }
         if let Some(g) = &pg { body_h += 21.7 * g.rows.len() as f32 + 10.0; }
+        let rows_h = d.why.as_ref().map(|v| whynot::ROW_H * v.rows.len() as f32 + 12.0).unwrap_or(0.0);
+        body_h += rows_h;
         let head_h = 13.0 + 32.0 + 12.0;
         let foot_h = 1.0 + 12.0 + 32.0 + 12.0;
         let h = 2.0 + head_h + 16.0 + body_h + 16.0 + foot_h;
@@ -2430,23 +2483,24 @@ impl RsApp {
         gfx::shadow(&p, r, 8.0, pal.shadow_a);
         gfx::box_rect(&p, r, 8.0, modal_bg, pal.line);
         let hx = r.left() + 1.0 + 20.0;
-        gfx::text_in_line(&p, hx, r.top() + 1.0 + 13.0 + (32.0 - 20.8) / 2.0, 20.8, &d.title, gfx::font(16.0, 600), pal.text);
+        let tr = gfx::text_in_line(&p, hx, r.top() + 1.0 + 13.0 + (32.0 - 20.8) / 2.0, 20.8, &d.title, gfx::font(16.0, 600), pal.text);
+        if let Some((class, label)) = d.why.as_ref().and_then(|v| v.label) { paint_badge(&p, &pal, tr.right() + 10.0, r.top() + 1.0 + 13.0 + (32.0 - 18.375) / 2.0, class, &cmt::label_text(label)); }
         let mut svg = std::mem::take(&mut self.svg);
         let ctx = ui.ctx().clone();
         let mut add = false;
+        let mut again = false;
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(r));
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
             let xr = Rect::from_min_size(Pos2::new(r.right() - 1.0 - 12.0 - 32.0, r.top() + 1.0 + 13.0), Vec2::splat(32.0));
             if kit.icon_button(xr, "explain-x", "close", 18.0, pal.muted, 6.0, &t("Close"), true).clicked() { close = true; }
             let mut y = r.top() + 1.0 + head_h + 16.0;
+            if let Some(v) = &d.why { whynot::paint_rows(&p, &pal, &v.rows, Pos2::new(hx, y), bw); y += rows_h; }
             if let Some(g) = mg.clone() { let n = g.rows.len() as f32; gfx::paint_lines(&p, hx, y, 23.25, 15.0, g, pal.text); y += 23.25 * n + 10.0; }
             if let Some(g) = pg.clone() { gfx::paint_lines(&p, hx, y, 21.7, 14.0, g, pal.muted); }
             let fy = r.bottom() - 1.0 - 12.0 - 32.0;
             gfx::hline(&p, r.left() + 1.0, r.right() - 1.0, fy - 12.0 - 1.0, pal.line_soft);
             let mut x = r.right() - 1.0 - 20.0;
-            let mut buttons: Vec<(String, bool)> = vec![(t("Close"), false)];
-            if d.move_text.is_some() { buttons.push((t("Add as comment"), true)); }
             for (i, (label, primary)) in buttons.iter().enumerate().rev() {
                 let f = gfx::font(13.0, if *primary { 600 } else { 500 });
                 let bw = gfx::text_width(&p, label, f.clone()) + 24.0 + 2.0;
@@ -2459,19 +2513,21 @@ impl RsApp {
                 } else { (if hov { pal.panel2 } else { Color32::TRANSPARENT }, Color32::TRANSPARENT, if hov { pal.text } else { pal.muted }) };
                 gfx::box_rect(&p, br, 6.0, bg, border);
                 gfx::text_in_line(&p, x + 13.0, fy, 32.0, label, f, fg);
-                if resp.clicked() { if *primary { add = true; } else { close = true; } }
+                if resp.clicked() { if *primary { add = true; } else { close = true; again = d.why.is_some(); } }
                 x -= 8.0;
             }
         }
         self.svg = svg;
         let keys = ctx.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::Enter)));
         if keys.0 { close = true; }
-        if keys.1 && d.move_text.is_some() { add = true; }
+        if keys.1 && (d.move_text.is_some() || d.why.is_some()) { add = true; }
         if add {
-            if let Some(m) = &d.move_text { self.game.node_mut(d.node).comment = m.clone(); self.changed(true); }
+            if let Some(v) = &d.why { self.why_show(v); }
+            else if let Some(m) = &d.move_text { self.game.node_mut(d.node).comment = m.clone(); self.changed(true); }
             close = true;
         }
         if close { self.dialog = None; }
+        if again { self.why_start(&ctx); }
     }
 }
 

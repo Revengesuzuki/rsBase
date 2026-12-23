@@ -49,9 +49,8 @@ hist_combo: ThreatHist=1 PawnHist=1
 # 10+0.1 before changing the default net.
 net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue
 
-# Ideas from Stockfish, Stormphrax, Viridithas, Berserk and Alexandria, in the order they are measured
-cut_cnt: CutCnt=1
-chk_order: ChkOrder=1
+# Ideas from Stockfish, Stormphrax, Viridithas, Berserk and Alexandria, in the order they are measured. CutCnt
+# (+3.1 +/- 4.6) showed no clear gain and ChkOrder lost (-18.2 +/- 4.8), both in 12000 games; they are not listed.
 alpha_red: AlphaRed=1
 qs_blend: QsBlend=1
 lmr_drop: LmrDrop=1

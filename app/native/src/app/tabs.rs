@@ -79,7 +79,7 @@ impl RsApp {
     pub(super) fn tabs_index(&self) -> usize { self.tabs.i }
     pub(super) fn mark_clean(&mut self) { let s = pgn::write_pgn(&self.game, true, true); self.mark_clean_as(s); }
     /// `text` is the game as it was saved
-    pub(super) fn mark_clean_as(&mut self, text: String) { let i = self.tabs.i; self.tabs.list[i].clean = Some(text); }
+    pub(super) fn mark_clean_as(&mut self, text: String) { let i = self.tabs.i; self.tabs.list[i].clean = Some(text); self.save_tabs(); }
 
     /// The numbers of the database games are no longer valid, so no open game may be written back by its number.
     pub(super) fn unlink_games(&mut self) {
@@ -215,23 +215,26 @@ impl RsApp {
 
     pub(super) fn save_tabs(&mut self) {
         let pgns: Vec<serde_json::Value> = (0..self.tabs.list.len()).map(|k| if k == self.tabs.i { serde_json::Value::Null } else { serde_json::Value::String(pgn::write_pgn(self.game_of(k), true, true)) }).collect();
-        self.store.set("rs.tabs", &serde_json::json!({ "i": self.tabs.i, "pgns": pgns }).to_string());
+        let clean: Vec<&Option<String>> = self.tabs.list.iter().map(|tb| &tb.clean).collect();
+        self.store.set("rs.tabs", &serde_json::json!({ "i": self.tabs.i, "pgns": pgns, "clean": clean }).to_string());
     }
 
     pub(super) fn restore_tabs(&mut self) {
         let Some(v) = self.store.get("rs.tabs").and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()) else { return };
         let Some(arr) = v.get("pgns").and_then(|a| a.as_array()) else { return };
-        if arr.len() < 2 { return; }
         let mut list = vec![];
         let mut active = 0;
-        for p in arr.iter().take(MAX_TABS) {
+        for (k, p) in arr.iter().take(MAX_TABS).enumerate() {
+            let mut tb = Tab::new(false);
+            // the text the game was read from or saved as, so that a game without new moves is still known as saved
+            tb.clean = v["clean"][k].as_str().map(str::to_string);
             match p {
-                serde_json::Value::Null => { active = list.len(); list.push(Tab::new(false)); }
-                serde_json::Value::String(s) => if let Ok(mut g) = pgn::parse_game(s) { g.to_end(); let mut tb = Tab::new(false); tb.game = Some(g); list.push(tb); },
+                serde_json::Value::Null => { active = list.len(); list.push(tb); }
+                serde_json::Value::String(s) => if let Ok(mut g) = pgn::parse_game(s) { g.to_end(); tb.game = Some(g); list.push(tb); },
                 _ => {}
             }
         }
-        if list.len() < 2 { return; }
+        if !list.iter().any(|tb| tb.game.is_none()) { return; }
         self.tabs.list = list;
         self.tabs.i = active;
     }
@@ -389,6 +392,34 @@ mod tests {
         assert_eq!((a.game.mainline().len(), a.db.cur), (1, None));
         a.switch_tab(0);
         assert_eq!(a.db.cur, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Opening the same file again after a restart must not add a second tab with the same game.
+    #[test]
+    fn a_saved_game_is_still_saved_after_a_restart() {
+        let (mut a, dir, _one) = app();
+        while a.tabs.list.len() > 1 { a.close_tab(0, true); }
+        let text = "[White \"A\"]\n[Black \"B\"]\n\n1. e4 {good} (1. d4 d5) 1... e5 2. Nf3 *";
+        let restart = |a: &mut RsApp| {
+            a.changed(true);
+            a.game = crate::chess::pgn::parse_game(a.store.get("rs.current").unwrap()).unwrap();
+            a.tabs = super::Tabs::default();
+            a.restore_tabs();
+        };
+        a.reset_board();
+        assert!(a.open_pgn_text(text, ""));
+        a.mark_clean();
+        restart(&mut a);
+        assert!(a.open_pgn_text(text, ""));
+        a.mark_clean();
+        assert_eq!(a.tabs.list.len(), 1);
+        // with a new move it is unsaved work and keeps its tab
+        a.game.to_end();
+        play(&mut a, "Nc6");
+        restart(&mut a);
+        assert!(a.open_pgn_text(text, ""));
+        assert_eq!(a.tabs.list.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

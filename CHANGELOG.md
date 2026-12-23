@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Next version
+## 2.3.0
 
 - Play: the Elo levels now fit their numbers. In games against Stockfish's Elo levels the old 800 played like 1480 and the
   old 1600 like 2290, so beginners had no opponent of their strength. The levels are set anew from these games, and there
@@ -11,12 +11,18 @@
 - Settings > Your data > "Move the data…" puts everything rsBase keeps into another folder, for example on a USB drive or a
   larger disk. A folder named `rsBase data` next to the program is used before any other, so program and data can travel
   together. When the drive gets another letter, the paths inside the data follow. When it is not connected, rsBase says so.
+- "Why not this move?" (Shift+E, the ⋯ menu, or the right mouse button on a move in the engine lines or the opening tree):
+  play any legal move on the board and read in words what is wrong or right with it, next to the best move and both
+  scores. The game stays as it is unless you add the line as a variation. Until now rsBase explained only moves that were
+  in the game.
 - Repertoire: "My games against my repertoire" shows where your own games left it, by your move or by a move of the
   opponent you have no answer to, and lets you practise those positions. The scan of a database now also takes the
   amateur games you downloaded, and a line of the Black repertoire opens with Black at the bottom.
 - Games could be lost, and no longer are: with Training open, clicking another game tab and then "Analysis" overwrote the
   game of that tab; closing rsBase during training lost the open game; replay training and Chess960 replaced a game with
   unsaved work; leaving a database with Escape did not save it.
+- Undo could end the program when it took back the move on the board. The opening tree of a small database sometimes
+  stayed at "Building the opening tree…". Opening the same file again after a restart made a second tab of the same game.
 - Keyboard: after Tab the shortcuts stopped working and Enter pressed a button that could not be seen. Ctrl+C in the game
   list, Ctrl+Shift+C and Ctrl+L did nothing. The annotation keys (Shift+digit) now work on Turkish and German keyboards.
   Enter starts most dialogs.
@@ -25,7 +31,8 @@
   move and for checkmate, and Home in the notation were wrong or empty and are corrected.
 - When a site cannot be reached or refuses, a plain sentence says so. Live analysis showed the raw error text.
 - Small windows (1000x660) and large text: columns, tabs and dialogs that were cut off fit now. The black pieces in the
-  position setup are easier to see. The German texts say "Sie" throughout.
+  position setup are easier to see. With large text at least two rows of the notation stay in view while the engine runs.
+  The German texts say "Sie" throughout.
 - rsengine is stronger. The search window for the next depth is narrow when the position is balanced and wide when it is
   not, and a move that turns out better than expected is confirmed with a shallower search (+11 Elo, error margin 5, in
   12,000 fast games). It also searches about 7 % faster: large memory pages for the hash table on Linux, earlier loading of

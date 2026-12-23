@@ -13,12 +13,12 @@ use crate::i18n::t;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope { Any, Board, Edit }
 
-pub const ACTIONS: [(&str, &str, Scope); 42] = [
+pub const ACTIONS: [(&str, &str, Scope); 43] = [
     ("next", "Next move", Scope::Board), ("prev", "Previous move", Scope::Board), ("start", "Start of the game", Scope::Board), ("end", "End of the game", Scope::Board),
     ("varUp", "Previous variation at this point", Scope::Board), ("varDown", "Next variation at this point", Scope::Board), ("exitVar", "Leave the variation", Scope::Board), ("fold", "Fold or unfold the variation (on the main line: all)", Scope::Board),
     ("goto", "Go to move number", Scope::Board), ("typeMove", "Type a move", Scope::Board), ("autoplay", "Autoplay / stop", Scope::Board), ("flip", "Flip board", Scope::Board),
     ("engine", "Engine on / off", Scope::Board), ("engine2", "Second engine on / off", Scope::Board), ("threat", "Show the threat", Scope::Board),
-    ("explain", "Explain the move and the position", Scope::Board), ("bestMove", "Play the engine’s best move", Scope::Edit),
+    ("explain", "Explain the move and the position", Scope::Board), ("whynot", "Why not this move?", Scope::Board), ("bestMove", "Play the engine’s best move", Scope::Edit),
     ("bestLine", "Add the engine’s best line as a variation", Scope::Edit), ("deep", "Deep Analysis (start / stop)", Scope::Board),
     ("playout", "Play out the position (engine games from here)", Scope::Board), ("analyze", "Analyze the whole game", Scope::Board), ("report", "Game report", Scope::Board),
     ("novelty", "Find the novelty", Scope::Board), ("comment", "Comment after the move", Scope::Edit), ("diagram", "Diagram after the move (on / off)", Scope::Edit),
@@ -94,6 +94,7 @@ impl RsApp {
             "flip" => self.flip(),
             "engine" => self.toggle_engine(ctx, None),
             "explain" => self.explain_current(ctx),
+            "whynot" => self.why_start(ctx),
             "bestMove" => self.insert_best(false),
             "bestLine" => self.insert_best(true),
             "deep" => self.deep_click(),

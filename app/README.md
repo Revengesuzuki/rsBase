@@ -126,6 +126,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Why not the played move**: when a mistake has no tactical refutation in the reply, the commentary compares the
   played line with the engine's line at their quiet points: the material each leaves, or with equal material what
   gets worse (king position, pawn structure, piece activity). Worked out in rsengine (C++).
+- **Why not this move?** (Shift+E, the ⋯ menu, or the right mouse button on a move in the engine lines or the opening
+  tree): play any legal move on the board and read what rsengine says about it, with its score and that of the best move.
+  The game stays as it is unless you add the line as a variation. Escape cancels.
 
 </details>
 

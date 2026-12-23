@@ -583,11 +583,14 @@ impl RsApp {
         // an empty summary still takes its gap of 10px
         if lines.is_empty() { ly += 10.0; }
         if !lines.is_empty() {
-            let sr = Rect::from_min_size(Pos2::new(right.left(), ly), Vec2::new(340.0f32.min(right.width() * 0.6), 32.0));
+            // in a narrow window the field gives way to the numbers beside it
+            let sf = gfx::font(12.5, 400);
+            let room = right.width() - 14.0 - gfx::text_width(&p, &summary, sf.clone()).ceil();
+            let sr = Rect::from_min_size(Pos2::new(right.left(), ly), Vec2::new(room.clamp(right.width() * 0.35, 340.0f32.min(right.width() * 0.6)), 32.0));
             let mut qq = self.md.rep.q.clone();
             form::text_field(&mut kit, &p, sr, "rep-search", &mut qq, &t("Filter by opening or move (e.g. Najdorf, Bb5)"), 80, false);
             if qq != self.md.rep.q { self.md.rep.q = qq; self.md.rep.scroll = 0.0; }
-            gfx::text_vcenter(&p, sr.right() + 14.0, ly, 32.0, &summary, gfx::font(12.5, 400), pal.faint);
+            gfx::text_vcenter(&p, sr.right() + 14.0, ly, 32.0, &gfx::ellipsize(&p, &summary, &sf, right.right() - sr.right() - 14.0), sf, pal.faint);
             ly += 32.0 + 10.0;
         }
         let list = Rect::from_min_max(Pos2::new(right.left(), ly), right.max);

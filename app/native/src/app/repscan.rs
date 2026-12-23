@@ -356,8 +356,11 @@ impl RsApp {
         let src_h = nlh * (row + 1) as f32 + if d.source.is_empty() { 0.0 } else { nlh } + 3.0;
         // the list gets what the frame (148) and the texts leave, and is lower than 160 only when the window needs it
         let rest = full.height() - 148.0 - (intro_h + sum_h + 4.0 + src_h + goal_h + 26.0 + ng.rows.len() as f32 * nlh);
+        // too low even for two rows: the note below the list moves to the end of the list
+        let note_in = !gaps.is_empty() && rest < 2.0 * row_h;
+        let rest = if note_in { rest + 12.0 + ng.rows.len() as f32 * nlh } else { rest };
         let list_h = if gaps.is_empty() { 0.0 } else { content_h.min((rest - 60.0).clamp((rest - 16.0).clamp(row_h, 160.0), 420.0)) };
-        let body_h = intro_h + sum_h + 4.0 + src_h + goal_h + if gaps.is_empty() { 0.0 } else { 14.0 + list_h + 12.0 + ng.rows.len() as f32 * nlh };
+        let body_h = intro_h + sum_h + 4.0 + src_h + goal_h + if gaps.is_empty() { 0.0 } else { 14.0 + list_h + if note_in { 6.0 } else { 12.0 + ng.rows.len() as f32 * nlh } };
         let mut buttons = vec![t("Close")];
         if mine && !practise.is_empty() { buttons.push(tn("Practise {n} position", "Practise {n} positions", practise.len() as i64, &[])); }
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "repscan", &if mine { t("My games against my repertoire") } else { t("Repertoire scan") }, w, body_h, &buttons);
@@ -470,11 +473,16 @@ impl RsApp {
                         gfx::text_in_line(&p, x0, r.top() + 6.0 + 20.0 + 2.0, 18.0, &gfx::ellipsize(&p, &info, &sf, r.width() - 20.0), sf.clone(), pal.muted);
                         if resp.clicked() { open = Some((*h).clone()); }
                     }
-                    kit.ui.allocate_rect(Rect::from_min_size(Pos2::new(list.left(), top), Vec2::new(list.width(), content_h)), egui::Sense::hover());
+                    let mut h = content_h;
+                    if note_in {
+                        gfx::paint_lines(&p, list.left(), top + h + 6.0, nlh, 12.5, ng.clone(), pal.muted);
+                        h += 6.0 + ng.rows.len() as f32 * nlh;
+                    }
+                    kit.ui.allocate_rect(Rect::from_min_size(Pos2::new(list.left(), top), Vec2::new(list.width(), h)), egui::Sense::hover());
                 });
             }
             self.svg = svg;
-            gfx::paint_lines(&p, body.left(), list.bottom() + 12.0, nlh, 12.5, ng, pal.muted);
+            if !note_in { gfx::paint_lines(&p, body.left(), list.bottom() + 12.0, nlh, 12.5, ng, pal.muted); }
         }
         if let Some(h) = open { self.repscan_open(&h, d.color); return; }
         if let Some(from) = swap {

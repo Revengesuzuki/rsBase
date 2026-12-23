@@ -113,7 +113,7 @@ pub fn shortcut_groups() -> Vec<(String, Vec<(String, String)>)> {
         g("Navigation", &[("→  /  Space", "Next move"), ("←  /  Backspace", "Previous move"), ("Home / End", "Start / end of the game"), ("↑ ↓", "Switch between variations at this point"), ("M", "Leave the variation"), ("T", "One move back (the next move becomes a variation)"), ("Ctrl+G", "Go to move number"), ("Ctrl+K  /  /", "Type a move"), ("*", "Autoplay / stop"), ("Page Up / Down", "Scroll the notation"), ("Ctrl+F  /  F", "Flip board"), ("Ctrl+Tab  /  Ctrl+Shift+Tab", "Next / previous game tab"), ("Ctrl+T", "New game tab"), ("Ctrl+W", "Close the game tab"), ("Tab", "Notation / tree / info tab")]),
         g("Entering moves", &[("Ctrl + move", "Add as a variation without asking"), ("Shift + move", "Overwrite the next move without asking"), ("Enter", "Play the engine’s best move"), ("Ctrl+Space", "Add the engine’s best line as a variation")]),
         g("Editing", &[("Ctrl+A", "Comment after the move"), ("Ctrl+Shift+A", "Comment before the move"), ("Shift+1 … 6  /  ! ?", "Move annotation: !  ?  !!  ??  !?  ?!"), ("Alt+1 … 8", "Position: =  ∞  ⩲  ⩱  ±  ∓  +−  −+"), ("Shift+0 / Alt+0", "Clear move / position annotation"), ("Ctrl+Y", "Delete variation"), ("Del", "Delete this move and the rest"), ("]", "Cut following moves"), ("[", "Cut previous moves"), ("Ctrl+Shift+Y", "Remove all variations and comments"), ("Ctrl+Alt+Y", "Delete all arrows and colored squares"), ("Ctrl+Z", "Undo"), ("Right-click + drag", "Draw an arrow (Shift red, Alt blue, Ctrl yellow)"), ("Right-click", "Color a square")]),
-        g("Engine", &[("Alt+F2", "Engine on / off"), ("Alt+F3", "Second engine on / off (side-by-side analysis)"), ("+ / −", "More / fewer lines"), ("X", "Show the threat"), ("E", "Explain the last move and the position"), ("Shift+F6", "Find the novelty (against the open database)"), ("Ctrl+Shift+F", "Search the database for the board position"), ("Ctrl+Alt+C", "Classify the opening (ECO and name)")]),
+        g("Engine", &[("Alt+F2", "Engine on / off"), ("Alt+F3", "Second engine on / off (side-by-side analysis)"), ("+ / −", "More / fewer lines"), ("X", "Show the threat"), ("E", "Explain the last move and the position"), ("Shift+E", "Why not this move?"), ("Shift+F6", "Find the novelty (against the open database)"), ("Ctrl+Shift+F", "Search the database for the board position"), ("Ctrl+Alt+C", "Classify the opening (ECO and name)")]),
         g("Game and database", &[("Ctrl+N", "New game"), ("Ctrl+O", "Open PGN"), ("Ctrl+S", "Save to database"), ("Ctrl+R", "Update the game in the database"), ("Ctrl+Shift+S", "Save as PGN file"), ("Ctrl+P", "Print the game, PDF or HTML file"), ("F10 / Ctrl+F10", "Next / previous game in the list"), ("Ctrl+C", "Copy PGN"), ("Ctrl+Shift+C", "Copy FEN"), ("Ctrl+V", "Paste FEN or PGN"), ("Ctrl+F (in the list)", "Advanced game search"), ("Ctrl+P / Ctrl+T (in the list)", "Player / tournament index"), ("Ctrl+L (in the list)", "Back to the game list"), ("Ctrl+click / Shift+click (in the list)", "Pick several games"), ("Ctrl+A (in the list)", "Pick all games"), ("Ctrl+C (in the list)", "Copy the picked games as PGN"), ("Del (in the list)", "Delete the picked games"), ("F1", "This list")]),
     ]
 }
@@ -639,7 +639,7 @@ impl RsApp {
             }} }
 
             section(&mut c, &mut y, &mut tops, &names[0]);
-            path_field!("enginePath", t("rsengine file"), t("rsengine.exe. Found next to the app by itself; other engines go in the Engines section below."));
+            path_field!("enginePath", t("rsengine file"), crate::i18n::file_names(t("rsengine.exe. Found next to the app by itself; other engines go in the Engines section below.")));
             number!("threads", t("Threads"), tv("This computer has {cores} logical cores.", &[("cores", &cores.to_string())]));
             number!("hash", t("Hash (MB)"), t("Transposition table memory."));
             select!("evalMode", t("Evaluation"));
@@ -660,7 +660,7 @@ impl RsApp {
                 y += 32.0;
                 if let Some(e) = &tables_error { y += 4.0; y += hint_block(&mut c, ctl_x, y, ctl_w, e); }
             }
-            path_field!("bookFile", t("Polyglot opening book"), t("If empty, the book that ships with rsBase is used (engine\\books\\rsbase_book.bin, built from recent master games)."));
+            path_field!("bookFile", t("Polyglot opening book"), crate::i18n::file_names(t("If empty, the book that ships with rsBase is used (engine\\books\\rsbase_book.bin, built from recent master games).")));
             check!("playBook", t("Use the opening book in games against the engine (never in analysis)"));
             number!("analysisMs", t("Time per move in game analysis (ms)"), String::new());
             check!("commentary", t("Show the commentary box: rsengine explains every move and position"));

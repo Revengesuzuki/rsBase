@@ -102,6 +102,15 @@ impl RsApp {
         self.game = u.game;
         self.board.cancel_anim();
         if replace { self.db.cur = u.db_cur; self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.last_sound_node = None; self.lines.clear(); }
+        else {
+            // moves entered since then are gone, and the next move gets the number of the first of them
+            let len = self.game.nodes.len();
+            self.cm.forget_from(len);
+            self.blunders.retain(|&n, _| n < len);
+            self.bc = None;
+            self.search_node = self.search_node.filter(|&n| n < len);
+            self.last_sound_node = self.last_sound_node.filter(|&n| n < len);
+        }
         self.changed(true);
     }
 
