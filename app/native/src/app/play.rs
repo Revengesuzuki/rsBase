@@ -12,7 +12,7 @@ use super::form::{self, BtnKind};
 use super::modes::{pbtn, Eng, EngOut, Mode, Msg, PItem, Tone};
 use super::{RsApp, View};
 use crate::chess::game::{Game, NodeId};
-use crate::chess::position::{Color as Side, START_FEN};
+use crate::chess::position::{type_of, Color as Side, Position, START_FEN};
 use crate::commentary::{self as cmt, Ev};
 use crate::engine::{self, Go, Info};
 use crate::engines as el;
@@ -77,6 +77,8 @@ pub struct PlayState {
     /// the coach has asked something, and the clock is stopped meanwhile
     asking: Option<NodeId>,
     takebacks: u32,
+    /// the position the game started from; Take back goes no further
+    start: NodeId,
     message: String,
     /// whose games the opponent follows in the opening, until it leaves them
     opening: Option<Src>,
@@ -86,9 +88,14 @@ pub struct PlayState {
     opening_note: String,
 }
 
+/// Has the side nothing but its king? Then it cannot win on time.
+pub fn only_king(pos: &Position, side: Side) -> bool { pos.board.iter().all(|&p| p == 0 || Side::of(p) != side || type_of(p) == b'k') }
+
 fn ix(s: Side) -> usize { if s == Side::W { 0 } else { 1 } }
 
 impl PlayState {
+    /// Does the opponent wait for the coach?
+    pub fn coaching(&self) -> bool { self.check.is_some() || self.asking.is_some() }
     pub fn clock_now(&self, s: Side) -> f64 { self.clock[ix(s)] }
 }
 
@@ -121,6 +128,8 @@ impl RsApp {
         self.set_mode_game(line);
         self.game.go_to(end);
         self.changed(false);
+        // the line is in the repertoire, so it needs no tab of its own
+        self.mark_clean();
         self.flipped = human == Side::B;
         self.start_play_dialog();
         if let Some(a) = &mut self.md.play_ask { a.color = if human == Side::W { 0 } else { 2 }; a.from_pos = true; a.line = true; }
@@ -168,12 +177,15 @@ impl RsApp {
         let title = if many { t("Play against an engine") } else { t("Play against rsengine") };
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "play-ask", &title, w, h, &[t("Engine match…"), t("Cancel"), t("Start game")]);
         let p = ui.painter().clone().with_layer_id(layer);
+        let (sy, clip) = form::scroll_body(ui, &p, &pal, "play-ask", body, h);
+        let p = p.with_clip_rect(clip);
         let mut svg = std::mem::take(&mut self.svg);
         let mut enter = false;
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
+            cui.set_clip_rect(clip);
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
-            let (x, mut y) = (body.left(), body.top());
+            let (x, mut y) = (body.left(), body.top() - sy);
             if many {
                 let sel = a.choices.iter().position(|c| c.0 == a.engine).unwrap_or(0);
                 let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "play-eng", &t("Engine"), &engs, sel, true);
@@ -255,9 +267,11 @@ impl RsApp {
             Ok(e) => e,
             Err(m) => { self.show_toast(&tv("Could not start {name}: {message}", &[("name", &entry.name), ("message", &crate::i18n::t_err(&m))]), true); return; }
         };
+        let Ok(mut g) = Game::new(&fen, false) else { return };
+        // a game with unsaved work keeps its tab
+        if !self.tab_for_open() { return; }
         self.leave_modes();
         self.engines_off(ctx);
-        let Ok(mut g) = Game::new(&fen, false) else { return };
         let mut at = g.root;
         for u in &before { match g.play_uci(u, at) { Some(n) => at = n, None => break } }
         let eng_name = if entry.builtin { let n = super::modes::short(&self.engine.name); if n.is_empty() { "rsengine".to_string() } else { n } } else { entry.name.clone() };
@@ -270,7 +284,7 @@ impl RsApp {
         g.set_header("TimeControl", &format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0));
         self.set_mode_game(g);
         self.game.go_to(at);
-        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, message: String::new(), opening, asked: None, opening_note: String::new() }));
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new() }));
         self.flipped = human == Side::B;
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
@@ -385,15 +399,18 @@ impl RsApp {
         let no = format!("{}{}", before.fullmove, if mover == Side::W { "." } else { "..." });
         let what = if mate_in != 0 { tv("allows mate in {mateIn}", &[("mateIn", &mate_in.to_string())]) }
             else { tv("gives away the game ({score} before, {score2} after; White's view)", &[("score", &engine::format_score(eb.cp, eb.mate)), ("score2", &engine::format_score(ea.cp, ea.mate))]) };
-        if let Mode::Play(p) = &mut self.md.mode { p.asking = Some(node); }
+        // the check is over; left in place it would let the opponent answer behind the question
+        if let Mode::Play(p) = &mut self.md.mode { p.asking = Some(node); p.check = None; }
         self.md.msg = Some(Msg { key: "coach", title: t("Coach"), paras: vec![(format!("{no}{} {what}.", local_san(&self.game.node(node).san)), false),
             (t("Take it back and look for something better, or play on. The better move is shown after the game, in the analysis."), true)],
             buttons: vec![(t("Play on"), "play-coach-on".into()), (t("Take it back"), "play-coach-back".into())], width: 460.0, close_act: "play-coach-on".into() });
     }
 
     pub(super) fn play_tick(&mut self, ctx: &Context) {
-        let turn = self.game.pos().turn;
-        let bare = { let other = turn.other(); self.game.pos().board.iter().all(|&p| p == 0 || crate::chess::position::Color::of(p) != other || crate::chess::position::type_of(p) == b'k') };
+        // the side to move in the game; the board may show an earlier position
+        let pos = self.game.node(self.last_mainline()).pos;
+        let turn = pos.turn;
+        let bare = only_king(&pos, turn.other());
         let mut flag = None;
         let mut outs = vec![];
         let mut check_tags = None;
@@ -401,7 +418,7 @@ impl RsApp {
             outs = p.eng.poll();
             if !p.over {
                 let now = Instant::now();
-                if p.check.is_none() && p.asking.is_none() && p.asked.is_none() { p.clock[ix(turn)] -= (now - p.last).as_secs_f64() * 1000.0; }
+                if !p.coaching() && p.asked.is_none() { p.clock[ix(turn)] -= (now - p.last).as_secs_f64() * 1000.0; }
                 p.last = now;
                 if p.clock[ix(turn)] <= 0.0 {
                     p.clock[ix(turn)] = 0.0;
@@ -470,13 +487,13 @@ impl RsApp {
 
     fn takeback(&mut self) {
         let Mode::Play(p) = &self.md.mode else { return };
-        if p.thinking != 0 || p.asked.is_some() || p.check.is_some() || p.over { return; }
-        let human = p.human;
+        if p.thinking != 0 || p.asked.is_some() || p.coaching() || p.over { return; }
+        let (human, start) = (p.human, p.start);
         let mut n = self.last_mainline();
         // back to the position before the user's last move
         let mut steps = if self.game.node(n).parent.is_some_and(|pp| self.game.node(pp).pos.turn == human) { 1 } else { 2 };
         if self.game.node(n).pos.turn == human { steps = 2; }
-        while steps > 0 { let Some(pp) = self.game.node(n).parent else { break }; self.game.delete_from(n); n = pp; steps -= 1; }
+        while steps > 0 && n != start { let Some(pp) = self.game.node(n).parent else { break }; self.game.delete_from(n); n = pp; steps -= 1; }
         self.game.go_to(n);
         self.changed(true);
         // when the engine's first move from the start position is taken back, the engine has to move again
@@ -500,6 +517,9 @@ impl RsApp {
                 p.check = None;
                 p.last = Instant::now();
                 p.takebacks += 1;
+                // the move is not made, so its increment goes too
+                let h = ix(p.human);
+                p.clock[h] -= p.inc;
                 let tb = p.takebacks;
                 if let Some(parent) = self.game.node(node).parent {
                     self.game.delete_from(node);
@@ -513,11 +533,12 @@ impl RsApp {
     }
 
     pub(super) fn play_items(&mut self) -> Vec<PItem> {
+        let last = self.last_mainline();
         let Mode::Play(p) = &self.md.mode else { return vec![] };
-        let status = if p.over { p.message.clone() } else if p.check.is_some() || p.asking.is_some() { t("The coach is looking at your move…") } else if p.asked.is_some() { t("Looking at the games…") } else if p.thinking != 0 { tv("{engName} is thinking…", &[("engName", &p.eng_name)]) } else { t("Your move") };
+        let status = if p.over { p.message.clone() } else if p.coaching() { t("The coach is looking at your move…") } else if p.asked.is_some() { t("Looking at the games…") } else if p.thinking != 0 { tv("{engName} is thinking…", &[("engName", &p.eng_name)]) } else { t("Your move") };
         let mut b = vec![];
         if p.over { b.push(pbtn("play-analyze", t("Analyze game"), BtnKind::Primary)); } else { b.push(pbtn("play-resign", t("Resign"), BtnKind::Normal)); }
-        if !p.over { b.push(pbtn("play-takeback", t("Take back"), BtnKind::Normal).off(p.thinking != 0 || p.asked.is_some() || p.check.is_some())); }
+        if !p.over { b.push(pbtn("play-takeback", t("Take back"), BtnKind::Normal).off(last == p.start || p.thinking != 0 || p.asked.is_some() || p.coaching())); }
         b.push(pbtn(if p.over { "play-new" } else { "play-back" }, if p.over { t("New game") } else { t("Back to analysis") }, BtnKind::Normal));
         if p.over { b.push(pbtn("play-close", t("Close"), BtnKind::Normal)); }
         let mut v = vec![PItem::Status(status, Tone::Normal)];
@@ -541,6 +562,37 @@ mod tests {
         assert_eq!((at(599).0, at(600).0, at(989).0, at(990).0, at(999).0), ("e2e4".into(), "d2d4".into(), "d2d4".into(), "a2a3".into(), "a2a3".into()));
         assert_eq!(opening_move(&[tree_move("e2e4", 9)], |_| 0), None);
         assert_eq!(opening_move(&[], |_| 0), None);
+    }
+
+    /// While the coach asks, the opponent does not answer the move, and the clock stands.
+    #[cfg(unix)]
+    #[test]
+    fn the_opponent_waits_for_the_coach() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
+        let ctx = Context::default();
+        a.reset_board();
+        a.start_play(&ctx, Side::W, 60000.0, 5000.0, 0, 0, (START_FEN.into(), vec!["f2f3".into(), "e7e5".into()]), true, el::BUILTIN, None);
+        let n = a.game.play_uci("g2g4", a.game.current).unwrap();
+        a.after_play_move(&ctx);
+        let info = |cp, mate, pv: &str| Some(Info { cp, mate, pv: vec![pv.into()], ..Default::default() });
+        a.coach_result(n, info(Some(-50), None, "e2e4"), info(None, Some(1), "d8h4"));
+        assert!(a.md.msg.is_some());
+        for _ in 0..3 { a.play_tick(&ctx); }
+        let Mode::Play(p) = &a.md.mode else { panic!() };
+        assert!(p.coaching() && p.thinking == 0 && p.clock[0] > 64000.0, "{} {}", p.thinking, p.clock[0]);
+        a.play_act(&ctx, "coach-back");
+        let Mode::Play(p) = &a.md.mode else { panic!() };
+        assert!(!p.coaching() && p.thinking == 0 && p.clock[0] <= 60000.0);
+        assert_eq!(a.game.mainline().len(), 2);
+        a.quit_mode_engines();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_lone_king_cannot_win_on_time() {
+        let p = Position::from_fen("8/5k2/8/8/8/3K4/4P3/8 w - - 0 1", false).unwrap();
+        assert!(only_king(&p, Side::B) && !only_king(&p, Side::W));
     }
 
     #[test]

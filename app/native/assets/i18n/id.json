@@ -2438,5 +2438,18 @@
  "Search terms and examples (arrow down in the field)": "Istilah pencarian dan contoh (panah bawah di kolom)",
  "Edition {i} of {n}: {dates}.": "Edisi {i} dari {n}: {dates}.",
  "Earlier edition": "Edisi sebelumnya",
- "Later edition": "Edisi berikutnya"
+ "Later edition": "Edisi berikutnya",
+ "{move} is just as good as {best}.": "{move} sama baiknya dengan {best}.",
+ "{move} is just as good as {best}: it forces mate too.": "{move} sama baiknya dengan {best}: langkah ini juga memaksakan mat.",
+ "{move} forces mate in {n}.": "{move} memaksakan mat dalam {n} langkah.",
+ "{move} changes nothing: {best} does not prevent mate either.": "{move} tidak mengubah apa pun: {best} juga tidak mencegah mat.",
+ "{best} forces mate in {n}; after {move} the search finds no mate.": "{best} memaksakan mat dalam {n} langkah; setelah {move} pencarian tidak menemukan mat.",
+ "{move} allows a forced mate.": "{move} membiarkan mat paksa.",
+ "{move} scores lower than {best}, but the chances stay about the same.": "{move} dinilai lebih rendah daripada {best}, tetapi peluangnya tetap hampir sama.",
+ "{move} is weaker than {best}.": "{move} lebih lemah daripada {best}.",
+ "{move} is playable, but {n} pawns weaker than {best}.": "{move} bisa dimainkan, tetapi {n} bidak lebih lemah daripada {best}.",
+ "{move} costs {n} pawns compared with {best}.": "{move} merugikan {n} bidak dibandingkan {best}.",
+ "This is the engine’s first choice.": "Ini pilihan pertama engine.",
+ "Line removed. Ctrl+Z brings it back.": "Varian dihapus. Ctrl+Z mengembalikannya.",
+ "Undone": "Sudah diurungkan"
 }

@@ -2501,5 +2501,18 @@
  "Search terms and examples (arrow down in the field)": "खोज के शब्द और उदाहरण (फ़ील्ड में नीचे तीर)",
  "Edition {i} of {n}: {dates}.": "संस्करण {i} / {n}: {dates}.",
  "Earlier edition": "पिछला संस्करण",
- "Later edition": "अगला संस्करण"
+ "Later edition": "अगला संस्करण",
+ "{move} is just as good as {best}.": "{move} उतनी ही अच्छी है जितनी {best}.",
+ "{move} is just as good as {best}: it forces mate too.": "{move} उतनी ही अच्छी है जितनी {best}: इससे भी मात तय है.",
+ "{move} forces mate in {n}.": "{move} से {n} चालों में मात तय है.",
+ "{move} changes nothing: {best} does not prevent mate either.": "{move} से कुछ नहीं बदलता: {best} भी मात नहीं रोकती.",
+ "{best} forces mate in {n}; after {move} the search finds no mate.": "{best} से {n} चालों में मात तय है; {move} के बाद खोज को मात नहीं मिलती.",
+ "{move} allows a forced mate.": "{move} के बाद मात रोकी नहीं जा सकती.",
+ "{move} scores lower than {best}, but the chances stay about the same.": "{move} का मूल्यांकन {best} से कम है, लेकिन संभावनाएँ लगभग वही रहती हैं.",
+ "{move} is weaker than {best}.": "{move} {best} से कमज़ोर है.",
+ "{move} is playable, but {n} pawns weaker than {best}.": "{move} खेली जा सकती है, लेकिन {best} से {n} प्यादे कमज़ोर है.",
+ "{move} costs {n} pawns compared with {best}.": "{best} की तुलना में {move} की क़ीमत {n} प्यादे है.",
+ "This is the engine’s first choice.": "यह इंजन की पहली पसंद है.",
+ "Line removed. Ctrl+Z brings it back.": "लाइन हटाई गई। Ctrl+Z से वापस आएगी।",
+ "Undone": "पूर्ववत किया गया"
 }

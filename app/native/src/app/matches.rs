@@ -191,11 +191,14 @@ impl RsApp {
         buttons.push(t("Start match"));
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "match-ask", &t("Engine match"), w, h, &buttons);
         let p = ui.painter().clone().with_layer_id(layer);
+        let (sy, clip) = form::scroll_body(ui, &p, &pal, "match-ask", body, h);
+        let p = p.with_clip_rect(clip);
         let mut svg = std::mem::take(&mut self.svg);
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
+            cui.set_clip_rect(clip);
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
-            let (x, mut y) = (body.left(), body.top());
+            let (x, mut y) = (body.left(), body.top() - sy);
             let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "m-a", &t("Engine A"), &labels, a.a, true); if let Some(i) = c { a.a = i; } y += hh + 16.0;
             let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "m-b", &t("Engine B"), &labels, a.b, true); if let Some(i) = c { a.b = i; } y += hh + 16.0;
             let (c, hh) = form::seg(&mut kit, &p, x, y, bw, "m-tc", &t("Time (each side)"), &tcs, a.tc, true); if let Some(i) = c { a.tc = i; } y += hh + 16.0;
@@ -221,6 +224,7 @@ impl RsApp {
             let eb = el::resolve_id(&list, &a.opts[a.b].0, &main);
             let (Some(ea), Some(eb)) = (ea, eb) else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", "engine not found in the list")]), true); return };
             let ctx = ui.ctx().clone();
+            if op == "board" && self.game.outcome(self.game.current).is_some() { self.show_toast(&t("The game is over in this position"), false); self.md.match_ask = Some(a); return; }
             let fen = self.game.pos().to_fen();
             self.run_match(&ctx, false, vec![ea, eb], MATCH_TC[a.tc].1 as f64, MATCH_TC[a.tc].2 as f64, MATCH_GAMES[a.n], op, &fen);
             return;
@@ -256,11 +260,14 @@ impl RsApp {
         let h = 18.125 + 5.0 + checks_h + 16.0 + fh(&tcs, true) + fh(&ns, true) + fh(&ops, false) + form::small_para_height(&p0, &pal, bw, &count);
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "tour-ask", &t("Engine tournament"), w, h, &[t("Cancel"), t("Start tournament")]);
         let p = ui.painter().clone().with_layer_id(layer);
+        let (sy, clip) = form::scroll_body(ui, &p, &pal, "tour-ask", body, h);
+        let p = p.with_clip_rect(clip);
         let mut svg = std::mem::take(&mut self.svg);
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
+            cui.set_clip_rect(clip);
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
-            let (x, mut y) = (body.left(), body.top());
+            let (x, mut y) = (body.left(), body.top() - sy);
             y = form::label(&p, &pal, x, y, &t("Engines"));
             let mut cx = x;
             for (i, o) in a.opts.iter().enumerate() {
@@ -311,7 +318,8 @@ impl RsApp {
     }
 
     fn run_match(&mut self, ctx: &Context, tour: bool, entries: Vec<Entry>, base: f64, inc: f64, per: usize, openings: &str, fen: &str) {
-        self.abort_run();
+        // a game with unsaved work keeps its tab
+        if !self.tab_for_open() { return; }
         self.leave_modes();
         self.engines_off(ctx);
         let k = entries.len();
@@ -459,6 +467,8 @@ impl RsApp {
         for e in m.eng.iter_mut().flatten() { e.quit(); }
         self.view = View::Analysis;
         if m.played == 0 { return; }
+        // the last game is among the games of the result, so the next match may take its tab
+        if self.game.header("Result").is_some_and(|r| r != "*") { self.mark_clean(); }
         let pgn_text = m.pgns.join("\n\n") + "\n";
         if m.tour {
             self.md.table = Some(TourTable { names: m.names.clone(), table: m.table.clone(), played: m.played, total: m.total, pgns: m.pgns.clone() });
@@ -516,7 +526,11 @@ impl RsApp {
                     }
                     m.think = None;
                     m.clock[sx(turn)] -= spent;
-                    if m.clock[sx(turn)] < 0.0 { self.end_match_game(if turn == Side::W { "0-1" } else { "1-0" }, "time forfeit"); return; }
+                    if m.clock[sx(turn)] < 0.0 {
+                        if super::play::only_king(&self.game.node(last).pos, turn.other()) { self.end_match_game("1/2-1/2", "time forfeit, the opponent has only a king"); }
+                        else { self.end_match_game(if turn == Side::W { "0-1" } else { "1-0" }, "time forfeit"); }
+                        return;
+                    }
                     m.clock[sx(turn)] += m.inc;
                     if !legal {
                         let reason = if !best.is_empty() && best != "(none)" { format!("illegal move {best}") } else { "engine returned no move".to_string() };

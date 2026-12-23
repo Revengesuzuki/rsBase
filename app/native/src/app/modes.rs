@@ -419,7 +419,7 @@ impl RsApp {
         let at_end = self.game.node(self.game.current).children.is_empty() && self.game.is_mainline(self.game.current);
         match &self.md.mode {
             Mode::Analysis => self.run.is_none(),
-            Mode::Play(p) => !p.over && turn == p.human && at_end && p.thinking == 0 && p.check.is_none(),
+            Mode::Play(p) => !p.over && turn == p.human && at_end && p.thinking == 0 && !p.coaching(),
             Mode::Match(_) => false,
             Mode::Replay(r) => !r.busy && !r.done && r.sides.contains(turn.ch()) && at_end,
             Mode::Quiz(q) => q.phase == super::quiz::Phase::Ask && at_end,
@@ -735,7 +735,8 @@ impl RsApp {
         p.circle_stroke(dot, 5.0, egui::Stroke::new(1.0, pal.faint));
         x += 10.0 + 8.0;
         // the clock of a game or a match, or the [%clk] of a game in analysis
-        let to_move = self.game.pos().turn == side;
+        // in a game the clock belongs to its last position, also when an earlier one is on the board
+        let to_move = if matches!(self.md.mode, Mode::Play(_)) { self.game.node(self.last_mainline()).pos.turn == side } else { self.game.pos().turn == side };
         let clock: Option<(String, bool, bool, String)> = match &self.md.mode {
             Mode::Play(pl) => { let ms = pl.clock_now(side); Some((fmt_clock(ms), to_move && !pl.over, ms < 20000.0, String::new())) }
             Mode::Match(m) => { let (ms, run) = m.clock_now(side); Some((fmt_clock(ms), run, ms < 10000.0, String::new())) }

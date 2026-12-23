@@ -194,6 +194,9 @@ private:
             }
         };
         ContRows cont_rows(int ply) const;
+        Bitboard lesser_attacks[PIECE_TYPE_NB] = {};   // Tune::LesserOrder: for the node being scored, the squares where
+                                                       // a less valuable enemy piece attacks a piece of this type
+        void set_lesser_attacks();
         int  score_move(Move m, Move tt_move, const SearchStack* st, Move prev_move, Piece prev_piece,
                         const ContRows& cont) const;
 

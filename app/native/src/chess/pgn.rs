@@ -330,14 +330,15 @@ fn extract_commands(game: &mut Game, id: NodeId, text: &str, wide: &mut GameWide
             "mdl" => match args.parse::<u32>() { Ok(v) if v < 65536 => wide.medals |= v, _ => keep(game) },
             "tqu" => match parse_tqu(&args) { Some(q) => { if game.node(id).quiz.is_none() { game.node_mut(id).quiz = Some(q); } }, None => keep(game) },
             "eval" => {
+                // "0.30", "#-3", and with the depth after a comma as python-chess writes it: "0.30,20"
                 let v = args.split_whitespace().next().unwrap_or("");
-                let n = game.node_mut(id);
-                if n.eval.is_some() { continue; }
-                if let Some(m) = v.strip_prefix('#') { if let Ok(x) = m.parse::<i32>() { n.eval = Some((Eval::Mate(x), 0)); } }
-                else if let Ok(x) = v.parse::<f64>() { n.eval = Some((Eval::Cp((x * 100.0).round() as i32), 0)); }
+                let (v, depth) = v.split_once(',').map_or((v, 0), |(a, d)| (a, d.parse().unwrap_or(0)));
+                if game.node(id).eval.is_some() { continue; }
+                let ev = match v.strip_prefix('#') { Some(m) => m.parse().ok().map(Eval::Mate), None => v.parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| Eval::Cp((x * 100.0).round() as i32)) };
+                match ev { Some(e) => game.node_mut(id).eval = Some((e, depth)), None => keep(game) }
             }
             "clk" => {
-                if game.node(id).clock.is_empty() && !args.is_empty() && args.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') { game.node_mut(id).clock = args.clone(); }
+                if game.node(id).clock.is_empty() && !args.is_empty() && args.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') { game.node_mut(id).clock = args.clone(); } else if game.node(id).clock.is_empty() { keep(game); }
             }
             "quiz" => {
                 let mut it = args.splitn(3, char::is_whitespace);
@@ -671,5 +672,14 @@ mod tests {
         let n = g.node(g.mainline()[0]);
         assert_eq!(n.quiz, None);
         assert_eq!(n.other, vec!["[%mdl many]".to_string(), "[%tqu \"En\",\"Q\",\"\",\"\",\"e7e5\",\"\",10]".to_string(), "[%evp 3,1,5]".to_string()]);
+    }
+
+    #[test]
+    fn evaluations_with_a_depth_are_read() {
+        let g = parse_game("1. e4 {[%eval 0.3,20]} e5 {[%eval #-3,18]} 2. Nf3 {[%eval ?]} *").unwrap();
+        let ml = g.mainline();
+        assert_eq!((g.node(ml[0]).eval, g.node(ml[1]).eval, g.node(ml[2]).eval), (Some((Eval::Cp(30), 20)), Some((Eval::Mate(-3), 18)), None));
+        let text = write_pgn(&g, true, true);
+        assert!(text.contains("[%eval 0.30]") && text.contains("[%eval #-3]") && text.contains("[%eval ?]"), "{text}");
     }
 }

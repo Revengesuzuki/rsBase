@@ -28,8 +28,10 @@ static bool has(const std::string& s, const std::string& w) { return s.find(w) !
 
 struct Case { const char* args; bool compares; };
 static const Case CASES[] = {
-    {"fen rnbqkb1r/pp3pp1/2p1p3/5n1p/2PPNB2/5N1P/PP3PP1/R2QKB1R b KQkq - 0 8 played f8c5 before cp -122 after cp -507 best f8b4 f4d2 b4d2 d1d2 c6c5 d4d5 e8g8 e4c5 b7b6 c5e4 e6d5 c4d5 reply d4c5 d8d1 a1d1 f7f6 e4d6 f5d6 f4d6 e6e5 f1d3 e8f7 e1g1 g7g5", true},
-    {"fen 2br1r2/2pnq1pk/1p1bp2p/1P1p1p2/3BnP2/p1PBPNNQ/P2P2PP/1R3RK1 b - - 2 19 played c7c6 before cp -49 after cp -199 best d7f6 d3c2 c8d7 d2d3 e4g3 h3g3 e7e8 c3c4 d5c4 reply b5c6 d7c5 d3e2 e7c7 d2d3 e4g3 h3g3 f8f7", true},
+    // In the first two the seventh ply is a capture that is taken back, so the loss is read to the end of the exchange
+    // and the refutation itself is named ("runs into 9.dxc5 Qxd1+ 10.Rxd1, and White wins a piece").
+    {"fen rnbqkb1r/pp3pp1/2p1p3/5n1p/2PPNB2/5N1P/PP3PP1/R2QKB1R b KQkq - 0 8 played f8c5 before cp -122 after cp -507 best f8b4 f4d2 b4d2 d1d2 c6c5 d4d5 e8g8 e4c5 b7b6 c5e4 e6d5 c4d5 reply d4c5 d8d1 a1d1 f7f6 e4d6 f5d6 f4d6 e6e5 f1d3 e8f7 e1g1 g7g5", false},
+    {"fen 2br1r2/2pnq1pk/1p1bp2p/1P1p1p2/3BnP2/p1PBPNNQ/P2P2PP/1R3RK1 b - - 2 19 played c7c6 before cp -49 after cp -199 best d7f6 d3c2 c8d7 d2d3 e4g3 h3g3 e7e8 c3c4 d5c4 reply b5c6 d7c5 d3e2 e7c7 d2d3 e4g3 h3g3 f8f7", false},
     {"fen r1bk1b1r/pp4qp/2n2p2/1Bp1pP1Q/3pN1PP/2P5/PP2NP2/2KR3R b - - 0 16 played c6b8 before cp -101 after cp -358 best d8c7 b5c6 b7c6 f2f4 a8b8 f4e5 f6e5 c1b1 c8d7 reply c3d4 c5d4 h5e8 d8c7 e2c3 b8c6 c3d5 c7b8 b5c6 b7c6 d5f6 g7c7", true},
     // -1.74 to -3.25 costs under 10 points of expected score in this ending, so it is ?! and gets the positional
     // "unlike" sentence

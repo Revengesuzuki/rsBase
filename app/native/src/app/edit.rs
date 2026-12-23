@@ -125,6 +125,9 @@ impl RsApp {
 
     /// The reset button starts a new game. Ctrl+Z brings the old one back.
     pub(super) fn reset_board(&mut self) {
+        if matches!(&self.md.mode, super::modes::Mode::Match(_)) || matches!(&self.md.mode, super::modes::Mode::Play(p) if !p.over) { if let Some(w) = self.busy_reason() { self.show_toast(&w, false); } return; }
+        // after an exercise the user's own game is on the board again, and it is the one to bring back
+        self.end_exercise();
         let had = self.game.node(self.game.root).children.len() > 0 || self.game.start_fen != crate::chess::position::START_FEN;
         if had { self.snapshot_as(true); }
         self.new_game(crate::chess::position::START_FEN);
@@ -261,7 +264,8 @@ impl RsApp {
     // ------------------------------------------------------------------ the move menu (right-click)
 
     pub(super) fn open_move_menu(&mut self, n: NodeId, at: Pos2) {
-        if !self.can_edit() { return; }
+        // the moves of a running game or exercise are not edited; a finished game is
+        if !self.can_edit() || !self.in_analysis() && !matches!(&self.md.mode, super::modes::Mode::Play(p) if p.over) { return; }
         let g = &self.game;
         let nd = g.node(n);
         let main = g.is_mainline(n);

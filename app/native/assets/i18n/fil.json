@@ -2438,5 +2438,18 @@
  "Search terms and examples (arrow down in the field)": "Mga termino sa paghahanap at halimbawa (pababang arrow sa field)",
  "Edition {i} of {n}: {dates}.": "Edisyon {i} ng {n}: {dates}.",
  "Earlier edition": "Naunang edisyon",
- "Later edition": "Susunod na edisyon"
+ "Later edition": "Susunod na edisyon",
+ "{move} is just as good as {best}.": "Kasinghusay ng {best} ang {move}.",
+ "{move} is just as good as {best}: it forces mate too.": "Kasinghusay ng {best} ang {move}: pinipilit din nito ang mate.",
+ "{move} forces mate in {n}.": "Pinipilit ng {move} ang mate sa {n}.",
+ "{move} changes nothing: {best} does not prevent mate either.": "Walang binabago ang {move}: hindi rin napipigilan ng {best} ang mate.",
+ "{best} forces mate in {n}; after {move} the search finds no mate.": "Pinipilit ng {best} ang mate sa {n}; pagkatapos ng {move} ay walang nahanap na mate ang paghahanap.",
+ "{move} allows a forced mate.": "Nagbibigay-daan ang {move} sa sapilitang mate.",
+ "{move} scores lower than {best}, but the chances stay about the same.": "Mas mababa ang score ng {move} kaysa sa {best}, pero halos pareho pa rin ang tsansa.",
+ "{move} is weaker than {best}.": "Mas mahina ang {move} kaysa sa {best}.",
+ "{move} is playable, but {n} pawns weaker than {best}.": "Puwedeng laruin ang {move}, pero mas mahina ito ng {n} pawn kaysa sa {best}.",
+ "{move} costs {n} pawns compared with {best}.": "Nagkakahalaga ng {n} pawn ang {move} kumpara sa {best}.",
+ "This is the engine’s first choice.": "Ito ang unang pili ng engine.",
+ "Line removed. Ctrl+Z brings it back.": "Naalis ang linya. Ibabalik ito ng Ctrl+Z.",
+ "Undone": "Na-undo na"
 }

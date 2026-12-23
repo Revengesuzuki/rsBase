@@ -52,6 +52,10 @@ int LmrDrop = 1;                             // +9.1 +/- 4.7 Elo in 12000 games
 int SingTriple = 0, SingTripleMargin = 80;
 int CorrLmr = 0, CorrLmrMin = 32;
 int QsTtEval = 0, LmpDeep = 0, ProbCutGuard = 0, QsEvade = 0, NmpTtCap = 0;
+int FutBest = 0, RazorTtQuiet = 0, LmrCutNoTt = 0;
+int LesserOrder = 0, LesserOrderMult = 16;
+int CapFut = 0, CapFutBase = 200, CapFutMult = 200;
+int SmallPc = 0, SmallPcMargin = 400;
 
 Margins margins(bool independent) {
     if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120};
@@ -120,6 +124,12 @@ const std::vector<Param>& params() {
         {"QsTtEval", &QsTtEval, 0, 0, 1},         {"LmpDeep", &LmpDeep, 0, 0, 1},
         {"ProbCutGuard", &ProbCutGuard, 0, 0, 1}, {"QsEvade", &QsEvade, 0, 0, 1},
         {"NmpTtCap", &NmpTtCap, 0, 0, 1},
+        {"FutBest", &FutBest, 0, 0, 1},           {"RazorTtQuiet", &RazorTtQuiet, 0, 0, 1},
+        {"LmrCutNoTt", &LmrCutNoTt, 0, 0, 2},
+        {"LesserOrder", &LesserOrder, 0, 0, 1},   {"LesserOrderMult", &LesserOrderMult, 16, 0, 60},
+        {"CapFut", &CapFut, 0, 0, 1},             {"CapFutBase", &CapFutBase, 200, 0, 1000},
+        {"CapFutMult", &CapFutMult, 200, 0, 1000},
+        {"SmallPc", &SmallPc, 0, 0, 1},           {"SmallPcMargin", &SmallPcMargin, 400, 50, 1500},
     };
     return list;
 }

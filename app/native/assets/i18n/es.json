@@ -2646,5 +2646,18 @@
  "Search terms and examples (arrow down in the field)": "Términos de búsqueda y ejemplos (flecha abajo en el campo)",
  "Edition {i} of {n}: {dates}.": "Edición {i} de {n}: {dates}.",
  "Earlier edition": "Edición anterior",
- "Later edition": "Edición siguiente"
+ "Later edition": "Edición siguiente",
+ "{move} is just as good as {best}.": "{move} es tan buena como {best}.",
+ "{move} is just as good as {best}: it forces mate too.": "{move} es tan buena como {best}: también fuerza el mate.",
+ "{move} forces mate in {n}.": "{move} fuerza mate en {n}.",
+ "{move} changes nothing: {best} does not prevent mate either.": "{move} no cambia nada: {best} tampoco evita el mate.",
+ "{best} forces mate in {n}; after {move} the search finds no mate.": "{best} fuerza mate en {n}; tras {move} la búsqueda no encuentra mate.",
+ "{move} allows a forced mate.": "{move} permite un mate forzado.",
+ "{move} scores lower than {best}, but the chances stay about the same.": "{move} recibe una evaluación más baja que {best}, pero las posibilidades son casi las mismas.",
+ "{move} is weaker than {best}.": "{move} es más débil que {best}.",
+ "{move} is playable, but {n} pawns weaker than {best}.": "{move} es jugable, pero {n} peones más débil que {best}.",
+ "{move} costs {n} pawns compared with {best}.": "{move} cuesta {n} peones en comparación con {best}.",
+ "This is the engine’s first choice.": "Es la primera opción del motor.",
+ "Line removed. Ctrl+Z brings it back.": "Línea eliminada. Ctrl+Z la recupera.",
+ "Undone": "Deshecho"
 }

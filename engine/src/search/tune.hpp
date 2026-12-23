@@ -145,6 +145,26 @@ extern int QsEvade;                         // 1: when a move in the quiescence 
 extern int NmpTtCap;                        // 1: no null move when the TT move captures a knight or more and its score
                                             // is exact or a lower bound (as in Seer and Reckless)
 
+// Off by default, not measured yet. The searches of the commentary and of UCI_LimitStrength go without them.
+extern int FutBest;                         // 1: a quiet move skipped by futility pruning raises the best score of the
+                                            // node to its futility value, so that a node that fails low does not
+                                            // return a score below what the skipped moves may reach (as in Stockfish,
+                                            // Reckless and Alexandria)
+extern int LesserOrder, LesserOrderMult;    // 1: a quiet move that takes a piece away from the attack of a less
+                                            // valuable one gets LesserOrderMult x the value of the piece in the move
+                                            // order, and a move into such an attack loses as much (as in Stockfish and
+                                            // Reckless)
+extern int RazorTtQuiet;                    // 1: no razoring when the TT move is quiet, because the quiescence search
+                                            // would not try it (as in Reckless)
+extern int LmrCutNoTt;                      // late quiet moves of a node expected to fail high are reduced this many
+                                            // plies more when it has no TT move (as in Stockfish and Reckless)
+extern int CapFut, CapFutBase, CapFutMult;  // 1: a late capture is skipped when the static eval, the captured piece,
+                                            // its capture history and a margin by the depth left after the reduction do
+                                            // not reach alpha (as in Stockfish)
+extern int SmallPc, SmallPcMargin;          // 1: a node returns beta + SmallPcMargin at once when a TT score from at
+                                            // most four plies less depth reaches that as a lower bound, also in check
+                                            // (Stockfish's small ProbCut)
+
 // The margins that the second tuning run changed (+10.4 +/- 4.6 Elo in 12000 games, see tools/sprt_results.md). The
 // searches of the commentary and of UCI_LimitStrength keep the values from before: their search is short and has a
 // fixed size, and the playing levels were measured with them.

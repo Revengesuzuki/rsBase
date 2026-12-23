@@ -2582,5 +2582,18 @@
  "Search terms and examples (arrow down in the field)": "Arama terimleri ve örnekler (alanda aşağı ok)",
  "Edition {i} of {n}: {dates}.": "Turnuva {i}/{n}: {dates}.",
  "Earlier edition": "Önceki turnuva",
- "Later edition": "Sonraki turnuva"
+ "Later edition": "Sonraki turnuva",
+ "{move} is just as good as {best}.": "{move}, {best} kadar iyidir.",
+ "{move} is just as good as {best}: it forces mate too.": "{move}, {best} kadar iyidir: o da matı zorlar.",
+ "{move} forces mate in {n}.": "{move} {n} hamlede matı zorlar.",
+ "{move} changes nothing: {best} does not prevent mate either.": "{move} bir şey değiştirmez: {best} de matı önlemez.",
+ "{best} forces mate in {n}; after {move} the search finds no mate.": "{best} {n} hamlede matı zorlar; {move} sonrasında arama mat bulmaz.",
+ "{move} allows a forced mate.": "{move} zorunlu bir mata izin verir.",
+ "{move} scores lower than {best}, but the chances stay about the same.": "{move}, {best} hamlesinden daha düşük değerlendirilir, ama şanslar aşağı yukarı aynı kalır.",
+ "{move} is weaker than {best}.": "{move}, {best} hamlesinden daha zayıftır.",
+ "{move} is playable, but {n} pawns weaker than {best}.": "{move} oynanabilir, ama {best} hamlesinden {n} piyon daha zayıftır.",
+ "{move} costs {n} pawns compared with {best}.": "{move}, {best} hamlesine göre {n} piyona mal olur.",
+ "This is the engine’s first choice.": "Bu, motorun ilk tercihidir.",
+ "Line removed. Ctrl+Z brings it back.": "Varyant silindi. Ctrl+Z ile geri alabilirsiniz.",
+ "Undone": "Geri alındı"
 }

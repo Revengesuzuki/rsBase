@@ -19,6 +19,10 @@ pub struct SetupDlg {
     white: bool,
     castle: [bool; 4],
     ep: String,
+    /// half-moves since the last capture or pawn move, and the number of the move
+    counters: (u32, u32),
+    /// a Chess960 position: castling does not need the king on e1 and the rooks in the corners
+    c960: bool,
     brush: char,
     flipped: bool,
     fen: String,
@@ -35,7 +39,8 @@ pub struct SetupDlg {
 impl SetupDlg {
     fn new(fen: &str, flipped: bool) -> Self {
         let p = Position::from_fen(fen, false).unwrap_or_else(|_| Position::start());
-        let mut d = SetupDlg { board: p.board, white: p.turn == Side::W, castle: p.castling, ep: "-".into(), brush: 'P', flipped, fen: String::new(), err: String::new(), pgn: String::new(), pgn_text: None, pgn_info: String::new(), painting: None, last_sq: None, turn_open: None };
+        let mut d = SetupDlg { board: [0; 64], white: true, castle: [false; 4], ep: "-".into(), counters: (0, 1), c960: false, brush: 'P', flipped, fen: String::new(), err: String::new(), pgn: String::new(), pgn_text: None, pgn_info: String::new(), painting: None, last_sq: None, turn_open: None };
+        d.load(&p);
         d.sync(false);
         d
     }
@@ -51,8 +56,10 @@ impl SetupDlg {
             if e > 0 { s += &e.to_string(); }
             if r > 0 { s.push('/'); }
         }
-        let c: String = ['K', 'Q', 'k', 'q'].iter().zip(self.castle).filter(|x| x.1).map(|x| *x.0).collect();
-        format!("{s} {} {} {} 0 1", if self.white { 'w' } else { 'b' }, if c.is_empty() { "-".into() } else { c }, self.ep)
+        // without the king and the rook at home there is nothing to castle with, and the letters would make it Chess960
+        let home = |i: usize| { let (k, r) = [(4, 7), (4, 0), (60, 63), (60, 56)][i]; let (kp, rp) = if i < 2 { (b'K', b'R') } else { (b'k', b'r') }; self.board[k] == kp && self.board[r] == rp };
+        let c: String = ['K', 'Q', 'k', 'q'].iter().enumerate().filter(|&(i, _)| self.castle[i] && (self.c960 || home(i))).map(|x| *x.1).collect();
+        format!("{s} {} {} {} {} {}", if self.white { 'w' } else { 'b' }, if c.is_empty() { "-".into() } else { c }, self.ep, self.counters.0, self.counters.1)
     }
 
     fn sync(&mut self, from_pgn: bool) {
@@ -66,6 +73,8 @@ impl SetupDlg {
         self.white = p.turn == Side::W;
         self.castle = p.castling;
         self.ep = if p.ep >= 0 { sq_name(p.ep as u8) } else { "-".into() };
+        self.counters = (p.halfmove, p.fullmove);
+        self.c960 = p.chess960;
     }
 
     fn set_fen(&mut self, f: &str) {
@@ -79,6 +88,7 @@ impl SetupDlg {
         let b = self.brush as u8;
         if erase || self.brush == 'x' { self.board[s] = 0; } else { self.board[s] = if self.board[s] == b && toggle { 0 } else { b }; }
         self.ep = "-".into();
+        self.counters.0 = 0;
         self.sync(false);
     }
 
@@ -206,7 +216,7 @@ impl RsApp {
                 gfx::box_rect(&p, r, 6.0, if resp.hovered() { pal.panel3 } else { pal.panel2 }, if resp.hovered() { pal.faint } else { pal.line });
                 gfx::text_center(&p, r.center(), l, gfx::font(13.0, 500), pal.text);
                 if resp.clicked() {
-                    match i { 0 => d.set_fen(START_FEN), 1 => { d.board = [0; 64]; d.castle = [false; 4]; d.ep = "-".into(); d.sync(false); } _ => d.flipped = !d.flipped }
+                    match i { 0 => d.set_fen(START_FEN), 1 => { d.board = [0; 64]; d.castle = [false; 4]; d.ep = "-".into(); d.counters = (0, 1); d.c960 = false; d.sync(false); } _ => d.flipped = !d.flipped }
                 }
                 bx += bw + 8.0;
             }
@@ -252,7 +262,7 @@ impl RsApp {
         if let Some(anchor) = d.turn_open {
             let opts = vec![("w".to_string(), t("White to move")), ("b".to_string(), t("Black to move"))];
             match super::settings_view::popup(ui, full, &pal, anchor, &opts, if d.white { "w" } else { "b" }, "setup-turn-pop") {
-                super::settings_view::PopOut::Pick(v) => { d.white = v == "w"; d.turn_open = None; d.sync(false); }
+                super::settings_view::PopOut::Pick(v) => { if d.white != (v == "w") { d.white = v == "w"; d.ep = "-".into(); } d.turn_open = None; d.sync(false); }
                 super::settings_view::PopOut::Close => d.turn_open = None,
                 super::settings_view::PopOut::None => {}
             }
@@ -276,3 +286,30 @@ impl RsApp {
 }
 
 const LINE: f32 = 13.5 * 1.45;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn put(d: &mut SetupDlg, pc: char, s: &str) { d.brush = pc; let at = crate::chess::position::sq_from_name(s).unwrap() as usize; d.paint(at, false, false); }
+
+    #[test]
+    fn a_castled_position_is_no_chess960() {
+        let mut d = SetupDlg::new(START_FEN, false);
+        for (pc, s) in [('x', "e1"), ('x', "h1"), ('K', "g1"), ('R', "f1")] { put(&mut d, pc, s); }
+        assert!(d.fen.ends_with(" w kq - 0 1"), "{}", d.fen);
+        assert!(!Position::from_fen(&d.fen, false).unwrap().chess960);
+        // a Chess960 position keeps its castling rights
+        let f = crate::app::edit::chess960_fen(100);
+        let d = SetupDlg::new(&f, false);
+        assert_eq!(Position::from_fen(&d.fen, false).unwrap().to_fen(), Position::from_fen(&f, false).unwrap().to_fen());
+    }
+
+    #[test]
+    fn the_move_number_is_kept() {
+        let f = "8/5k2/8/8/8/3K4/4P3/8 b - - 12 57";
+        let mut d = SetupDlg::new(f, false);
+        assert_eq!(d.fen, f);
+        put(&mut d, 'P', "a2");
+        assert!(d.fen.ends_with(" b - - 0 57"));
+    }
+}

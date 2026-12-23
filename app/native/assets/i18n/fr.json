@@ -2646,5 +2646,18 @@
  "Search terms and examples (arrow down in the field)": "Termes de recherche et exemples (flèche bas dans le champ)",
  "Edition {i} of {n}: {dates}.": "Édition {i} sur {n} : {dates}.",
  "Earlier edition": "Édition précédente",
- "Later edition": "Édition suivante"
+ "Later edition": "Édition suivante",
+ "{move} is just as good as {best}.": "{move} est aussi bon que {best}.",
+ "{move} is just as good as {best}: it forces mate too.": "{move} est aussi bon que {best} : ce coup force aussi le mat.",
+ "{move} forces mate in {n}.": "{move} force le mat en {n}.",
+ "{move} changes nothing: {best} does not prevent mate either.": "{move} ne change rien : {best} n’empêche pas non plus le mat.",
+ "{best} forces mate in {n}; after {move} the search finds no mate.": "{best} force le mat en {n} ; après {move}, la recherche ne trouve pas de mat.",
+ "{move} allows a forced mate.": "{move} permet un mat forcé.",
+ "{move} scores lower than {best}, but the chances stay about the same.": "{move} est moins bien évalué que {best}, mais les chances restent à peu près les mêmes.",
+ "{move} is weaker than {best}.": "{move} est plus faible que {best}.",
+ "{move} is playable, but {n} pawns weaker than {best}.": "{move} est jouable, mais plus faible que {best} de {n} pions.",
+ "{move} costs {n} pawns compared with {best}.": "{move} coûte {n} pions par rapport à {best}.",
+ "This is the engine’s first choice.": "C’est le premier choix du moteur.",
+ "Line removed. Ctrl+Z brings it back.": "Ligne supprimée. Ctrl+Z la rétablit.",
+ "Undone": "Annulé"
 }

@@ -248,6 +248,23 @@ static Bitboard enemy_attacks(const Position& pos) {
     return att;
 }
 
+void Engine::Worker::set_lesser_attacks() {
+    const Color them = ~pos.side_to_move();
+    const Bitboard occ = pos.pieces();
+    const Bitboard pawns = pos.pieces(them, PAWN);
+    Bitboard att = them == WHITE ? (Bitboards::shift<7>(pawns) | Bitboards::shift<9>(pawns))
+                                 : (Bitboards::shift<-7>(pawns) | Bitboards::shift<-9>(pawns));
+    lesser_attacks[KNIGHT] = lesser_attacks[BISHOP] = att;
+    Bitboard b = pos.pieces(them, KNIGHT);
+    while (b) att |= Bitboards::attacks_bb(KNIGHT, Bitboards::pop_lsb(b), occ);
+    b = pos.pieces(them, BISHOP);
+    while (b) att |= Bitboards::attacks_bb(BISHOP, Bitboards::pop_lsb(b), occ);
+    lesser_attacks[ROOK] = att;
+    b = pos.pieces(them, ROOK);
+    while (b) att |= Bitboards::attacks_bb(ROOK, Bitboards::pop_lsb(b), occ);
+    lesser_attacks[QUEEN] = att;
+}
+
 void Engine::Worker::update_history(Color c, Bitboard thr, Move m, int bonus) {
     int& entry = hist(c, thr, m);
     int clamped = std::clamp(bonus, -MAX_HISTORY, MAX_HISTORY);
@@ -331,6 +348,11 @@ int Engine::Worker::score_move(Move m, Move tt_move, const SearchStack* st,
     if (Tune::LowPlyHist && st->ply < LOW_PLY)
         sc += low_ply_history[st->ply][m.from_sq() * 64 + m.to_sq()] * 4 / (1 + st->ply);
     if (Tune::ChkOrder && !independent && pos.gives_check(m) && pos.see_ge(m, -75)) sc += Tune::ChkOrderBonus;
+    if (Tune::LesserOrder && !independent) {
+        const PieceType pt = type_of(pos.piece_on(m.from_sq()));
+        const Bitboard att = lesser_attacks[pt];
+        sc += (int((att >> m.from_sq()) & 1) - int((att >> m.to_sq()) & 1)) * Tune::LesserOrderMult * PIECE_VALUES[pt];
+    }
     return sc;
 }
 
@@ -672,7 +694,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     }
 
     // 5. Razoring
-    if (!pv_node && !in_chk && !excluded.is_ok() && depth <= Tune::RazorDepth
+    const bool razor_skip = Tune::RazorTtQuiet && !independent && tt_move.is_ok() && !pos.is_capture_or_promo(tt_move);
+    if (!razor_skip && !pv_node && !in_chk && !excluded.is_ok() && depth <= Tune::RazorDepth
         && eval + mg.RazorBase + mg.RazorMult * depth < alpha) {
         Value qval = qsearch(alpha, beta, ply);
         if (qval <= alpha) return qval;
@@ -758,6 +781,12 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     if ((pv_node || cut_node) && depth >= Tune::IirDepth && !tt_move.is_ok() && !excluded.is_ok())
         depth--;
 
+    // 7b. Tune::SmallPc: a slightly shallower search has already found a score far above beta
+    if (Tune::SmallPc && !independent && !pv_node && !excluded.is_ok() && tt_hit && (tt_bound & BOUND_LOWER)
+        && tt_depth >= depth - 4 && tt_val != VALUE_NONE && tt_val >= beta + Tune::SmallPcMargin
+        && std::abs(tt_val) < VALUE_MATE_IN_MAX_PLY && std::abs(beta) < VALUE_MATE_IN_MAX_PLY)
+        return Value(int(beta) + Tune::SmallPcMargin);
+
     // 8. Move generation and scoring
     Move prev_move = (ply > 0) ? ss[ply - 1].current_move : MOVE_NONE;
     Piece prev_piece = (prev_move.is_ok()) ? pos.piece_on(prev_move.to_sq()) : NO_PIECE;
@@ -777,6 +806,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         if (ml.empty()) {
             return in_chk ? mated_in(ply) : VALUE_DRAW;
         }
+        if (Tune::LesserOrder && !independent) set_lesser_attacks();
         for (int i = 0; i < ml.size(); ++i)
             scores[i] = score_move(ml[i], tt_move, st_cur, prev_move, prev_piece, cont);
     }
@@ -798,6 +828,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             deferred = false;
             MoveList rest;
             MoveGen::generate_legal(pos, rest);
+            if (Tune::LesserOrder && !independent) set_lesser_attacks();
             for (Move rm : rest)
                 if (rm != tt_move) {
                     scores[ml.size()] = score_move(rm, tt_move, st_cur, prev_move, prev_piece, cont);
@@ -828,6 +859,12 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         bool is_cap = pos.is_capture_or_promo(m);
         bool gives_chk = pos.gives_check(m, ci);
 
+        // Tune::FutBest: the skipped move may reach `fut` by the estimate of the pruning, but not alpha
+        const auto futile = [&](int fut) {
+            if (Tune::FutBest && !independent && fut > best_val && std::abs(fut) < VALUE_MATE_IN_MAX_PLY)
+                best_val = Value(fut);
+        };
+
         // 9. Pruning of quiet and losing moves at shallow depths
         if (!root_node && best_val > VALUE_MATED_IN_MAX_PLY) {
             // late move pruning
@@ -851,7 +888,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 if (Tune::FutHist)
                     futility_margin += (hist(pos.side_to_move(), st_cur->threats, m)
                                         + cont.score(pos.piece_on(m.from_sq()), m.to_sq())) / Tune::FutHistDiv;
-                if (eval + futility_margin <= alpha) continue;
+                if (eval + futility_margin <= alpha) { futile(eval + futility_margin); continue; }
             }
 
             // the same two prunings by the depth left after the reduction (Tune::LdPrune)
@@ -860,8 +897,20 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                             + cont.score(pos.piece_on(m.from_sq()), m.to_sq());
                 const int ld = std::max(0, depth - 1 + h / mg.LmrHistDiv
                                            - lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)]);
-                if (ld <= 7 && depth <= 12 && eval + mg.LdFutBase + mg.LdFutMult * ld <= alpha) continue;
+                const int fut = eval + mg.LdFutBase + mg.LdFutMult * ld;
+                if (ld <= 7 && depth <= 12 && fut <= alpha) { futile(fut); continue; }
                 if (depth <= 12 && !pos.see_ge(m, -mg.QuietSeeMult * ld * ld)) continue;
+            }
+
+            // Futility pruning of captures (Tune::CapFut)
+            if (Tune::CapFut && !independent && !pv_node && !in_chk && !gives_chk && moves_searched > 0
+                && m.type_of() != PROMOTION && pos.is_capture(m)) {
+                const PieceType victim = m.type_of() == EN_PASSANT ? PAWN : type_of(pos.piece_on(m.to_sq()));
+                const int h = capture_history[pos.piece_on(m.from_sq())][m.to_sq()][victim];
+                const int ld = std::max(0, depth + h / 6000
+                                           - lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)]);
+                if (ld <= 7 && eval + Tune::CapFutBase + Tune::CapFutMult * ld + PIECE_VALUES[victim] + h / 32 <= alpha)
+                    continue;
             }
 
             // bad captures
@@ -929,6 +978,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 R = lmr_table[std::min(depth, MAX_PLY - 1)][std::min(moves_searched, MAX_MOVES - 1)];
                 if (pv_node) R--;
                 if (cut_node) R++;   // the node is expected to fail high, so late quiet moves rarely matter
+                if (Tune::LmrCutNoTt && !independent && cut_node && !tt_move.is_ok()) R += Tune::LmrCutNoTt;
                 if (improving) R--;
                 if (checks) R--;
                 if (m == st_cur->killers[0] || m == st_cur->killers[1]) R--;

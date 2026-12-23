@@ -92,8 +92,10 @@ impl RsApp {
 
     /// Called before another game replaces the one on the board. Opens a new tab if that game has work in it.
     pub(super) fn tab_for_open(&mut self) -> bool {
+        // a running game or analysis would be lost when another game takes its place
+        if let Some(w) = self.busy_reason() { self.show_toast(&w, false); return false; }
         self.end_exercise();
-        if self.busy_reason().is_some() || self.reusable() { return true; }
+        if self.reusable() { return true; }
         if self.tabs.list.len() >= MAX_TABS { self.show_toast(&tv("{MAX_TABS} games are open; close one (Ctrl+W) or open the game in this tab after saving it", &[("MAX_TABS", &MAX_TABS.to_string())]), false); return false; }
         self.store_tab();
         let mut tb = Tab::new(self.flipped);
@@ -317,7 +319,7 @@ impl RsApp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{surname, tab_rows};
     use crate::app::RsApp;
     use crate::chess::position::START_FEN;
@@ -340,7 +342,7 @@ mod tests {
 
     /// The app without a window, with an empty data folder
     /// The tests that use it run one after another: the folder comes from the environment, which they share.
-    fn app() -> (RsApp, std::path::PathBuf, std::sync::MutexGuard<'static, ()>) {
+    pub fn app() -> (RsApp, std::path::PathBuf, std::sync::MutexGuard<'static, ()>) {
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rsbase-tabs-test-{}", std::process::id()));
@@ -349,6 +351,29 @@ mod tests {
     }
 
     fn play(a: &mut RsApp, san: &str) { let at = a.game.current; let n = a.game.play_san(san, at).unwrap(); a.game.go_to(n); a.changed(true); }
+
+    /// Another game takes the board neither from a running game against the engine nor from unsaved work.
+    #[cfg(unix)]
+    #[test]
+    fn a_running_game_is_not_replaced() {
+        let (mut a, dir, _one) = app();
+        while a.tabs.list.len() > 1 { a.close_tab(0, true); }
+        a.reset_board();
+        assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 e5 *"));
+        a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
+        let ctx = egui::Context::default();
+        a.start_play(&ctx, crate::chess::position::Color::W, 60000.0, 0.0, 0, 0, (START_FEN.into(), vec![]), false, crate::engines::BUILTIN, None);
+        assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (2, 0));
+        play(&mut a, "d4");
+        assert!(!a.open_pgn_text("1. c4 *", "") && !a.open_new_game(START_FEN));
+        assert!(matches!(a.md.mode, super::super::modes::Mode::Play(_)));
+        assert_eq!((a.game.mainline().len(), a.tabs.list.len()), (1, 2));
+        a.quit_mode_engines();
+        a.md.mode = Default::default();
+        a.switch_tab(0);
+        assert_eq!(a.game.header("White"), Some("A"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     /// A game written back with Ctrl+R has to land on the game it came from.
     #[test]

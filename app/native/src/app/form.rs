@@ -241,6 +241,23 @@ pub fn seg_btn_bg(p: &egui::Painter, pal: &Palette, r: Rect, on: bool, hovered: 
     if on { gfx::fill_rect(p, r, 4.0, pal.panel3); } else if hovered { gfx::fill_rect(p, r, 4.0, pal.panel2); }
 }
 
+/// A dialog whose contents (height `h`) do not fit into the window: the mouse wheel moves them. Returns how far they
+/// are scrolled and the part of the window they may paint in; `ui` and the painter are clipped to it by the caller.
+pub fn scroll_body(ui: &egui::Ui, p: &egui::Painter, pal: &Palette, key: &str, body: Rect, h: f32) -> (f32, Rect) {
+    let over = h - body.height();
+    if over < 1.0 { return (0.0, p.clip_rect()); }
+    let clip = body.expand2(Vec2::new(10.0, 4.0));
+    let id = egui::Id::new(("dialog-scroll", key));
+    let (at, wheel) = ui.input(|i| (i.pointer.hover_pos(), i.smooth_scroll_delta.y));
+    let mut y = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
+    if at.is_some_and(|q| clip.contains(q)) { y -= wheel; }
+    let y = y.clamp(0.0, over);
+    ui.data_mut(|d| d.insert_temp(id, y));
+    let bar = body.height() * body.height() / h;
+    gfx::fill_rect(p, Rect::from_min_size(Pos2::new(body.right() + 6.0, body.top() + y / over * (body.height() - bar)), Vec2::new(3.0, bar)), 1.5, pal.line);
+    (y, clip)
+}
+
 /// A labelled row of choices. An option can start with "\u{1}w", "\u{1}b" or "\u{1}r" to get a coloured dot. Returns
 /// (index of the picked one, height).
 pub fn seg(kit: &mut Kit, p: &egui::Painter, x: f32, y: f32, w: f32, id: &str, label: &str, opts: &[String], sel: usize, wrap: bool) -> (Option<usize>, f32) {

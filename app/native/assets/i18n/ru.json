@@ -2710,5 +2710,18 @@
  "Search terms and examples (arrow down in the field)": "Условия поиска и примеры (стрелка вниз в поле)",
  "Edition {i} of {n}: {dates}.": "Турнир {i} из {n}: {dates}.",
  "Earlier edition": "Предыдущий турнир",
- "Later edition": "Следующий турнир"
+ "Later edition": "Следующий турнир",
+ "{move} is just as good as {best}.": "{move} не хуже, чем {best}.",
+ "{move} is just as good as {best}: it forces mate too.": "{move} не хуже, чем {best}: этот ход тоже форсирует мат.",
+ "{move} forces mate in {n}.": "{move} форсирует мат (ходов до мата: {n}).",
+ "{move} changes nothing: {best} does not prevent mate either.": "{move} ничего не меняет: {best} тоже не спасает от мата.",
+ "{best} forces mate in {n}; after {move} the search finds no mate.": "{best} форсирует мат (ходов до мата: {n}); после {move} поиск мата не находит.",
+ "{move} allows a forced mate.": "{move} допускает форсированный мат.",
+ "{move} scores lower than {best}, but the chances stay about the same.": "{move} оценивается ниже, чем {best}, но шансы остаются примерно теми же.",
+ "{move} is weaker than {best}.": "{move} слабее, чем {best}.",
+ "{move} is playable, but {n} pawns weaker than {best}.": "{move} играть можно, но это на {n} пешки слабее, чем {best}.",
+ "{move} costs {n} pawns compared with {best}.": "{move} стоит {n} пешки по сравнению с {best}.",
+ "This is the engine’s first choice.": "Это первый выбор движка.",
+ "Line removed. Ctrl+Z brings it back.": "Вариант удалён. Ctrl+Z вернёт его.",
+ "Undone": "Отменено"
 }

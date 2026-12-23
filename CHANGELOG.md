@@ -8,6 +8,16 @@
   `bothelo:<2400`) or in the search dialog. Index files of large databases are rebuilt once.
 - Endgame practice: when you have to hold a draw, the tablebases now set you problems and no longer give the pawn away.
 - Training: "puzzles solved" counts only the solved ones.
+- "Why not this move?" (Shift+E) says what the move costs, or that it is just as good, and shows the position and the
+  reply on the board beside the answer.
+- The commentary names the refutation of more blunders: it reads an exchange to its end before it counts material.
+- Play: the coach holds the opponent's reply until you decide about a mistake. A running game or unsaved work is no longer
+  replaced when you open another game or start a match; it keeps its own tab. The clocks stay right while you look at
+  earlier moves. The dialogs scroll in a small window.
+- Repertoire: removing a line keeps the moves that other lines need, and Ctrl+Z brings the line back.
+- The board editor keeps the move number and no longer turns a castled position into a Chess960 one. Evaluations with a
+  depth, such as `[%eval 0.3,20]`, are read.
+- Lone king: when the time runs out against it in an engine match, the game is a draw.
 - Crosstable: rounds stored as events of their own ("X - Round 3") are joined, and a tournament held every year is split
   into its editions.
 - A blunder in an opening trap, such as 1. f3 e5 2. g4, and a mistake that titled players have made are no longer

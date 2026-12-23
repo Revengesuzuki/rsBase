@@ -2646,5 +2646,18 @@
  "Search terms and examples (arrow down in the field)": "Suchbegriffe und Beispiele (Pfeil nach unten im Feld)",
  "Edition {i} of {n}: {dates}.": "Ausgabe {i} von {n}: {dates}.",
  "Earlier edition": "Frühere Ausgabe",
- "Later edition": "Spätere Ausgabe"
+ "Later edition": "Spätere Ausgabe",
+ "{move} is just as good as {best}.": "{move} ist genauso gut wie {best}.",
+ "{move} is just as good as {best}: it forces mate too.": "{move} ist genauso gut wie {best}: Auch dieser Zug erzwingt Matt.",
+ "{move} forces mate in {n}.": "{move} erzwingt Matt in {n}.",
+ "{move} changes nothing: {best} does not prevent mate either.": "{move} ändert nichts: Auch {best} verhindert das Matt nicht.",
+ "{best} forces mate in {n}; after {move} the search finds no mate.": "{best} erzwingt Matt in {n}, nach {move} findet die Suche kein Matt.",
+ "{move} allows a forced mate.": "{move} erlaubt ein erzwungenes Matt.",
+ "{move} scores lower than {best}, but the chances stay about the same.": "{move} wird niedriger bewertet als {best}, aber die Chancen bleiben etwa gleich.",
+ "{move} is weaker than {best}.": "{move} ist schwächer als {best}.",
+ "{move} is playable, but {n} pawns weaker than {best}.": "{move} ist spielbar, aber {n} Bauern schwächer als {best}.",
+ "{move} costs {n} pawns compared with {best}.": "{move} kostet {n} Bauern im Vergleich zu {best}.",
+ "This is the engine’s first choice.": "Das ist die erste Wahl der Engine.",
+ "Line removed. Ctrl+Z brings it back.": "Variante entfernt. Strg+Z bringt sie zurück.",
+ "Undone": "Rückgängig gemacht"
 }

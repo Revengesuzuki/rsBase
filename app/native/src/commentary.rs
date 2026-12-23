@@ -927,7 +927,9 @@ pub struct WhyAsk { pub at: NodeId, pub line: Vec<String> }
 
 /// What the Explain dialog shows in addition for a move that is not in the game
 #[derive(Debug, Clone)]
-pub struct WhyView { pub ask: WhyAsk, pub reply: Vec<String>, pub label: Option<(&'static str, &'static str)>, pub rows: Vec<WhyRow> }
+pub struct WhyView { pub ask: WhyAsk, pub reply: Vec<String>, pub label: Option<(&'static str, &'static str)>, pub rows: Vec<WhyRow>,
+    /// the position after the move, and its two squares
+    pub board: (Position, Option<(u8, u8)>) }
 
 /// This: the move that was asked about. Best: the engine's best move. First: the engine's first choice when the search
 /// after the move that was asked about found that one at least as good.
