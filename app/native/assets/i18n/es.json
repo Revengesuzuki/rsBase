@@ -138,7 +138,7 @@
  "The lower rated player won": "Ganó el jugador de menor Elo",
  "One good move only: White found {w} of {wn}, Black {b} of {bn}.": "Una sola jugada buena: las blancas la encontraron {w} de {wn} veces, las negras {b} de {bn}.",
  "Move quality": "Calidad de las jugadas",
- "Leaves the titled players' games": "Se aparta de las partidas de jugadores titulados",
+ "Leaves the titled players' games": "Se aparta de las partidas de titulados",
  "Better: {move}": "Mejor: {move}",
  "Summary and key moments": "Resumen y momentos clave",
  "Summary": "Resumen",

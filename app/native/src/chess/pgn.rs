@@ -512,7 +512,8 @@ fn read_game(tokens: Vec<Tok>) -> Result<Game, String> {
             }
             Tok::Open => { stack.push((parent, last)); last = parent; at_var_start = true; }
             Tok::Close => { if let Some((p, l)) = stack.pop() { parent = p; last = l; } at_var_start = false; pending_pre.clear(); }
-            Tok::Result(r) => { let cur = game.header("Result").unwrap_or(""); if cur.is_empty() || cur == "*" { game.set_header("Result", &r); } }
+            // a tag that is no PGN result, such as "1/2", gives way to the result behind the moves
+            Tok::Result(r) => { let cur = game.header("Result").unwrap_or(""); if cur.is_empty() || r != "*" && !["1-0", "0-1", "1/2-1/2"].contains(&cur) { game.set_header("Result", &r); } }
             Tok::Header(..) => {}
         }
     }
@@ -764,6 +765,14 @@ mod tests {
         let again = parse_game(&text).unwrap();
         if let Err(e) = same(g, &again) { panic!("{e}\n{text}"); }
         assert_eq!((again.warnings, write_pgn(&again, true, true)), (0, text));
+    }
+
+    #[test]
+    fn a_broken_result_tag_does_not_hide_the_result() {
+        for (tag, end, want) in [("1/2", "1/2-1/2", "1/2-1/2"), ("", "1-0", "1-0"), ("?", "0-1", "0-1"), ("*", "1-0", "1-0"), ("1-0", "0-1", "1-0"), ("1/2", "*", "1/2")] {
+            let g = parse_game(&format!("[Result \"{tag}\"]\n\n1. e4 e5 {end}\n")).unwrap();
+            assert_eq!(g.header("Result"), Some(want), "[Result \"{tag}\"] and {end}");
+        }
     }
 
     #[test]

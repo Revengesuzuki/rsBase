@@ -113,8 +113,15 @@ impl Game {
     pub fn ply(&self, id: NodeId) -> usize { let mut n = 0; let mut x = id; while let Some(p) = self.nodes[x].parent { n += 1; x = p; } n }
     pub fn is_mainline(&self, id: NodeId) -> bool {
         let mut x = id;
-        while let Some(p) = self.nodes[x].parent { if self.nodes[p].children[0] != x { return false; } x = p; }
+        while let Some(p) = self.nodes[x].parent { if self.nodes[p].children.first() != Some(&x) { return false; } x = p; }
         true
+    }
+    /// False for a node that was deleted: deleted nodes stay in `nodes`, so that the ids of the others do not change
+    pub fn contains(&self, id: NodeId) -> bool {
+        if id >= self.nodes.len() { return false; }
+        let mut x = id;
+        while let Some(p) = self.nodes[x].parent { if !self.nodes[p].children.contains(&x) { return false; } x = p; }
+        x == self.root
     }
     pub fn is_ancestor_or_self(&self, anc: NodeId, of: NodeId) -> bool {
         let mut x = Some(of);
@@ -200,7 +207,7 @@ impl Game {
     /// First move of the variation that contains the node, or None on the main line
     pub fn variation_start(&self, id: NodeId) -> Option<NodeId> {
         let mut n = id;
-        while let Some(p) = self.nodes[n].parent { if self.nodes[p].children[0] != n { return Some(n); } n = p; }
+        while let Some(p) = self.nodes[n].parent { if self.nodes[p].children.first() != Some(&n) { return Some(n); } n = p; }
         None
     }
 
@@ -244,7 +251,7 @@ impl Game {
     pub fn cut_after(&mut self, id: NodeId) -> bool {
         if self.nodes[id].children.is_empty() { return false; }
         self.nodes[id].children.clear();
-        if !self.is_ancestor_or_self(id, self.current) { self.current = id; }
+        self.current = id;
         true
     }
 
@@ -291,32 +298,38 @@ impl Game {
             ch.insert(0, n);
         }
         if let (AddHow::Insert, Some(old)) = (how, old) {
-            self.nodes[at].children.retain(|&c| c != old);
-            let mut src = self.nodes[old].children.first().copied();
-            let mut dst = n;
-            while let Some(s) = src {
-                let san = self.nodes[s].san.clone();
-                let dp = self.nodes[dst].pos;
-                let id = self.nodes.len();
-                let mut c = if is_null_san(&san) {
-                    let Some(after) = dp.after_null() else { break };
-                    Node::new(Some(dst), after, None, NULL_SAN.into(), NULL_UCI.into())
-                } else {
-                    let Some(mv) = dp.move_from_san(&san) else { break };
-                    Node::new(Some(dst), dp.apply(&mv), Some(mv), dp.to_san(&mv), dp.to_uci(&mv))
-                };
-                c.comment = self.nodes[s].comment.clone();
-                c.pre_comment = self.nodes[s].pre_comment.clone();
-                c.quiz = self.nodes[s].quiz.clone();
-                c.other = self.nodes[s].other.clone();
-                c.nags = self.nodes[s].nags.clone();
-                c.shapes = self.nodes[s].shapes.clone();
-                c.clock = self.nodes[s].clock.clone();
-                self.nodes.push(c);
-                self.nodes[dst].children.push(id);
-                dst = id;
-                src = self.nodes[s].children.first().copied();
+            // the moves behind the old one are played again after the new one, with their variations
+            let mut all = true;
+            let mut todo = vec![(old, n)];
+            while let Some((from, to)) = todo.pop() {
+                for s in self.nodes[from].children.clone() {
+                    let dp = self.nodes[to].pos;
+                    let mut c = if is_null_san(&self.nodes[s].san) {
+                        let Some(after) = dp.after_null() else { all = false; continue };
+                        Node::new(Some(to), after, None, NULL_SAN.into(), NULL_UCI.into())
+                    } else {
+                        let Some(mv) = dp.move_from_san(&self.nodes[s].san) else { all = false; continue };
+                        Node::new(Some(to), dp.apply(&mv), Some(mv), dp.to_san(&mv), dp.to_uci(&mv))
+                    };
+                    let o = &self.nodes[s];
+                    c.comment = o.comment.clone();
+                    c.pre_comment = o.pre_comment.clone();
+                    c.quiz = o.quiz.clone();
+                    c.other = o.other.clone();
+                    c.nags = o.nags.clone();
+                    c.shapes = o.shapes.clone();
+                    c.clock = o.clock.clone();
+                    c.folded = o.folded;
+                    let id = self.nodes.len();
+                    self.nodes.push(c);
+                    self.nodes[to].children.push(id);
+                    todo.push((s, id));
+                }
             }
+            // a move that is not possible any more would be lost, so then the old line stays as a variation
+            let ch = &mut self.nodes[at].children;
+            ch.retain(|&c| c != old);
+            if !all { ch.insert(1, old); }
         }
         self.current = n;
         n
@@ -379,6 +392,81 @@ mod tests {
         g.unfold_current();
         assert!(!g.node(sicilian).folded, "the variation around the current move opens");
         assert!(g.node(inner).folded, "its own variation may stay folded");
+    }
+
+    #[test]
+    fn a_deleted_node_is_no_longer_in_the_game() {
+        let mut g = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 Nc6 *").unwrap();
+        let ids = g.mainline();
+        assert!(g.contains(g.root) && ids.iter().all(|&n| g.contains(n)) && !g.contains(g.nodes.len()));
+        // cutting behind a move while a later one is on the board
+        g.go_to(ids[3]);
+        assert!(g.cut_after(ids[1]));
+        assert_eq!(g.current, ids[1], "the board goes back to a move that is still there");
+        assert!(g.contains(ids[1]) && !g.contains(ids[2]) && !g.contains(ids[3]));
+        // the only move of the game
+        g.delete_from(ids[0]);
+        assert!(!g.contains(ids[0]) && !g.is_mainline(ids[0]) && g.variation_start(ids[0]) == Some(ids[0]));
+        // moves before the new start
+        let mut g = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 Nc6 *").unwrap();
+        assert!(g.cut_before(ids[1]));
+        assert!(!g.contains(ids[0]) && g.contains(ids[1]) && g.contains(ids[3]));
+    }
+
+    #[test]
+    fn an_inserted_move_loses_nothing_behind_it() {
+        let insert = |pgn: &str, san: &str| {
+            let mut g = crate::chess::pgn::parse_game(pgn).unwrap();
+            let at = g.mainline()[0];
+            let m = g.node(at).pos.move_from_san(san).unwrap();
+            g.add_move(&m, super::AddHow::Insert, at);
+            crate::chess::pgn::write_pgn(&g, true, true).split("\n\n").nth(1).unwrap().split_whitespace().collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(insert("1. e4 e5 2. Nf3 (2. f4 d6 (2... d5)) 2... Nc6 *", "e6"), "1. e4 e6 2. Nf3 (2. f4 d6 (2... d5)) 2... Nc6 *");
+        // 2...Nc6 cannot be played after 1...Nc6
+        assert_eq!(insert("1. e4 e5 2. Nf3 Nc6 3. Bb5 *", "Nc6"), "1. e4 Nc6 (1... e5 2. Nf3 Nc6 3. Bb5) 2. Nf3 *");
+    }
+
+    /// Random editing, as a user would do it from the menus and the keys: the board always shows a node of the game, and
+    /// the game that is written can be read again without a change
+    #[test]
+    fn random_editing_never_leaves_the_game() {
+        use super::{AddHow::*, Game};
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut rnd = move |n: usize| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 20) as usize % n.max(1) };
+        for round in 0..300 {
+            let mut g = Game::default();
+            let mut ops = vec![];
+            for _ in 0..40 {
+                let alive: Vec<_> = (0..g.nodes.len()).filter(|&n| g.contains(n)).collect();
+                let n = alive[rnd(alive.len())];
+                if rnd(3) == 0 { g.go_to(n); }
+                let at = if rnd(4) == 0 { n } else { g.current };
+                let op = rnd(20);
+                ops.push((op, n, at));
+                match op {
+                    0 => g.delete_from(n),
+                    1 => g.promote(n),
+                    2 => { g.delete_variation(n); }
+                    3 => { g.cut_after(n); }
+                    4 if rnd(4) == 0 => { g.cut_before(n); }
+                    5 if rnd(4) == 0 => g.strip_all(),
+                    6 => { g.play_null(at); }
+                    k => {
+                        let legal = g.node(at).pos.legal_moves();
+                        if legal.is_empty() { continue; }
+                        let m = legal[rnd(legal.len())];
+                        match k { 7..=11 => { g.play(&m, at); } 12 | 13 => { g.add_move(&m, Insert, at); } 14 | 15 => { g.add_move(&m, Overwrite, at); } 16 | 17 => { g.add_move(&m, Main, at); } _ => { g.add_move(&m, Variation, at); } }
+                    }
+                }
+                assert!(g.contains(g.current), "round {round}: the board shows a deleted node after {ops:?}");
+                let _ = (g.is_mainline(n), g.variation_start(n), g.moves_after(n), g.outcome(n), g.repetition_count(n));
+            }
+            let text = crate::chess::pgn::write_pgn(&g, true, true);
+            let again = crate::chess::pgn::parse_game(&text).unwrap();
+            assert_eq!(again.warnings, 0, "round {round}: {text}\n{ops:?}");
+            assert_eq!(crate::chess::pgn::write_pgn(&again, true, true), text, "round {round}: {ops:?}");
+        }
     }
 
     #[test]

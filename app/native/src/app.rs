@@ -2147,7 +2147,7 @@ impl RsApp {
             self.cm.shown = Some((n, std::time::Instant::now()));
         } else if let Some((s, at)) = self.cm.shown {
             let fresh = at.elapsed() < std::time::Duration::from_secs(5);
-            if fresh && !self.cm.unsupported && s < self.game.nodes.len() && self.cm.cache.contains_key(&s) {
+            if fresh && !self.cm.unsupported && self.game.contains(s) && self.cm.cache.contains_key(&s) {
                 n = s;
                 stale = true;
                 kit.ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
@@ -2376,7 +2376,7 @@ impl RsApp {
         let Some(j) = &self.explain else { return false };
         let at = j.ask.as_ref().map(|a| a.at).unwrap_or(j.node);
         let line = |g: &Game| g.path(at).iter().map(|&x| g.node(x).uci.clone()).collect::<Vec<_>>();
-        self.game.start_fen == j.game.start_fen && at < self.game.nodes.len() && line(&self.game) == line(&j.game)
+        self.game.start_fen == j.game.start_fen && self.game.contains(at) && line(&self.game) == line(&j.game)
     }
 
     /// Moves the Explain job forward. Its searches start once the engine is ready, and the texts are requested once

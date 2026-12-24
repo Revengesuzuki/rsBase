@@ -304,12 +304,13 @@ fn behind_rows(b: &Behind) -> (Vec<Vec<Cell>>, Vec<(u32, i64)>) {
     }
 }
 
-/// The comparison of two periods as it stands in the report. A line without games behind it has None in `behind`.
-struct PeriodsText { say: String, note: String, head: Vec<Cell>, rows: Vec<Vec<Cell>>, behind: Vec<Option<[Behind; 2]>> }
+/// The comparison of two periods as it stands in the report. A line without games behind it has None in `behind`;
+/// `names` holds the opening in the first cell of a line, or nothing.
+struct PeriodsText { say: String, note: String, head: Vec<Cell>, rows: Vec<Vec<Cell>>, behind: Vec<Option<[Behind; 2]>>, names: Vec<String> }
 
 fn periods_text(a: &Answer, eco_name: &dyn Fn(&str) -> String) -> PeriodsText {
     let least = 2 * progress::MIN_GAMES;
-    let only = |say: String| PeriodsText { say, note: String::new(), head: vec![], rows: vec![], behind: vec![] };
+    let only = |say: String| PeriodsText { say, note: String::new(), head: vec![], rows: vec![], behind: vec![], names: vec![] };
     let (pr, undated) = match a {
         Answer::NoPlayer => return only(t("Two periods can be compared only for one player. Give the player's name before the report starts.")),
         Answer::TooFew { dated } => return only(tv("Too few games for a statement: at least {n} analysed games with a full date are needed, and there are {k}.", &[("n", &least.to_string()), ("k", &dated.to_string())])),
@@ -323,7 +324,7 @@ fn periods_text(a: &Answer, eco_name: &dyn Fn(&str) -> String) -> PeriodsText {
     if !worse.is_empty() { say.push(tv("Clearly worse: {list}", &[("list", &worse)])); }
     if say.is_empty() { say.push(t("No clear change between the older and the newer games.")); }
     let mut rows = vec![vec![lcell(t("Games")), cell(pr.periods[0].games.to_string()), cell(pr.periods[1].games.to_string()), cell("")]];
-    let mut behind = vec![None];
+    let (mut behind, mut names) = (vec![None], vec![String::new()]);
     for r in &pr.rows {
         let errors = !matches!(r.what, What::Score | What::Accuracy);
         let val = |i: usize| {
@@ -342,11 +343,12 @@ fn periods_text(a: &Answer, eco_name: &dyn Fn(&str) -> String) -> PeriodsText {
         };
         rows.push(vec![Cell { text: name(&r.what), left: true, bold: clear }, cell(val(0)), cell(val(1)), Cell { text: word, left: false, bold: clear }]);
         behind.push(Some(r.behind.clone()));
+        names.push(match &r.what { What::Key(k) => eco_name(k), _ => String::new() });
     }
     let mut note = tv("Errors are mistakes and blunders per game, counted in the games where such a position came up. A change is called clear when the two averages are more than {x} standard errors apart, which depends on how much the single games differ, and when there are at least {n} games on each side. Opponents and time controls also change these figures. Click a line to see the games behind it.", &[("x", &crate::i18n::num(progress::CLEAR, 1)), ("n", &progress::MIN_GAMES.to_string())]);
     if undated > 0 { note += " "; note += &tn("{n} game without a full date is left out.", "{n} games without a full date are left out.", undated as i64, &[]); }
     let head = |i: usize| { let p = &pr.periods[i]; cell(if p.from == p.to { p.from.to_string() } else { format!("{} – {}", p.from, p.to) }) };
-    PeriodsText { say: say.join("\n"), note, head: vec![lcell(""), head(0), head(1), cell(t("Change"))], rows, behind }
+    PeriodsText { say: say.join("\n"), note, head: vec![lcell(""), head(0), head(1), cell(t("Change"))], rows, behind, names }
 }
 
 /// Where the errors open: the game and the move
@@ -2355,7 +2357,7 @@ impl RsApp {
             // the names take what the figures leave
             let names = iw - 4.0 - ww[1..].iter().sum::<f32>();
             ww[0] = ww[0].min(names);
-            let rows: Vec<Vec<Cell>> = pg.rows.iter().map(|r| { let mut r = r.clone(); r[0].text = gfx::ellipsize(&p, &r[0].text, &gfx::font(13.0, if r[0].bold { 700 } else { 400 }), ww[0] - 16.0); r }).collect();
+            let rows: Vec<Vec<Cell>> = pg.rows.iter().zip(&pg.names).map(|(r, name)| { let mut r = r.clone(); r[0].text = gfx::ellipsize_name(&p, &r[0].text, name, &gfx::font(13.0, if r[0].bold { 700 } else { 400 }), ww[0] - 16.0); r }).collect();
             // the table is cut below the line that is open
             let cut = d.row_open.filter(|_| pg_open.is_some()).map_or(rows.len(), |i| i + 1);
             let mut row_y = vec![];
@@ -2405,7 +2407,7 @@ impl RsApp {
                 if form::btn(&mut kit, &p, Pos2::new(bx, y + 3.0), 32.0, &format!("er-study-{i}"), &st, BtnKind::Normal, !listed, None).0.clicked() { add = Some(i); }
                 if form::btn(&mut kit, &p, Pos2::new(bx - 6.0 - we, y + 3.0), 32.0, &format!("er-ex-{i}"), &ex, BtnKind::Ghost, true, None).0.clicked() { toggle = Some(i); }
                 let tw = bx - 6.0 - we - 12.0 - x;
-                gfx::text_in_line(&p, x, y, 20.0, &gfx::ellipsize(&p, &patterns::title(&pt.key, &eco_name(&pt.key)), &gfx::font(13.5, 600), tw), gfx::font(13.5, 600), pal.text);
+                gfx::text_in_line(&p, x, y, 20.0, &gfx::ellipsize_name(&p, &patterns::title(&pt.key, &eco_name(&pt.key)), &eco_name(&pt.key), &gfx::font(13.5, 600), tw), gfx::font(13.5, 600), pal.text);
                 gfx::text_in_line(&p, x, y + 20.0, 18.0, &gfx::ellipsize(&p, &pt.detail(), &gfx::font(12.0, 400), tw), gfx::font(12.0, 400), pal.muted);
                 y += PAT_H;
                 if d.open == Some(i) && !ex_rows.is_empty() {

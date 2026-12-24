@@ -614,7 +614,8 @@ impl RsApp {
         gfx::text_in_line(&p, body.left(), ir.bottom() + 8.0, 18.0, &note, gfx::font(13.0, if ok { 600 } else { 400 }), if ok || d.text.trim().is_empty() { pal.muted } else { pal.mistake });
         if close || clicked == Some(0) { self.ed.typed = None; return; }
         if clicked == Some(1) || enter {
-            let Ok(m) = parsed else { d.focus = true; self.ed.typed = Some(d); return };
+            // the last letter and Enter can come in one frame, and then `parsed` is about the text without that letter
+            let Ok(m) = crate::chess::typed::parse_typed(&pos, &d.text, &letters) else { d.focus = true; self.ed.typed = Some(d); return };
             self.ed.typed = None;
             let c = ui.ctx().clone();
             if !self.in_analysis() { self.mode_user_move(&c, m, false); } else if self.play_move(m, false) { self.blunder_check(&c); }
