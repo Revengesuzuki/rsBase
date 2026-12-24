@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // A single lock for all output. The search thread (info, bestmove) and the main thread (readyok, info string) write
 // to std::cout at the same time, and with sync_with_stdio(false) std::cout is not thread-safe.

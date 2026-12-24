@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #include "book_builder.hpp"
 #include <algorithm>
 #include <cmath>

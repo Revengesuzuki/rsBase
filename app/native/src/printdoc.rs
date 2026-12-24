@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Games for printing: one game or several, each on a new page, as a self-contained HTML file. All text is escaped.
 //! The only markup not built here is the SVG of the pieces, which comes from the app's own piece sets.
 

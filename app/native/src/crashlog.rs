@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The error log and the backup file. The log is stored under "rs.crashlog.v1". A backup is
 //! {format: "rsbase-backup", version: 1, created, keys}, where the key "rs.settings.v1" holds the settings.
 

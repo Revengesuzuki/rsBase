@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // Reads ChessBase opening books (.ctg) and turns them into a Polyglot book, the format rsBase's book viewer and the
 // engine work with. The book file is only read.

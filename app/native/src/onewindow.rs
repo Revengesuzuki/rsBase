@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! One rsBase at a time. Settings, repertoire, puzzles and open tabs are read once and written as a whole, so of two
 //! open windows the one that saved last would undo the work of the other. A second start hands its file to the window
 //! that is already open, brings that window to the front and ends.

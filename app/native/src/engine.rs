@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! UCI engines: the process, and the controller that keeps track of the search. Lines from the engine arrive on a
 //! reader thread and are handled in `poll` once per frame, so the interface never waits for an engine.
 

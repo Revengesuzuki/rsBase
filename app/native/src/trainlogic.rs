@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The logic of the training page, without any drawing: puzzles from the user's own mistakes with spaced repetition,
 //! the error report, the Lichess puzzle set (rating, levels, themes) and endgame practice against the tablebases.
 

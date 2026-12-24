@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! DGT electronic board. A small rsengine process in "dgt" mode (engine/src/board/dgt.cpp) talks to the board. It is
 //! polled every frame, and requests (ports, open) wait for their answers without blocking the window.
 

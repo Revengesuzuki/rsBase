@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Downloads the Syzygy tables for three to five pieces (about 1 GB) from the Lichess mirror, for a package of rsBase
 //! that comes without them. Every file is checked against the SHA-256 list of the repository. The files are collected
 //! in "syzygy.part" in the data folder, which becomes "syzygy" when all of them are there, so the engine never sees an

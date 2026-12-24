@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The piece set of rsBase, drawn for this project (GPL like the code), in a 100×100 box.
 //! White: light fill and dark outline. Black: dark fill and light inner lines.
 

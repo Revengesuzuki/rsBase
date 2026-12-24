@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Downloads public games from Lichess and Chess.com (to prepare for an opponent or to analyse your own games), the
 //! tournament broadcasts of the Live tab, and answers of the Lichess tablebase.
 //

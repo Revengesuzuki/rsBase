@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The style report. It turns the rows of the database core's "style" command (cmd_style in rsdb.cpp) into figures
 //! for the player dossier: each figure next to the same one for the whole database, a short summary, and plain text
 //! for "Copy as text". Every figure is a count from the main lines, made without an engine.

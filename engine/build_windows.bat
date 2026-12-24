@@ -1,4 +1,7 @@
 @echo off
+rem Copyright (C) 2026 Revengesuzuki
+rem SPDX-License-Identifier: GPL-3.0-or-later
+rem Additional terms: see NOTICE
 rem Rebuilds rsengine.exe from scratch for Windows (MinGW).
 rem GCC for MinGW cannot align the stack to 32 or 64 bytes, so with AVX2/AVX-512 an aligned vector move on a local
 rem variable can crash the program at once (GCC bug 54412). -Wa,-muse-unaligned-vector-move makes the assembler use

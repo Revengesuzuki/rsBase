@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The mouse wheel while a dialog is open. The dialogs are painted on a layer of their own, which egui does not take for
 //! something under the pointer: without this module the wheel would scroll the list behind the dialog, and a scroll area
 //! in the dialog would only move with its bar.

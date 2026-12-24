@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Where rsBase keeps its data. The standard folder is the one the system has for programs. The user can move the data
 //! to another folder, for example on a USB drive; the standard folder then holds only a note with the new place. A
 //! folder named "rsBase data" next to the program comes before both, so that program and data can travel together.

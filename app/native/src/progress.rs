@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! "Am I getting better?": the newer half of the player's analysed games against the older half. The figures are those
 //! of the error report, one value per game.
 //!

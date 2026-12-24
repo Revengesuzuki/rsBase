@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Downloads what an update of the titled players' database needs: the monthly broadcast files of Lichess that the
 //! database does not have yet, and the tournaments that ended after the last of them. Runs on a background thread
 //! and only when the user asked for the update. rsengine's `tdupdate` then filters the files and adds the new games.

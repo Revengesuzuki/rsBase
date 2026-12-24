@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Client of rsdb, the C++ database core. rsengine is started a second time and told "rsdb". Requests are lines "<id>
 //! <command> <args…>" with percent-encoded arguments. Replies are tab-separated lines "<id>\t<type>\t…" that end with
 //! "<id>\tend\tok|err\t…". Id 0 is used for events (progress, tree ready). Everything is polled from the interface

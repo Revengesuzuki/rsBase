@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Gets the Lichess puzzle file ready for the import: downloads it with curl and unpacks the .zst with ruzstd, which
 //! is pure Rust and needs nothing else installed on Windows. Both run on a background thread; the UI polls `stage()`
 //! and can cancel. rsengine's `pzimport` then reads the unpacked .csv.

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Drawing helpers: the Source Sans 3 fonts, text, SVG pictures (icons, pieces, arrows) drawn by resvg at the
 //! screen's real pixel size, and the boxes the interface is made of. The layout follows CSS rules for lines and
 //! borders, so sizes can be taken from a CSS design.

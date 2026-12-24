@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The language of the interface. The English text is the key: t("Flip board") returns the translation in the chosen
 //! language, or the English text itself when there is none. {name} in a text is replaced from vars. The language is
 //! chosen once at the start, so a change in the settings takes effect after a restart.

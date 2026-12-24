@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The maths behind the game review, independent of the UI: annotation signs from the loss of winning chance, game
 //! accuracy as on Lichess, "only good move", and the short story of a game. Evaluations are from White's point of
 //! view (commentary::Ev).

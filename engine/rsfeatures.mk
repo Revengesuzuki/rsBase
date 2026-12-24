@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Shared library for the GPU trainer. tools/gpu_train.py loads it with ctypes; see docs/KAGGLE_GPU_TRAINING.md.
 #   make -f rsfeatures.mk ARCH=x86-64-avx2
 # It uses the compiler settings and source list of the main Makefile. The objects are compiled position-independent

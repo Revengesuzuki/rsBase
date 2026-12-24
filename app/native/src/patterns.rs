@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Recurring mistakes: what the errors of an error report have in common. A pattern counts only when it comes from at
 //! least five different games, and it keeps those games as examples. The user can put a pattern on the study list of the
 //! week, where the positions are solved again.

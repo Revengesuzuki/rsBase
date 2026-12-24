@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Checks puzzles made from the user's own mistakes that older versions saved without a win chance.
 //!
 //! The filter for such puzzles (`trainlogic::worth_a_puzzle`) needs the mover's win chance before the mistake.

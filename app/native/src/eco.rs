@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Classifies openings (ECO code and English name) and provides the opening book, both from the
 //! lichess-org/chess-openings data (CC0, assets/data/openings.tsv). Positions are compared, so transpositions are
 //! found.

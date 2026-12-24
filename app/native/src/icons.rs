@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The icons of the interface: fixed 24×24 paths, drawn as strokes without a fill, 1.6 wide, with round caps and
 //! joins.
 

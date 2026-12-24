@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The keyboard in dialogs and menus: Tab and Shift+Tab go from control to control in reading order, the arrow keys do
 //! the same from a button or a choice, and Space or Enter presses it. The control that has the keyboard gets a ring.
 //!

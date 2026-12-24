@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Builds the filter for the search mask. The searches themselves run in the C++ database core
 //! (engine/src/db/rsdb.cpp); this module only makes the arguments of its "filter" command and the short texts of the
 //! chips above the list.

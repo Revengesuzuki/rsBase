@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The comment box and "Explain". rsengine's C++ commands `explain` and `describe` write the text. This module keeps
 //! the engine's scores per node, asks the engine, caches the answers and works out the label of a move. Drawing is
 //! done in app.rs.
