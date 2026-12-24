@@ -271,7 +271,16 @@ html, body, .pd-page { background: #fff !important; color: #111 !important; font
 .pd-moment { display: flex; gap: 10px; break-inside: avoid; font-size: 9.5pt; }
 .pd-moment > div:last-child { min-width: 0; }
 .pd-moment .pd-board { flex: none; }
-.pd-moment .pd-board svg { width: 150px; height: 150px; }"#;
+.pd-moment .pd-board svg { width: 150px; height: 150px; }
+.pd-tasks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8mm; }
+.pd-task { break-inside: avoid; }
+.pd-task p { margin: 0 0 4px; font-size: 9.5pt; }
+.pd-task .pd-board svg { width: 100%; max-width: 158px; height: auto; }
+.pd-answer { height: 18px; border-bottom: 1px solid #999; }
+.pd-solutions { break-before: page; }
+.pd-solutions h2 { font-size: 11.5pt; font-weight: 600; margin: 14px 0 6px; }
+.pd-solutions ol { columns: 2; column-gap: 8mm; margin: 0; padding-left: 24px; font-size: 9.5pt; }
+.pd-solutions li { break-inside: avoid; margin-bottom: 6px; }"#;
 
 /// The whole HTML file. With print = true the browser opens its print dialog when the page has loaded. This is the
 /// only script, and the page's own security policy allows no other; a saved file has no script at all.

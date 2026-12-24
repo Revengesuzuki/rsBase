@@ -23,6 +23,8 @@ use crate::rsdb::{DbEvent, Rsdb, State};
 use crate::trainlogic::{self as tl, MoveRec, Probe, Puzzle, PuzzleStore, SetState};
 use crate::widgets::Kit;
 
+pub mod worksheet;
+
 const PUZZLE_FILE: &str = "Puzzles.rspz";
 
 /// The puzzle set: one that the user imported comes first, otherwise the one that ships in databases\. None if there
@@ -195,12 +197,14 @@ const STREAK_START: i32 = 1000;
 const STREAK_STEP: i32 = 45;
 
 #[derive(Clone, PartialEq, Debug)]
-enum SetStatus { Unknown, Loading, Missing, Ready, Error(String) }
+enum SetStatus { Unknown, Loading, Missing, Ready, Error(String), /** the file is there but cannot be used */ Broken(String) }
 
 #[derive(Clone, Debug)]
 /// PzPick says how far the rating window was opened (0..=2 = tl::WINDOWS, 3 = any rating). Glicko has the id of the
 /// puzzle, the weight of the theme, and the attempt that goes into the history when the new rating is known.
-pub(super) enum CoreReq { Book(super::bookview::BookReq), PzOpen, PzInfo, PzPick(usize), PzSpecial(bool), Glicko(String, f64, tl::Attempt), TbInit, Probe(EgWait), EgTry(NodeId, usize), Import, Mine }
+pub(super) enum CoreReq { Book(super::bookview::BookReq), PzOpen, PzInfo, PzPick(usize), PzSpecial(bool), Glicko(String, f64, tl::Attempt), TbInit, Probe(EgWait), EgTry(NodeId, usize), Import, Mine,
+    /// a worksheet: number of puzzles, print or save, and how far the rating window was opened
+    PzSheet(usize, bool, usize) }
 
 /// Puzzles from the games of the list: the database core writes the games to `file`, and the training core reads them
 pub struct MineRun { file: std::path::PathBuf, nodes: u64, count: usize, done: usize, sent: bool, written: bool }
@@ -252,6 +256,7 @@ pub struct TrainGlobal {
     temp_csv: Option<std::path::PathBuf>,
     /// the dialog with the puzzle history
     pub dash: Option<Dash>,
+    pub(super) sheet: Option<worksheet::SheetAsk>,
     /// the search for another position of the same kind: (id, name, tries, last position, generator)
     eg_hunt: Option<(String, String, u32, String, tl::Rng)>,
     /// the last finished puzzle with its moves, for "Analyze the previous puzzle", because the next puzzle comes by
@@ -280,12 +285,12 @@ pub struct Dash { sum: tl::HistorySummary, retry: usize, scroll: f32 }
 impl Default for TrainGlobal {
     fn default() -> Self {
         TrainGlobal { puzzles: None, set_state: None, puzset: None, drill: None, core: Rsdb::default(), reqs: HashMap::new(), set: SetStatus::Unknown, set_count: 0, set_themes: vec![], set_openings: vec![],
-            tb_folder: None, tb_max: 0, chosen: tl::ENDGAMES[0].id.to_string(), ask: None, er: None, import: None, mine: None, eg_start: None, pending_import: None, fetch: None, temp_csv: None, dash: None, eg_hunt: None, last_game: None, last_line: None, check: None, check_tried: false, sight: None }
+            tb_folder: None, tb_max: 0, chosen: tl::ENDGAMES[0].id.to_string(), ask: None, er: None, import: None, mine: None, eg_start: None, pending_import: None, fetch: None, temp_csv: None, dash: None, sheet: None, eg_hunt: None, last_game: None, last_line: None, check: None, check_tried: false, sight: None }
     }
 }
 
 impl TrainGlobal {
-    pub fn any_dialog(&self) -> bool { self.ask.is_some() || self.mine.is_some() || self.er.is_some() || self.import.is_some() || self.dash.is_some() }
+    pub fn any_dialog(&self) -> bool { self.ask.is_some() || self.mine.is_some() || self.er.is_some() || self.import.is_some() || self.dash.is_some() || self.sheet.is_some() }
 }
 
 /// An error in the tables of the error report: the mark, the move, the players and the win chance it cost
@@ -1156,7 +1161,7 @@ impl RsApp {
             match req {
                 CoreReq::PzOpen => match rep {
                     Ok(r) => { self.md.tr.set_count = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0); if let Some(i) = self.md.tr.core.request("pzinfo", &[]) { self.md.tr.reqs.insert(i, CoreReq::PzInfo); } }
-                    Err(e) => self.md.tr.set = if e.contains("No puzzle file") || e.contains("cannot open") || e.contains("not found") { SetStatus::Missing } else { SetStatus::Error(e) },
+                    Err(e) => self.md.tr.set = if e.contains("No puzzle file") || e.contains("cannot open") || e.contains("not found") { SetStatus::Missing } else { SetStatus::Broken(e) },
                 },
                 CoreReq::PzInfo => match rep {
                     Ok(r) => {
@@ -1171,7 +1176,7 @@ impl RsApp {
                         let seen = crate::settings::data_dir().join(SEEN_FILE).to_string_lossy().to_string();
                         if let Some(i) = self.md.tr.core.request("pzseen", &[&seen]) { self.md.tr.core.forget(i); }
                     }
-                    Err(e) => self.md.tr.set = SetStatus::Error(e),
+                    Err(e) => self.md.tr.set = SetStatus::Broken(e),
                 },
                 CoreReq::Glicko(pid, weight, mut att) => {
                     // with an engine without pzglicko the rating stays as it was, and the attempt is stored anyway
@@ -1200,6 +1205,7 @@ impl RsApp {
                     let waiting = matches!(&self.md.mode, Mode::Train(tr) if tr.idle && tr.busy);
                     if waiting { self.next_set_puzzle(); }
                 }
+                CoreReq::PzSheet(n, print, widen) => self.sheet_answer(n, print, widen, &rep),
                 CoreReq::PzSpecial(wide) => {
                     let items: Vec<Puzzle> = match &rep { Ok(r) => r.rows.iter().filter_map(|f| tl::parse_pick_row(f)).map(|x| tl::to_train_puzzle(&x)).collect(), Err(_) => vec![] };
                     let cursor: u64 = rep.as_ref().ok().and_then(|r| r.info.first()).and_then(|x| x.parse().ok()).unwrap_or(0);
@@ -1641,6 +1647,8 @@ impl RsApp {
             "set-import" => self.import_puzzles(),
             "set-download" => self.download_puzzles(),
             "set-history" => self.open_dash(),
+            "sheet-set" => self.open_sheet(false),
+            "sheet-own" => self.open_sheet(true),
             "game-link" => {
                 let Mode::Train(tr) = &self.md.mode else { return };
                 if let Some(url) = tl::game_link(&tr.p.game, &tr.p.fen) { ctx.copy_text(url); self.show_toast(&tv("{what} copied", &[("what", &t("Link"))]), false); }
@@ -1841,6 +1849,7 @@ impl RsApp {
             let _ = stats;
             let mut b = vec![];
             if st.total > 0 { b.push(pbtn("train-practice", if st.due > 0 { t("Practice") } else { t("Practice anyway") }, BtnKind::Normal)); }
+            if st.total > 0 { b.push(pbtn("train-sheet-own", t("Worksheet…"), BtnKind::Normal).tip(t("Puzzles to print, with the solutions on a page of their own"))); }
             b.push(pbtn("train-find", t("Find mistakes in database games…"), BtnKind::Normal));
             b.push(pbtn("train-replay", t("Replay training…"), BtnKind::Normal).tip(t("Guess the moves of a game, one by one")));
             out.push(PItem::Buttons(b));
@@ -1917,13 +1926,15 @@ impl RsApp {
     fn set_section(&mut self) -> Vec<PItem> {
         let head = PItem::Section(t("Puzzle set"));
         if self.md.tr.set == SetStatus::Unknown { self.load_set(); }
+        let get = PItem::Buttons(vec![pbtn("train-set-download", t("Download puzzles"), BtnKind::Primary),
+            pbtn("train-set-import", t("From a file…"), BtnKind::Ghost).tip(t("lichess_db_puzzle.csv or .csv.zst that you already have"))]);
         match self.md.tr.set.clone() {
             SetStatus::Unknown | SetStatus::Loading => vec![head, PItem::Para(if self.md.tr.import.is_some() { t("Reading the puzzle file…") } else { t("Opening the puzzle set…") }, false)],
             SetStatus::Error(e) => vec![head, PItem::Para(e, false)],
+            SetStatus::Broken(e) => vec![head, PItem::Para(if e.contains("damaged") { t("The puzzle file is damaged. Download the puzzles again, or read them from a file.") } else { crate::i18n::t_err(&e) }, false), get],
             SetStatus::Missing => vec![head,
                 PItem::Para(t("Rated tactics from the Lichess puzzle database (free to use, CC0). rsBase downloads it once and keeps 500,000 well-tested puzzles (about 50 MB)."), false),
-                PItem::Buttons(vec![pbtn("train-set-download", t("Download puzzles"), BtnKind::Primary),
-                    pbtn("train-set-import", t("From a file…"), BtnKind::Ghost).tip(t("lichess_db_puzzle.csv or .csv.zst that you already have"))])],
+                get],
             SetStatus::Ready => {
                 let ss = self.set_state().clone();
                 let (lo, hi) = tl::rating_window(ss.rating, &ss.level, 0);
@@ -1951,7 +1962,8 @@ impl RsApp {
                     out.push(PItem::Selects(row));
                 }
                 out.push(PItem::Buttons(vec![pbtn("train-set-solve", t("Solve puzzles"), BtnKind::Primary).tip(tv("Puzzles rated about {lo}–{hi}", &[("lo", &lo.to_string()), ("hi", &hi.to_string())])),
-                        pbtn("train-set-history", t("History…"), BtnKind::Normal).tip(t("Your rating over time and your results by theme"))]));
+                        pbtn("train-set-history", t("History…"), BtnKind::Normal).tip(t("Your rating over time and your results by theme")),
+                        pbtn("train-sheet-set", t("Worksheet…"), BtnKind::Normal).tip(t("Puzzles to print, with the solutions on a page of their own"))]));
                 let daily_done = self.store.get(DAILY_KEY).and_then(|x| serde_json::from_str::<(String, bool)>(x).ok()).is_some_and(|(d, _)| d == tl::today_utc());
                 let best = self.streak_best();
                 out.push(PItem::Buttons(vec![

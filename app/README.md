@@ -367,6 +367,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Cycle training** (Training → Puzzle set): rsBase picks 60 puzzles a little below your rating and keeps them. You
   solve the whole set, then again, up to seven times; each pass shows the time of the one before and aims at half of
   it. A wrong move counts as a miss and the next puzzle comes. Unrated; the times of every pass are kept.
+- **Worksheet** (Training → Puzzle set or From your games): 6 to 48 puzzles to print or save as HTML, twelve diagrams on a
+  page, each seen from the side to move and with a line for the answer. The solutions follow on a page of their own, with
+  the rating and the themes, or with the game and the move played there. Puzzles of the set are drawn at random with the
+  chosen difficulty, themes and opening. Your rating and the dates for repetition stay as they are.
 - **Hidden board** (Training → Puzzle set): the board keeps the first position, you type the moves (Ctrl+K or /) and
   follow the answers in your head. Unrated, with a level of its own.
 - **Board sight** (Training → Find the square): 30 seconds; a square is named and you click it on a board without

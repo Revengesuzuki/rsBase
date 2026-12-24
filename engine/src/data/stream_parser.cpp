@@ -1,5 +1,5 @@
 #include "stream_parser.hpp"
-#include "../core/pgn.hpp"
+#include "../core/movetext.hpp"
 #include "../core/movegen.hpp"
 #include <algorithm>
 #include <cctype>
@@ -345,7 +345,10 @@ void stream_pgn(ILineReader& reader,
             if (std::isdigit(static_cast<unsigned char>(tok[0])) && tok.rfind("0-0", 0) != 0)
                 continue;
 
-            Move m = PGN::san_to_move(pos, tok);
+            if (std::any_of(tok.begin(), tok.end(), [](char x) { return static_cast<unsigned char>(x) >= 128; }))
+                movetext::from_figurines(tok);
+            // a German "Sf3" makes the game unreadable; it must not pass for the pawn move f3
+            Move m = movetext::read_san(pos, tok);
             if (m == MOVE_NONE) {
                 stats.parse_errors++;
                 game_broken = true;

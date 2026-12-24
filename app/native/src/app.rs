@@ -868,6 +868,7 @@ impl eframe::App for RsApp {
             self.import_modal(ui, full);
             self.mine_modal(ui, full);
             self.dash_modal(ui, full);
+            self.sheet_modal(ui, full);
             self.rep_modals(ui, full);
             self.msg_modal(ui, full);
             self.engine2_choose_modal(ui, full);

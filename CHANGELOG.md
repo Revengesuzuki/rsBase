@@ -9,11 +9,17 @@
   time left.
 - Game report: "Print or PDF…" makes a page of it with the graph, the time of each move, the table of the move quality,
   the summary and a diagram for each key moment, seen from the side that had to move.
+- Training: "Worksheet…" prints 6 to 48 puzzles, twelve diagrams on a page with a line for each answer and the solutions
+  on a page of their own. The puzzles come from the puzzle set (with the chosen difficulty, themes and opening) or from
+  your own games.
+- Training: when the puzzle file is damaged, the message is in the language of the interface and offers the download.
 - Games against the engine and engine matches keep the clock after each move in the PGN file.
 - In a narrow window the name of the database in the opening tree no longer covers the "Report" button.
 - While a dialog is open, messages appear at the top of the window, so they do not cover the dialog's buttons.
 - The times "0.5 s" in "Play out position" and the analysis of many games are written in the language of the interface.
 - Repertoire scan: a line that is cut off shows its whole text under the mouse.
+- Preparing training data: games with figurines are read, and games with German piece letters are left out instead of
+  being misread.
 - Engine: KillClear, OppWorse, IirTt, HistAge and TtAge were measured in 12,000 games each. None gained clearly, so they
   stay off.
 - Engine: the ten numbers of the time management can be tuned (`engine/tools/spsa_time.txt`). The defaults are unchanged.
