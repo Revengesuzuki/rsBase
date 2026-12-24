@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // The puzzle set for the Training page: the Lichess puzzle database (CC0, database.lichess.org) in a compact file.
 //

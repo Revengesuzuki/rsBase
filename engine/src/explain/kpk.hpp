@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 
 // The exact result of king and pawn against king, used for comments about key squares and the opposition. The table

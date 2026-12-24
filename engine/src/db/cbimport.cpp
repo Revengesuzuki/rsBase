@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // ChessBase database import. See cbimport.hpp for what it reads and where the layouts come from.
 //
 // The work is split in four: the two header-and-move readers (classic .cbh and the newer .2cbh), the .cbv unpacker,

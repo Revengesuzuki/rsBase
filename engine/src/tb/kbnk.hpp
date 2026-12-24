@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 
 // Exact distance to mate for king, bishop and knight against a lone king. The table is computed in memory by

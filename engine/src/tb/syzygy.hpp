@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 
 // Syzygy endgame tablebase probing (WDL .rtbw + DTZ .rtbz), up to 7 pieces.

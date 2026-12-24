@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // Reads ChessBase databases and writes them out as PGN, so a collection kept in ChessBase can be opened in rsBase.
 //

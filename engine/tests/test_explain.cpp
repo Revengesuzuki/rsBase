@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Tests for the comments on moves and positions (src/explain). The engine lines and scores are given by hand. Only
 // the checks on routes and plans run short searches of their own.
 #include "../src/explain/explain.hpp"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 
 // Comments on moves and positions, built from what is on the board: tactics (hanging pieces, forks, pins, discovered

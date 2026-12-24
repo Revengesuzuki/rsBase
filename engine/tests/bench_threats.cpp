@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Speed test of the accumulator code that the search uses (AccumulatorStack::top), meant for nets with threat inputs.
 // It replays a fixed walk that resembles a search (random moves with backtracking, most plies evaluated) many times
 // and reports ns per evaluation and a checksum. The checksum must stay the same when a change only makes the code

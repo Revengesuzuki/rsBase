@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // C interface for tools/gpu_train.py, which loads it with ctypes. It turns packed positions into the same feature
 // indices that the engine uses (HalfKAv2_hm plus optional threat inputs), so the GPU trainer does not need any chess
 // logic of its own. To build it, see rsfeatures.mk (librsfeatures.so / rsfeatures.dll).

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Output buckets (layer stacks). Checks that
 //  1. a net with one head turned into a bucket net evaluates exactly as before,
 //  2. a bucket net survives saving and loading unchanged,

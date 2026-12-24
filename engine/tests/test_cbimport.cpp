@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Tests for the ChessBase import (src/db/cbimport). No ChessBase database ships with rsBase, so the test writes
 // small ones itself, byte by byte from the published layouts, and checks the PGN that comes out. The second half
 // damages those files at random: a broken database may lose games, but it must never crash the importer.

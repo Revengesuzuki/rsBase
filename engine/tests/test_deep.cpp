@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Deep Analysis (src/search/deep.cpp). The tree must be well formed with consistent scores (negamax), find what a
 // plain search finds (a mate), end on "stop" and handle positions without moves.
 // Build and run (from engine\, after `make`):

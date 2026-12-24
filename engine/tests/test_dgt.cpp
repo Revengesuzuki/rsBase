@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // DGT board mode (src/board/dgt): reading messages, board dumps in both orientations, and the tracker that turns
 // settled boards into moves, takebacks and new games. No serial port is needed.
 // Build (from engine/): g++ -std=c++20 -O2 -Isrc tests/test_dgt.cpp $(ls src/*/*.cpp | grep -v main.cpp) -o test_dgt

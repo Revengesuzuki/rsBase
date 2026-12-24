@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // Exchanges data between rsengine and the GPU trainer (tools/gpu_train.py, see docs/KAGGLE_GPU_TRAINING.md).
 // Everything that involves chess (feature indices, packing, quantization) stays in C++; the Python side only does the

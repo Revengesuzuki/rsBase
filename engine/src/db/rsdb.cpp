@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // rsdb, the database core of rsBase. The app starts a second rsengine process and sends it "rsdb".
 //
 // Protocol, one line per message. Requests (app -> rsdb):

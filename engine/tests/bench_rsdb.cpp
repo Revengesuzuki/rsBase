@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // bench_rsdb: speed and memory of the rsdb database core on a big PGN file, driven through its real protocol. Prints
 // the time of every command (from the end of the previous one to its own "end" line) and the peak memory.
 //

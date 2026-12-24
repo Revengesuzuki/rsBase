@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #include "stream_parser.hpp"
 #include "../core/movetext.hpp"
 #include "../core/movegen.hpp"

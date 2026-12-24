@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #include "../version.h"
 #include "../core/io.hpp"
 #include "db/rsdb.hpp"

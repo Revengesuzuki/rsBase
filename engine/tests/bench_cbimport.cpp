@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Measures the ChessBase import (src/db/cbimport) on a database of any size. No ChessBase database of ten million
 // games can be shipped or downloaded freely, so the tool writes one itself from the games of a PGN file, repeated
 // until the count is reached, and then times the import and checks every move that came back.

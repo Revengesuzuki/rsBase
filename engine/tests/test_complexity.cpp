@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Complexity of a position (src/explain/complexity): hand-made cases and the output format of the UCI command.
 //   make -f Makefile -f tests/explain-tests.mk explain-tests   (builds and runs it with the other commentary tests)
 

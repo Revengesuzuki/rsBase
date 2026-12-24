@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Tests for the reader of ChessBase opening books (src/book/ctg.cpp).
 //
 // There is one real file to test against, a four-position book written by the ctgexporter tool; its only data page

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // Writing a database so that a crash or a power cut cannot damage it, and keeping dated copies of what was there
 // before.
