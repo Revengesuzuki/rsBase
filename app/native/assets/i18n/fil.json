@@ -868,6 +868,7 @@
  "Solve the training questions (none in this game)": "Sagutin ang mga tanong sa pagsasanay (wala sa larong ito)",
  "Chess960 start position {n}": "Panimulang posisyon ng Chess960 {n}",
  "{count} opened as a database": "{count} ang binuksan bilang database",
+ "{n} s": "{n} s",
  "Quick · 0.5 s": "Mabilis · 0.5 s",
  "Standard · 1.5 s": "Karaniwan · 1.5 s",
  "Deep · 4 s": "Malalim · 4 s",

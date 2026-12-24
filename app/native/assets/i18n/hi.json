@@ -871,6 +871,7 @@
  "Solve the training questions (none in this game)": "प्रशिक्षण प्रश्न हल करें (इस बाज़ी में नहीं हैं)",
  "Chess960 start position {n}": "Chess960 शुरुआती स्थिति {n}",
  "{count} opened as a database": "{count} डेटाबेस के रूप में खुलीं",
+ "{n} s": "{n} सेकंड",
  "Quick · 0.5 s": "तेज़ · 0.5 सेकंड",
  "Standard · 1.5 s": "मानक · 1.5 सेकंड",
  "Deep · 4 s": "गहरा · 4 सेकंड",

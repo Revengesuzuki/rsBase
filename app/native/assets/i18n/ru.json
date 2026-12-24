@@ -1021,6 +1021,7 @@
  "Solve the training questions (none in this game)": "Решать учебные вопросы (в этой партии их нет)",
  "Chess960 start position {n}": "Начальная позиция Chess960 {n}",
  "{count} opened as a database": "{count} открыты как база",
+ "{n} s": "{n} с",
  "Quick · 0.5 s": "Быстро · 0,5 с",
  "Standard · 1.5 s": "Стандарт · 1,5 с",
  "Deep · 4 s": "Глубоко · 4 с",

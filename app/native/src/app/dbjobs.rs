@@ -28,7 +28,7 @@ use crate::widgets::Kit;
 
 const BATCH_COUNTS: [usize; 7] = [10, 25, 50, 100, 250, 500, 1000];
 const CONF_COUNTS: [usize; 7] = [25, 50, 100, 250, 500, 1000, 2000];
-const TIMES: [(u64, &str); 4] = [(200, "0.2 s"), (500, "0.5 s"), (1000, "1 s"), (2000, "2 s")];
+const TIMES: [u64; 4] = [200, 500, 1000, 2000];
 
 #[derive(Default)]
 pub struct Jobs {
@@ -151,7 +151,7 @@ fn steps_for(counts: &[usize], n: usize) -> Vec<usize> {
 fn count_opts(steps: &[usize], n: usize) -> Vec<(String, String)> {
     steps.iter().map(|&c| (c.to_string(), if c == n { tv("All {count} of the list", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]) } else { tv("First {n} games of the list", &[("n", &c.to_string())]) })).collect()
 }
-fn time_opts() -> Vec<(String, String)> { TIMES.iter().map(|(v, l)| (v.to_string(), tv("{t} per position", &[("t", l)]))).collect() }
+fn time_opts() -> Vec<(String, String)> { TIMES.iter().map(|&v| (v.to_string(), tv("{t} per position", &[("t", &crate::i18n::seconds(v))]))).collect() }
 fn label_of(opts: &[(String, String)], v: &str) -> String { opts.iter().find(|o| o.0 == v).map(|o| o.1.clone()).unwrap_or_default() }
 /// Why no game of a report could be used: `others` have another player, `short` are over too early, `failed` cannot be read
 fn nothing_analysed(all: u32, name: &str, others: u32, short: u32, failed: u32) -> String {
@@ -179,7 +179,7 @@ impl RsApp {
         let steps = steps_for(&BATCH_COUNTS, n);
         let sc = saved["count"].as_u64().map(|x| x as usize);
         let count = match sc { Some(c) if steps.contains(&c) => c, _ => steps.iter().copied().find(|&c| c >= 25).unwrap_or(*steps.last().unwrap()) };
-        let ms = saved["ms"].as_u64().filter(|m| TIMES.iter().any(|x| x.0 == *m)).unwrap_or(500);
+        let ms = saved["ms"].as_u64().filter(|m| TIMES.contains(m)).unwrap_or(500);
         let engine = self.engine_jobs().get("batch").cloned().unwrap_or_else(|| el::BUILTIN.to_string());
         self.jobs.batch_ask = Some(BatchAsk { count, ms, marks: saved["marks"].as_bool().unwrap_or(true), skip: saved["skip"].as_bool().unwrap_or(true),
             words: saved["words"].as_bool().unwrap_or(false), engine, steps, open: None });
@@ -193,7 +193,7 @@ impl RsApp {
         let steps = steps_for(&CONF_COUNTS, n);
         let sc = saved["count"].as_u64().map(|x| x as usize);
         let count = match sc { Some(c) if steps.contains(&c) => c, _ => steps.iter().copied().find(|&c| c >= 50).unwrap_or(*steps.last().unwrap()) };
-        let ms = saved["ms"].as_u64().filter(|m| TIMES.iter().any(|x| x.0 == *m)).unwrap_or(500);
+        let ms = saved["ms"].as_u64().filter(|m| TIMES.contains(m)).unwrap_or(500);
         let sel = self.db.selected.and_then(|i| self.db.rows.get(&i));
         let quick: Vec<String> = sel.map(|r| vec![r.white().to_string(), r.black().to_string()]).unwrap_or_default().into_iter().filter(|x| !x.is_empty() && x != "?").collect();
         let mask_name = self.mask_player();

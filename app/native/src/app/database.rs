@@ -2122,8 +2122,12 @@ impl RsApp {
                 let sy = y + 8.0;
                 let r1 = gfx::text_in_line(&p, l + 14.0, sy, src_h, &t("Games from"), gfx::font(12.0, 400), pal.muted);
                 let nf = gfx::font(12.5, 500);
+                let rf = gfx::font(12.5, 500);
+                let rw = gfx::text_width(&p, &t("Report"), rf.clone()) + 20.0 + 2.0;
                 {
-                    let nw = gfx::text_width(&p, &name, nf.clone()).min(220.0 - 30.0);
+                    // the name gives way to the button on the right
+                    let room = l + w - 14.0 - rw - 8.0 - (r1.right() + 8.0) - 34.0;
+                    let nw = gfx::text_width(&p, &name, nf.clone()).min(220.0 - 30.0).min(room.max(40.0));
                     let sr = Rect::from_min_size(Pos2::new(r1.right() + 8.0, sy), Vec2::new(nw + 10.0 + 24.0, 28.0));
                     let resp = kit.hit(sr, "tree-src", true);
                     gfx::box_rect(&p, sr, 6.0, if resp.hovered() { pal.panel2 } else { pal.well }, pal.line_soft);
@@ -2131,8 +2135,6 @@ impl RsApp {
                     kit.icon("caret", Pos2::new(sr.right() - 8.0 - 6.0, sr.center().y), 12.0, pal.muted);
                     if resp.clicked() { menu_at = Some(sr.left_bottom() + Vec2::new(0.0, 4.0)); }
                 }
-                let rf = gfx::font(12.5, 500);
-                let rw = gfx::text_width(&p, &t("Report"), rf.clone()) + 20.0 + 2.0;
                 let rr = Rect::from_min_size(Pos2::new(l + w - 14.0 - rw, sy), Vec2::new(rw, 28.0));
                 let resp = kit.hit(rr, "tree-report", true);
                 if resp.hovered() { gfx::fill_rect(&p, rr, 6.0, pal.panel2); }

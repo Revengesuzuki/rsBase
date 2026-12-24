@@ -1007,6 +1007,7 @@
  "Solve the training questions (none in this game)": "Resolver as perguntas de treino (nenhuma nesta partida)",
  "Chess960 start position {n}": "Posição inicial do Chess960 {n}",
  "{count} opened as a database": "{count} abertas como banco",
+ "{n} s": "{n} s",
  "Quick · 0.5 s": "Rápido · 0,5 s",
  "Standard · 1.5 s": "Padrão · 1,5 s",
  "Deep · 4 s": "Profundo · 4 s",

@@ -64,7 +64,8 @@ int PartialIter = 1, CountAll = 1, LmrCont = 1;   // small alone (+3.9, +1.7 and
 int PvPrune = 0;                                  // no gain (-1.7 Elo)
 int QsCount = 0;                                  // no gain (-1.1 Elo)
 int PvHist = 0;                                   // no clear gain in 12000 games (+3.9 Elo)
-int OppWorse = 0, IirTt = 0, HistAge = 100, KillClear = 0, TtAge = 0;   // not measured yet
+int OppWorse = 0, IirTt = 0, KillClear = 0;       // not clear in 12000 games each (+2.3, +0.7 and +3.0 Elo)
+int HistAge = 100, TtAge = 0;                     // not measured yet
 
 Margins margins(bool independent) {
     if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120, 16, 64};

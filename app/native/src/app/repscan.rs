@@ -471,6 +471,7 @@ impl RsApp {
                             info.push_str(&format!(" \u{b7} {}", if h.kind != 2 { tv("then: {moves}", &[("moves", &next)]) } else { tv("played: {moves}", &[("moves", &next)]) }));
                         }
                         gfx::text_in_line(&p, x0, r.top() + 6.0 + 20.0 + 2.0, 18.0, &gfx::ellipsize(&p, &info, &sf, r.width() - 20.0), sf.clone(), pal.muted);
+                        let resp = if gfx::text_width(&p, &info, sf.clone()) > r.width() - 20.0 { resp.on_hover_text(info.as_str()) } else { resp };
                         if resp.clicked() { open = Some((*h).clone()); }
                     }
                     let mut h = content_h;

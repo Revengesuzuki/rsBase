@@ -2,6 +2,14 @@
 
 # Changelog
 
+## Unreleased
+
+- In a narrow window the name of the database in the opening tree no longer covers the "Report" button.
+- While a dialog is open, messages appear at the top of the window, so they do not cover the dialog's buttons.
+- The times "0.5 s" in "Play out position" and the analysis of many games are written in the language of the interface.
+- Repertoire scan: a line that is cut off shows its whole text under the mouse.
+- Engine: KillClear, OppWorse and IirTt were measured in 12,000 games each and stay off.
+
 ## 2.7.0
 
 - Engine: a fourth tuning run of 19 search values (+11.9 ± 5.5 Elo) and six small search ideas together (+9.8 ± 5.7 Elo),

@@ -993,6 +993,7 @@
  "Solve the training questions (none in this game)": "Antrenman sorularını çöz (bu oyunda yok)",
  "Chess960 start position {n}": "Chess960 başlangıç pozisyonu {n}",
  "{count} opened as a database": "{count} veritabanı olarak açıldı",
+ "{n} s": "{n} sn",
  "Quick · 0.5 s": "Hızlı · 0,5 sn",
  "Standard · 1.5 s": "Standart · 1,5 sn",
  "Deep · 4 s": "Derin · 4 sn",

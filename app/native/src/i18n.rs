@@ -221,6 +221,9 @@ fn pct_in(lang: &str, v: &str) -> String { match lang { "tr" => format!("%{v}"),
 /// A number with a fixed number of decimals, to be read by the user. PGN, FEN, UCI and saved data always have a point.
 pub fn num(v: f64, places: usize) -> String { decimal(&format!("{v:.places$}")) }
 
+/// A short time on a button: "0.5 s"
+pub fn seconds(ms: u64) -> String { tv("{n} s", &[("n", &num(ms as f64 / 1000.0, (ms % 1000 != 0) as usize))]) }
+
 /// The decimal sign of the language in a number that was written with a point
 pub fn decimal(s: &str) -> String { decimal_in(lang(), s) }
 
