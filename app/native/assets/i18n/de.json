@@ -2263,6 +2263,11 @@
   "{n} gleichwertige Züge"
  ],
  "{move}: {spent} spent, {left} left": "{move}: {spent} verbraucht, {left} übrig",
+ "Time used: White {w}, Black {b}.": "Verbrauchte Zeit: Weiß {w}, Schwarz {b}.",
+ "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Längstes Nachdenken: Weiß {w} bei {wm}, Schwarz {b} bei {bm}.",
+ "Moves played too fast: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.": "Zu schnell gespielte Züge: Weiß {wn}, davon {w} Fehler oder grobe Fehler; Schwarz {bn}, davon {b}.",
+ "Moves with less than {low} left: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.": "Züge mit weniger als {low} auf der Uhr: Weiß {wn}, davon {w} Fehler oder grobe Fehler; Schwarz {bn}, davon {b}.",
+ "White above the line, Black below; in colour: little time left": "Weiß über der Linie, Schwarz darunter; farbig: wenig Zeit übrig",
  "Hard positions, Black ({count})": "Schwierige Stellungen, Schwarz ({count})",
  "Hard positions, White ({count})": "Schwierige Stellungen, Weiß ({count})",
  "Missed {n} time before": [

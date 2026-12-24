@@ -2263,6 +2263,11 @@
   "{n} coups proches"
  ],
  "{move}: {spent} spent, {left} left": "{move} : {spent} utilisées, {left} restantes",
+ "Time used: White {w}, Black {b}.": "Temps utilisé : Blancs {w}, Noirs {b}.",
+ "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Plus longue réflexion : Blancs {w} sur {wm}, Noirs {b} sur {bm}.",
+ "Moves played too fast: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.": "Coups joués trop vite : Blancs {wn}, dont {w} erreurs ou gaffes ; Noirs {bn}, dont {b}.",
+ "Moves with less than {low} left: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.": "Coups avec moins de {low} à la pendule : Blancs {wn}, dont {w} erreurs ou gaffes ; Noirs {bn}, dont {b}.",
+ "White above the line, Black below; in colour: little time left": "Blancs au-dessus de la ligne, Noirs en dessous ; en couleur : peu de temps",
  "Hard positions, Black ({count})": "Positions difficiles, Noirs ({count})",
  "Hard positions, White ({count})": "Positions difficiles, Blancs ({count})",
  "Missed {n} time before": [

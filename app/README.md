@@ -161,6 +161,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Move times** (under the evaluation graph, after an analysis, when the game has clock times): how long each move
   took, White above the line and Black below, with moves made with little time left in the mistake colour. Hover for
   the move, the time spent and the clock; click to go to the move. The base time comes from the TimeControl tag.
+  The game report draws the same bars and says how much time each side used, where the longest thinks were, and how many
+  mistakes fell on moves played too fast or with little time left. Games against the engine and engine matches write
+  `[%clk]` themselves.
 
 </details>
 

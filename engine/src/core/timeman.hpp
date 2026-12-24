@@ -24,12 +24,16 @@ struct SearchLimits {
                                                 // is stopped
 };
 
+// How the time is shared out: the clock over `moves` moves (fewer later in the game, but at least `moves_min`) plus
+// `inc` percent of the increment. The hard limit is `hard` percent of that. The defaults are those of tune.cpp.
+struct TimeShare { int moves = 45, moves_min = 20, inc = 75, hard = 300; };
+
 class TimeManager {
 public:
     using Clock = std::chrono::steady_clock;
 
     // sf_formula: use Stockfish's time allocation (Tune::TmSf) instead of time / moves-to-go + 3/4 increment
-    void init(const SearchLimits& limits, Color us, int ply, bool sf_formula = false);
+    void init(const SearchLimits& limits, Color us, int ply, bool sf_formula = false, TimeShare share = {});
     void on_ponderhit();
     void new_game() { original_adjust_ = -1.0; }
 

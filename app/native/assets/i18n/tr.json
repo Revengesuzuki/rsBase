@@ -2207,6 +2207,11 @@
   "{n} yakın hamle"
  ],
  "{move}: {spent} spent, {left} left": "{move}: {spent} harcandı, {left} kaldı",
+ "Time used: White {w}, Black {b}.": "Harcanan süre: Beyaz {w}, Siyah {b}.",
+ "Longest think: White {w} on {wm}, Black {b} on {bm}.": "En uzun düşünme: Beyaz {wm} için {w}, Siyah {bm} için {b}.",
+ "Moves played too fast: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.": "Fazla hızlı oynanan hamleler: Beyazda {wn}, bunların {w} tanesi hata ya da büyük hata; Siyahta {bn}, bunların {b} tanesi.",
+ "Moves with less than {low} left: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.": "{low} süreden az kalmışken oynanan hamleler: Beyazda {wn}, bunların {w} tanesi hata ya da büyük hata; Siyahta {bn}, bunların {b} tanesi.",
+ "White above the line, Black below; in colour: little time left": "Beyaz çizginin üstünde, Siyah altında; renkli olanlar: az süre kalmış",
  "Hard positions, Black ({count})": "Zor pozisyonlar, Siyah ({count})",
  "Hard positions, White ({count})": "Zor pozisyonlar, Beyaz ({count})",
  "Missed {n} time before": [

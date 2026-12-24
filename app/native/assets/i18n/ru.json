@@ -2319,6 +2319,11 @@
   "{n} близких ходов"
  ],
  "{move}: {spent} spent, {left} left": "{move}: потрачено {spent}, осталось {left}",
+ "Time used: White {w}, Black {b}.": "Затраченное время: белые {w}, чёрные {b}.",
+ "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Самое долгое раздумье: белые {w} на {wm}, чёрные {b} на {bm}.",
+ "Moves played too fast: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.": "Слишком быстрые ходы: белые {wn}, из них ошибок и зевков {w}; чёрные {bn}, из них {b}.",
+ "Moves with less than {low} left: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.": "Ходы, когда оставалось меньше {low}: белые {wn}, из них ошибок и зевков {w}; чёрные {bn}, из них {b}.",
+ "White above the line, Black below; in colour: little time left": "Белые над линией, чёрные под ней; цветом: мало времени",
  "Hard positions, Black ({count})": "Трудные позиции, чёрные ({count})",
  "Hard positions, White ({count})": "Трудные позиции, белые ({count})",
  "Missed {n} time before": [

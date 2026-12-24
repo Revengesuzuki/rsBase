@@ -399,6 +399,34 @@ pub fn move_times(clocks: &[Option<f64>], base: Option<f64>, inc: f64) -> Vec<Op
     }).collect()
 }
 
+/// With less than this many seconds on the clock a player is short of time.
+pub fn short_of_time(base: Option<f64>) -> f64 { base.map(|b| (b * 0.1).max(60.0).min(300.0)).unwrap_or(60.0).min(base.unwrap_or(f64::MAX) / 3.0) }
+
+/// One move of a game with clocks: White's or not, the seconds spent, the clock after it, and whether it was a mistake
+#[derive(Clone, Copy, Debug)]
+pub struct Timed { pub white: bool, pub spent: Option<f64>, pub left: Option<f64>, pub error: bool }
+
+/// How the two players (White, Black) used their time. `fast` and `short` count the moves played too fast and those
+/// played with little time left, each with the mistakes among them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TimeUse { pub used: [f64; 2], pub longest: [Option<(usize, f64)>; 2], pub fast: [(u32, u32); 2], pub short: [(u32, u32); 2] }
+
+pub fn time_use(moves: &[Timed], tc: Option<(f64, f64)>) -> TimeUse {
+    let mut u = TimeUse::default();
+    let limit = short_of_time(tc.map(|x| x.0));
+    let add = |c: &mut (u32, u32), error: bool| { c.0 += 1; c.1 += error as u32; };
+    for (i, m) in moves.iter().enumerate() {
+        let k = !m.white as usize;
+        if let Some(s) = m.spent {
+            u.used[k] += s;
+            if u.longest[k].is_none_or(|l| s > l.1) { u.longest[k] = Some((i, s)); }
+        }
+        if crate::patterns::too_fast(m.spent, m.left, tc) { add(&mut u.fast[k], m.error); }
+        if m.left.is_some_and(|l| l < limit) { add(&mut u.short[k], m.error); }
+    }
+    u
+}
+
 pub fn situation_of(win: f64) -> &'static str { if win >= 0.75 { "winning" } else if win <= 0.25 { "losing" } else { "balanced" } }
 pub fn severity_of(loss: f64) -> Option<&'static str> { if loss >= LOSS_BLUNDER { Some("blunder") } else if loss >= LOSS_MISTAKE { Some("mistake") } else if loss >= LOSS_INACCURACY { Some("inaccuracy") } else { None } }
 
@@ -1256,6 +1284,16 @@ mod tests {
             }
             assert!(seen.len() >= 3, "{}: only {} different positions", d.id, seen.len());
         }
+    }
+
+    #[test]
+    fn time_of_both_sides() {
+        let m = |white, spent, left, error| Timed { white, spent: Some(spent), left: Some(left), error };
+        let u = time_use(&[m(true, 10.0, 290.0, false), m(false, 1.0, 299.0, true), m(true, 200.0, 90.0, false), m(false, 1.5, 297.5, false), m(true, 40.0, 50.0, true)], Some((300.0, 0.0)));
+        assert_eq!((u.used, u.longest), ([250.0, 2.5], [Some((2, 200.0)), Some((3, 1.5))]));
+        assert_eq!((u.fast, u.short), ([(0, 0), (2, 1)], [(1, 1), (0, 0)]));
+        assert_eq!([short_of_time(None), short_of_time(Some(60.0)), short_of_time(Some(180.0)), short_of_time(Some(5400.0))], [60.0, 20.0, 60.0, 300.0]);
+        assert_eq!(time_use(&[], None), TimeUse::default());
     }
 
     #[test]

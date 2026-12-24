@@ -63,6 +63,9 @@ pub fn parse_time_control(text: &str) -> Option<(f64, f64)> {
 }
 
 /// A time control for the PGN tag, in seconds ("300+3", "7.5+0.05")
+/// The clock after a move, as it stands in a PGN file: `[%clk 0:04:59]`
+pub fn clk_tag(ms: f64) -> String { let s = (ms.max(0.0) / 1000.0) as u64; format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) }
+
 pub fn tc_tag(base_ms: f64, inc_ms: f64) -> String { format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0) }
 
 #[derive(Clone)]
@@ -491,6 +494,9 @@ impl RsApp {
         let Mode::Play(p) = &mut self.md.mode else { return };
         if p.over { return; }
         p.clock[ix(mover)] += p.inc;
+        self.game.node_mut(last).clock = clk_tag(p.clock[ix(mover)]);
+        // the stored tab gets the clock too, because a game is found again by its text
+        self.changed(true);
         if let Some(o) = out { self.finish_play(o.result, o.reason); return; }
         self.save_play();
         let Mode::Play(p) = &self.md.mode else { return };
@@ -885,6 +891,7 @@ mod tests {
         let Mode::Play(p) = &a.md.mode else { panic!() };
         assert_eq!((p.human, p.inc, p.elo, p.depth, p.clock, p.opening, p.score), (Side::B, 5000.0, 1600, 5, [45000.0, 45000.0], Some(Src::Gm), Some((Some(12), None))));
         assert!(p.asked.is_some(), "it is the turn of the opponent");
+        assert!(a.game.mainline().iter().skip(2).all(|&n| a.game.node(n).clock == "0:00:45"), "the game keeps the clocks: {:?}", a.game.mainline().iter().map(|&n| a.game.node(n).clock.clone()).collect::<Vec<_>>());
         // the move that is taken back is gone from the stored game too
         if let Mode::Play(p) = &mut a.md.mode { p.asked = None; }
         a.play_act(&ctx, "takeback");

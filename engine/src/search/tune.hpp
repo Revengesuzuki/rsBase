@@ -35,6 +35,10 @@ extern int AspDelta;
 extern int QsDeltaMargin;
 // Time management
 extern int TmEffortBase, TmEffortMult;      // scale of the soft stop = (Base + Mult * (1 - best_move_node_share)) / 100
+extern int TmMoves, TmMovesMin, TmInc, TmHard;   // struct TimeShare in core/timeman.hpp
+// The soft stop also depends on how many iterations the best move has stood (Base percent, Step tenths of a percent less
+// for each, at least Min percent) and on a falling score (1 + drop / FallDiv).
+extern int TmStabBase, TmStabStep, TmStabMin, TmFallDiv;
 // Features that can be switched off for long tests. On by default, because they gained Elo in SPRT matches at 10+0.1
 // (tools/sprt_results.md): ProbCut, SingExt2, CorrHist (max 64), UpcomingRep, CheckExt=2, CapLmr, QuietSee. Off,
 // because they gained nothing: HistPrune, DrawJitter, CorrMinor, CorrNonPawn, CorrCont.

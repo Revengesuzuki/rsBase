@@ -553,6 +553,7 @@ impl RsApp {
                     let follow = self.game.current == last;
                     let before = self.game.node(last).pos;
                     if let Some(n) = self.game.play_uci(&best, last) {
+                        if let Mode::Match(m) = &self.md.mode { self.game.node_mut(n).clock = super::play::clk_tag(m.clock[sx(turn)]); }
                         if let Some(top) = lines.first().cloned().flatten() {
                             let w = engine::white_pov(&top, turn == Side::W);
                             let ev = match w.mate { Some(x) => Eval::Mate(x), None => Eval::Cp(w.cp.unwrap_or(0)) };

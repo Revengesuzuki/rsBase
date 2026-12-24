@@ -4,11 +4,17 @@
 
 ## Unreleased
 
+- Game report: a section on time for games with clocks. It draws the time of each move under the evaluation and says how
+  much each side used, where the longest thinks were, and how many mistakes fell on moves played too fast or with little
+  time left.
+- Games against the engine and engine matches keep the clock after each move in the PGN file.
 - In a narrow window the name of the database in the opening tree no longer covers the "Report" button.
 - While a dialog is open, messages appear at the top of the window, so they do not cover the dialog's buttons.
 - The times "0.5 s" in "Play out position" and the analysis of many games are written in the language of the interface.
 - Repertoire scan: a line that is cut off shows its whole text under the mouse.
-- Engine: KillClear, OppWorse and IirTt were measured in 12,000 games each and stay off.
+- Engine: KillClear, OppWorse, IirTt, HistAge and TtAge were measured in 12,000 games each. None gained clearly, so they
+  stay off.
+- Engine: the ten numbers of the time management can be tuned (`engine/tools/spsa_time.txt`). The defaults are unchanged.
 
 ## 2.7.0
 

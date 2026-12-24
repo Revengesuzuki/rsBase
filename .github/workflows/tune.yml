@@ -1,4 +1,5 @@
-# Tunes the numbers in the search of rsengine (engine/tools/spsa_params.txt) with SPSA. Run by hand: Actions > tune.
+# Tunes the numbers in the search of rsengine (engine/tools/spsa_params.txt, or spsa_time.txt for
+# the time management) with SPSA. Run by hand: Actions > tune.
 # Four machines tune on their own, with other random steps, and the summary gives the average of their values. The
 # result is a suggestion: match.yml has to show that it beats the defaults before they change.
 
@@ -9,6 +10,7 @@ on:
     inputs:
       tc:     { description: 'Seconds for a game + for each move', default: '1+0.01' }
       pairs:  { description: 'Pairs of games for each of the four machines', default: '5000' }
+      params: { description: 'File with the parameters in engine/tools', default: 'spsa_params.txt' }
 
 permissions:
   contents: read
@@ -24,15 +26,16 @@ jobs:
     env:
       TC: ${{ inputs.tc }}
       PAIRS: ${{ inputs.pairs }}
+      PARAMS: ${{ inputs.params }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
       - run: make -C engine -j4 ARCH=x86-64-avx2 > /dev/null
       - name: Tune
         run: |
           timeout 19000 python3 engine/tools/spsa.py --engine engine/rsengine-x86-64-avx2 --state state.json \
-            --pairs "$PAIRS" --tc "$TC" --concurrency 4 --margin-ms 200 > tune.log || true
+            --params "engine/tools/$PARAMS" --pairs "$PAIRS" --tc "$TC" --concurrency 4 --margin-ms 200 > tune.log || true
           grep -E '^pair [0-9]*00/' tune.log | tail -5
-          python3 engine/tools/spsa.py --engine engine/rsengine-x86-64-avx2 --state state.json --pairs "$PAIRS" --status
+          python3 engine/tools/spsa.py --engine engine/rsengine-x86-64-avx2 --state state.json --params "engine/tools/$PARAMS" --pairs "$PAIRS" --status
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
         with: { name: 'state-${{ matrix.part }}', path: state.json }
 
