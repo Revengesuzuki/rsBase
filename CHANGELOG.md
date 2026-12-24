@@ -15,6 +15,9 @@
 - Training: when the puzzle file is damaged, the message is in the language of the interface and offers the download.
 - What went wrong in a ChessBase import, with the puzzle file or while saving a database is said in the language of the
   interface. These messages were in English everywhere.
+- Two spellings of one player that differ in a comma or a full stop ("Gukesh D", "Gukesh, D.") count as one player in the
+  preparation for an opponent, the player report, the style report and the list of players. Of the titled players' games
+  that came with 2.7.0, 639 players had games that these left out.
 - Games against the engine and engine matches keep the clock after each move in the PGN file.
 - In a narrow window the name of the database in the opening tree no longer covers the "Report" button.
 - While a dialog is open, messages appear at the top of the window, so they do not cover the dialog's buttons.
