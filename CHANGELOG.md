@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 2.8.1
 
 - Error report: a long opening name is shortened in the middle of the line, so "with White" and "with Black" stay
   readable.
