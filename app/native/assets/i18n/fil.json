@@ -170,6 +170,7 @@
  "A file could not be written while unpacking the archive (is the disk full?).": "May file na hindi maisulat habang binubuksan ang archive (puno na ba ang disk?).",
  "The file could not be opened": "Hindi mabuksan ang file",
  "Could not write the database (is the disk full?)": "Hindi maisulat ang database (puno na ba ang disk?)",
+ "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again.": "Naka-save ang file na ito bilang UTF-16. I-save ito bilang UTF-8 sa isang text editor, saka buksan ulit.",
  "Could not write the puzzle file (disk full?)": "Hindi maisulat ang file ng mga puzzle (puno na ba ang disk?)",
  "The .2cbh file could not be read.": "Hindi mabasa ang .2cbh file.",
  "The ChessBase archive is damaged (a block could not be unpacked).": "Sira ang ChessBase archive.",

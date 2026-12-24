@@ -31,7 +31,8 @@ corr_shared: CorrShared=1 @Threads=4
 # +5.0 +/- 7.4 in 5000 games and +2.5 +/- 4.6 in another 12000 against 2.2.0, so it stays off.
 
 # Ideas from Stockfish's list of features, each against the current defaults. TtPv lost (-36.7 and -9.1 Elo) and is
-# not listed. AspDyn won (+11.4 +/- 4.6 in 12000 games) and is a default; LowPlyHist showed nothing (-1.4 +/- 4.7).
+# not listed. AspDyn won (+11.4 +/- 4.6 in 12000 games) and is a default; LowPlyHist showed nothing (-1.4 +/- 4.7,
+# and -2.9 +/- 6.0 at 3+0.03).
 # continuation history at 1, 2, 4 and 6 plies (Stockfish's set)
 cont46: Cont4=1 Cont6=1
 # Stockfish's time allocation (can only be measured with a clock, as here)

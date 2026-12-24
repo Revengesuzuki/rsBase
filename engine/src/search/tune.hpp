@@ -84,7 +84,7 @@ extern int RfpBlend;                        // 1: reverse futility returns (eval
 extern int EvalHist;                        // 1: the opponent's last quiet move gets a history bonus or malus,
                                             // depending on how much the static eval changed with it
 
-// Off by default; ideas from Stockfish. TtPv lost Elo in both variants, the others have no test result yet.
+// Ideas from Stockfish. Only AspDyn gained and is on; the results are in engine/tools/sprt_results.md.
 extern int TtPv;                            // 1: the TT keeps a "was on a PV" bit, and moves of such nodes are reduced
                                             // one ply less. 2: only in non-PV nodes (with 1, PV nodes get two plies
                                             // less in total).

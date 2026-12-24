@@ -184,6 +184,7 @@
  "A file could not be written while unpacking the archive (is the disk full?).": "При распаковке архива не удалось записать файл (возможно, диск заполнен).",
  "The file could not be opened": "Не удалось открыть файл",
  "Could not write the database (is the disk full?)": "Не удалось записать базу данных (возможно, диск заполнен)",
+ "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again.": "Этот файл сохранён в UTF-16. Сохраните его в UTF-8 в текстовом редакторе и откройте снова.",
  "Could not write the puzzle file (disk full?)": "Не удалось записать файл с задачами (возможно, диск заполнен)",
  "The .2cbh file could not be read.": "Не удалось прочитать файл .2cbh.",
  "The ChessBase archive is damaged (a block could not be unpacked).": "Архив ChessBase повреждён.",

@@ -341,6 +341,15 @@ int main() {
         o << "PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags\n";
     }
     CHECK(!PuzzleSet::import(csv, out, 1000, st, err) && err.find("No puzzles") != std::string::npos, "a file without puzzles");
+#ifdef __linux__
+    {
+        // the import writes to "<set>.tmp" first; /dev/full takes no byte, like a full disk
+        std::ofstream(csv, std::ios::binary | std::ios::app) << "aaaa2,6k1/p4ppp/8/8/8/8/5PPP/3R2K1 b - - 0 30,a7a6 d1d8,900,75,95,5000,mate short,u,\n";
+        std::error_code ec;
+        fs::create_symlink("/dev/full", out + ".tmp", ec);
+        CHECK(!PuzzleSet::import(csv, out, 1000, st, err) && fs::file_size(out, ec) == 40, "on a full disk the old set stays");
+    }
+#endif
 
     // pzmine turns the mate at the end of Morphy's Opera Game into a puzzle that the import accepts (with the
     // built-in net)

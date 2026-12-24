@@ -170,6 +170,7 @@
  "A file could not be written while unpacking the archive (is the disk full?).": "Sebuah berkas tidak dapat ditulis saat membongkar arsip (apakah disk penuh?).",
  "The file could not be opened": "Berkas tidak dapat dibuka",
  "Could not write the database (is the disk full?)": "Basis data tidak dapat ditulis (apakah disk penuh?)",
+ "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again.": "File ini disimpan sebagai UTF-16. Simpan sebagai UTF-8 di editor teks, lalu buka lagi.",
  "Could not write the puzzle file (disk full?)": "Berkas puzzle tidak dapat ditulis (apakah disk penuh?)",
  "The .2cbh file could not be read.": "Berkas .2cbh tidak dapat dibaca.",
  "The ChessBase archive is damaged (a block could not be unpacked).": "Arsip ChessBase rusak.",

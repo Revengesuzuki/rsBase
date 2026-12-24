@@ -1,4 +1,5 @@
 #include "../core/io.hpp"
+#include "../core/thread.hpp"
 #include "search.hpp"
 #include <atomic>
 #include "../core/movegen.hpp"
@@ -1551,7 +1552,7 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
         w->cn = share_corr ? shared_corr_->nonpawn : w->corr_nonpawn;
     }
 
-    std::vector<std::thread> helper_threads;
+    std::vector<SearchThread> helper_threads;
     for (int i = 1; i < num_threads; ++i) {
         helper_threads.emplace_back([this, i, limits, opts]() {
             workers_[i]->iterative_deepening(limits, opts, true);

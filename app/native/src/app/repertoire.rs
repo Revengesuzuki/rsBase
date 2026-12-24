@@ -865,7 +865,7 @@ impl RsApp {
         let name = match several { Some(n) => format!("{} {side}", file_part(&n)), None => side };
         let Some(path) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(tv("Repertoire {name}.pgn", &[("name", &name)])).save_file() else { return };
         let text = games.iter().map(|g| pgn::write_pgn(g, true, true)).collect::<Vec<_>>().join("\n");
-        match std::fs::write(&path, text) {
+        match crate::settings::write_atomic(&path, text) {
             Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &path.to_string_lossy())]), false),
             Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
         }

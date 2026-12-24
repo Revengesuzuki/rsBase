@@ -1,0 +1,195 @@
+# Opens the packages of a published release the way a user gets them: downloads them from the release page, compares
+# their SHA-256, unpacks them and runs the walk through all screens (app/native/src/app/tour.rs) and an analysis with
+# the engine inside. ci.yml tests the source and app.yml the files it has just built; this tests what is on the page.
+# By hand after a release: Actions > packages > Run workflow. The pictures are attached to the run: "sheets" has the
+# screens of each system on four pages (those of Windows and of the Mac also open in the browser, windows-x64-0.jpg and
+# so on), walk-* holds every picture in full size.
+# What it cannot show: the warnings of SmartScreen and Gatekeeper for a file that a browser has downloaded.
+
+name: packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: 'The release, for example v2.8.1 (empty: the latest)', default: '' }
+  push:
+    branches-ignore: [main]
+    paths: [.github/workflows/packages.yml]
+
+run-name: "packages: ${{ inputs.tag || 'latest release' }}"
+
+permissions:
+  contents: read
+
+jobs:
+  open:
+    name: ${{ matrix.name }}, ${{ matrix.size }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [windows-x64, macos-arm64, macos-x64, linux-x64]
+        size: [full, small]
+        include:
+          - { name: windows-x64, os: windows-latest, end: zip }
+          - { name: macos-arm64, os: macos-15,       end: dmg }
+          - { name: macos-x64,   os: macos-15-intel, end: dmg }
+          - { name: linux-x64,   os: ubuntu-24.04,   end: tar.gz }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      FILE: rsBase-${{ matrix.name }}${{ matrix.size == 'small' && '-small' || '' }}.${{ matrix.end }}
+    steps:
+      - name: Download from the release page
+        run: |
+          [ -n "$TAG" ] || TAG=$(gh release view --json tagName --jq .tagName)
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          gh release download "$TAG" -p "$FILE" -p SHA256SUMS-app.txt
+          want=$(grep -E "[ *]$FILE\$" SHA256SUMS-app.txt | cut -d' ' -f1)
+          have=$( (sha256sum "$FILE" 2>/dev/null || shasum -a 256 "$FILE") | cut -d' ' -f1)
+          echo "$TAG $FILE $have"
+          [ -n "$want" ] && [ "$want" = "$have" ] || { echo "::error::the SHA-256 differs from SHA256SUMS-app.txt"; exit 1; }
+
+      - name: Unpack
+        run: |
+          case "$RUNNER_OS" in
+            Windows) 7z x "$FILE" -oopened > /dev/null; app=opened/rsBase/rsbase.exe; res=opened/rsBase ;;
+            Linux)   mkdir opened; tar -C opened -xzf "$FILE"; app=opened/rsBase/rsbase; res=opened/rsBase ;;
+            macOS)
+              for n in 1 2 3 4 5 6; do hdiutil attach -nobrowse -readonly "$FILE" && break; echo "hdiutil failed, try $n"; sleep 20; done
+              codesign --verify --deep --strict /Volumes/rsBase/rsBase.app
+              app=/Volumes/rsBase/rsBase.app/Contents/MacOS/rsbase; res=/Volumes/rsBase/rsBase.app/Contents/Resources ;;
+          esac
+          echo "APP=$app" >> "$GITHUB_ENV"; echo "RES=$res" >> "$GITHUB_ENV"
+          ls "$res" "$res/engine" "$res/databases"
+
+      - name: The engine analyses
+        run: |
+          mkdir -p out
+          e=$(ls "$RES"/engine/rsengine-* | head -1)
+          (printf 'uci\nposition startpos moves e2e4 e7e5 g1f3\ngo movetime 5000\n'; sleep 8; printf 'bench\nquit\n') | "$e" > raw.log || { c=$?; cp raw.log out/engine.log; tail -3 raw.log; echo "::error::the engine ended with $c"; exit 1; }
+          tr -d '\r' < raw.log > engine.log
+          grep '^id name' engine.log; grep '^info depth' engine.log | tail -1; grep '^bestmove' engine.log | head -1; tail -3 engine.log
+          grep -q "^id name.* ${TAG#v}" engine.log || { echo "::error::the engine has another version than $TAG"; exit 1; }
+          grep -q '^bestmove [a-h][1-8]' engine.log || { echo "::error::no move from the engine"; exit 1; }
+          d=$(grep '^info depth' engine.log | tail -1 | cut -d' ' -f3)
+          [ "$d" -ge 10 ] || { echo "::error::only depth $d after five seconds"; exit 1; }
+          grep -iE 'nodes' engine.log | grep -viE '^info' | grep -oE '[0-9]+' | head -1 > "out/bench-${{ matrix.name }}-${{ matrix.size }}.txt"
+          cp engine.log out/
+
+      # The machines of GitHub have no graphics driver, so rsBase cannot open a window there. It has to say so.
+      - name: Without a graphics driver (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
+          $env:APPDATA = (New-Item -ItemType Directory -Force "$PWD\data-nogl").FullName
+          $p = Start-Process -FilePath $env:APP -PassThru
+          Start-Sleep 15
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+          [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $b.Save("$PWD\out\no-driver.png")
+          $p.Refresh()
+          "still open: $(-not $p.HasExited), title: $($p.MainWindowTitle)"
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id }
+
+      - name: A graphics driver that draws with the processor (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -sSfL --retry 3 -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
+          echo "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08 *mesa.7z" | sha256sum -c
+          7z e mesa.7z -o"$(dirname "$APP")" x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
+          ls -la "$(dirname "$APP")"
+
+      - name: A screen (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libxkbcommon-x11-0 libgl1-mesa-dri libegl1
+
+      - name: The walk through the screens
+        run: |
+          mkdir -p out/walk data
+          export HOME="$PWD/data" XDG_DATA_HOME="$PWD/data" GALLIUM_DRIVER=llvmpipe RSBASE_SIZE=1280x800
+          export RSBASE_OVERFLOW_LOG="$PWD/out/overflow.log" RSBASE_SHOTS="tour:$PWD/out/walk"
+          code=0
+          case "$RUNNER_OS" in
+            Windows)
+              export APPDATA="$(cygpath -w "$PWD/data")" RSBASE_SHOTS="tour:$(cygpath -m "$PWD/out/walk")" RSBASE_OVERFLOW_LOG="$(cygpath -m "$PWD/out/overflow.log")"
+              timeout 1500 "$APP" > out/app.log 2>&1 || code=$? ;;
+            macOS) perl -e 'alarm 1500; exec @ARGV' "$APP" > out/app.log 2>&1 || code=$? ;;
+            Linux) timeout 1500 xvfb-run -a -s "-screen 0 1400x900x24" "$APP" > out/app.log 2>&1 || code=$? ;;
+          esac
+          n=$(ls out/walk | wc -l | tr -d ' ')
+          tail -20 out/app.log
+          echo "${{ matrix.name }}, ${{ matrix.size }}: exit $code, $n pictures, bench $(cat out/bench-*.txt)" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$code" = 0 ] || { echo "::error::rsBase ended with $code after $n pictures"; exit 1; }
+          [ "$n" -ge 100 ] || { echo "::error::only $n pictures"; exit 1; }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { name: 'walk-${{ matrix.name }}-${{ matrix.size }}', path: out }
+
+  sheets:
+    name: the pictures on a few pages
+    needs: open
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with: { path: all, pattern: walk-* }
+      - name: Every system searches the same nodes and takes the same pictures
+        run: |
+          fail=0
+          cat all/*/bench-*.txt | sort | uniq -c
+          [ "$(cat all/*/bench-*.txt | sort -u | wc -l)" = 1 ] || { echo "::error::the bench differs between the systems"; fail=1; }
+          for d in all/walk-*; do ls "$d/walk" | sort > "$d.list"; done
+          for l in all/*.list; do cmp "$l" all/walk-linux-x64-full.list || { echo "::error::$l has other pictures"; fail=1; }; done
+          exit $fail
+      - name: Sheets
+        if: always()
+        run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick
+          mkdir sheets
+          for d in all/walk-*-full; do
+            s=$(basename "$d"); s=${s#walk-}; s=${s%-full}
+            montage "$d"/walk/*.png -tile 6x6 -geometry 640x400+4+4 -quality 82 "sheets/$s-%d.jpg"
+          done
+          for d in all/walk-windows-*; do cp "$d/no-driver.png" "sheets/$(basename "$d")-no-driver.png" || true; done
+          ls -la sheets
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { name: sheets, path: sheets }
+      # not zipped, so that they open in the browser
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/windows-x64-0.jpg', archive: false, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/windows-x64-1.jpg', archive: false, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/windows-x64-2.jpg', archive: false, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/windows-x64-3.jpg', archive: false, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/macos-arm64-0.jpg', archive: false, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/macos-arm64-1.jpg', archive: false, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/macos-arm64-2.jpg', archive: false, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/macos-arm64-3.jpg', archive: false, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        if: always()
+        with: { path: 'sheets/walk-windows-x64-full-no-driver.png', archive: false, if-no-files-found: ignore }

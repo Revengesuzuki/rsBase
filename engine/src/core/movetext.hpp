@@ -111,8 +111,11 @@ template <bool ALL, class F> void walk_moves(std::string_view text, F on) {
         if (k & SAN_WIDE) k = from_figurines(t);
         size_t p = 0;
         while (p < t.size() && std::isdigit(static_cast<unsigned char>(t[p]))) ++p;
-        if (p && p < t.size() && t[p] == '.') { while (p < t.size() && t[p] == '.') ++p; t = t.substr(p); }
-        else if (p == t.size()) return true;    // just a number
+        if (p == t.size() && t != "0000") return true;    // just a number; 0000 is a null move
+        // the dots after it, which also stand alone ("2. ... Nc6") and as one character ("2… Nc6")
+        size_t d = p;
+        while (d < t.size() && (t[d] == '.' || t.compare(d, 3, "\xE2\x80\xA6") == 0)) d += t[d] == '.' ? 1 : 3;
+        if (d > p) t = t.substr(d);
         if (t.empty() || t[0] == '$') return true;
         if (t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*") return depth > 0;
         if (t == "--" || t == "Z0" || t == "0000") { if (ALL) on('0', t, k); return ALL; }
@@ -145,6 +148,14 @@ inline Move read_san(const Position& pos, const std::string& san) {
     if (c < 26 && !(KNOWN >> c & 1)) return MOVE_NONE;
     const Move m = PGN::san_to_move(pos, san);
     if (m != MOVE_NONE || c < 26) return m;
+    // both squares, as in UCI ("g1f3", "e1g1")
+    if (san.size() >= 4 && san[0] >= 'a' && san[0] <= 'h' && san[1] >= '1' && san[1] <= '8' && san[2] >= 'a' && san[2] <= 'h') {
+        const std::string uci = san.substr(0, san.find_last_not_of("+#") + 1);
+        MoveList ml;
+        MoveGen::generate_legal(pos, ml);
+        for (Move x : ml) if (move_to_uci(x, false) == uci) return x;
+        return m;
+    }
     const size_t k = san.find_last_not_of("+#");   // a promotion without its sign: "a8Q", or a figurine behind the square
     if (k == std::string::npos || k < 2 || !(SAN_CLASS[static_cast<unsigned char>(san[k])] & SAN_ENGLISH) || (san[k - 1] != '1' && san[k - 1] != '8')) return m;
     return PGN::san_to_move(pos, san.substr(0, k) + '=' + san.substr(k));

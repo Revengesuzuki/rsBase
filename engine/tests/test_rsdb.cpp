@@ -1038,6 +1038,34 @@ int main() {
         CHECK(r12.rows.size() == 2 && r12.rows[0][2] == "e2e4" && r12.rows[1][3] == "65535", "book: a weight above 65535 is cut to it");
         CHECK(ok(13) && !ok(14) && reply_of(ot, 15).rows.size() == 1, "book: a move is taken out once");
         CHECK(!ok(16) && !ok(17), "book: a file that is not a book and a bad FEN are errors");
+#ifdef __linux__
+        // The core writes to "<book>.tmp" first. /dev/full takes no byte, like a full disk.
+        std::error_code ec;
+        fs::create_symlink("/dev/full", file + ".tmp", ec);
+        const auto before = fs::file_size(file, ec);
+        std::stringstream in2("1 bookopen " + enc(file) + "\n2 booksave " + enc(file) + "\nquit\n"), out2;
+        rs::db::run(in2, out2);
+        const auto r2 = reply_of(out2.str(), 2);
+        CHECK(r2.end.size() > 2 && r2.end[2] == "err" && fs::file_size(file, ec) == before && !ec, "book: on a full disk the old book stays");
+#endif
+    }
+
+    // move numbers whose dots stand apart or are one character, and moves written with both squares
+    {
+        const fs::path g = dir / "dots.pgn";
+        const std::vector<std::string> same = {"1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O", "1. e4 1. ... e5 2. Nf3 2. ... Nc6 3. Bb5 ... Nf6 4. O-O", "1. e4 e5 2. Nf3 {x} 2\xE2\x80\xA6 Nc6 3. Bb5 3\xE2\x80\xA6Nf6 4. O-O",
+                                               "1. e2e4 e7e5 2. g1f3 b8c6 3. f1b5 g8f6 4. e1g1"};
+        { std::ofstream o(g, std::ios::binary); for (const auto& m : same) o << "[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n" << m << " *\n\n"; }
+        std::stringstream in, out;
+        in << "1 open " << g.string() << "\n2 filter pos=r1bqkb1r%2Fpppp1ppp%2F2n2n2%2F1B2p3%2F4P3%2F5N2%2FPPPP1PPP%2FRNBQ1RK1%20b%20kq%20-%205%204\nquit\n";
+        rs::db::run(in, out);
+        const auto e = reply_of(out.str(), 2).end;
+        CHECK(e.size() > 3 && e[3] == "4", "dots and squares: every game reaches the position [" + (e.size() > 3 ? e[3] : "") + "]");
+        { std::ofstream o(g, std::ios::binary); o << "\xFF\xFE["; o.put(0); }
+        std::stringstream in2("1 open " + g.string() + "\nquit\n"), out2;
+        rs::db::run(in2, out2);
+        const auto e2 = reply_of(out2.str(), 1).end;
+        CHECK(e2.size() > 3 && e2[2] == "err" && e2[3].find("UTF-16") != std::string::npos, "a UTF-16 file is refused with the reason");
     }
 
     // pzmine: the first games of the list are written to a file, and the mate in one of the second game is found
@@ -1607,7 +1635,7 @@ int main() {
             std::fstream f(e.path(), std::ios::in | std::ios::out | std::ios::binary);
             char magic[9] = {};
             f.read(magic, 8);
-            CHECK(std::string(magic) == "RSIDX005", std::string("index cache version [") + magic + "]");
+            CHECK(std::string(magic) == "RSIDX006", std::string("index cache version [") + magic + "]");
             f.seekp(7);
             f.put('4');
         }

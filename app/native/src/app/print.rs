@@ -96,7 +96,7 @@ impl RsApp {
         let o = self.print_opts(d);
         let Some(p) = rfd::FileDialog::new().add_filter("HTML", &["html", "htm"]).set_file_name(format!("{}.html", d.name)).save_file() else { return };
         let doc = printdoc::games_doc(&d.games, o, &self.s.piece_style);
-        match std::fs::write(&p, printdoc::html_file(&d.name, &doc, crate::i18n::lang(), false)) {
+        match crate::settings::write_atomic(&p, printdoc::html_file(&d.name, &doc, crate::i18n::lang(), false)) {
             Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &p.to_string_lossy())]), false),
             Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
         }

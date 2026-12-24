@@ -298,7 +298,7 @@ void Interface::cmd_go(std::istringstream& is) {
 
     if (deep_mode) {
         deep.movetime = limits.infinite ? 0 : limits.movetime;
-        search_thread_ = std::thread([this, root_copy, deep]() {
+        search_thread_ = SearchThread([this, root_copy, deep]() {
             Search::DeepAnalysis da;
             const Move m = da.run(ab_engine_, root_copy, deep, ab_opts_, deep_stop_, [](const std::string& block) {
                 std::lock_guard<std::recursive_mutex> io_block_(io_mutex());   // print the whole tree in one piece
@@ -319,7 +319,7 @@ void Interface::cmd_go(std::istringstream& is) {
         Search::SearchOptions opts = ab_opts_;
         opts.multi_pv = std::max(opts.multi_pv, plan.multi_pv);
         opts.independent_lines = true;
-        search_thread_ = std::thread([this, root_copy, limits, opts, plan]() {
+        search_thread_ = SearchThread([this, root_copy, limits, opts, plan]() {
             Search::SearchResult res = ab_engine_.search(root_copy, limits, opts, false);
             const Move m = Search::pick_move(res, plan, strength_rng_);
             std::lock_guard<std::recursive_mutex> io_line_(io_mutex());
@@ -328,7 +328,7 @@ void Interface::cmd_go(std::istringstream& is) {
         return;
     }
 
-    search_thread_ = std::thread([this, root_copy, limits, mode]() {
+    search_thread_ = SearchThread([this, root_copy, limits, mode]() {
         if (mode == SearchMode::MCTS || mode == SearchMode::HYBRID) {
             AZ::MCTSConfig cfg = mcts_cfg_;
             cfg.nnue_blend = (mode == SearchMode::HYBRID) ? 0.5f : 0.0f;
@@ -578,6 +578,14 @@ void Interface::process_line_unchecked(const std::string& line) {
     std::istringstream is(line);
     std::string cmd;
     if (!(is >> cmd)) return;
+
+    // These use the hash table, the histories or the network of a running search, or replace them. "bench" during a
+    // search freed the memory the search was working in.
+    for (const char* c : {"bench", "pzmine", "selfplay", "train", "pgn", "datasets", "gpu", "ingest"})
+        if (cmd == c) {
+            cmd_stop();
+            join_search_thread();
+        }
 
     if (cmd == "uci") {
         cmd_uci();

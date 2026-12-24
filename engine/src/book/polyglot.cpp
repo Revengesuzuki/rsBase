@@ -344,6 +344,7 @@ bool PolyglotBook::save(const std::filesystem::path& path, std::vector<PolyglotE
         write_be32(buf + 12, e.learn);
         out.write(reinterpret_cast<const char*>(buf), 16);
     }
+    out.flush();   // a full disk shows only when the last bytes leave the buffer
     return out.good();
 }
 

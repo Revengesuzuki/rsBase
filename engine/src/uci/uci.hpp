@@ -2,10 +2,10 @@
 #include <random>
 
 #include "../core/position.hpp"
+#include "../core/thread.hpp"
 #include "../search/search.hpp"
 #include "../az/mcts.hpp"
 #include "../az/trainer.hpp"
-#include <thread>
 #include <atomic>
 #include <string>
 
@@ -61,7 +61,7 @@ private:
     std::mt19937_64 strength_rng_{std::random_device{}()};
     int  move_overhead_  = 30;
 
-    std::thread search_thread_;
+    SearchThread search_thread_;
     std::atomic<bool> mcts_stop_{false};
     std::atomic<bool> deep_stop_{false};   // set by "stop" during a deep analysis
 
