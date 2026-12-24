@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Continues the training of an NNUE net (Linux / macOS).
 # Usage: ./train_continue.sh [START_NET] [OUT_NET] [POSITIONS] [FT_DIM]
 set -e
