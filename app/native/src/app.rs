@@ -501,6 +501,7 @@ impl RsApp {
         self.hints = Default::default();
         self.threat_forget();
         self.engine2_forget();
+        self.db.board_no += 1;
     }
 
     fn poll_engine(&mut self) {

@@ -1,4 +1,11 @@
 {
+ "{color} against {opponent}": "{color} gegen {opponent}",
+ "The puzzle file is damaged: {e}": "Die Aufgabendatei ist beschädigt: {e}",
+ "The downloaded file is damaged: {e}": "Die heruntergeladene Datei ist beschädigt: {e}",
+ "No USB serial port was found. Is the board plugged in?": "Kein serieller USB-Anschluss gefunden. Ist das Brett eingesteckt?",
+ "No DGT board answered on {port}": "An {port} hat kein DGT-Brett geantwortet",
+ "The port {port} could not be opened": "Der Anschluss {port} konnte nicht geöffnet werden",
+ "The DGT board was unplugged or no longer answers": "Das DGT-Brett wurde abgezogen oder antwortet nicht mehr",
  "Year: {n}": "Jahr: {n}",
  "Moves: {n}": "Züge: {n}",
  "Elo: {n}{x}": "Elo: {n}{x}",

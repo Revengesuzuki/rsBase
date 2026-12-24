@@ -404,19 +404,20 @@ mod tests {
                 if p.is_dir() { stack.push(p); continue; }
                 if p.extension().and_then(|x| x.to_str()) != Some("rs") { continue; }
                 let text = std::fs::read_to_string(&p).unwrap();
-                let code = text.split("#[cfg(test)]").next().unwrap_or("");
+                // a single test helper may stand in the middle of a file
+                let code = text.split("\n#[cfg(test)]\nmod tests").next().unwrap_or("");
                 let file = p.file_name().unwrap().to_string_lossy().to_string();
                 let b = code.as_bytes();
-                for pat in ["t(\"", "tv(\"", "tn(\"", "Err(\"", "Err(format!(\"", "map_err(|e| format!(\""] {
+                for pat in ["t(\"", "tv(\"", "tn(\"", "Err(\"", "ok_or(\"", "map_err(|_| \"", "Failed(\"", "Err(format!(\"", "Failed(format!(\"", "map_err(|e| format!(\""] {
                     let mut from = 0;
                     while let Some(i) = code[from..].find(pat) {
                         let at = from + i;
                         from = at + pat.len();
-                        if at > 0 && (b[at - 1].is_ascii_alphanumeric() || b[at - 1] == b'_' || b[at - 1] == b'.' || b[at - 1] == b':') { continue; }
+                        if pat.starts_with('t') && at > 0 && (b[at - 1].is_ascii_alphanumeric() || b[at - 1] == b'_' || b[at - 1] == b'.' || b[at - 1] == b':') { continue; }
                         let Some(lit) = literal(&code[from..]) else { continue };
                         let key = if pat.starts_with('t') { lit } else {
                             if !lit.starts_with(|c: char| c.is_ascii_uppercase()) { continue; }
-                            match (pat.contains("format"), lit.find(": {")) { (true, Some(i)) => format!("{}: {{e}}", &lit[..i]), (true, None) => continue, _ => lit }
+                            match (pat.contains("format"), lit.find(": {")) { (true, Some(i)) => format!("{}: {{e}}", &lit[..i]), _ => lit }
                         };
                         keys.push((key, file.clone()));
                     }

@@ -322,7 +322,7 @@ void TitledGames::finish(const std::vector<std::pair<std::string, std::string>>&
     if (res != "1-0" && res != "0-1" && res != "1/2-1/2") { ++stats_.no_result; return; }
     if ((!variant.empty() && variant != "standard") || !tag("FEN").empty() || tag("SetUp") == "1") { ++stats_.variant; return; }
     if (ev.find("engine") != std::string::npos || ev.find("computer") != std::string::npos ||
-        ev.find("tcec") != std::string::npos || ev.find("bot ") != std::string::npos) { ++stats_.engine; return; }
+        ev.find("tcec") != std::string::npos || has_word(ev, "bot") || has_word(ev, "bots")) { ++stats_.engine; return; }
 
     // the Date tag if it is a real, complete date, otherwise UTCDate, otherwise the month of the file
     std::string date = norm_date(tag("Date"));

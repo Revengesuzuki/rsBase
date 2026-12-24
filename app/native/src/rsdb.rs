@@ -157,6 +157,10 @@ impl Rsdb {
         Some(id)
     }
 
+    /// An answer as if the core had sent it
+    #[cfg(test)]
+    pub fn answer(&mut self, id: u64, r: Result<Reply, String>) { self.done.insert(id, r); }
+
     /// The reply to a request, once it is complete
     pub fn take(&mut self, id: u64) -> Option<Result<Reply, String>> { self.done.remove(&id) }
 

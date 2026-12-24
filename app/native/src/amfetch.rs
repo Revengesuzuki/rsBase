@@ -123,7 +123,7 @@ fn run(dir: &Path, choice: Choice, now_ms: i64, st: &Arc<Mutex<Stage>>, cancel: 
             else if crate::online::no_connection(&text) { "No internet connection, or Lichess cannot be reached".into() }
             else if !text.trim().is_empty() { format!("Download failed: {}", text.trim()) }
             else if r.is_ok() || read.get() >= MAX_READ { "There are too few games in this rating range. Choose a wider one.".into() }
-            else { match r { Err(Unzstd::NotZstd(e) | Unzstd::Damaged(e)) => format!("The downloaded file is damaged ({e})"), Ok(_) => unreachable!() } });
+            else { match r { Err(Unzstd::NotZstd(e) | Unzstd::Damaged(e)) => format!("The downloaded file is damaged: {e}"), Ok(_) => unreachable!() } });
     }
     Err("Lichess has not published the games of the last two months yet".into())
 }

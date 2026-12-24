@@ -227,6 +227,17 @@ mod tests {
         assert_eq!(d.holes[3].answers, [("d2d4".to_string(), 1)]);
     }
 
+    /// The chapters of a study and the games of a broadcast share the start of their address, which is no game's id.
+    #[test]
+    fn games_from_a_study_are_all_counted() {
+        let r = rep(&["e4 e5"], Side::W);
+        for site in ["study/AbCdEfGh", "broadcast/some-open/round-3/AbCdEfGh"] {
+            let games: Vec<String> = ["1. e4 e5 2. Nf3", "1. d4 d5", "1. c4 e5"].iter().enumerate()
+                .map(|(i, m)| game("me", "a", "2026.01.01", "1-0", m).replace("[White", &format!("[Site \"https://lichess.org/{site}/Chapter{i}\"]\n[White"))).collect();
+            assert_eq!(run(&["me"], &games, &r, Side::W).games, 3, "{site}");
+        }
+    }
+
     #[test]
     fn another_order_of_moves() {
         let r = rep(&["d4 d5 c4 e6 Nc3 Nf6 Bg5"], Side::W);

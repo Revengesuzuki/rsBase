@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use crate::engine::{Proc, ProcEvent};
+use crate::i18n::{t, tv};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status { Off, Connecting, InSync, Differs }
@@ -35,6 +36,14 @@ pub struct Dgt {
     last_sent: String,
 }
 
+/// Why no board was connected. The core says it in English: "no USB serial port found: ...", "no DGT board answered on
+/// COM3", or "COM3: access denied".
+fn open_error(why: &str) -> String {
+    if why.starts_with("no USB") { return t("No USB serial port was found. Is the board plugged in?"); }
+    if let Some(port) = why.strip_prefix("no DGT board answered on ") { return tv("No DGT board answered on {port}", &[("port", port)]); }
+    match why.split_once(": ") { Some((port, _)) => tv("The port {port} could not be opened", &[("port", port)]), None => why.to_string() }
+}
+
 impl Default for Dgt {
     fn default() -> Self { Dgt { proc: None, ready: false, started: None, want: None, after_ready: vec![], ports_seen: vec![], list_only: false, status: Status::Off, port: String::new(), version: String::new(), error: String::new(), ports: vec![], last_sent: String::new() } }
 }
@@ -59,7 +68,7 @@ impl Dgt {
         self.status = Status::Connecting;
         self.error.clear();
         self.list_only = false;
-        if !self.start(paths, wake) { self.status = Status::Off; self.error = "rsengine has no DGT mode (rebuild the engine) or could not be started".into(); return; }
+        if !self.start(paths, wake) { self.status = Status::Off; self.error = t("This needs a newer rsengine. Build the engine again (make in the engine folder)."); return; }
         let line = format!("open {}", if port.is_empty() { "auto" } else { port });
         if self.ready { self.request(Want::Open, &line, 60); } else { self.after_ready.push(line); }
     }
@@ -139,7 +148,7 @@ impl Dgt {
                         self.last_sent.clear();
                         out.push(DgtEvent::Connected(self.port.clone()));
                     } else {
-                        let e = l[6..].to_string();
+                        let e = open_error(&l[6..]);
                         self.disconnect();
                         self.error = e.clone();
                         out.push(DgtEvent::Failed(e));
@@ -158,7 +167,7 @@ impl Dgt {
                 "closed" => {
                     let why = w[1..].join(" ");
                     self.disconnect();
-                    if !why.is_empty() { self.error = format!("Board {why}"); }
+                    if !why.is_empty() { self.error = t("The DGT board was unplugged or no longer answers"); }
                     out.push(DgtEvent::Closed(why));
                     return out;
                 }
@@ -170,13 +179,13 @@ impl Dgt {
                 let ports = matches!(w, Want::Ports);
                 self.want = None;
                 if ports { out.push(DgtEvent::Ports(vec![])); if self.list_only && self.status == Status::Off { self.disconnect(); } }
-                else { self.disconnect(); self.error = crate::i18n::t("No answer"); out.push(DgtEvent::Failed(self.error.clone())); }
+                else { self.disconnect(); self.error = t("No answer"); out.push(DgtEvent::Failed(self.error.clone())); }
             }
         }
         if !self.ready && self.started.is_some_and(|s| s.elapsed() > Duration::from_secs(5)) && self.proc.is_some() {
             let connecting = self.status == Status::Connecting;
             self.disconnect();
-            if connecting { self.error = "rsengine has no DGT mode (rebuild the engine) or could not be started".into(); out.push(DgtEvent::Failed(self.error.clone())); }
+            if connecting { self.error = t("This needs a newer rsengine. Build the engine again (make in the engine folder)."); out.push(DgtEvent::Failed(self.error.clone())); }
         }
         if exited {
             let was = self.status != Status::Off;
@@ -184,10 +193,25 @@ impl Dgt {
             self.ready = false;
             self.want = None;
             self.status = Status::Off;
-            if was { self.error = "The board process closed".into(); out.push(DgtEvent::Closed(String::new())); }
+            if was { self.error = t("The board process closed"); out.push(DgtEvent::Closed(String::new())); }
         }
         out
     }
 
     pub fn active(&self) -> bool { self.proc.is_some() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open_error;
+
+    /// The texts of the core (engine/src/board/dgt.cpp), which the screen shows in the language of the app
+    #[test]
+    fn the_errors_of_the_core_get_a_text_of_the_app() {
+        let core = include_str!("../../../engine/src/board/dgt.cpp");
+        for x in ["error no USB serial port found: ", "\"no DGT board answered on \" + n", "n + \": \" + err"] { assert!(core.contains(x), "{x}"); }
+        assert_eq!(open_error("no USB serial port found: is the board plugged in?"), "No USB serial port was found. Is the board plugged in?");
+        assert_eq!(open_error("no DGT board answered on COM3"), "No DGT board answered on COM3");
+        assert_eq!(open_error("COM3: port not found"), "The port COM3 could not be opened");
+    }
 }

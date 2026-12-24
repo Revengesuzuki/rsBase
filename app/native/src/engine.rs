@@ -131,8 +131,8 @@ impl Proc {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
         let mut child = cmd.spawn().map_err(|e| crate::i18n::io_err(&e))?;
-        let stdin = child.stdin.take().ok_or("Could not open engine input")?;
-        let stdout = child.stdout.take().ok_or("Could not open engine output")?;
+        let stdin = child.stdin.take().ok_or("no pipe to the engine")?;
+        let stdout = child.stdout.take().ok_or("no pipe from the engine")?;
         let (tx, rx) = channel();
         std::thread::Builder::new().name("engine-out".into()).spawn(move || {
             let mut r = BufReader::new(stdout);

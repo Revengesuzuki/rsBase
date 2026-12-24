@@ -208,7 +208,7 @@ impl RsApp {
             let main = self.main_engine_path();
             let ea = el::resolve_id(&list, &a.opts[a.eng].0, &main);
             let eb = if a.opp == 0 { None } else { el::resolve_id(&list, &a.opts[a.opp - 1].0, &main) };
-            let Some(ea) = ea else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", "engine not found in the list")]), true); return };
+            let Some(ea) = ea else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", &t("engine file not found"))]), true); return };
             let ctx = ui.ctx().clone();
             self.run_playout(&ctx, ea, eb, TIMES[a.tm], COUNTS[a.n], a.vary);
             return;
@@ -294,7 +294,7 @@ impl RsApp {
         let la = if r.a.label.is_empty() { super::modes::short(&r.a.e.name) } else { r.a.label.clone() };
         let lb = r.b.as_ref().map(|b| if b.label.is_empty() { super::modes::short(&b.e.name) } else { b.label.clone() }).unwrap_or_else(|| la.clone());
         let (la, lb) = if two && la == lb { (format!("{la} (A)"), format!("{lb} (B)")) } else { (la, lb) };
-        r.names = if two { format!("{la} and {lb}") } else { la.clone() };
+        r.names = if two { format!("{la} – {lb}") } else { la.clone() };
         let (wl, bl) = if !two { (la.clone(), la.clone()) } else if a_white { (la.clone(), lb.clone()) } else { (lb.clone(), la.clone()) };
         let mut g = r.g.take().unwrap();
         g.set_header("Event", "rsBase play-out");
@@ -343,10 +343,7 @@ impl RsApp {
                     let turn = g.node(r.node).pos.turn;
                     let next = if !uci.is_empty() && uci != "(none)" { g.play_uci(&uci, r.node) } else { None };
                     let Some(next) = next else {
-                        let a_white = r.k % 2 == 0;
-                        let side = if r.b.is_some() && ((turn == Side::W) != a_white) { r.b.as_ref().unwrap().label.clone() } else { r.a.label.clone() };
-                        let who = if side.is_empty() { "the engine".to_string() } else { side };
-                        let why = if !uci.is_empty() && uci != "(none)" { format!("{who} gave an illegal move ({uci})") } else { format!("{who} gave no move") };
+                        let why = if !uci.is_empty() && uci != "(none)" { format!("illegal move {uci}") } else { "engine returned no move".to_string() };
                         self.playout_game_end(if turn == Side::W { "0-1" } else { "1-0" }, &why);
                         return;
                     };

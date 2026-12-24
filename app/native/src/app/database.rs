@@ -78,7 +78,12 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, bool, Instant), Job(JobReq), CbImport(String) }
+enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(PutGame), OpenText(String, bool, Instant), Job(JobReq), CbImport(String) }
+
+/// A game on its way into the database: whether it is a new one there, its text, and the game that was on the board
+/// (DbState::board_no). Another one can be there when the answer comes.
+#[derive(Clone, Debug)]
+struct PutGame { new: bool, text: String, board: u64 }
 
 /// The results of engine games that go back to their dialog when the user keeps the open list
 pub enum WantBack { Match((String, String)), Table(super::matches::TourTable), Playout(super::playout::PlayoutResults) }
@@ -157,8 +162,8 @@ pub struct DbState {
     reqs: HashMap<u64, Req>,
     /// the game on the board came from this list: (index in the view, game id)
     pub cur: Option<(usize, u32)>,
-    /// the game sent to the database, until the core has answered
-    put_text: Option<String>,
+    /// counts the games that came to the board, see RsApp::forget_searches
+    pub(super) board_no: u64,
     /// number of games in "My analysed games" and in "Games against the engine", read when the start page is drawn
     pub mine_count: Option<(usize, usize)>,
     /// "My analysed games" or "Games against the engine" is open and has changed, so it must be read again
@@ -770,9 +775,8 @@ impl RsApp {
             if self.db.be.request("putchunk", &[&chunk]).is_none() { return false; }
             i += n;
         }
-        self.db.put_text = Some(text.to_string());
         let g = gid.map(|x| x.to_string()).unwrap_or_else(|| "-1".into());
-        self.db_request("putend", &[g], Req::Put(gid.is_none()))
+        self.db_request("putend", &[g], Req::Put(PutGame { new: gid.is_none(), text: text.to_string(), board: self.db.board_no }))
     }
 
     /// Opens a PGN text, such as downloaded games, as a database in memory. The core reads it like a file, so all
@@ -813,6 +817,16 @@ impl RsApp {
     }
 
     pub(super) fn db_job_request(&mut self, cmd: &str, args: &[String], r: JobReq) -> bool { self.db_request(cmd, args, Req::Job(r)) }
+
+    /// A request of a job that the core has not answered yet
+    #[cfg(test)]
+    pub(super) fn db_job_pending(&mut self, id: u64, r: JobReq) { self.db.reqs.insert(id, Req::Job(r)); }
+
+    /// Drops the answers that a Tools job still waits for
+    pub(super) fn db_job_forget(&mut self) {
+        let old: Vec<u64> = self.db.reqs.iter().filter(|(_, r)| matches!(r, Req::Job(_))).map(|(&id, _)| id).collect();
+        for id in old { self.db.reqs.remove(&id); self.db.be.forget(id); }
+    }
 
     /// Writes a game of a Tools job over the game with that id. No message is shown, because the job counts the
     /// answers.
@@ -1014,19 +1028,20 @@ impl RsApp {
                     if let Some(i) = self.db.open_after_rows { if self.db.rows.contains_key(&i) { self.db.open_after_rows = None; self.db_open_at(i); } }
                 }
                 (Req::Rows(page, _), Err(_)) => { self.db.pages.remove(&page); }
-                (Req::Put(new), Ok(r)) => {
+                (Req::Put(p), Ok(r)) => {
+                    let here = p.board == self.db.board_no;
                     self.db.tree_ready = false;
-                    if let Some(text) = self.db.put_text.take() { self.mark_clean_as(text); }
-                    if new {
+                    if here { self.mark_clean_as(p.text); }
+                    if p.new {
                         let gid: u32 = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                         self.db.total += 1;
-                        self.db.cur = Some((usize::MAX, gid));
+                        if here { self.db.cur = Some((usize::MAX, gid)); }
                         let name = self.db.title.clone();
                         self.show_toast(&tv("Game saved to “{name}” (game {total}).", &[("name", &name), ("total", &self.db.total.to_string())]), false);
                     } else { self.show_toast(&t("Game updated in the database"), false); }
                     self.db_apply_filter();
                 }
-                (Req::Put(new), Err(e)) => self.show_toast(&tv(if new { "Could not save: {message}" } else { "Could not update: {message}" }, &[("message", &e)]), true),
+                (Req::Put(p), Err(e)) => self.show_toast(&tv(if p.new { "Could not save: {message}" } else { "Could not update: {message}" }, &[("message", &e)]), true),
                 (Req::Job(j), r) => self.job_db_reply(j, r),
                 (Req::Report(q), r) => self.report_answer(q, r),
                 (Req::Similar(min, mat), r) => self.similar_answer(min, mat, r),
@@ -2366,6 +2381,29 @@ fn flex_wrap(items: &[(&'static str, f32, f32, f32)], left: f32, right: f32, top
 mod tests {
     use super::*;
     /// A list without a file asks before it goes, unless it was saved, was given up, or can be had again.
+    #[test]
+    fn a_saved_game_is_not_taken_for_the_one_that_came_after() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = egui::Context::default();
+        let put = |a: &mut crate::app::RsApp, id: u64| {
+            a.db.reqs.insert(id, super::Req::Put(super::PutGame { new: true, text: "1. e4 *".into(), board: a.db.board_no }));
+        };
+        let answer = |a: &mut crate::app::RsApp, id: u64| {
+            a.db.be.answer(id, Ok(crate::rsdb::Reply { rows: vec![], info: vec!["7".into()] }));
+            a.db_pump(&ctx);
+        };
+        put(&mut a, 1);
+        answer(&mut a, 1);
+        assert_eq!(a.db.cur, Some((usize::MAX, 7)), "the game on the board is the one that was saved");
+        // another game is on the board when the answer comes: "Replace" would write it over the saved one
+        put(&mut a, 2);
+        a.set_mode_game(crate::chess::pgn::parse_game("1. d4 d5 *").unwrap());
+        answer(&mut a, 2);
+        assert_eq!(a.db.cur, None);
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_list_without_a_file_is_not_lost() {
         let (mut a, dir, _one) = crate::app::tabs::tests::app();

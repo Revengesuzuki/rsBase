@@ -276,7 +276,7 @@ impl RsApp {
     pub(super) fn deep_progress(&self) -> Option<(String, f32)> {
         let d = self.deep.as_ref()?;
         let el = d.t0.elapsed().as_millis() as u64;
-        let dd = d.last.as_ref().map(|r| format!(" · depth {}", r.depth)).unwrap_or_default();
+        let dd = d.last.as_ref().map(|r| format!(" · {}", tv("depth {n}", &[("n", &r.depth.to_string())]))).unwrap_or_default();
         let x = if d.ms > 0 { format!(" / {}", clock(d.ms)) } else { String::new() };
         let label = if d.last.is_none() && el < 800 { t("Deep Analysis: starting…") } else { tv("Deep Analysis{d} · {time}{x}", &[("d", &dd), ("time", &clock(el)), ("x", &x)]) };
         Some((label, if d.ms > 0 { (el as f32 / d.ms as f32).min(1.0) } else { 0.0 }))

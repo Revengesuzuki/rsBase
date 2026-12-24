@@ -134,7 +134,7 @@ impl RsApp {
         let top_line = self.e2.lines.iter().flatten().next().cloned();
         // score, depth and speed; "depth" is not translated
         let speed = |n: u64| if n >= 1_000_000 { format!("{} MN/s", crate::i18n::num(n as f64 / 1e6, 1)) } else { format!("{} kN/s", (n as f64 / 1000.0).round()) };
-        let stats = if !on { t("off · Alt+F3") } else { match &top_line { Some(l) => [Some(engine::shown_score(l.cp, l.mate)), Some(format!("depth {}", l.depth.unwrap_or(0))), l.nps.filter(|&n| n > 0).map(speed)].into_iter().flatten().collect::<Vec<_>>().join(" · "), None => String::new() } };
+        let stats = if !on { t("off · Alt+F3") } else { match &top_line { Some(l) => [Some(engine::shown_score(l.cp, l.mate)), Some(tv("depth {n}", &[("n", &l.depth.unwrap_or(0).to_string())])), l.nps.filter(|&n| n > 0).map(speed)].into_iter().flatten().collect::<Vec<_>>().join(" · "), None => String::new() } };
         gfx::text_vcenter(&p, nr.right() + 8.0, cy - 10.0, 20.0, &stats, gfx::font(11.5, 400), pal.faint);
         let br = Rect::from_min_size(Pos2::new(inner.right() - 12.0 - 24.0, cy - 12.0), Vec2::splat(24.0));
         if kit.icon_button(br, "engine2-pick", "open", 14.0, pal.faint, 6.0, &t("Choose the second engine"), true).clicked() {

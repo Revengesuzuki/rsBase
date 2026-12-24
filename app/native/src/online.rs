@@ -78,7 +78,7 @@ fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> 
         "-A", USER_AGENT, "-H", &format!("Accept: {accept}"), url,
     ]);
     let out = cmd.output().map_err(|_| {
-        "curl was not found. It normally ships with Windows 10/11, macOS and Linux; otherwise it must be installed.".to_string()
+        "curl was not found. It normally ships with Windows 10/11, macOS and Linux.".to_string()
     })?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);

@@ -799,6 +799,8 @@ impl RsApp {
     /// Ends the job: stops the engine's search, reads the list again and shows the summary or the report.
     pub(super) fn job_finish(&mut self) {
         let Some(mut r) = self.jobs.run.take() else { return };
+        // an answer that is still on its way must not reach the next job
+        self.db_job_forget();
         let mut ev = vec![];
         if let Some(mut e) = r.own.take() { e.quit(); } else if r.tag != 0 { self.engine.stop(&mut ev); }
         let same = self.db_ident() == r.ident;
@@ -938,5 +940,34 @@ impl RsApp {
             self.show_toast(&tv("{what} copied", &[("what", &t("Report"))]), false);
         }
         if close || clicked == Some(1) { self.jobs.conf_report = None; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::database::JobReq;
+
+    /// A job is stopped while the core is busy, and the next one is started: the list of games that then comes for the
+    /// first one is not the list of the second.
+    #[test]
+    fn answers_for_a_stopped_job_do_not_reach_the_next() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let run = |a: &RsApp| JobRun { kind: Kind::Conf { name: "A".into(), total: Default::default(), opp: Default::default(), rows: vec![], not_in: 0, failed: 0 }, ms: 100,
+            gids: vec![None; 2], pages: 1, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: false, found: Default::default(),
+            choices: Default::default(), side: Side::W, tag: 0, own: None, eng_name: String::new(), t0: Instant::now(), ident: a.db_ident(), was_on: false, status: String::new(),
+            detail: String::new(), progress: 0.0, cache: None, cache_key: 0, cached: false };
+        a.jobs.run = Some(run(&a));
+        a.db_job_pending(7, JobReq::Rows);
+        a.job_stop();
+        a.jobs.run = Some(run(&a));
+        let row = ["row", "0", "5"].map(String::from).to_vec();
+        a.db.be.answer(7, Ok(crate::rsdb::Reply { rows: vec![row], info: vec![] }));
+        a.db_pump(&egui::Context::default());
+        let r = a.jobs.run.as_ref().unwrap();
+        assert_eq!((r.pages, r.gids.clone()), (1, vec![None; 2]));
+        a.jobs.run = None;
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

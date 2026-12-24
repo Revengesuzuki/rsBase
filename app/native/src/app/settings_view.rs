@@ -464,7 +464,7 @@ impl RsApp {
                 DgtEvent::NewGame => { self.open_new_game(crate::chess::position::START_FEN); }
                 DgtEvent::Connected(port) => self.show_toast(&tv("DGT board connected on {port}", &[("port", &port)]), false),
                 DgtEvent::Failed(e) => self.show_toast(&tv("Not connected: {error}", &[("error", &e)]), true),
-                DgtEvent::Closed(why) => if !why.is_empty() { self.show_toast(&format!("DGT board: {why}"), true) },
+                DgtEvent::Closed(why) => if !why.is_empty() { self.show_toast(&t("The DGT board was unplugged or no longer answers"), true) },
                 DgtEvent::Ports(_) => {}
             }
         }

@@ -275,7 +275,7 @@ fn get(url: &str, dst: &Path, max: u64, max_secs: u32, cancel: &AtomicBool, mut 
         }
     }
     let _ = std::fs::remove_file(dst);
-    match std::fs::rename(&part, dst) { Ok(()) => Get::Done, Err(e) => Get::Failed(format!("Could not save the downloaded file: {e}")) }
+    match std::fs::rename(&part, dst) { Ok(()) => Get::Done, Err(e) => Get::Failed(format!("Could not save: {e}")) }
 }
 
 /// The size the server announces for a file (0 when unknown)
@@ -307,12 +307,12 @@ impl<R: Read> Read for Stoppable<'_, R> {
 
 pub fn unpack(src: &Path, dst: &Path, cancel: &AtomicBool) -> Result<(), String> {
     let run = || -> Result<(), String> {
-        let f = File::open(src).map_err(|e| format!("Could not open the downloaded file: {e}"))?;
+        let f = File::open(src).map_err(|_| "A downloaded file could not be read".to_string())?;
         let mut input = BufReader::with_capacity(1 << 20, Stoppable { inner: f, cancel });
         let file = File::create(dst).map_err(|e| format!("Could not write the unpacked file: {e}"))?;
         let mut out = BufWriter::with_capacity(1 << 20, Capped { inner: file, left: MAX_MONTH_UNPACKED });
         let frames = crate::pzfetch::unzstd(&mut input, &mut out).map_err(|e| match e {
-            crate::pzfetch::Unzstd::NotZstd(e) | crate::pzfetch::Unzstd::Damaged(e) => format!("The downloaded file is damaged ({e})"),
+            crate::pzfetch::Unzstd::NotZstd(e) | crate::pzfetch::Unzstd::Damaged(e) => format!("The downloaded file is damaged: {e}"),
         })?;
         out.flush().map_err(|e| format!("Could not write the unpacked file: {e}"))?;
         if frames == 0 { return Err("The downloaded file is empty".into()); }
@@ -332,7 +332,7 @@ fn pause(ms: u64, cancel: &AtomicBool) -> Result<(), String> {
 }
 
 fn run(dir: &Path, known: &Known, now_ms: i64, st: &Arc<Mutex<Stage>>, cancel: &AtomicBool) -> Result<Fetched, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("Could not create the folder for the download: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Could not save: {e}"))?;
     let mut lines: Vec<String> = vec![];
     let mut out = Fetched::default();
     let path = |p: &Path| p.to_string_lossy().to_string();
@@ -436,7 +436,7 @@ fn run(dir: &Path, known: &Known, now_ms: i64, st: &Arc<Mutex<Stage>>, cancel: &
     }
     if !lines.is_empty() {
         let list = dir.join("sources.txt");
-        std::fs::write(&list, lines.join("\n") + "\n").map_err(|e| format!("Could not save the downloaded file: {e}"))?;
+        std::fs::write(&list, lines.join("\n") + "\n").map_err(|e| format!("Could not save: {e}"))?;
         out.list = Some(list);
     }
     Ok(out)

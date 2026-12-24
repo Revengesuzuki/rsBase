@@ -464,6 +464,7 @@ impl RsApp {
         self.md.tr.sight = None;
         self.md.tr.puzset = None;
         self.md.tr.drill = None;
+        self.eg_drop();
         self.close_set();
         self.md.mode = Mode::Analysis;
         self.md.shapes.clear();
@@ -518,6 +519,14 @@ impl RsApp {
         self.md.shapes.clear();
     }
 
+    /// Starts a run through puzzles of the set. What the core still picks for the run before does not belong to this one.
+    fn begin_set(&mut self, ps: PuzSet) {
+        let old: Vec<u64> = self.md.tr.reqs.iter().filter(|(_, r)| matches!(r, CoreReq::PzPick(_) | CoreReq::PzSpecial(_))).map(|(&id, _)| id).collect();
+        for id in old { self.md.tr.reqs.remove(&id); self.md.tr.core.forget(id); }
+        self.eg_drop();
+        self.md.tr.puzset = Some(ps);
+    }
+
     fn next_set_puzzle(&mut self) {
         let Some(ps) = self.md.tr.puzset.as_mut() else { return };
         let rated = ps.mode == SetMode::Rated;
@@ -546,6 +555,7 @@ impl RsApp {
     /// Puts a puzzle on the board. A puzzle of the set starts one move earlier, and the opponent's move is played
     /// first.
     fn show_puzzle(&mut self, p: Puzzle) {
+        self.eg_drop();
         let Ok(mut g) = Game::new(&p.fen, false) else { self.set_idle(); return };
         g.set_header("Event", if p.kind == "set" { "Puzzle set" } else { "Training" });
         g.set_header("White", if p.white.is_empty() { "?" } else { &p.white });
@@ -716,7 +726,7 @@ impl RsApp {
     fn start_timed(&mut self) {
         let seed = 1 + (tl::now_ms() as u64 % 2_147_483_646);
         let run = TimedRun { ends: None, solved: 0, good: 0, bad: 0, row: 0, band: 0, seed, cursor: 0, over: false };
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Timed(run) });
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Timed(run) });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
@@ -777,8 +787,23 @@ impl RsApp {
     fn start_endgame(&mut self, id: &str, name: &str, fen: &str) {
         if self.syzygy_dir().is_empty() { self.show_toast(&t("No tablebase files were found in the Syzygy folder (Settings → Engine)"), true); return; }
         if !self.ensure_core() { self.show_toast(&t("Endgame practice needs rsengine (the engine that ships with rsBase)"), true); return; }
+        self.eg_forget_probe(false);
         self.md.tr.eg_start = Some((id.to_string(), name.to_string(), fen.to_string()));
         self.tb_probe(fen, EgWait::Start);
+    }
+
+    /// An endgame that waits for the tablebases is not wanted any more: Training was left, or something else was chosen.
+    pub(super) fn eg_drop(&mut self) {
+        self.md.tr.eg_start = None;
+        self.md.tr.eg_hunt = None;
+        self.eg_forget_probe(true);
+    }
+
+    /// Drops the answer for the first position of an endgame, which would be taken for the one that is chosen next. `all`:
+    /// also the answers about moves, when the endgame they belong to leaves the board.
+    fn eg_forget_probe(&mut self, all: bool) {
+        let old: Vec<u64> = self.md.tr.reqs.iter().filter(|(_, r)| matches!(r, CoreReq::Probe(EgWait::Start)) || all && matches!(r, CoreReq::Probe(_) | CoreReq::EgTry(..))).map(|(&id, _)| id).collect();
+        for id in old { self.md.tr.reqs.remove(&id); self.md.tr.core.forget(id); }
     }
 
     fn tb_probe(&mut self, fen: &str, w: EgWait) {
@@ -822,6 +847,7 @@ impl RsApp {
         let Some(start) = probe else { self.show_toast(&t("This position is not in your tablebases (castling rights, or a table file is missing)"), true); return };
         if start.result == "loss" { self.show_toast(&t("This position is lost for the side to move; choose another one"), true); return; }
         let Ok(mut g) = Game::new(&fen, false) else { return };
+        self.eg_forget_probe(true);
         let side = if fen.split(' ').nth(1) == Some("b") { Side::B } else { Side::W };
         g.set_header("Event", "Endgame practice");
         g.set_header(if side == Side::W { "White" } else { "Black" }, "You");
@@ -1364,14 +1390,14 @@ impl RsApp {
         let today = tl::today_utc();
         let rec: Option<(String, bool)> = self.store.get(DAILY_KEY).and_then(|s| serde_json::from_str(s).ok());
         if let Some((d, won)) = &rec { if *d == today { self.show_toast(&t(if *won { "You solved today's puzzle. A new one comes tomorrow." } else { "You tried today's puzzle. A new one comes tomorrow." }), false); return; } }
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Daily });
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Daily });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
 
     fn start_streak(&mut self) {
         let seed = 1 + (tl::now_ms() as u64 % 2_147_483_646);
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false,
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false,
             mode: SetMode::Streak { target: STREAK_START, solved: 0, skip_left: true, seed, cursor: 0, over: false } });
         self.md.tr.drill = None;
         self.next_set_puzzle();
@@ -1439,7 +1465,7 @@ impl RsApp {
 
     fn start_hidden(&mut self) {
         let seed = 1 + (tl::now_ms() as u64 % 2_147_483_646);
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Hidden(HiddenRun { seed, cursor: 0, shown: false }) });
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Hidden(HiddenRun { seed, cursor: 0, shown: false }) });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
@@ -1481,7 +1507,7 @@ impl RsApp {
         } else {
             self.store.remove(CYCLE_KEY);
         }
-        self.md.tr.puzset = Some(PuzSet { queue, fetching: false, empty: false, mode: SetMode::Cycle(run) });
+        self.begin_set(PuzSet { queue, fetching: false, empty: false, mode: SetMode::Cycle(run) });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
@@ -1512,7 +1538,7 @@ impl RsApp {
     }
 
     fn start_puzzle_set(&mut self) {
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Rated });
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Rated });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
@@ -1605,8 +1631,7 @@ impl RsApp {
             }
             "analyze" | "analyze-last" => {
                 let g = if a == "analyze-last" { match self.md.tr.last_game.clone() { Some(g) => g, None => return } } else { self.game.clone() };
-                if let Mode::Train(tr) = &self.md.mode { if tr.eg.is_some() && !tr.done { self.md.tr.eg_hunt = None; } }
-                self.md.tr.puzset = None; self.md.tr.drill = None; self.close_set();
+                self.md.tr.puzset = None; self.md.tr.drill = None; self.eg_drop(); self.close_set();
                 self.md.mode = Mode::Analysis;
                 self.md.shapes.clear();
                 self.md.saved = None;
@@ -2651,6 +2676,69 @@ fn tl_rating(ss: &SetState) -> String { format!("{}{}", ss.rating, if ss.provisi
 mod prompt_tests {
     use super::*;
     /// The year is cut out of a date the user may have typed in any form
+    /// The tablebases answer after Training was left (a slow disk, many files): the endgame must not take the place of the
+    /// game on the board.
+    #[test]
+    fn an_endgame_that_comes_too_late_leaves_the_board_alone() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        a.set_mode_game(crate::chess::pgn::parse_game("1. d4 d5 2. c4 *").unwrap());
+        a.open_training_menu(&ctx);
+        a.md.tr.eg_start = Some(("kqk".into(), "Q".into(), "8/8/8/4k3/8/8/8/3QK3 w - - 0 1".into()));
+        a.md.tr.reqs.insert(9002, CoreReq::Probe(EgWait::Start));
+        a.end_training();
+        a.md.tr.tb_max = 5;
+        a.md.tr.core.answer(9002, Ok(crate::rsdb::Reply { rows: vec![], info: ["win", "d1d4", "11", "d1d4"].map(String::from).to_vec() }));
+        a.train_global_tick(&ctx);
+        assert!(matches!(a.md.mode, Mode::Analysis));
+        assert_eq!(a.game.mainline().len(), 3);
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// "Start again" while a move is still being checked: the answer is about the old run and must not count in the new one.
+    #[test]
+    fn an_answer_about_a_move_of_the_last_run_does_not_count_in_the_next() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        let reply = |r: &str| Ok(crate::rsdb::Reply { rows: vec![], info: [r, "d1d4", "11", "d1d4"].map(String::from).to_vec() });
+        a.md.tr.tb_max = 5;
+        let start = |a: &mut RsApp, id: u64| {
+            a.md.tr.eg_start = Some(("kqk".into(), "Q".into(), "8/8/8/4k3/8/8/8/3QK3 w - - 0 1".into()));
+            a.md.tr.reqs.insert(id, CoreReq::Probe(EgWait::Start));
+            a.md.tr.core.answer(id, reply("win"));
+            a.train_global_tick(&ctx);
+        };
+        start(&mut a, 9003);
+        let root = a.game.root;
+        let n = a.game.play_uci("d1d5", root).unwrap();
+        a.md.tr.reqs.insert(9004, CoreReq::Probe(EgWait::AfterUser(n, root)));
+        start(&mut a, 9005);
+        a.md.tr.core.answer(9004, reply("draw"));
+        a.train_global_tick(&ctx);
+        let Mode::Train(tr) = &a.md.mode else { panic!("no endgame") };
+        assert_eq!(tr.eg.as_ref().unwrap().mistakes, 0);
+        assert!(tr.timer.is_none());
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// "Daily puzzle" is chosen while the set is still loading, then a new cycle: the one puzzle that comes for the first
+    /// must not become the set of the second.
+    #[test]
+    fn an_answer_for_the_run_before_is_dropped() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.md.tr.reqs.insert(9001, CoreReq::PzSpecial(true));
+        a.start_cycle(true);
+        let row = "item\tXUEDS\tr1b1kb1r/1p1p2pp/p3pqn1/7Q/7P/2NB4/PP3PP1/R1B2RK1 b kq - 0 15\tf6h4 d3g6\t1477\tfork\t82\t";
+        a.md.tr.core.answer(9001, Ok(crate::rsdb::Reply { rows: vec![row.split('\t').map(String::from).collect()], info: vec!["1".into()] }));
+        a.train_global_tick(&Context::default());
+        assert!(a.store.get(CYCLE_KEY).is_none(), "a set of one puzzle was stored");
+        assert!(a.md.tr.puzset.as_ref().is_none_or(|p| p.queue.is_empty()));
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_date_with_other_letters_is_shown() {
         let g = crate::chess::pgn::parse_game("[White \"A\"]\n[Black \"B\"]\n[Date \"22 \u{15e}ubat 2024\"]\n\n1. e4 *").unwrap();

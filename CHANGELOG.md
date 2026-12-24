@@ -12,8 +12,21 @@
   mates in one, were taken for duplicates and removed. The start position counts now.
 - Playing against another engine: when it answered with an illegal move or none, the game waited until its time was up.
   It is asked once more now and then loses, as in an engine match.
-- The game report gave some reasons for the end of a game in English (resignation, agreement, illegal move), and "time
-  forfeit, the opponent has only a king" was English everywhere. They are translated now.
+- Saving a game into a database: when another game came to the board before the database had answered, rsBase took that one
+  for the saved game, and Ctrl+R (update the game in the database) would have written it over the other.
+- Live: when one game of a broadcast round could not be read, a click on a later game opened the one after it.
+- Endgame practice: when the tablebases answered late, the endgame could take the place of the game on the board after
+  Training was closed, and "Start again" while a move was being checked could end the app. Answers for an endgame that is
+  no longer on the board are dropped now.
+- Puzzles: starting a cycle while a puzzle of the last run was still being fetched could make a cycle of one puzzle.
+- Databases > Tools: the answer of a job that was stopped could be shown as the result of the next one.
+- Titled players: "Talbot Memorial" and other events with "bot" inside a word were taken for games of engines, so the
+  titles in them were left out when the list was built.
+- Texts that were English in every language are translated: some reasons for the end of a game, the depth in the second
+  engine and in Deep Analysis, the list of attacking games in a player's profile, and errors of the DGT board, of
+  downloads and of damaged files.
+- "My games against my repertoire" counted only the first game of a Lichess study or broadcast, because all of its games
+  name the same address. Every game counts now, and a study is no longer looked up as a Lichess game.
 - Windows showed 2.0.0.0 as the file version of rsengine.exe in every version since 2.0.0. It is the real one now.
 - For developers: the workflow "rating" plays rsengine against four engines with a known rating.
 

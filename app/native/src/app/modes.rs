@@ -392,7 +392,7 @@ impl RsApp {
     pub(super) fn leave_modes(&mut self) {
         match std::mem::take(&mut self.md.mode) {
             Mode::Play(p) => self.play_end(p),
-            Mode::Train(_) => { self.md.tr.puzset = None; self.md.tr.drill = None; self.close_set(); }
+            Mode::Train(_) => { self.md.tr.puzset = None; self.md.tr.drill = None; self.eg_drop(); self.close_set(); }
             Mode::Replay(r) => { let res = r.result.clone(); self.game.set_header("Result", &res); }
             Mode::Quiz(_) => {}
             m @ Mode::Match(_) => { self.md.mode = m; }

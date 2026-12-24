@@ -229,7 +229,7 @@ impl RsApp {
             let main = self.main_engine_path();
             let ea = el::resolve_id(&list, &a.opts[a.a].0, &main);
             let eb = el::resolve_id(&list, &a.opts[a.b].0, &main);
-            let (Some(ea), Some(eb)) = (ea, eb) else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", "engine not found in the list")]), true); return };
+            let (Some(ea), Some(eb)) = (ea, eb) else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", &t("engine file not found"))]), true); return };
             let ctx = ui.ctx().clone();
             if op == "board" && self.game.outcome(self.game.current).is_some() { self.show_toast(&t("The game is over in this position"), false); self.md.match_ask = Some(a); return; }
             let fen = self.game.pos().to_fen();

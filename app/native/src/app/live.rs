@@ -73,6 +73,16 @@ pub fn game_id_of(g: &Game) -> String {
 
 pub struct LGame { pub key: String, pub game: Game, pub text: String }
 
+/// The games of a round, each with its own text. One that cannot be read (a position with an error) is left out.
+fn read_round(text: &str) -> Vec<LGame> {
+    pgn::index_pgn(text).iter().enumerate().filter_map(|(i, x)| {
+        let text = &text[x.start..x.end];
+        let game = pgn::parse_game(text).ok()?;
+        let k = game_id_of(&game);
+        Some(LGame { key: if k.is_empty() { format!("#{}", i + 1) } else { k }, text: text.to_string(), game })
+    }).collect()
+}
+
 /// Is the round over? Every game must have a result, and at least one must have been played.
 fn round_over(games: &[LGame]) -> bool {
     games.iter().any(|g| !g.game.mainline().is_empty()) && games.iter().all(|g| matches!(g.game.header("Result"), Some("1-0" | "0-1" | "1/2-1/2")))
@@ -212,10 +222,9 @@ impl RsApp {
     }
 
     fn live_round(&mut self, text: String) {
-        let (games, _) = pgn::parse_pgn(&text);
+        let games = read_round(&text);
         if games.is_empty() { self.md.live.error = t("No games in this round yet."); self.live_status(t("No games in this round yet."), true); self.md.live.next = Some(Instant::now() + Duration::from_secs(self.s.live_interval.max(5) as u64)); return; }
-        let texts: Vec<String> = online::split_games(&text).into_iter().map(String::from).collect();
-        self.md.live.games = games.into_iter().enumerate().map(|(i, g)| { let k = game_id_of(&g); LGame { key: if k.is_empty() { format!("#{}", i + 1) } else { k }, text: texts.get(i).cloned().unwrap_or_default(), game: g } }).collect();
+        self.md.live.games = games;
         if self.md.live.title.is_empty() { self.md.live.title = match self.md.live.games[0].game.header("Event") { Some(e) if e != "?" => e.to_string(), _ => t("Broadcast") }; }
         self.md.live.updated = Some(Instant::now());
         self.md.live.error.clear();
@@ -544,6 +553,15 @@ mod tests {
         assert_eq!(parse_link("https://lichess.org/training"), None);
         let g = pgn::parse_game("[Event \"x\"]\n[GameURL \"https://lichess.org/broadcast/a/b/53776lFR/AbCdEfGh\"]\n\n1. e4 *").unwrap();
         assert_eq!(game_id_of(&g), "AbCdEfGh");
+    }
+
+    #[test]
+    fn a_game_that_cannot_be_read_does_not_move_the_others() {
+        let g = |n: &str, fen: &str, mv: &str| format!("[Event \"x\"]\n[White \"{n}\"]\n{fen}\n{mv} *\n\n");
+        let text = g("A", "[SetUp \"1\"]\n[FEN \"9/8 w - -\"]\n", "1. e4") + &g("B", "", "1. d4") + &g("C", "", "1. c4");
+        let v = super::read_round(&text);
+        assert_eq!(v.len(), 2);
+        for x in &v { assert_eq!(pgn::parse_game(&x.text).unwrap().header("White"), x.game.header("White")); }
     }
 
     #[test]
