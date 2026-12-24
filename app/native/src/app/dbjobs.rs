@@ -763,6 +763,9 @@ impl RsApp {
         true
     }
 
+    /// The engine was restarted during this search
+    pub(super) fn job_again(&mut self, tag: u64) { if let Some(r) = self.jobs.run.as_mut().filter(|r| r.tag == tag && r.own.is_none()) { r.tag = 0; } }
+
     pub(super) fn job_cancelled(&mut self, tag: u64) {
         let Some(r) = self.jobs.run.as_ref().filter(|r| r.tag == tag && tag != 0) else { return };
         match &r.own {

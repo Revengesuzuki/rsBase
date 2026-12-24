@@ -40,7 +40,7 @@ impl Mode {
 pub struct Saved { pub game: Game, pub db_cur: Option<(usize, u32)>, pub flipped: bool }
 
 /// A search by the main engine for a mode (coach, checks in training, comparison in replay training)
-struct Mq { job: Option<Job>, done: Option<Option<Vec<Option<Info>>>> }
+struct Mq { job: Option<Job>, /** the search that was sent */ sent: Option<Job>, done: Option<Option<Vec<Option<Info>>>> }
 
 /// A dialog with a message: title, paragraphs (text, muted), buttons (label, key of the action; the last one is the
 /// main button)
@@ -295,7 +295,7 @@ impl RsApp {
         let tag = self.search_tag;
         let ok = self.engine.running() || self.ensure_engine(ctx);
         let job = Job { tag, fen: fen.to_string(), moves, go, multipv: Some(multipv), searchmoves };
-        self.md.mq.insert(tag, Mq { job: if ok { Some(job) } else { None }, done: if ok { None } else { Some(None) } });
+        self.md.mq.insert(tag, Mq { job: if ok { Some(job) } else { None }, sent: None, done: if ok { None } else { Some(None) } });
         self.mq_tick();
         tag
     }
@@ -319,7 +319,9 @@ impl RsApp {
         if self.md.mq.values().any(|m| m.job.is_none() && m.done.is_none()) { return; }
         let next = self.md.mq.iter().filter(|(_, m)| m.job.is_some()).map(|(k, _)| *k).min();
         if let Some(tag) = next {
-            let job = self.md.mq.get_mut(&tag).unwrap().job.take().unwrap();
+            let m = self.md.mq.get_mut(&tag).unwrap();
+            m.sent = m.job.take();
+            let job = m.sent.clone().unwrap();
             self.search_node = None;
             let mut ev = vec![];
             self.engine.search(job, &mut ev);
@@ -336,6 +338,11 @@ impl RsApp {
 
     pub(super) fn mq_cancelled(&mut self, tag: u64) {
         if let Some(m) = self.md.mq.get_mut(&tag) { m.done = Some(None); m.job = None; }
+    }
+
+    /// The engine was restarted during the search: the new one gets it.
+    pub(super) fn mq_again(&mut self, tag: u64) {
+        if let Some(m) = self.md.mq.get_mut(&tag).filter(|m| m.done.is_none()) { m.job = m.sent.take(); }
     }
 
     pub(super) fn mq_closed(&mut self) { for m in self.md.mq.values_mut() { if m.done.is_none() { m.done = Some(None); m.job = None; } } }

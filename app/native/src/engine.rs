@@ -367,8 +367,11 @@ pub enum Event {
     Str(String),
     /// `id`: the number that `command` gave for the question. The one who asked may be gone, and then it is for nobody.
     Answer { id: u64, prefix: String, text: Option<String> },
-    /// The engine was ended or restarted before it had answered. Whoever waits has to ask again.
-    Unanswered,
+    /// The engine was ended or restarted before these searches had ended and before it had answered every question.
+    /// Whoever waits has to ask again.
+    Unanswered { tags: Vec<u64> },
+    /// These searches were stopped for new threads or hash and have no result. Whoever waits has to start them again.
+    Again { tags: Vec<u64> },
     Error(String),
     Closed(Option<String>),
 }
@@ -388,8 +391,8 @@ pub struct Engine {
     deadline: Option<Instant>,
     waiting_answer: Vec<(u64, String, Instant)>,
     asked: u64,
-    /// an engine was ended while it had questions to answer: the next poll says so
-    left: bool,
+    /// an engine was ended while it had searches to end or questions to answer: the next poll says so
+    left: Option<Vec<u64>>,
     /// when the running search must have ended at the latest, for one with a fixed time or one that was stopped
     overdue: Option<Instant>,
     pub no_commentary: bool,
@@ -402,7 +405,7 @@ impl Default for Engine { fn default() -> Self { Engine::new() } }
 
 impl Engine {
     pub fn new() -> Engine {
-        Engine { asked: 0, left: false, proc: None, name: String::new(), path: String::new(), options: HashMap::new(), state: State::Off, pending: None, current: None, multipv: None, c960: false, start_step: 0, start_opts: vec![], deadline: None, waiting_answer: vec![], overdue: None, no_commentary: false, log: vec![], option_order: vec![] }
+        Engine { asked: 0, left: None, proc: None, name: String::new(), path: String::new(), options: HashMap::new(), state: State::Off, pending: None, current: None, multipv: None, c960: false, start_step: 0, start_opts: vec![], deadline: None, waiting_answer: vec![], overdue: None, no_commentary: false, log: vec![], option_order: vec![] }
     }
     pub fn running(&self) -> bool { self.proc.is_some() }
     pub fn has(&self, opt: &str) -> bool { self.options.contains_key(opt) }
@@ -429,9 +432,9 @@ impl Engine {
     }
 
     pub fn quit(&mut self) {
-        self.pending = None;
-        self.current = None;
-        if !self.waiting_answer.is_empty() { self.left = true; self.waiting_answer.clear(); }
+        let tags = [self.current.take().map(|c| c.0), self.pending.take().map(|p| p.tag)];
+        if tags != [None, None] || !self.waiting_answer.is_empty() { self.left.get_or_insert_default().extend(tags.into_iter().flatten()); }
+        self.waiting_answer.clear();
         self.overdue = None;
         if let Some(p) = self.proc.take() { std::thread::spawn(move || p.kill()); }
         self.state = State::Off;
@@ -492,6 +495,14 @@ impl Engine {
         if self.state == State::Searching { self.send_stop(); }
     }
 
+    /// Sets an option that a running search cannot take over. The search is stopped, and its half result does not count.
+    pub fn set_between(&mut self, name: &str, value: &str, out: &mut Vec<Event>) {
+        let tags: Vec<u64> = [self.current.take().map(|c| c.0), self.pending.take().map(|p| p.tag)].into_iter().flatten().collect();
+        if !tags.is_empty() { out.push(Event::Again { tags }); }
+        self.stop(&mut vec![]);
+        self.set_option(name, value);
+    }
+
     fn send_stop(&mut self) {
         self.state = State::Stopping;
         self.overdue = Some(Instant::now() + ANSWER_TIME);
@@ -511,7 +522,7 @@ impl Engine {
     /// Handles everything the engine has sent since the last frame.
     pub fn poll(&mut self) -> Vec<Event> {
         let mut out = vec![];
-        if std::mem::take(&mut self.left) { out.push(Event::Unanswered); }
+        if let Some(tags) = self.left.take() { out.push(Event::Unanswered { tags }); }
         let mut lines = vec![];
         let mut exited = false;
         if let Some(p) = &self.proc {

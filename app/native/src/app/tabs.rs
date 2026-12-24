@@ -423,7 +423,7 @@ pub(super) mod tests {
         let wait = |a: &mut RsApp, done: &dyn Fn(&RsApp) -> bool| {
             let since = std::time::Instant::now();
             while !done(a) && since.elapsed().as_secs() < 10 { a.poll_engine(); std::thread::sleep(std::time::Duration::from_millis(5)); }
-            assert!(done(a));
+            assert!(done(a), "{:?} {:?}", a.engine.state, a.engine.log);
         };
         wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
         a.load_pgn_text("1. e4 e5 *");
@@ -455,15 +455,15 @@ pub(super) mod tests {
         let (mut a, dir, _one) = app();
         let engine = |name: &str, answer: &str| {
             let file = dir.join(name);
-            std::fs::write(&file, format!("#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; explain*|describe*|complexity*) {answer};; quit) exit;; esac; done\n")).unwrap();
+            std::fs::write(&file, format!("#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; explain*|describe*|complexity*|go*) {answer};; quit) exit;; esac; done\n")).unwrap();
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
             file.to_string_lossy().to_string()
         };
-        let (silent, good) = (engine("silent.sh", ":"), engine("good.sh", "echo \"explanation ok\""));
+        let (silent, good) = (engine("silent.sh", ":"), engine("good.sh", "echo \"explanation ok\"; echo \"info depth 9 score cp 12 pv a2a3\"; echo \"bestmove a2a3\""));
         let wait = |a: &mut RsApp, done: &dyn Fn(&RsApp) -> bool| {
             let since = std::time::Instant::now();
-            while !done(a) && since.elapsed().as_secs() < 10 { a.poll_engine(); a.comment_tick(); std::thread::sleep(std::time::Duration::from_millis(5)); }
-            assert!(done(a));
+            while !done(a) && since.elapsed().as_secs() < 10 { a.poll_engine(); a.comment_tick(); a.mq_tick(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+            assert!(done(a), "{:?} {:?}", a.engine.state, a.engine.log);
         };
         a.engine.start(&silent, vec![], || {}).unwrap();
         wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
@@ -475,6 +475,35 @@ pub(super) mod tests {
         wait(&mut a, &|a| !a.comments_running());
         assert!(a.game.mainline().iter().all(|&n| !a.game.node(n).comment.is_empty()));
         assert!(a.cx.waiting.is_none());
+        // the same for searches: the analysis of a game, and the check of a move in a training
+        for replay in [false, true] {
+            a.engine.quit();
+            a.engine.start(&silent, vec![], || {}).unwrap();
+            wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
+            a.load_pgn_text("1. e4 e5 2. Nf3 *");
+            let ctx = egui::Context::default();
+            let tag = if replay { a.mq_search(&ctx, crate::chess::position::START_FEN, vec![], crate::engine::Go::Limits(vec![("movetime", 50)]), 1, vec![]) } else { a.start_run(&ctx, 50, false, ""); 0 };
+            wait(&mut a, &|a| a.engine.state == crate::engine::State::Searching);
+            a.engine.quit();
+            a.engine.start(&good, vec![], || {}).unwrap();
+            wait(&mut a, &|a| if replay { a.mq_done(tag) } else { a.game.mainline().iter().all(|n| a.cm.engine.contains_key(n)) && a.cm.engine.contains_key(&a.game.root) });
+            if replay { assert!(a.mq_take(tag).flatten().is_some(), "the search has no result"); } else { a.abort_run(); }
+        }
+        // New threads or hash end the search that is running. Its half result does not count, and it is done again.
+        let half = engine("half.sh", "case \"$x\" in go*) ;; *) continue;; esac; if [ -z \"$n\" ]; then n=1; echo \"info depth 1 score cp 900 pv a2a3\"; else echo \"info depth 9 score cp 12 pv a2a3\"; echo \"bestmove a2a3\"; fi;; stop) echo \"bestmove a2a3\"");
+        for replay in [false, true] {
+            a.engine.quit();
+            a.engine.start(&half, vec![], || {}).unwrap();
+            wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
+            a.load_pgn_text("1. e4 e5 2. Nf3 *");
+            let ctx = egui::Context::default();
+            let tag = if replay { a.mq_search(&ctx, crate::chess::position::START_FEN, vec![], crate::engine::Go::Limits(vec![("movetime", 50)]), 1, vec![]) } else { a.start_run(&ctx, 50, false, ""); 0 };
+            wait(&mut a, &|a| a.engine.state == crate::engine::State::Searching);
+            a.set_engine_number("hash", 32);
+            wait(&mut a, &|a| if replay { a.mq_done(tag) } else { a.game.mainline().iter().all(|n| a.cm.engine.contains_key(n)) && a.cm.engine.contains_key(&a.game.root) });
+            if replay { assert_eq!(a.mq_take(tag).flatten().unwrap()[0].as_ref().unwrap().depth, Some(9)); }
+            else { assert!(a.cm.engine.values().all(|e| e.depth == 9), "a half search counts"); a.abort_run(); }
+        }
         a.engine.quit();
         std::fs::remove_dir_all(dir).ok();
     }

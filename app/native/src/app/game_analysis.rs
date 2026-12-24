@@ -642,6 +642,13 @@ impl RsApp {
         if self.run.is_some() { self.finish_run(true); }
     }
 
+    /// The engine was restarted during this search
+    pub(super) fn run_again(&mut self, tag: u64) {
+        let Some(r) = self.run.as_mut().filter(|r| r.tag == tag && r.alt.is_none()) else { return };
+        r.tag = 0;
+        if r.step == Step::Back { r.k -= 1; }   // the next step of this pass adds one
+    }
+
     pub(super) fn run_cancelled(&mut self, tag: u64) {
         if self.run.as_ref().is_some_and(|r| r.tag == tag && tag != 0) { self.abort_run(); }
     }

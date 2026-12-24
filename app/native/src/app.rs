@@ -509,13 +509,15 @@ impl RsApp {
     fn poll_engine(&mut self) {
         for ev in self.engine.poll() {
             match ev {
-                Event::Unanswered => {
+                Event::Unanswered { tags } => {
                     self.cm.forget_questions();
                     self.cx.waiting = None;
                     if self.explain.as_ref().is_some_and(|j| j.tag == u64::MAX) { self.explain_finish(); }
                     if let Some(j) = self.comments.as_mut() { j.waiting = None; }
                     if let Some(r) = self.jobs.run.as_mut() { r.waiting = None; }
+                    self.search_again(tags);
                 }
+                Event::Again { tags } => self.search_again(tags),
                 Event::Ready => { self.cm.schedule(); if self.report.is_some() { self.cx_request(); } if self.engine_on { self.start_analysis(); } self.run_tick(); }
                 Event::Info { tag, lines } => {
                     // the searched node keeps its best line, because the comments and the move label use it
@@ -545,6 +547,19 @@ impl RsApp {
                 Event::Str(s) => self.deep_line(&s),
             }
         }
+    }
+
+    /// The engine was restarted or got new threads during these searches. The long jobs go on where they were.
+    fn search_again(&mut self, tags: Vec<u64>) {
+        for tag in tags {
+            self.run_again(tag);
+            self.job_again(tag);
+            self.mq_again(tag);
+            if self.explain.as_ref().is_some_and(|j| j.tag == tag) { self.explain_finish(); }
+            self.hint_cancelled(tag);
+            self.deep_cancelled(tag);
+        }
+        self.run_tick();
     }
 
     /// The lines the engine shows for the position on the board

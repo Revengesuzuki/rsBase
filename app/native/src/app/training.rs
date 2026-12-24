@@ -547,7 +547,7 @@ impl RsApp {
             return;
         }
         if ps.empty { self.md.tr.puzset = None; self.set_idle(); self.show_toast(&t("No puzzles match this theme; choose another one"), true); return; }
-        if !ps.fetching { self.fetch_set(); }
+        if !ps.fetching { self.fetch_set(); if self.md.tr.puzset.is_none() { return; } }
         // the panel says "Loading the next puzzle…" until the core answers
         if let Mode::Train(_) = self.md.mode { let mut s = TrainState::idle(); s.msg = t("Loading the next puzzle…"); s.busy = true; self.md.mode = Mode::Train(Box::new(s)); }
     }
@@ -737,7 +737,7 @@ impl RsApp {
         let (lo, hi, seed, cursor) = (lo.to_string(), (lo + TIMED_BAND_WIDTH).to_string(), seed.max(1).to_string(), cursor.to_string());
         match self.md.tr.core.request("pzpick", &[TIMED_PER_BAND, &lo, &hi, "-", &seed, &cursor]) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzSpecial(true)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
     }
 
@@ -1159,11 +1159,10 @@ impl RsApp {
                 DbEvent::Exit => {
                     self.md.tr.tb_folder = None;
                     if self.drop_mine() { self.show_toast(&t("The search for puzzles failed"), true); }
-                    if self.md.tr.set == SetStatus::Ready || self.md.tr.set == SetStatus::Loading { self.md.tr.set = SetStatus::Unknown; }
                     let stopped = self.md.tr.import.as_ref().is_some_and(|i| i.1);
                     if self.md.tr.import.take().is_some() && !stopped { self.show_toast(&t("The import failed"), true); }
                     self.drop_temp_csv();
-                    self.md.tr.reqs.clear();
+                    self.core_gone();
                 }
                 _ => {}
             }
@@ -1173,6 +1172,15 @@ impl RsApp {
         if self.md.tr.core.ready() && self.md.tr.set == SetStatus::Loading && !self.md.tr.reqs.values().any(|r| matches!(r, CoreReq::PzOpen | CoreReq::PzInfo)) {
             let path = puzzle_file().unwrap_or_else(|| crate::settings::data_dir().join(PUZZLE_FILE).to_string_lossy().to_string());
             if let Some(id) = self.md.tr.core.request("pzopen", &[&path]) { self.md.tr.reqs.insert(id, CoreReq::PzOpen); }
+        }
+        // puzzles that were asked for while the set was loading
+        if self.md.tr.set != SetStatus::Loading && self.md.tr.puzset.as_ref().is_some_and(|p| p.fetching)
+            && !self.md.tr.reqs.values().any(|r| matches!(r, CoreReq::PzPick(_) | CoreReq::PzSpecial(_))) {
+            match self.md.tr.set.clone() {
+                SetStatus::Broken(e) | SetStatus::Error(e) => self.set_lost(&e),
+                SetStatus::Missing => self.set_lost(""),   // the start page offers the download
+                _ => self.fetch_set(),
+            }
         }
         // an endgame that was chosen while the core was starting
         if self.md.tr.core.ready() && !self.md.tr.reqs.values().any(|r| matches!(r, CoreReq::Probe(_))) {
@@ -1220,7 +1228,7 @@ impl RsApp {
                 CoreReq::PzPick(widen) => {
                     let items: Vec<Puzzle> = match &rep { Ok(r) => r.rows.iter().filter_map(|f| tl::parse_pick_row(f)).map(|x| tl::to_train_puzzle(&x)).collect(), Err(_) => vec![] };
                     if let Ok(r) = &rep { let c = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0); self.set_state().cursor = c; self.save_set_state(); }
-                    if let Err(e) = &rep { self.show_toast(e, true); }
+                    if let Err(e) = &rep { self.set_lost(e); continue; }
                     if items.is_empty() && widen < tl::WINDOWS.len() && rep.is_ok() {
                         // nothing in the window: open it (±100, ±200, ±400), then take any rating with this theme
                         let (r, lvl) = { let s = self.set_state(); (s.rating, s.level.clone()) };
@@ -1237,6 +1245,7 @@ impl RsApp {
                 }
                 CoreReq::PzSheet(n, print, widen) => self.sheet_answer(n, print, widen, &rep),
                 CoreReq::PzSpecial(wide) => {
+                    if let Err(e) = &rep { self.set_lost(e); continue; }
                     let items: Vec<Puzzle> = match &rep { Ok(r) => r.rows.iter().filter_map(|f| tl::parse_pick_row(f)).map(|x| tl::to_train_puzzle(&x)).collect(), Err(_) => vec![] };
                     let cursor: u64 = rep.as_ref().ok().and_then(|r| r.info.first()).and_then(|x| x.parse().ok()).unwrap_or(0);
                     let Some(ps) = self.md.tr.puzset.as_mut() else { continue };
@@ -1344,13 +1353,24 @@ impl RsApp {
         if let Some(o) = &op { args.push(o); }
         match self.md.tr.core.request("pzpick", &args) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzPick(widen)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
+    }
+
+    /// The core cannot send any more puzzles. Those that are here can still be solved.
+    fn set_lost(&mut self, why: &str) {
+        let Some(ps) = self.md.tr.puzset.as_mut() else { return };
+        ps.fetching = false;
+        if !ps.queue.is_empty() || matches!(&self.md.mode, Mode::Train(tr) if !tr.idle) { return; }
+        self.md.tr.puzset = None;
+        self.set_idle();
+        if !why.is_empty() { self.show_toast(why, true); }
     }
 
     fn fetch_set(&mut self) {
         if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = true; }
         if self.md.tr.set != SetStatus::Ready { self.load_set(); }
+        if self.md.tr.set == SetStatus::Loading { return; }   // asked again when the set is open
         let mode = self.md.tr.puzset.as_ref().map(|p| p.mode.clone()).unwrap_or(SetMode::Rated);
         match mode {
             SetMode::Rated => {}
@@ -1384,7 +1404,7 @@ impl RsApp {
         if daily && !wide { args.push("pop:90"); }
         match self.md.tr.core.request("pzpick", &args) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzSpecial(wide)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
     }
 
@@ -1478,7 +1498,7 @@ impl RsApp {
         let (lo, hi, seed, cursor) = ((rec.level - w).max(0).to_string(), (rec.level + w).to_string(), seed.max(1).to_string(), cursor.to_string());
         match self.md.tr.core.request("pzpick", &["1", &lo, &hi, rec.theme(), &seed, &cursor]) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzSpecial(wide)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
     }
 
@@ -1519,7 +1539,7 @@ impl RsApp {
         let (lo, hi) = (lo.max(0).to_string(), hi.max(lo + 100).to_string());
         match self.md.tr.core.request("pzpick", &[CYCLE_SIZE, &lo, &hi, "-", &seed, "0", "pop:80"]) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzSpecial(wide)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
     }
 
@@ -1568,6 +1588,12 @@ impl RsApp {
         self.md.tr.set = SetStatus::Loading;
         let c = self.ctx.clone();
         self.md.tr.fetch = Some(crate::pzfetch::PzFetch::download(crate::settings::data_dir(), move || if let Some(c) = &c { c.request_repaint(); }));
+    }
+
+    /// The core has ended. Each question that is open gets an error as its answer, except for those that are settled here.
+    fn core_gone(&mut self) {
+        if matches!(self.md.tr.set, SetStatus::Ready | SetStatus::Loading) { self.md.tr.set = SetStatus::Unknown; }
+        self.md.tr.reqs.retain(|_, r| !matches!(r, CoreReq::PzOpen | CoreReq::PzInfo | CoreReq::Import | CoreReq::Mine));
     }
 
     fn drop_temp_csv(&mut self) { if let Some(p) = self.md.tr.temp_csv.take() { let _ = std::fs::remove_file(p); } }
@@ -2242,7 +2268,7 @@ impl RsApp {
         gfx::text_in_line(&p, body.left(), body.top(), form::LH, &status, gfx::font(13.5, 400), pal.muted);
         form::progress(&p, &pal, body.left(), body.top() + form::LH + 10.0, body.width(), frac);
         form::small_para(&p, &pal, body.left(), body.top() + form::LH + 24.0, body.width(), &note, None);
-        if clicked == Some(0) { self.drop_mine(); self.md.tr.core.stop(); self.md.tr.reqs.clear(); self.md.tr.set = SetStatus::Unknown; }
+        if clicked == Some(0) { self.drop_mine(); self.md.tr.core.stop(); self.core_gone(); }
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
 
@@ -2667,7 +2693,7 @@ impl RsApp {
             if let Some(f) = &self.md.tr.fetch { f.cancel(); }
             return;
         }
-        if clicked == Some(0) { self.drop_temp_csv(); if let Some(im) = self.md.tr.import.as_mut() { im.1 = true; } self.md.tr.core.stop(); self.md.tr.import = None; self.md.tr.reqs.clear(); self.md.tr.set = SetStatus::Unknown; }
+        if clicked == Some(0) { self.drop_temp_csv(); if let Some(im) = self.md.tr.import.as_mut() { im.1 = true; } self.md.tr.core.stop(); self.md.tr.import = None; self.core_gone(); }
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
 }
@@ -2756,6 +2782,52 @@ mod prompt_tests {
         a.train_global_tick(&Context::default());
         assert!(a.store.get(CYCLE_KEY).is_none(), "a set of one puzzle was stored");
         assert!(a.md.tr.puzset.as_ref().is_none_or(|p| p.queue.is_empty()));
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The core ends while it is asked: the attempt is still written down, and the wait for the next puzzle ends.
+    #[cfg(unix)]
+    #[test]
+    fn a_core_that_ends_leaves_nobody_waiting() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        let file = dir.join("core.sh");
+        std::fs::write(&file, "#!/bin/sh\nread x\necho rsdb ready 1\nwhile read x; do case \"$x\" in *pzpick*) exit;; esac; done\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        a.open_training_menu(&ctx);
+        a.md.tr.core = Rsdb::default();
+        assert!(a.md.tr.core.start(&file.to_string_lossy(), || {}));
+        a.md.tr.set = SetStatus::Ready;
+        let wait = |a: &mut RsApp, done: &dyn Fn(&RsApp) -> bool| {
+            let since = Instant::now();
+            while !done(a) && since.elapsed().as_secs() < 5 { a.train_global_tick(&ctx); std::thread::sleep(Duration::from_millis(5)); }
+        };
+        wait(&mut a, &|a| a.md.tr.core.ready());
+        let before = std::fs::read_to_string(RsApp::history_path()).unwrap_or_default();
+        let att = tl::Attempt { id: "abcde".into(), t: 1e12, won: true, secs: 3.0, before: 1500, after: 1500, pr: 1500, ..Default::default() };
+        let id = a.md.tr.core.request("pzglicko", &["1"]).unwrap();
+        a.md.tr.reqs.insert(id, CoreReq::Glicko("x".into(), 1.0, att));
+        a.start_puzzle_set();
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.busy), "{:?}", a.toast);
+        a.toast = None;
+        wait(&mut a, &|a| a.toast.is_some());
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if !tr.busy), "still waiting");
+        assert!(a.md.tr.puzset.is_none() && a.md.tr.reqs.is_empty());
+        assert_eq!(a.toast.as_ref().map(|x| x.0.as_str()), Some("The database core closed"));
+        assert!(std::fs::read_to_string(RsApp::history_path()).unwrap_or_default().len() > before.len(), "the attempt is lost");
+        // chosen while the core is still starting: the question waits for it
+        a.md.tr.core = Rsdb::default();
+        assert!(a.md.tr.core.start(&file.to_string_lossy(), || {}));
+        a.md.tr.set = SetStatus::Loading;
+        a.toast = None;
+        a.start_puzzle_set();
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.busy) && a.md.tr.reqs.is_empty());
+        wait(&mut a, &|a| a.md.tr.core.ready());
+        a.md.tr.set = SetStatus::Ready;
+        a.train_global_tick(&ctx);
+        assert!(a.md.tr.reqs.values().any(|r| matches!(r, CoreReq::PzPick(_))), "never asked");
         drop(a);
         let _ = std::fs::remove_dir_all(dir);
     }

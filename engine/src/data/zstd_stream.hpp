@@ -59,6 +59,8 @@ public:
     bool next_line(std::string& line) override;
     uint64_t bytes_read() const override { return bytes_read_; }
     bool is_open() const override { return fp_ != nullptr && dstream_ != nullptr; }
+    // after the last line: the file has an error or was cut off, so lines are missing
+    bool damaged() const { return stream_error_ || (input_eof_ && last_ret_ != 0); }
 
     static bool is_libzstd_available();
     static std::string backend_info();

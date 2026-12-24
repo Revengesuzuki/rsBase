@@ -308,12 +308,7 @@ impl RsApp {
                 if key == "threads" { self.s.threads = n; } else { self.s.hash = n; }
                 self.s.save();
                 self.set_ui.bufs.insert(key.into(), n.to_string());
-                if self.engine.running() {
-                    let mut ev = vec![];
-                    self.engine.stop(&mut ev);
-                    self.engine.set_option(if key == "threads" { "Threads" } else { "Hash" }, &n.to_string());
-                    if self.engine_on { self.start_analysis(); }
-                }
+                self.set_engine_number(key, n);
                 let _ = ctx;
             }
             "analysisMs" => {
@@ -324,6 +319,15 @@ impl RsApp {
             "myNames" => { self.s.my_names = v.trim().chars().take(200).collect(); self.s.save(); }
             _ => {}
         }
+    }
+
+    /// Threads or hash of the engine that is running
+    pub(super) fn set_engine_number(&mut self, key: &str, n: u32) {
+        if !self.engine.running() { return; }
+        let mut ev = vec![];
+        self.engine.set_between(if key == "threads" { "Threads" } else { "Hash" }, &n.to_string(), &mut ev);
+        for e in ev { if let crate::engine::Event::Again { tags } = e { self.search_again(tags); } }
+        if self.engine_on { self.start_analysis(); }
     }
 
     fn pick_path(&mut self, ctx: &egui::Context, key: &str) {

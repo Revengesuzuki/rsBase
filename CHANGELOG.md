@@ -31,7 +31,14 @@
 - An opening report or a repertoire scan of the titled players' games waited for good when new games were added to them
   meanwhile. It ends with a message now, and a repertoire scan can be cancelled.
 - When a setting restarted rsengine while it was writing, the commentary stayed empty for the rest of the game, and
-  an annotated PGN was never finished. The open questions are asked again now.
+  an annotated PGN was never finished. The analysis of a game, a job over many games and the check of a move in Training
+  stood still too, also when the download of the tablebases ended. All of them go on now.
+- New threads or hash in Settings during the analysis of a game left the position being searched without a score. It
+  is searched again now.
+- When the database core ended during Training, the next puzzle was waited for without end, and the result of the last
+  one was not written down.
+- `rsdb pzimport` made a puzzle set from the first part of a .zst file that was cut off. It says now that the file could
+  not be unpacked.
 - Opening another database while thousands of games were still being copied took the rest of the copies from the new one.
   It opens when the copying is done.
 - Set up position: a Chess960 position whose castling rook is not the outermost one kept the wrong rook for castling.
