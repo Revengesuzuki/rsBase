@@ -1,8 +1,9 @@
 # Opens the packages of a published release the way a user gets them: downloads them from the release page, compares
 # their SHA-256, unpacks them and runs the walk through all screens (app/native/src/app/tour.rs) and an analysis with
 # the engine inside. ci.yml tests the source and app.yml the files it has just built; this tests what is on the page.
-# By hand after a release: Actions > packages > Run workflow. The pictures are attached to the run: sheet-* shows the
-# screens of a system on a few pages, walk-* holds every picture in full size.
+# By hand after a release: Actions > packages > Run workflow. The pictures are attached to the run: "sheets" has the
+# screens of each system on four pages (those of Windows and of the Mac also open in the browser, windows-x64-0.jpg and
+# so on), walk-* holds every picture in full size.
 # What it cannot show: the warnings of SmartScreen and Gatekeeper for a file that a browser has downloaded.
 
 name: packages

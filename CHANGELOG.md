@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 2.8.2
 
 - PGN: moves behind dots that stand apart from their number ("2. ... Nc6") or are one character ("2… Nc6") are read. The
   rest of such a game was missing, on the board and in the searches. Moves written as two squares ("g1f3") are read too.

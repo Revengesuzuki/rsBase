@@ -143,6 +143,7 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | version 2.4.0 | 930d61d against v2.3.0 at 10+0.1 | 2400 | +40.4 +/- 8.9 | all changes of 2.4.0 together, speed included | 2026-12-23 |
 | tune_2 | the averages of the second tuning run (16 values: margins, LmrBase, LmrDiv, AspDelta), against 0ce33dc | 12000 | +10.4 +/- 4.6 | gain; defaults since 23 Dec, bench 37636 -> 29357, bench 13 1398601 -> 968667. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
 | ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |
+| low_ply_2 | LowPlyHist=1 at 3+0.03, against c5affd2 (2.8.1) | 6400 | -2.9 +/- 6.0 | no gain, LLR -2.94; stays off | 2026-12-24 |
 
 Both new defaults together: bench 37315 -> 36710, bench 13 2249814 -> 1852651. The commentary and `UCI_LimitStrength`
 search without them, as with FailLowTt and CutFirst.

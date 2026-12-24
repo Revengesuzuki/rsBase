@@ -152,13 +152,15 @@ crash or restart skips those games and continues the count.
 and writes the results to `tools/sprt_results.md`. On by default after their tests: `UpcomingRep` (cuckoo tables),
 `CheckExt` = 2 with `CheckExtMax` = 4 (at most 4 check extensions on one line), `CapLmr` and `QuietSee`. Off, because they
 gained nothing: `DrawJitter`, `CorrMinor` / `CorrNonPawn` / `CorrCont` (extra correction histories) and `HistPrune`.
-`SmpVote` and `TmEffort*` are on and still wait for their test.
+`SmpVote` is on and has no match of its own yet. The values of `TmEffort*` were tuned for 2.8.0.
 On since 8 December: `EvalHist` (the opponent's last quiet move gets a history bonus or malus from the change in
 static eval), `RfpBlend` (reverse futility returns (eval + beta) / 2), `Improving4` (compare with 4 plies back when
-2 plies back was in check). Off: `LmrDeeper` (no gain), `Cont4` (+5 Elo, not proven; waiting for a retest).
-Ideas from a comparison with Stockfish's feature list, all off. `TtPv` (the TT keeps a "was on a PV" bit, and LMR reduces
-the moves of such positions one ply less) lost Elo in both variants. Not tested yet: `LowPlyHist` (a
-quiet-move history for the first 4 plies, cleared every move), `Cont6` (continuation history also from our move three
-moves back; with `Cont4` this is Stockfish's 1/2/4/6 set), `AspDyn` (the aspiration window starts at 15 cp near 0 and
-grows with the square of the score; after a fail high the next try is up to 3 plies shallower) and `TmSf` (Stockfish's
-time allocation formula).
+2 plies back was in check). Off: `LmrDeeper` (no gain), `Cont4` (+5.0 ± 7.4 in 5000 games, +2.5 ± 4.6 in another 12000).
+Ideas from a comparison with Stockfish's feature list. Only `AspDyn` (the aspiration window starts at 15 cp near 0 and
+grows with the square of the score; after a fail high the next try is up to 3 plies shallower) gained, +11.4 ± 4.6 Elo,
+and is on. The others are off. `TtPv` (the TT keeps a "was on a PV" bit, and LMR reduces the moves of such positions one
+ply less) lost Elo in both variants. `LowPlyHist` (a quiet-move history for the first 4 plies, cleared every move) gained
+nothing in two matches: -1.4 ± 4.7 in 12000 games at 1+0.01, and -2.9 ± 6.0 in 6400 games at 3+0.03 against 2.8.1.
+`Cont6` (continuation history also from our move three moves back; with `Cont4` this is Stockfish's 1/2/4/6 set) reached
++2.5 ± 4.5 together with `Cont4`, which proves no gain. `TmSf` (Stockfish's time allocation formula) lost almost every
+game. All results are in `engine/tools/sprt_results.md`.
