@@ -1409,12 +1409,12 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
 
         // only the main thread decides about stopping early
         if (id == 0 && !engine->pondering_.load(std::memory_order_relaxed)) {
-            double stability = std::max(0.65, 1.15 - 0.08 * best_move_stability);
+            double stability = std::max(Tune::TmStabMin / 100.0, Tune::TmStabBase / 100.0 - Tune::TmStabStep / 1000.0 * best_move_stability);
             // If the score dropped since the last iteration, think longer (up to 1.5x); if it rose, slightly shorter.
             // The hard limit still applies.
             double falling = 1.0;
             if (depth >= 4 && std::abs(score) < VALUE_MATE_IN_MAX_PLY && std::abs(last_iter_score) < VALUE_MATE_IN_MAX_PLY)
-                falling = std::clamp(1.0 + double(last_iter_score - score) / 150.0, 0.85, 1.5);
+                falling = std::clamp(1.0 + double(last_iter_score - score) / double(Tune::TmFallDiv), 0.85, 1.5);
             // If most nodes of this iteration went into the best move, the alternatives were refuted quickly and the
             // choice is clear, so stop sooner. If they were spread out, the position is unclear, so think longer.
             double effort = 1.0;
@@ -1448,7 +1448,8 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
     if (stop_asked_.load() || hit_asked_.load()) pondering_.store(false, std::memory_order_relaxed);
     if (stop_asked_.load()) stop_flag_.store(true, std::memory_order_relaxed);
     tt_.new_search();
-    tm_.init(limits, root_pos.side_to_move(), root_pos.game_ply(), Tune::TmSf != 0);
+    tm_.init(limits, root_pos.side_to_move(), root_pos.game_ply(), Tune::TmSf != 0,
+             {Tune::TmMoves, Tune::TmMovesMin, Tune::TmInc, Tune::TmHard});
 
     // 1. Opening book, only in games with a clock. Analysis (infinite, movetime, depth) must always get a real search
     //    with a score.

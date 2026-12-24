@@ -474,6 +474,15 @@ static void test_adversarial_parsers_and_security() {
     CHECK(eacc.size() == 1 && !eacc[0].has_eval_after[0],
           "NaN eval comment rejected cleanly");
 
+    // figurines are read, and a game with German letters is left out ("Sf3" must not become f3)
+    StringLineReader r_letters(
+        "[Event \"Figurines\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. \u2658f3 \u265Ec6 3. \u2657b5 a6 1-0\n\n"
+        "[Event \"German\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Sf3 Sc6 3. Lb5 a6 1-0\n");
+    StreamStats lstats;
+    std::vector<StreamedGame> lacc;
+    stream_pgn(r_letters, fcfg, lstats, [&](const StreamedGame& g) { lacc.push_back(g); return true; });
+    CHECK(lacc.size() == 1 && lacc[0].moves.size() == 6 && lstats.parse_errors == 1, "figurines read, German letters not misread");
+
     // 4. URLs with quotes or control characters are rejected
     CHECK(open_url_reader("https://example.com/a\" & echo pwned", false) == nullptr,
           "open_url_reader rejects URL containing double quote");

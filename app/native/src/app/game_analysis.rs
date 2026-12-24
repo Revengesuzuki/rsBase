@@ -18,7 +18,10 @@ use crate::gfx;
 use crate::i18n::{local_san, t, tn, tv};
 use crate::review::{self, Part, Ply, LOSS_INACCURACY};
 use crate::theme::{self, Palette};
+use crate::trainlogic::{short_of_time, time_use, Timed};
 use crate::widgets::Kit;
+
+mod report_page;
 
 /// The choices for the time per move (ms, label)
 pub const ANALYSIS_TIMES: [(u32, &str); 3] = [(500, "Quick · 0.5 s"), (1500, "Standard · 1.5 s"), (4000, "Deep · 4 s")];
@@ -132,6 +135,9 @@ const ACC_COLS: [(&str, &str, &str); 6] = [("Brilliant", "!!", "Brilliant moves"
 
 fn short_name(n: &str) -> String { match n.rfind(" (") { Some(i) if n.ends_with(')') => n[..i].trim_end().to_string(), _ => n.trim().to_string() } }
 fn side_ix(s: Side) -> usize { if s == Side::W { 0 } else { 1 } }
+const TIME_BOX_H: f32 = 64.0;
+/// Seconds as "1:05" or "1:02:05"
+fn hms(x: f64) -> String { let x = x.round() as u64; if x >= 3600 { format!("{}:{:02}:{:02}", x / 3600, x / 60 % 60, x % 60) } else { format!("{}:{:02}", x / 60, x % 60) } }
 fn to_eval(e: Ev) -> Eval { match e.mate { Some(m) => Eval::Mate(m), None => Eval::Cp(e.cp.unwrap_or(0)) } }
 fn from_eval(e: &Eval) -> Ev { match *e { Eval::Cp(c) => Ev::cp(c), Eval::Mate(m) => Ev { cp: None, mate: Some(m) } } }
 fn fmt(e: Ev) -> String { engine::shown_score(e.cp, e.mate) }
@@ -800,20 +806,37 @@ impl RsApp {
     }
 
     /// The seconds spent on each move of the main line, if at least half of the moves have a clock ([%clk]), together
-    /// with the base time of the game (TimeControl) when it is known
-    fn move_times_of(&self, ml: &[NodeId]) -> Option<(Vec<Option<f64>>, Option<f64>, Vec<Option<f64>>)> {
+    /// with the time control (base and increment) when it is known
+    fn move_times_of(&self, ml: &[NodeId]) -> Option<(Vec<Option<f64>>, Option<(f64, f64)>, Vec<Option<f64>>)> {
         if ml.len() < 4 { return None; }
         let clocks: Vec<Option<f64>> = ml.iter().map(|&n| crate::trainlogic::clock_seconds(&self.game.node(n).clock)).collect();
         if clocks.iter().filter(|c| c.is_some()).count() * 2 < clocks.len() { return None; }
         let tc = crate::trainlogic::time_control_of(self.game.header("TimeControl").unwrap_or(""), &clocks);
         let times = crate::trainlogic::move_times(&clocks, tc.map(|x| x.0), tc.map(|x| x.1).unwrap_or(0.0));
-        Some((times, tc.map(|x| x.0), clocks))
+        Some((times, tc, clocks))
+    }
+
+    /// The sentences of the game report about the time: how much each side used, the longest thinks, and the mistakes
+    /// in moves played too fast or with little time left
+    fn time_text(&self, nodes: &[NodeId]) -> Option<String> {
+        let ml = &nodes[1..];
+        let (times, tc, clocks) = self.move_times_of(ml)?;
+        let rows: Vec<Timed> = (0..ml.len()).map(|i| Timed { white: self.game.node(nodes[i]).pos.turn == Side::W, spent: times[i], left: clocks[i], error: self.loss_at(nodes, i + 1) >= review::LOSS_MISTAKE }).collect();
+        let u = time_use(&rows, tc);
+        let mut v = vec![tv("Time used: White {w}, Black {b}.", &[("w", &hms(u.used[0])), ("b", &hms(u.used[1]))])];
+        if let [Some(w), Some(b)] = u.longest {
+            v.push(tv("Longest think: White {w} on {wm}, Black {b} on {bm}.", &[("w", &hms(w.1)), ("wm", &self.move_name(ml[w.0])), ("b", &hms(b.1)), ("bm", &self.move_name(ml[b.0]))]));
+        }
+        let counts = |c: [(u32, u32); 2], text: &str, left: &str| tv(text, &[("low", left), ("wn", &c[0].0.to_string()), ("w", &c[0].1.to_string()), ("bn", &c[1].0.to_string()), ("b", &c[1].1.to_string())]);
+        if u.fast[0].1 + u.fast[1].1 > 0 { v.push(counts(u.fast, "Moves played too fast: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.", "")); }
+        if u.short[0].0 + u.short[1].0 > 0 { v.push(counts(u.short, "Moves with less than {low} left: White {wn}, {w} of them mistakes or blunders; Black {bn}, {b} of them.", &hms(short_of_time(tc.map(|x| x.0))))); }
+        Some(v.join(" "))
     }
 
     /// Below the graph: the time that each move took, White above the line and Black below. Moves played with little
     /// time left have the colour of mistakes. The tooltip shows the move, the time spent and the clock.
-    fn paint_time_strip(&self, kit: &mut Kit, r: Rect, ml: &[NodeId]) -> Option<usize> {
-        let (times, base, clocks) = self.move_times_of(ml)?;
+    fn paint_time_strip(&self, kit: &mut Kit, id: &str, r: Rect, ml: &[NodeId]) -> Option<usize> {
+        let (times, tc, clocks) = self.move_times_of(ml)?;
         let pal = *kit.pal;
         let p = kit.painter();
         let mid = r.center().y.round();
@@ -822,7 +845,7 @@ impl RsApp {
         let n = ml.len();
         let xs = |i: usize| r.left() + if n > 1 { i as f32 / (n - 1) as f32 * r.width() } else { r.width() / 2.0 };
         let bw = (r.width() / n.max(1) as f32 * 0.7).clamp(2.0, 4.0);
-        let low = |left: f64| left < base.map(|b| (b * 0.1).max(60.0).min(300.0)).unwrap_or(60.0);
+        let limit = short_of_time(tc.map(|x| x.0));
         let half = r.height() / 2.0 - 1.0;
         // the position before a move tells whose move it is, also in a game from a set-up position
         let before = |i: usize| self.game.node(ml[i]).parent.map(|q| &self.game.node(q).pos);
@@ -830,20 +853,19 @@ impl RsApp {
             let Some(t) = t else { continue };
             let h = ((t.sqrt() / maxt) as f32 * half).max(1.0);
             let white = before(i).is_none_or(|q| q.turn == Side::W);
-            let col = if clocks[i].is_some_and(low) { pal.mistake } else if white { pal.muted } else { pal.faint };
+            let col = if clocks[i].is_some_and(|l| l < limit) { pal.mistake } else if white { pal.muted } else { pal.faint };
             let x = xs(i) - bw / 2.0;
             let bar = if white { Rect::from_min_max(Pos2::new(x, mid - h), Pos2::new(x + bw, mid)) } else { Rect::from_min_max(Pos2::new(x, mid + 1.0), Pos2::new(x + bw, mid + 1.0 + h)) };
             p.rect_filled(bar, 0.0, col);
         }
-        let resp = kit.hit(r, "time-strip", true);
+        let resp = kit.hit(r, id, true);
         let mut hovered = None;
         if let Some(pos) = resp.hover_pos() {
             let i = (((pos.x - r.left()) / r.width()) * (n as f32 - 1.0)).round().clamp(0.0, n as f32 - 1.0) as usize;
             if let (Some(t), Some(c)) = (times[i], clocks[i]) {
                 let node = self.game.node(ml[i]);
                 let mv = before(i).map(|q| format!("{}{} {}", q.fullmove, if q.turn == Side::W { "." } else { "…" }, local_san(&node.san))).unwrap_or_default();
-                let secs = |x: f64| { let x = x.round() as u64; if x >= 3600 { format!("{}:{:02}:{:02}", x / 3600, (x / 60) % 60, x % 60) } else { format!("{}:{:02}", x / 60, x % 60) } };
-                resp.clone().on_hover_text(tv("{move}: {spent} spent, {left} left", &[("move", &mv), ("spent", &secs(t)), ("left", &secs(c))]));
+                resp.clone().on_hover_text(tv("{move}: {spent} spent, {left} left", &[("move", &mv), ("spent", &hms(t)), ("left", &hms(c))]));
             }
             hovered = Some(i);
         }
@@ -863,7 +885,7 @@ impl RsApp {
         let ml = self.game.mainline();
         if !ml.iter().any(|&n| self.game.node(n).eval.is_some()) {
             let tr = Rect::from_min_size(Pos2::new(x0, bottom - TIME_STRIP_H - 6.0), Vec2::new(w, TIME_STRIP_H));
-            if let Some(i) = self.paint_time_strip(kit, tr, &ml) { self.board.cancel_anim(); self.game.go_to(ml[i]); self.changed(false); }
+            if let Some(i) = self.paint_time_strip(kit, "time-strip", tr, &ml) { self.board.cancel_anim(); self.game.go_to(ml[i]); self.changed(false); }
             return;
         }
         // ---- the graph
@@ -872,7 +894,7 @@ impl RsApp {
         let resp = kit.hit(gr, "eval-graph", true);
         self.paint_side_graph(&p, gr, &ml);
         let tr = Rect::from_min_size(Pos2::new(x0, gr.bottom() + 3.0), Vec2::new(w, TIME_STRIP_H));
-        if let Some(i) = self.paint_time_strip(kit, tr, &ml) { self.board.cancel_anim(); self.game.go_to(ml[i]); self.changed(false); }
+        if let Some(i) = self.paint_time_strip(kit, "time-strip", tr, &ml) { self.board.cancel_anim(); self.game.go_to(ml[i]); self.changed(false); }
         if resp.clicked() && !ml.is_empty() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let i = (((pos.x - gr.left()) / gr.width()) * (ml.len() as f32 - 1.0)).round().clamp(0.0, ml.len() as f32 - 1.0) as usize;
@@ -1287,10 +1309,15 @@ impl RsApp {
         };
         let cx_g = cx_text.as_ref().map(|s| gfx::galley_lines(&p0, s, gfx::font(13.0, 400), pal.muted, bw, 13.0 * 1.45));
         let cx_h = match &cx_g { Some(g) => 14.0 * 1.3 + 10.0 + 72.0 + 10.0 + g.rows.len() as f32 * 13.0 * 1.45 + 24.0, None => 0.0 };
+        // the time of each move, for games with clocks
+        let time_s = self.time_text(&cx_nodes);
+        let time_g = time_s.as_ref().map(|s| gfx::galley_lines(&p0, s, gfx::font(13.0, 400), pal.muted, bw, 13.0 * 1.45));
+        let time_h = time_g.as_ref().map(|g| 14.0 * 1.3 + 10.0 + TIME_BOX_H + 10.0 + g.rows.len() as f32 * 13.0 * 1.45 + 24.0).unwrap_or(0.0);
         let cols_h = if one_col { quality_h + 24.0 + summary_h } else { quality_h.max(summary_h) };
-        let content_h = head_h + 24.0 + course_h + 24.0 + cx_h + cols_h + 24.0 + note_h + foot_g.rows.len() as f32 * 18.0;
+        let content_h = head_h + 24.0 + course_h + 24.0 + cx_h + time_h + cols_h + 24.0 + note_h + foot_g.rows.len() as f32 * 18.0;
         let mut buttons = vec![];
         if !story.is_empty() { buttons.push(t("Add the summary to the game")); }
+        buttons.push(t("Print or PDF…"));
         buttons.push(t("Save annotated PGN"));
         buttons.push(t("Close"));
         let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "report", &t("Game report"), 860.0, content_h, &buttons);
@@ -1372,6 +1399,21 @@ impl RsApp {
             if resp.clicked() { if let Some(i) = hover { goto = Some(nodes[i]); } }
             self.paint_cx(&p, cc, &nodes, v, hover);
             y += 72.0 + 10.0;
+            let gh = g.rows.len() as f32 * 13.0 * 1.45;
+            gfx::paint_lines(&p, x0, y, 13.0 * 1.45, 13.0, g, pal.muted);
+            y += gh + 24.0;
+        }
+        // ---- the time of each move, in line with the graphs above
+        if let Some(g) = time_g {
+            let title_r = gfx::text_in_line(&p, x0, y, 14.0 * 1.3, &t("Time"), gfx::font(14.0, 500), pal.muted);
+            gfx::text_in_line(&p, title_r.right() + 10.0, y + 1.0, 14.0 * 1.3, &t("White above the line, Black below; in colour: little time left"), gfx::font(12.5, 400), pal.faint);
+            y += 14.0 * 1.3 + 10.0;
+            let tb = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(bw, TIME_BOX_H));
+            gfx::box_rect(&p, tb, 8.0, pal.well, pal.line_soft);
+            let step = (canvas.width() - 28.0) / ml.len().max(1) as f32;
+            let strip = Rect::from_min_max(Pos2::new(canvas.left() + 14.0 + step, tb.top() + 5.0), Pos2::new(canvas.right() - 14.0, tb.bottom() - 5.0));
+            if let Some(i) = self.paint_time_strip(&mut kit, "gr-time", strip, &ml) { goto = Some(ml[i]); }
+            y += TIME_BOX_H + 10.0;
             let gh = g.rows.len() as f32 * 13.0 * 1.45;
             gfx::paint_lines(&p, x0, y, 13.0 * 1.45, 13.0, g, pal.muted);
             y += gh + 24.0;
@@ -1501,6 +1543,10 @@ impl RsApp {
         match clicked {
             Some(i) if i + 1 == n_btn => close = true,
             Some(i) if i + 2 == n_btn => { self.save_annotated(); }
+            Some(i) if i + 3 == n_btn => {
+                let doc = self.report_page(&d, &report_page::PageTexts { story: &story, novelty, critical: crit_text.as_deref(), hard: cx_text.as_deref(), time: time_s.as_deref(), foot: &foot });
+                self.doc_out(&format!("{}: {} – {}", t("Game report"), names[0], names[1]), &doc, true);
+            }
             Some(0) => {
                 let text = review::story_text(&story);
                 let r = self.game.root;

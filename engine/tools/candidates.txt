@@ -67,15 +67,7 @@ net_threats128_fast: EvalFile=rs_lichess_all_512_threats128.rsnnue
 # was already found and thrown away. PartialIter plays it (+3.9 +/- 3.9). A bench does not show it, because its depth is
 # fixed. CountAll (+1.7 +/- 4.5) and LmrCont (+2.9 +/- 4.4) were not clear, PvPrune (-1.7 +/- 4.5) gained nothing.
 # The ideas that were slightly positive won together at 3+0.03 (+9.8 +/- 5.7) and are defaults: PartialIter, CountAll,
-# LmrCont, CapFut, QsEvade and NmpTtCap. QsCount (-1.1 +/- 4.4) and PvHist (+3.9 +/- 4.5) stay off.
-# smaller reverse futility margin (by a third of RfpMargin) when the opponent's last move raised the eval
-opp_worse: OppWorse=33
-# internal iterative reduction also when the TT entry is more than four plies shallower
-iir_tt: IirTt=4
-# three quarters of the quiet history are kept from one move to the next. A bench does not show it either, because it
-# clears the histories before every position.
-hist_age: HistAge=75
-# a node forgets the killer moves of its grandchildren, which come from another part of the tree
-kill_clear: KillClear=1
-# a deeper TT entry that is kept counts as used by the current search, so that it is not replaced early
-tt_age: TtAge=1
+# LmrCont, CapFut, QsEvade and NmpTtCap. QsCount (-1.1 +/- 4.4) and PvHist (+3.9 +/- 4.5) stay off,
+# and so do KillClear (+3.0 +/- 4.4), OppWorse (+2.3 +/- 4.4) and IirTt (+0.7 +/- 4.4).
+# PvHist, KillClear and OppWorse together at 3+0.03: +4.3 +/- 5.7, not clear either. HistAge=75 (-5.7 +/- 4.5) lost and
+# TtAge (+0.8 +/- 4.0) gained nothing. Nothing in this list is left to measure.

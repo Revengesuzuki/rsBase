@@ -146,6 +146,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Game report** (Report button after an analysis): accuracy per player (the formula Lichess publishes), move-label
   counts, which engine and time produced it, the key moments with the engine's best moves
   (click a move to go to it; "Retry" opens the position in Training), and "Save annotated PGN" (commentary as comments, evals as `[%eval]`).
+  "Print or PDF…" opens a page in the browser with the graph, the time of each move, the table of the move quality, the
+  summary, and a diagram for each key moment, seen from the side that had to move, with the engine's line.
   Above the counts, a few sentences tell how the game went: the opening, the move where one side first got a clear
   advantage, the moves that turned the game around (at most three), a winning position that was not won, and how it
   ended. The moves in it are links to the position. "Add the summary to the game" puts it before the first move as a
@@ -161,6 +163,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Move times** (under the evaluation graph, after an analysis, when the game has clock times): how long each move
   took, White above the line and Black below, with moves made with little time left in the mistake colour. Hover for
   the move, the time spent and the clock; click to go to the move. The base time comes from the TimeControl tag.
+  The game report draws the same bars and says how much time each side used, where the longest thinks were, and how many
+  mistakes fell on moves played too fast or with little time left. Games against the engine and engine matches write
+  `[%clk]` themselves.
 
 </details>
 
@@ -362,6 +367,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Cycle training** (Training → Puzzle set): rsBase picks 60 puzzles a little below your rating and keeps them. You
   solve the whole set, then again, up to seven times; each pass shows the time of the one before and aims at half of
   it. A wrong move counts as a miss and the next puzzle comes. Unrated; the times of every pass are kept.
+- **Worksheet** (Training → Puzzle set or From your games): 6 to 48 puzzles to print or save as HTML, twelve diagrams on a
+  page, each seen from the side to move and with a line for the answer. The solutions follow on a page of their own, with
+  the rating and the themes, or with the game and the move played there. Puzzles of the set are drawn at random with the
+  chosen difficulty, themes and opening. Your rating and the dates for repetition stay as they are.
 - **Hidden board** (Training → Puzzle set): the board keeps the first position, you type the moves (Ctrl+K or /) and
   follow the answers in your head. Unrated, with a level of its own.
 - **Board sight** (Training → Find the square): 30 seconds; a square is named and you click it on a board without

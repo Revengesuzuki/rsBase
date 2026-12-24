@@ -4,7 +4,7 @@
 
 namespace rs {
 
-void TimeManager::init(const SearchLimits& limits, Color us, int ply, bool sf_formula) {
+void TimeManager::init(const SearchLimits& limits, Color us, int ply, bool sf_formula, TimeShare share) {
     start_time_ = Clock::now();
     has_limit_ = false;
     fixed_time_ = false;
@@ -67,11 +67,11 @@ void TimeManager::init(const SearchLimits& limits, Color us, int ply, bool sf_fo
         return;
     }
 
-    int mtg = limits.movestogo > 0 ? std::min(limits.movestogo, 50) : std::max(20, 45 - ply / 3);
-    int64_t base = usable / mtg + (my_inc * 3) / 4;
+    int mtg = limits.movestogo > 0 ? std::min(limits.movestogo, 50) : std::max(share.moves_min, share.moves - ply / 3);
+    int64_t base = usable / mtg + my_inc * share.inc / 100;
 
     optimum_ms_ = std::clamp<int64_t>(base, 5, usable * 60 / 100);
-    maximum_ms_ = std::clamp<int64_t>(base * 3, optimum_ms_, usable * 80 / 100);
+    maximum_ms_ = std::clamp<int64_t>(base * share.hard / 100, optimum_ms_, usable * 80 / 100);
 }
 
 void TimeManager::on_ponderhit() {

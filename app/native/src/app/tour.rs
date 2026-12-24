@@ -26,7 +26,7 @@ const STOPS: &[&str] = &[
     "trainsolved-go_keep-act_train+solution-wait_1500", "traindaily-go_keep-act_train+set+change-act_train+daily-wait_1500", "trainstreak-go_keep-act_train+set+change-act_train+streak-wait_1500",
     "streakover-go_keep-act_train+solution-wait_1500", "traintimed-go_keep-act_train+set+change-act_train+timed-wait_1500", "trainhidden-go_keep-act_train+set+change-act_train+hidden-wait_1500",
     "traincycle-go_keep-act_train+set+change-act_train+cycle-wait_2500", "trainsight-act_training-act_train+sight-wait_300", "trainendgame-act_training-act_train+eg+play-wait_2000",
-    "endgamehint-go_keep-act_train+hint-wait_800", "dashdlg-act_training-act_train+set+history-wait_300",
+    "endgamehint-go_keep-act_train+hint-wait_800", "dashdlg-act_training-act_train+set+history-wait_300", "sheetdlg-act_training-act_train+sheet+set-wait_300",
         "live-go_live", "broadcasts-go_live-go_sample",
     "repempty-repertoire", "repfilled-repadd-gm_rep+addw-repertoire-wait_500", "repmenu-go_repmenu", "replist-repertoire-go_replist", "repnew-repertoire-go_repnew", "repdelete-repertoire-go_repdelete", "repreview-repertoire-go_repreview", "repnote-repertoire-go_repnote", "replines-gm_rep+linesw-wait_800", "repclear-repertoire-go_repclear", "repprint-repertoire-go_repprint", "repdrill-gm_rep+drillw-wait_800",
     "dbhome-database-dbhome-wait_400", "dblist-database-dbgm-wait_4000", "dbplayers-database-players-wait_1500", "dbevents-database-events-wait_1500", "dbgames-database-go_list-wait_300",
@@ -110,7 +110,7 @@ impl RsApp {
         if let Some(mut r) = m.playout.take() { r.a.quit(); if let Some(b) = r.b.as_mut() { b.quit(); } }
         m.rep.close_dialogs();
         let t = &mut m.tr;
-        (t.ask, t.mine, t.er, t.import, t.dash, t.sight) = (None, None, None, None, None, None);
+        (t.ask, t.mine, t.er, t.import, t.dash, t.sight, t.sheet) = (None, None, None, None, None, None, None);
         if let super::modes::Mode::Match(x) = &mut self.md.mode { for e in x.eng.iter_mut().flatten() { e.quit(); } self.md.mode = super::modes::Mode::Analysis; }
         if !self.md.mode.is_analysis() { self.leave_modes(); }
         self.md.press = false;

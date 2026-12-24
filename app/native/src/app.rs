@@ -397,7 +397,7 @@ impl RsApp {
         ok
     }
 
-    fn show_toast(&mut self, msg: &str, error: bool) { self.toast = Some((msg.to_string(), Instant::now(), error)); }
+    fn show_toast(&mut self, msg: &str, error: bool) { self.toast = Some((if error { crate::i18n::t_err(msg) } else { msg.to_string() }, Instant::now(), error)); }
 
     /// One game goes to the board, a file with several opens as a database, as when it is dropped on the window.
     fn open_pgn_file(&mut self, ctx: &egui::Context) {
@@ -868,6 +868,7 @@ impl eframe::App for RsApp {
             self.import_modal(ui, full);
             self.mine_modal(ui, full);
             self.dash_modal(ui, full);
+            self.sheet_modal(ui, full);
             self.rep_modals(ui, full);
             self.msg_modal(ui, full);
             self.engine2_choose_modal(ui, full);
@@ -1062,7 +1063,9 @@ impl RsApp {
         let f = gfx::font(13.5, 400);
         let g = gfx::galley_lines(&p, &msg, f, self.pal.text, full.width() - 80.0, 20.0);
         let size = Vec2::new(g.size().x + 32.0, 22.0 + 20.0 * g.rows.len() as f32);
-        let r = Rect::from_min_size(Pos2::new((full.center().x - size.x / 2.0).round(), full.bottom() - 24.0 - size.y), size);
+        // the buttons of a dialog are at the bottom, so the message moves to the top
+        let y = if crate::wheel::dialog_open(ui.ctx()) { full.top() + 12.0 } else { full.bottom() - 24.0 - size.y };
+        let r = Rect::from_min_size(Pos2::new((full.center().x - size.x / 2.0).round(), y), size);
         let a = if age < 0.15 { age / 0.15 } else if age > 2.9 { (3.2 - age) / 0.3 } else { 1.0 };
         gfx::shadow(&p, r, 8.0, self.pal.shadow_a * a);
         gfx::box_rect(&p, r, 8.0, theme::with_alpha(self.pal.menu_bg, a), theme::with_alpha(if err { self.pal.blunder } else { self.pal.line }, a));

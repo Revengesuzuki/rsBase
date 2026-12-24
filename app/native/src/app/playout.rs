@@ -19,7 +19,7 @@ use crate::i18n::{local_san, reason_text, t, tn, tv};
 use crate::theme;
 use crate::widgets::Kit;
 
-const TIMES: [(u64, &str); 4] = [(200, "0.2 s"), (500, "0.5 s"), (1000, "1 s"), (3000, "3 s")];
+const TIMES: [u64; 4] = [200, 500, 1000, 3000];
 const COUNTS: [usize; 4] = [2, 4, 10, 20];
 const VARY_PLIES: usize = 6;
 const VARY_CP: i32 = 30;
@@ -159,7 +159,7 @@ impl RsApp {
         let st = |k: &str| self.store.get(k).map(String::from);
         let eng = st("rs.playout.engine").and_then(|v| opts.iter().position(|o| o.0 == v)).unwrap_or(0);
         let opp = match st("rs.playout.opp") { Some(v) if !v.is_empty() => opts.iter().position(|o| o.0 == v).map(|i| i + 1).unwrap_or(0), _ => 0 };
-        let tm = st("rs.playout.ms").and_then(|v| TIMES.iter().position(|x| x.0.to_string() == v)).unwrap_or(1);
+        let tm = st("rs.playout.ms").and_then(|v| TIMES.iter().position(|x| x.to_string() == v)).unwrap_or(1);
         let n = st("rs.playout.n").and_then(|v| COUNTS.iter().position(|x| x.to_string() == v)).unwrap_or(2);
         self.md.playout_ask = Some(PlayoutAsk { eng, opp, tm, n, vary: st("rs.playout.vary").as_deref() != Some("0"), opts });
     }
@@ -173,7 +173,7 @@ impl RsApp {
         let engs: Vec<String> = a.opts.iter().map(|o| o.1.clone()).collect();
         let mut opps = vec![t("The same engine")];
         opps.extend(engs.iter().cloned());
-        let tms: Vec<String> = TIMES.iter().map(|x| x.1.to_string()).collect();
+        let tms: Vec<String> = TIMES.iter().map(|&x| crate::i18n::seconds(x)).collect();
         let ns: Vec<String> = COUNTS.iter().map(|x| x.to_string()).collect();
         let ck = tv("Vary the first {n} moves of each game", &[("n", &(VARY_PLIES / 2).to_string())]);
         let turn = if self.game.pos().turn == Side::W { t("White") } else { t("Black") };
@@ -201,7 +201,7 @@ impl RsApp {
             self.md.playout_ask = None;
             self.store.set("rs.playout.engine", &a.opts[a.eng].0.clone());
             self.store.set("rs.playout.opp", &if a.opp == 0 { String::new() } else { a.opts[a.opp - 1].0.clone() });
-            self.store.set("rs.playout.ms", &TIMES[a.tm].0.to_string());
+            self.store.set("rs.playout.ms", &TIMES[a.tm].to_string());
             self.store.set("rs.playout.n", &COUNTS[a.n].to_string());
             self.store.set("rs.playout.vary", if a.vary { "1" } else { "0" });
             let list = self.engine_list();
@@ -210,7 +210,7 @@ impl RsApp {
             let eb = if a.opp == 0 { None } else { el::resolve_id(&list, &a.opts[a.opp - 1].0, &main) };
             let Some(ea) = ea else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", "engine not found in the list")]), true); return };
             let ctx = ui.ctx().clone();
-            self.run_playout(&ctx, ea, eb, TIMES[a.tm].0, COUNTS[a.n], a.vary);
+            self.run_playout(&ctx, ea, eb, TIMES[a.tm], COUNTS[a.n], a.vary);
             return;
         }
         self.md.playout_ask = Some(a);

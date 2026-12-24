@@ -292,6 +292,19 @@ std::string fold(std::string_view s) {
     return out;
 }
 
+// The form in which two spellings of one player are the same: "Gukesh D", "Gukesh, D" and "Gukesh, D." Commas and full
+// stops count as spaces. Takes a folded name.
+std::string same_player(std::string_view folded) {
+    std::string out;
+    out.reserve(folded.size());
+    for (char c : folded) {
+        if (c == ',' || c == '.') c = ' ';
+        if (c != ' ' || (!out.empty() && out.back() != ' ')) out += c;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out.empty() ? std::string(folded) : out;
+}
+
 std::string clean_field(std::string_view s) {
     std::string out = to_utf8(s);
     for (char& c : out) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
@@ -1412,7 +1425,7 @@ private:
     static int hit_in(const std::vector<int32_t>& plies, uint32_t gi) { return gi < plies.size() ? plies[gi] : NO_HIT; }
     std::vector<char> match_names(const std::string& folded_query) const;
     // The players whose name matches a folded query, the one that is meant first
-    struct NameHit { std::string folded; uint32_t games = 0, pool = 0; };
+    struct NameHit { std::string key; uint32_t games = 0, pool = 0; };
     std::vector<NameHit> find_players(const std::string& folded_query) const;
     // One flag per string of the pool: a spelling of this player's name
     std::vector<char> spellings(const std::vector<NameHit>& hits) const;
@@ -1737,9 +1750,11 @@ private:
 
 void Database::rebuild_view() {
     auto get = [&](const char* k) -> std::string { auto it = filter_.find(k); return it == filter_.end() ? std::string() : it->second; };
-    const std::string q = fold(get("q")), white = fold(get("white")), black = fold(get("black")), event = get("event");
+    const bool any = get("any") != "0", exact = get("exact") == "1";
+    auto name = [&](const char* k) { const std::string x = fold(get(k)); return exact ? same_player(x) : x; };
+    const std::string q = fold(get("q")), white = name("white"), black = name("black"), event = get("event");
     const std::string event_f = fold(event);
-    const bool any = get("any") != "0", exact = get("exact") == "1", event_exact = get("eventExact") == "1";
+    const bool event_exact = get("eventExact") == "1";
     const uint8_t res = get("res").empty() ? 255 : parse_res(get("res"));
     const int elo = to_int(get("elo")), elo_max = to_int(get("eloMax")), y1 = to_int(get("y1")), y2 = to_int(get("y2"));
     const bool elo_both = get("eloBoth") == "1";
@@ -1755,7 +1770,7 @@ void Database::rebuild_view() {
     auto mark = [&](const std::string& needle, bool whole) {
         std::vector<char> m(P, 0);
         for (size_t i = 0; i < P; ++i)
-            m[i] = whole ? pool_.folded[i] == needle : pool_.folded[i].find(needle) != std::string::npos;
+            m[i] = whole ? same_player(pool_.folded[i]) == needle : pool_.folded[i].find(needle) != std::string::npos;
         return m;
     };
     std::vector<char> mq, mw, mb, me;
@@ -2922,9 +2937,24 @@ void Database::cmd_players(long id, const std::vector<std::string>& a) {
             if (g.year) { p.first = p.first ? std::min<int>(p.first, g.year) : g.year; p.last = std::max<int>(p.last, g.year); }
         }
     }
+    // the spellings of one player become one row, under the spelling with the most games
     std::vector<P> list;
     list.reserve(map.size());
     for (auto& [k, v] : map) list.push_back(v);
+    std::sort(list.begin(), list.end(), [](const P& x, const P& y) { return x.n != y.n ? x.n > y.n : x.name < y.name; });
+    std::unordered_map<std::string, size_t> row;
+    size_t rows = 0;
+    for (size_t i = 0; i < list.size(); ++i) {
+        const P v = list[i];
+        const auto [it, fresh] = row.try_emplace(same_player(pool_.folded[v.name]), rows);
+        if (fresh) { list[rows++] = v; continue; }
+        P& p = list[it->second];
+        p.n += v.n; p.w += v.w; p.b += v.b; p.score2 += v.score2; p.known += v.known;
+        p.elo = std::max(p.elo, v.elo);
+        if (v.first) p.first = p.first ? std::min(p.first, v.first) : v.first;
+        p.last = std::max(p.last, v.last);
+    }
+    list.resize(rows);
     std::sort(list.begin(), list.end(), [&](const P& x, const P& y) {
         if (sort == "name") return pool_.str[x.name] < pool_.str[y.name];
         if (sort == "elo") return x.elo != y.elo ? x.elo > y.elo : x.n > y.n;
@@ -2944,10 +2974,12 @@ void Database::cmd_players(long id, const std::vector<std::string>& a) {
 
 // Finds the player names that match a folded query. A name matches if it is the query or contains it as a whole word
 // ("carlsen" matches "Carlsen, Magnus"). Returns one flag per string of the pool.
-std::vector<char> Database::match_names(const std::string& q) const {
+std::vector<char> Database::match_names(const std::string& query) const {
     std::vector<char> m(pool_.folded.size(), 0);
+    const std::string q = same_player(query);
+    if (q.empty()) return m;
     for (size_t i = 0; i < m.size(); ++i) {
-        const std::string& f = pool_.folded[i];
+        const std::string f = same_player(pool_.folded[i]);
         if (f == q) { m[i] = 1; continue; }
         size_t p = f.find(q);
         while (p != std::string::npos) {
@@ -2962,7 +2994,8 @@ std::vector<char> Database::match_names(const std::string& q) const {
 
 // One player only: the name itself if it occurs, otherwise the matching name with the most games. The others are
 // listed, because games of a namesake would make every number of a report wrong.
-std::vector<Database::NameHit> Database::find_players(const std::string& q) const {
+std::vector<Database::NameHit> Database::find_players(const std::string& query) const {
+    const std::string q = same_player(query);
     const std::vector<char> mark = match_names(q);
     std::unordered_map<uint32_t, uint32_t> by;
     for (const Game& g : games_) {
@@ -2970,17 +3003,17 @@ std::vector<Database::NameHit> Database::find_players(const std::string& q) cons
         if (mark[g.white]) ++by[g.white];
         if (mark[g.black] && g.black != g.white) ++by[g.black];
     }
-    std::map<std::string, std::pair<NameHit, uint32_t>> names;   // folded name -> the player, games of the most frequent spelling
+    std::map<std::string, std::pair<NameHit, uint32_t>> names;   // same_player() -> the player, games of the most frequent spelling
     for (auto [nm, n] : by) {
         if (!nm) continue;
-        auto& [x, top] = names[pool_.folded[nm]];
+        auto& [x, top] = names[same_player(pool_.folded[nm])];
         x.games += n;
         if (n > top || (n == top && nm < x.pool)) { top = n; x.pool = nm; }
     }
     std::vector<NameHit> order;
-    for (auto& [key, x] : names) { order.push_back(x.first); order.back().folded = key; }
+    for (auto& [key, x] : names) { order.push_back(x.first); order.back().key = key; }
     std::stable_sort(order.begin(), order.end(), [&](const NameHit& x, const NameHit& y) {
-        if ((x.folded == q) != (y.folded == q)) return x.folded == q;
+        if ((x.key == q) != (y.key == q)) return x.key == q;
         return x.games > y.games;
     });
     return order;
@@ -2988,7 +3021,7 @@ std::vector<Database::NameHit> Database::find_players(const std::string& q) cons
 
 std::vector<char> Database::spellings(const std::vector<NameHit>& hits) const {
     std::vector<char> m(pool_.folded.size(), 0);
-    if (!hits.empty()) for (size_t i = 0; i < m.size(); ++i) m[i] = pool_.folded[i] == hits[0].folded;
+    if (!hits.empty()) for (size_t i = 0; i < m.size(); ++i) m[i] = same_player(pool_.folded[i]) == hits[0].key;
     return m;
 }
 
@@ -3563,8 +3596,8 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
 
     const std::vector<NameHit> order = find_players(q);
     if (order.empty()) { end_ok(id, "\t0\t0\t0\t0\t0\t0\t0\t0\t0"); return; }
-    const std::string& who = order[0].folded;
-    auto is_opp = [&](const Game& g) { return pool_.folded[me == WHITE ? g.black : g.white] == who; };
+    const std::vector<char> who = spellings(order);
+    auto is_opp = [&](const Game& g) { return who[me == WHITE ? g.black : g.white] != 0; };
 
     const std::shared_ptr<const MoveCache> cache = moves(0);
 

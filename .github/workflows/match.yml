@@ -13,6 +13,7 @@ on:
       b_ref:  { description: 'Branch, tag or commit of B (empty: the same as A)', default: '' }
       tc:     { description: 'Seconds for a game + for each move', default: '1+0.01' }
       games:  { description: 'Games for each of the four machines (an even number)', default: '3000' }
+      at_once: { description: 'Games at the same time on a machine with 4 cores (1 when a side has several threads)', default: '4' }
 
 run-name: "match: ${{ inputs.a_ref }} ${{ inputs.a_opt }} against ${{ inputs.b_ref }} ${{ inputs.b_opt }}, ${{ inputs.tc }}"
 
@@ -32,6 +33,7 @@ jobs:
       B_OPT: ${{ inputs.b_opt }}
       TC: ${{ inputs.tc }}
       GAMES: ${{ inputs.games }}
+      AT_ONCE: ${{ inputs.at_once }}
       PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
@@ -50,7 +52,7 @@ jobs:
           for o in $A_OPT; do opt+=(--a-opt "$o"); done
           for o in $B_OPT; do opt+=(--b-opt "$o"); done
           timeout 19000 python3 tools/engine/tools/match.py --a a/engine/rsengine-x86-64-avx2 --b b/engine/rsengine-x86-64-avx2 "${opt[@]}" \
-            --games "$GAMES" --tc "$TC" --concurrency 4 --margin-ms 200 --seed "$PART" --state games.txt > match.log || true
+            --games "$GAMES" --tc "$TC" --concurrency "$AT_ONCE" --margin-ms 200 --seed "$PART" --state games.txt > match.log || true
           tail -12 match.log
           test -s games.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7

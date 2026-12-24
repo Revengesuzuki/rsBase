@@ -16,7 +16,9 @@ int SingDepth = 7, SingMargin = 2;
 int HistBonusMult = 26;
 int AspDelta = 19;
 int QsDeltaMargin = 287;
-int TmEffortBase = 50, TmEffortMult = 160;
+int TmEffortBase = 53, TmEffortMult = 161;
+int TmMoves = 39, TmMovesMin = 15, TmInc = 84, TmHard = 387;
+int TmStabBase = 131, TmStabStep = 79, TmStabMin = 67, TmFallDiv = 144;
 int ProbCut = 1, ProbCutMargin = 222;
 int HistPrune = 0, HistPruneMult = 3000;
 int CapLmr = 1;                        // SPRT: +6.6 Elo
@@ -64,7 +66,9 @@ int PartialIter = 1, CountAll = 1, LmrCont = 1;   // small alone (+3.9, +1.7 and
 int PvPrune = 0;                                  // no gain (-1.7 Elo)
 int QsCount = 0;                                  // no gain (-1.1 Elo)
 int PvHist = 0;                                   // no clear gain in 12000 games (+3.9 Elo)
-int OppWorse = 0, IirTt = 0, HistAge = 100, KillClear = 0, TtAge = 0;   // not measured yet
+int OppWorse = 0, IirTt = 0, KillClear = 0;       // not clear in 12000 games each (+2.3, +0.7 and +3.0 Elo).
+                                                  // PvHist, OppWorse and KillClear together at 3+0.03: +4.3 +/- 5.7
+int HistAge = 100, TtAge = 0;                     // 75 lost 5.7 Elo; TtAge gained nothing (+0.8)
 
 Margins margins(bool independent) {
     if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120, 16, 64};
@@ -91,7 +95,11 @@ const std::vector<Param>& params() {
         {"HistBonusMult", &HistBonusMult, 26, 1, 64},
         {"AspDelta", &AspDelta, 19, 5, 200},
         {"QsDeltaMargin", &QsDeltaMargin, 287, 0, 1000},
-        {"TmEffortBase", &TmEffortBase, 50, 0, 200},  {"TmEffortMult", &TmEffortMult, 160, 0, 400},
+        {"TmEffortBase", &TmEffortBase, 53, 0, 200},  {"TmEffortMult", &TmEffortMult, 161, 0, 400},
+        {"TmMoves", &TmMoves, 39, 10, 100},           {"TmMovesMin", &TmMovesMin, 15, 5, 60},
+        {"TmInc", &TmInc, 84, 0, 100},                {"TmHard", &TmHard, 387, 100, 1000},
+        {"TmStabBase", &TmStabBase, 131, 50, 250},    {"TmStabStep", &TmStabStep, 79, 0, 300},
+        {"TmStabMin", &TmStabMin, 67, 20, 100},       {"TmFallDiv", &TmFallDiv, 144, 30, 1000},
         {"ProbCut", &ProbCut, 1, 0, 1},               {"ProbCutMargin", &ProbCutMargin, 222, 50, 600},
         {"HistPrune", &HistPrune, 0, 0, 1},           {"HistPruneMult", &HistPruneMult, 3000, 500, 20000},
         {"CapLmr", &CapLmr, 1, 0, 1},

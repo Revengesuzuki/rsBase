@@ -945,6 +945,29 @@ int main() {
         CHECK(gaps22 == 0 && !reply_of(ot, 22).rows.empty(), "prep: without a repertoire there are lines and no gaps");
     }
 
+    // ---- one player in several spellings: a comma, full stops and capitals make no other player, another word does
+    {
+        const fs::path f = dir / "spellings.pgn";
+        std::ofstream(f) << "[White \"Gukesh D\"]\n[Black \"X\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n"
+            "[White \"X\"]\n[Black \"Gukesh, D.\"]\n[Result \"0-1\"]\n\n1. e4 c5 0-1\n\n"
+            "[White \"X\"]\n[Black \"Gukesh D\"]\n[Result \"1/2-1/2\"]\n\n1. d4 d5 1/2-1/2\n\n"
+            "[White \"GUKESH.D\"]\n[Black \"X\"]\n[Result \"0-1\"]\n\n1. c4 e5 0-1\n\n"
+            "[White \"Gukesh Dommaraju\"]\n[Black \"X\"]\n[Result \"1-0\"]\n\n1. b3 e5 1-0\n\n";
+        std::stringstream in, out;
+        in << "1 open " << f.string() << "\n2 prep w Gukesh%2C%20D\n3 filter white=gukesh%20d exact=1\n4 filter\n5 players n 10\n6 report Gukesh%20D\n"
+              "7 prep w %2C\n8 filter white=Gukesh%2C%20D\nquit\n";
+        rs::db::run(in, out);
+        const std::string ot = out.str();
+        auto r2 = reply_of(ot, 2), r5 = reply_of(ot, 5);
+        CHECK(r2.end.size() > 7 && r2.end[3] == "Gukesh D" && r2.end[4] == "2" && r2.end[5] == "1" && r2.end[6] == "1", "spellings: both games with Black");
+        CHECK(reply_of(ot, 3).end.size() > 3 && reply_of(ot, 3).end[3] == "4", "spellings: the filter for one player lists all four");
+        CHECK(r5.rows.size() == 3 && r5.rows[1].size() > 3 && r5.rows[1][2] == "Gukesh D" && r5.rows[1][3] == "4", "spellings: one row in the list of players");
+        auto r6 = reply_of(ot, 6);
+        CHECK(!r6.rows.empty() && r6.rows.back().size() > 3 && r6.rows.back()[1] == "name" && r6.rows.back()[3] == "4", "spellings: the player report");
+        CHECK(reply_of(ot, 7).rows.empty(), "spellings: a comma alone finds nobody");
+        CHECK(reply_of(ot, 8).end.size() > 3 && reply_of(ot, 8).end[3] == "1", "spellings: a search as text stays literal");
+    }
+
     // ---- sorting by interest: a win with a sacrifice by the lower rated side comes first, a short draw last
     {
         const fs::path f = dir / "interest.pgn";

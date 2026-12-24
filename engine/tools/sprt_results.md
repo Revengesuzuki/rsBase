@@ -132,6 +132,13 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | pv_hist | PvHist=1, against ad7914f | 12000 | +3.9 +/- 4.5 | not clear; stays off | 2026-12-23 |
 | small_gains | PartialIter, CountAll, LmrCont, CapFut, QsEvade and NmpTtCap together at 3+0.03, against 3c3ef69 | 6400 | +9.8 +/- 5.7 | gain; default since 2.7.0 | 2026-12-23 |
 | tune_4 | the averages of the fourth tuning run (19 values, with LesserOrderMult) at 3+0.03, against ad7914f | 6400 | +11.9 +/- 5.5 | gain; default since 2.7.0, bench with small_gains 26182 -> 23888, bench 13 1009272 -> 843224. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
+| v270 | all new defaults of 2.7.0 together (tune_4 and small_gains) at 10+0.1, against ad7914f | 3200 | +18.0 +/- 7.3 | confirmed at the longer time control | 2026-12-24 |
+| kill_clear | KillClear=1, against ad7914f | 12000 | +3.0 +/- 4.4 | not clear; stays off | 2026-12-24 |
+| opp_worse | OppWorse=33, against 9dc38cd | 12000 | +2.3 +/- 4.4 | not clear; stays off | 2026-12-24 |
+| iir_tt | IirTt=4, against 9dc38cd | 12000 | +0.7 +/- 4.4 | no gain; stays off | 2026-12-24 |
+| hist_age | HistAge=75, against 51381ac | 12000 | -5.7 +/- 4.5 | loses; stays at 100 | 2026-12-24 |
+| tt_age | TtAge=1, against 51381ac | 12000 | +0.8 +/- 4.0 | no gain; stays off | 2026-12-24 |
+| small_gains_2 | PvHist=1 KillClear=1 OppWorse=33 together at 3+0.03, against 51381ac | 6400 | +4.3 +/- 5.7 | not clear; all three stay off | 2026-12-24 |
 | version 2.5.0 | 471c701 against v2.4.0 at 10+0.1 | 2400 | +4.6 +/- 8.1 | the gains at 1+0.01 (+14.2, +9.0, +8.4 one by one) are not clear at the longer time control | 2026-12-23 |
 | version 2.4.0 | 930d61d against v2.3.0 at 10+0.1 | 2400 | +40.4 +/- 8.9 | all changes of 2.4.0 together, speed included | 2026-12-23 |
 | tune_2 | the averages of the second tuning run (16 values: margins, LmrBase, LmrDiv, AspDelta), against 0ce33dc | 12000 | +10.4 +/- 4.6 | gain; defaults since 23 Dec, bench 37636 -> 29357, bench 13 1398601 -> 968667. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
@@ -144,6 +151,21 @@ search without them, as with FailLowTt and CutFirst.
 The four machines ended close to the values they started from (RazorBase 220 -> 213, LmrDiv 225 -> 220, the others within
 2 %), so no match was played and the defaults stay. With 5000 pairs the learning rate of 0.002 is too low to move far:
 the next run uses 0.01 and adds LdFutBase, LdFutMult and QuietSeeMult, which came with LdPrune.
+
+## 24 December 2026: SPSA tuning of the time management (four GitHub machines, 2+0.02, 5000 pairs each)
+Ten numbers (`spsa_time.txt`), the average of the four machines: TmMoves 45 -> 39, TmMovesMin 20 -> 15, TmInc 75 -> 84,
+TmHard 300 -> 387, TmStabBase 115 -> 131, TmStabStep 80 -> 79, TmStabMin 65 -> 67, TmFallDiv 150 -> 144,
+TmEffortBase 50 -> 53, TmEffortMult 160 -> 161. The engine thinks longer early in the game and when the best move changes.
+Against 425fbef with the old numbers, Elo by pairs of games. No game was lost on time.
+| candidate | time control | games | Elo | result | date |
+|---|---|---|---|---|---|
+| spsa_time | 3+0.03 | 6400 | +23.7 +/- 5.5 | gain | 2026-12-24 |
+| spsa_time | 10+0.1 | 3200 | +20.8 +/- 7.2 | gain; default since 24 Dec | 2026-12-24 |
+
+## 24 December 2026: several threads (four GitHub machines, one game at a time on 4 cores)
+| candidate | time control | games | Elo | result | date |
+|---|---|---|---|---|---|
+| threads4 | Threads=4 against Threads=1, 10+0.1 | 480 | +91.1 +/- 18.9 | the app keeps half the cores as its default | 2026-12-24 |
 
 ## 23 December 2026: the playing levels (UCI_Elo) against Stockfish 16
 rsengine with a level of the old scale against Stockfish 16 (Ubuntu package) with `UCI_Elo`, 1+0.01 to 8+0.08, book off,

@@ -81,6 +81,29 @@ fn with_shapes(svg: String, shapes: &[Shape], flip: bool) -> String {
     format!("{}{out}", svg.trim_end_matches("</svg>"))
 }
 
+/// The head of a page about a game: the players, the result, where it was played, the opening and the annotator
+pub fn game_head(g: &Game) -> String {
+    let get = |k: &str| known(g.header(k)).unwrap_or_default();
+    let player = |name: String, elo: String| format!("{}{}", span("pd-name", if name.is_empty() { "?" } else { &name }), if elo.is_empty() { String::new() } else { span("pd-elo", &format!(" {elo}")) });
+    let res = result_text(g.header("Result").unwrap_or(""));
+    let title = format!("<h1 class=\"pd-players\">{}{}{}{}</h1>", player(get("White"), get("WhiteElo")), span("pd-dash", " – "), player(get("Black"), get("BlackElo")), if res.is_empty() { String::new() } else { span("pd-res", res) });
+    let round = get("Round");
+    let where_: Vec<String> = [get("Event"), get("Site"), if round.is_empty() { String::new() } else { format!("{} {round}", t("Round")) }, date_text(g.header("Date").unwrap_or(""))].into_iter().filter(|x| !x.is_empty()).collect();
+    let main = g.mainline();
+    let mut name = [get("Opening"), get("Variation")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+    let mut eco = get("ECO");
+    if name.is_empty() && !main.is_empty() && g.start_fen == START_FEN {
+        if let Some(op) = crate::eco::classify_node(g, main[main.len().min(40) - 1]) { if eco.is_empty() || op.eco == eco { name = op.name; eco = op.eco; } }
+    }
+    let opening = [eco, name].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+    let mut head = format!("<header class=\"pd-head\">{title}");
+    if !where_.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &where_.join(" · ")))); }
+    if !opening.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &opening))); }
+    let ann = get("Annotator");
+    if !ann.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &tv("Annotated by {name}", &[("name", &ann)])))); }
+    head + "</header>"
+}
+
 struct Doc<'a> { g: &'a Game, o: Opts, start_ply: usize, style: &'a str }
 
 impl Doc<'_> {
@@ -143,26 +166,9 @@ impl Doc<'_> {
 
     fn game(&self) -> String {
         let g = self.g;
-        let get = |k: &str| known(g.header(k)).unwrap_or_default();
-        let player = |name: String, elo: String| format!("{}{}", span("pd-name", if name.is_empty() { "?" } else { &name }), if elo.is_empty() { String::new() } else { span("pd-elo", &format!(" {elo}")) });
-        let res = result_text(g.header("Result").unwrap_or(""));
-        let title = format!("<h1 class=\"pd-players\">{}{}{}{}</h1>", player(get("White"), get("WhiteElo")), span("pd-dash", " – "), player(get("Black"), get("BlackElo")), if res.is_empty() { String::new() } else { span("pd-res", res) });
-        let round = get("Round");
-        let where_: Vec<String> = [get("Event"), get("Site"), if round.is_empty() { String::new() } else { format!("{} {round}", t("Round")) }, date_text(g.header("Date").unwrap_or(""))].into_iter().filter(|x| !x.is_empty()).collect();
         let main = g.mainline();
-        let mut name = [get("Opening"), get("Variation")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-        let mut eco = get("ECO");
-        if name.is_empty() && !main.is_empty() && g.start_fen == START_FEN {
-            if let Some(op) = crate::eco::classify_node(g, main[main.len().min(40) - 1]) { if eco.is_empty() || op.eco == eco { name = op.name; eco = op.eco; } }
-        }
-        let opening = [eco, name].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
-        let mut head = format!("<header class=\"pd-head\">{title}");
-        if !where_.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &where_.join(" · ")))); }
-        if !opening.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &opening))); }
-        let ann = get("Annotator");
-        if !ann.is_empty() { head.push_str(&format!("<p class=\"pd-meta\">{}</p>", span("", &tv("Annotated by {name}", &[("name", &ann)])))); }
-        head.push_str("</header>");
-
+        let head = game_head(g);
+        let res = result_text(g.header("Result").unwrap_or(""));
         let mut body: Vec<String> = vec![];
         let root = g.node(g.root);
         if g.start_fen != START_FEN { body.push(self.figure(g.root, None, &t("Start position"))); }
@@ -248,7 +254,33 @@ html, body, .pd-page { background: #fff !important; color: #111 !important; font
 .pd-prep .pd-rep-group { break-inside: auto; margin-bottom: 8px; padding-top: 0; }
 .pd-prep h2 { font-size: 10.5pt; margin-bottom: 4px; break-after: avoid; }
 .pd-prep p { break-inside: avoid; margin: 0 0 4px; padding-left: 0; line-height: 1.3; }
-.pd-prep .pd-eco { font-size: 8pt; }"#;
+.pd-prep .pd-eco { font-size: 8pt; }
+.pd-report h2 { font-size: 11.5pt; font-weight: 600; margin: 14px 0 6px; break-after: avoid; }
+.pd-report p { margin: 0 0 5px; }
+.pd-report .pd-note { font-size: 8.5pt; color: #555; margin-top: 6px; }
+.pd-report .pd-moments + .pd-note { margin-top: 14px; }
+.pd-report svg { display: block; }
+.pd-two { display: flex; gap: 10mm; break-inside: avoid; }
+.pd-two > section { flex: 1; min-width: 0; }
+.pd-quality { border-collapse: collapse; width: 100%; font-size: 9.5pt; }
+.pd-quality th, .pd-quality td { padding: 2px 4px; border-bottom: 1px solid #ddd; text-align: right; vertical-align: bottom; }
+.pd-quality th { font-weight: 600; }
+.pd-quality td:first-child { text-align: left; }
+.pd-acc td { font-weight: 600; }
+.pd-moments { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 8mm; }
+.pd-moment { display: flex; gap: 10px; break-inside: avoid; font-size: 9.5pt; }
+.pd-moment > div:last-child { min-width: 0; }
+.pd-moment .pd-board { flex: none; }
+.pd-moment .pd-board svg { width: 150px; height: 150px; }
+.pd-tasks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8mm; }
+.pd-task { break-inside: avoid; }
+.pd-task p { margin: 0 0 4px; font-size: 9.5pt; }
+.pd-task .pd-board svg { width: 100%; max-width: 158px; height: auto; }
+.pd-answer { height: 18px; border-bottom: 1px solid #999; }
+.pd-solutions { break-before: page; }
+.pd-solutions h2 { font-size: 11.5pt; font-weight: 600; margin: 14px 0 6px; }
+.pd-solutions ol { columns: 2; column-gap: 8mm; margin: 0; padding-left: 24px; font-size: 9.5pt; }
+.pd-solutions li { break-inside: avoid; margin-bottom: 6px; }"#;
 
 /// The whole HTML file. With print = true the browser opens its print dialog when the page has loaded. This is the
 /// only script, and the page's own security policy allows no other; a saved file has no script at all.

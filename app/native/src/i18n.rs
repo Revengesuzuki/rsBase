@@ -129,7 +129,10 @@ fn fill(mut s: String, vars: &[(&str, &str)]) -> String {
 pub fn t(text: &str) -> String {
     keys(match DICT.get().and_then(|d| d.map.get(text)) { Some(Entry::One(s)) => s.clone(), _ => text.to_string() })
 }
-pub fn tv(text: &str, vars: &[(&str, &str)]) -> String { fill(t(text), vars) }
+/// {message} stands for the reason of an error, which the database core writes in English.
+pub fn tv(text: &str, vars: &[(&str, &str)]) -> String {
+    match vars { [("message", m)] => fill(t(text), &[("message", &t_err(m))]), _ => fill(t(text), vars) }
+}
 
 /// The names of the keys as they stand on the keyboard of the system. The texts and the saved shortcuts say Ctrl and
 /// Alt; both Ctrl and Cmd work on a Mac, and Cmd is the one that people expect there.
@@ -220,6 +223,9 @@ fn pct_in(lang: &str, v: &str) -> String { match lang { "tr" => format!("%{v}"),
 
 /// A number with a fixed number of decimals, to be read by the user. PGN, FEN, UCI and saved data always have a point.
 pub fn num(v: f64, places: usize) -> String { decimal(&format!("{v:.places$}")) }
+
+/// A short time on a button: "0.5 s"
+pub fn seconds(ms: u64) -> String { tv("{n} s", &[("n", &num(ms as f64 / 1000.0, (ms % 1000 != 0) as usize))]) }
 
 /// The decimal sign of the language in a number that was written with a point
 pub fn decimal(s: &str) -> String { decimal_in(lang(), s) }
@@ -411,6 +417,35 @@ mod tests {
         // moves, dates and other numbers inside a sentence stay
         for x in ["12.Nf3 and 12...Nf6 (#3).", "2024.01.28", "In 2024.", "rsengine 1.0", "1.234"] { assert_eq!(scores_in("de", x), x); }
         assert_eq!(scores_in("de", "−0.40 → +12.05, 0.00."), "−0,40 → +12,05, 0,00.");
+    }
+
+    /// The errors of the database core that a user can meet: a ChessBase import, the puzzle file, the titled players'
+    /// games and saving. A path or a reason after ": " is left as it is.
+    #[test]
+    fn the_errors_of_the_database_core_are_translated() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../engine/src/db/");
+        let mut keys: Vec<String> = vec![];
+        for f in ["cbimport.cpp", "puzzles.cpp", "titled.cpp", "rsdb.cpp"] {
+            let code = std::fs::read_to_string(format!("{dir}{f}")).unwrap();
+            for pat in ["err = \"", "end_err(id, \"", "DAMAGED = \""] {
+                for part in code.split(pat).skip(1) {
+                    let Some((lit, _)) = part.split_once('"') else { continue };
+                    // the core's own terms for a wrong request from another program start with a small letter
+                    if !lit.starts_with(|c: char| c.is_ascii_uppercase()) || PROTOCOL.iter().any(|x| lit.starts_with(x)) { continue; }
+                    keys.push(match lit.strip_suffix(": ") { Some(x) => format!("{x}: {{e}}"), None => lit.to_string() });
+                }
+            }
+        }
+        const PROTOCOL: [&str; 9] = ["Invalid", "Unknown", "A manoeuvre", "A side has", "The piece placement", "This computer", "No such move", "No puzzle", "Cannot write "];
+        keys.sort();
+        keys.dedup();
+        assert!(keys.len() > 30, "found only {}", keys.len());
+        let mut missing = vec![];
+        for l in LANGUAGES.iter().filter(|l| l.code != "en") {
+            let Ok(Value::Object(o)) = serde_json::from_str::<Value>(raw(l.code).unwrap()) else { panic!("{} does not parse", l.code) };
+            for k in &keys { if !o.contains_key(k) { missing.push(format!("{}: {k:?}", l.code)); } }
+        }
+        assert!(missing.is_empty(), "{} errors without a translation:\n{}", missing.len(), missing.join("\n"));
     }
 
     #[test]
