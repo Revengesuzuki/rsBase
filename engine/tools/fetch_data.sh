@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Gets the large files that rsBase ships with but git does not hold, and puts them where the app looks for them:
 #   databases/rsBase_Titled_*.pgn   unpacked from the .pgn.zst in the repository
 #   databases/Puzzles.rspz          built by rsengine from the Lichess puzzle file (about 300 MB of download)
