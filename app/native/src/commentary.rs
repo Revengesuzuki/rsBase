@@ -1579,6 +1579,17 @@ mod tests {
     }
 
     #[test]
+    fn the_verdict_line_of_a_deleted_move_does_not_end_the_app() {
+        // the box keeps the text of the last move for a moment after that move was deleted
+        let mut g = Game::new(crate::chess::position::START_FEN, false).unwrap();
+        let n = g.play_uci("e2e4", g.root).unwrap();
+        let mut c = Commentary::default();
+        c.verdicts.insert(n, Verdict { score: String::new(), band: 0, text: "Equal.".into(), change: String::new() });
+        g.delete_from(n);
+        let _ = verdict_line(&g, &c, n, &|_| false, &|_| None);
+    }
+
+    #[test]
     fn the_verdict_line_is_said_when_something_happens() {
         let mut g = Game::new(crate::chess::position::START_FEN, false).unwrap();
         let mut ids = vec![g.current];

@@ -7,6 +7,11 @@
 - Error report: a long opening name is shortened in the middle of the line, so "with White" and "with Black" stay
   readable.
 - Repertoire scan: a line shows as many of the played moves as fit, instead of cutting the last one off.
+- Deleting the only move of a game while its comment was still shown could end the app. It no longer does.
+- "Cut following moves" from the menu of an earlier move left the board on a deleted move, and what was
+  played from there got lost. The board now goes back to the move that was clicked.
+- "Type a move": Enter right after the last letter was sometimes ignored.
+- A game whose Result tag is not valid, such as "1/2", takes the result behind its moves, so saving no longer loses it.
 
 ## 2.8.0
 

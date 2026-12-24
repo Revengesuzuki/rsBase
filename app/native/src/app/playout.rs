@@ -383,7 +383,7 @@ impl RsApp {
         let tt = tally(&res.done, res.turn);
         let summary = summary_line(tt, res.turn);
         let info = tv("{names} at {n} s per move, {count} averaging {count2}.", &[("names", &res.names), ("n", &crate::i18n::decimal(&format!("{}", res.ms as f64 / 1000.0))), ("count", &tn("{n} game", "{n} games", res.done.len() as i64, &[])), ("count2", &tn("{n} move", "{n} moves", (tt.5 as f64 / 2.0).round() as i64, &[]))]);
-        let still = self.game.start_fen == res.game_root_fen && res.at < self.game.nodes.len() && self.game.node(res.at).pos.to_fen() == res.at_fen && { let mut x = res.at; while let Some(p) = self.game.node(x).parent { x = p; } x == self.game.root };
+        let still = self.game.start_fen == res.game_root_fen && self.game.contains(res.at) && self.game.node(res.at).pos.to_fen() == res.at_fen;
         // the first moves of each game
         let short = |pl: &Played| -> String {
             let Ok(mut pos) = crate::chess::position::Position::from_fen(&res.at_fen, false) else { return String::new() };

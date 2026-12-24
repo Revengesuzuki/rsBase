@@ -1257,7 +1257,7 @@ impl RsApp {
         let story_jobs: Vec<(std::sync::Arc<egui::Galley>, Vec<(usize, usize, usize)>)> = story.iter().map(|sent| self.story_galley(&p0, sent, col_w, None)).collect();
         let story_h: f32 = story_jobs.iter().map(|(g, _)| g.rows.len() as f32 * 21.7 + 2.0).sum();
         // the novelty, where the game leaves the titled players' games, is the first of the key moments
-        let novelty = self.rev.novelty.filter(|n| *n < self.game.nodes.len() && self.game.node(*n).parent.is_some());
+        let novelty = self.rev.novelty.filter(|&n| self.game.contains(n) && self.game.node(n).parent.is_some());
         let retry_w = gfx::text_width(&p0, &t("Retry"), gfx::font(12.0, 500)) + 16.0;
         // a key moment: label, move, change of the evaluation, the better move, and Retry on the right
         let moment_h = |m: &Moment| -> f32 {

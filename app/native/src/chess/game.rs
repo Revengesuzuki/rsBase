@@ -113,8 +113,15 @@ impl Game {
     pub fn ply(&self, id: NodeId) -> usize { let mut n = 0; let mut x = id; while let Some(p) = self.nodes[x].parent { n += 1; x = p; } n }
     pub fn is_mainline(&self, id: NodeId) -> bool {
         let mut x = id;
-        while let Some(p) = self.nodes[x].parent { if self.nodes[p].children[0] != x { return false; } x = p; }
+        while let Some(p) = self.nodes[x].parent { if self.nodes[p].children.first() != Some(&x) { return false; } x = p; }
         true
+    }
+    /// False for a node that was deleted: deleted nodes stay in `nodes`, so that the ids of the others do not change
+    pub fn contains(&self, id: NodeId) -> bool {
+        if id >= self.nodes.len() { return false; }
+        let mut x = id;
+        while let Some(p) = self.nodes[x].parent { if !self.nodes[p].children.contains(&x) { return false; } x = p; }
+        x == self.root
     }
     pub fn is_ancestor_or_self(&self, anc: NodeId, of: NodeId) -> bool {
         let mut x = Some(of);
@@ -200,7 +207,7 @@ impl Game {
     /// First move of the variation that contains the node, or None on the main line
     pub fn variation_start(&self, id: NodeId) -> Option<NodeId> {
         let mut n = id;
-        while let Some(p) = self.nodes[n].parent { if self.nodes[p].children[0] != n { return Some(n); } n = p; }
+        while let Some(p) = self.nodes[n].parent { if self.nodes[p].children.first() != Some(&n) { return Some(n); } n = p; }
         None
     }
 
@@ -244,7 +251,7 @@ impl Game {
     pub fn cut_after(&mut self, id: NodeId) -> bool {
         if self.nodes[id].children.is_empty() { return false; }
         self.nodes[id].children.clear();
-        if !self.is_ancestor_or_self(id, self.current) { self.current = id; }
+        self.current = id;
         true
     }
 
@@ -379,6 +386,25 @@ mod tests {
         g.unfold_current();
         assert!(!g.node(sicilian).folded, "the variation around the current move opens");
         assert!(g.node(inner).folded, "its own variation may stay folded");
+    }
+
+    #[test]
+    fn a_deleted_node_is_no_longer_in_the_game() {
+        let mut g = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 Nc6 *").unwrap();
+        let ids = g.mainline();
+        assert!(g.contains(g.root) && ids.iter().all(|&n| g.contains(n)) && !g.contains(g.nodes.len()));
+        // cutting behind a move while a later one is on the board
+        g.go_to(ids[3]);
+        assert!(g.cut_after(ids[1]));
+        assert_eq!(g.current, ids[1], "the board goes back to a move that is still there");
+        assert!(g.contains(ids[1]) && !g.contains(ids[2]) && !g.contains(ids[3]));
+        // the only move of the game
+        g.delete_from(ids[0]);
+        assert!(!g.contains(ids[0]) && !g.is_mainline(ids[0]) && g.variation_start(ids[0]) == Some(ids[0]));
+        // moves before the new start
+        let mut g = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 Nc6 *").unwrap();
+        assert!(g.cut_before(ids[1]));
+        assert!(!g.contains(ids[0]) && g.contains(ids[1]) && g.contains(ids[3]));
     }
 
     #[test]
