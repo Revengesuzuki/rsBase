@@ -368,9 +368,12 @@ pub(super) mod tests {
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rsbase-tabs-test-{}", std::process::id()));
         for k in ["APPDATA", "XDG_DATA_HOME", "HOME"] { std::env::set_var(k, &dir); }
-        // the test before may still have been saving when it removed its folder
+        // The test before removed its folder, perhaps with changes still to be saved. They can only be written, and so be
+        // gone, when the folder is there; otherwise they would turn up in the store of this test.
+        std::fs::create_dir_all(crate::settings::data_dir()).unwrap();
         crate::settings::Store::flush();
         let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(crate::settings::Store::load().keys(), Vec::<String>::new());
         (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir, one)
     }
 
