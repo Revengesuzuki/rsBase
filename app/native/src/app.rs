@@ -397,7 +397,7 @@ impl RsApp {
         ok
     }
 
-    fn show_toast(&mut self, msg: &str, error: bool) { self.toast = Some((msg.to_string(), Instant::now(), error)); }
+    fn show_toast(&mut self, msg: &str, error: bool) { self.toast = Some((if error { crate::i18n::t_err(msg) } else { msg.to_string() }, Instant::now(), error)); }
 
     /// One game goes to the board, a file with several opens as a database, as when it is dropped on the window.
     fn open_pgn_file(&mut self, ctx: &egui::Context) {

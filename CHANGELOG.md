@@ -13,6 +13,8 @@
   on a page of their own. The puzzles come from the puzzle set (with the chosen difficulty, themes and opening) or from
   your own games.
 - Training: when the puzzle file is damaged, the message is in the language of the interface and offers the download.
+- What went wrong in a ChessBase import, with the puzzle file or while saving a database is said in the language of the
+  interface. These messages were in English everywhere.
 - Games against the engine and engine matches keep the clock after each move in the PGN file.
 - In a narrow window the name of the database in the opening tree no longer covers the "Report" button.
 - While a dialog is open, messages appear at the top of the window, so they do not cover the dialog's buttons.
