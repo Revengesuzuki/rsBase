@@ -2,6 +2,11 @@
 
 # Changelog
 
+## Unreleased
+
+- Windows showed 2.0.0.0 as the file version of rsengine.exe in every version since 2.0.0. It is the real one now.
+- For developers: the workflow "rating" plays rsengine against four engines with a known rating.
+
 ## 2.8.2
 
 - PGN: moves behind dots that stand apart from their number ("2. ... Nc6") or are one character ("2… Nc6") are read. The

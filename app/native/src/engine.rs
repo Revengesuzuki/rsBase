@@ -621,6 +621,16 @@ fn answer_text<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
+    /// Windows shows the four numbers as the file version, apart from the text.
+    #[test]
+    fn the_engine_has_the_version_of_the_app() {
+        let h = include_str!("../../../engine/src/version.h");
+        let of = |name: &str| h.lines().find_map(|l| l.strip_prefix("#define ")?.strip_prefix(name)?.strip_prefix(' ')).unwrap().trim();
+        let version = env!("CARGO_PKG_VERSION");
+        assert_eq!(of("RS_VERSION"), format!("\"{version}\""));
+        assert_eq!(of("RS_VERSION_NUMBERS"), format!("{},0", version.replace('.', ",")));
+    }
+
     #[test]
     fn lines_as_text() {
         let line = |cp, mate, pv: &str| Info { cp, mate, depth: Some(9), pv: pv.split(' ').map(String::from).collect(), ..Default::default() };

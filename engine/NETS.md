@@ -26,7 +26,8 @@ the engine is checked with a 4 GB hash. The old default is renamed, never delete
 |---|---|---|
 | `rsengine.rsnnue` = copy of `rs_lichess_all_512.rsnnue` | `34884b0cc9b1e336` | 4 Dec 2026 |
 
-`bench` with the defaults: 37315 nodes since 22 December 2026 (`FailLowTt` and `CutFirst`, see `tools/sprt_results.md`), 46630 before.
+`bench` with the defaults: 23888 nodes since version 2.8.0. The number changes with the search too; its changes are in
+`tools/sprt_results.md`.
 
 ## All nets
 

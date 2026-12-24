@@ -1,0 +1,107 @@
+# Measures the rating of rsengine against four engines that stand in the CCRL Blitz list, built from their source.
+# Run by hand after a version with a stronger engine: Actions > rating > Run workflow. Takes about three hours.
+# The result goes into engine/README.md, with its conditions. It is an estimate of our own and not a CCRL rating.
+
+name: rating
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:    { description: 'Branch, tag or commit of rsengine (empty: this branch)', default: '' }
+      tc:     { description: 'Seconds for a game + for each move', default: '10+0.1' }
+      rounds: { description: 'Openings for each opponent; each is played with both colours', default: '500' }
+  # so that a change to this file is tried before it is merged
+  push:
+    branches-ignore: [main]
+    paths: [.github/workflows/rating.yml]
+
+run-name: "rating: ${{ inputs.ref || github.ref_name }}, ${{ inputs.tc || '10+0.1' }}"
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the commits are the release tags v35.0, v37.0, v6.0.0 and 6.0
+          - name: stash35
+            url: https://gitlab.com/mhouppin/stash-bot.git
+            commit: 67c3a08dd8b96e3d917507c34cca90a629451302
+            build: make -C src -j4 ARCH=x86-64-bmi2
+            exe: src/stash-bot
+          - name: stash37
+            url: https://gitlab.com/mhouppin/stash-bot.git
+            commit: 077a93828fee354853ffac322f178d1a4f1670ff
+            build: make -C src -j4 ARCH=x86-64-bmi2
+            exe: src/stash
+          - name: frozenight
+            url: https://github.com/MinusKelvin/frozenight.git
+            commit: 1b898916871c694b4d81326049ef3e258c7f0553
+            build: RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release --locked --bin frozenight-uci
+            exe: target/release/frozenight-uci
+          - name: blackcore
+            url: https://github.com/SzilBalazs/BlackCore.git
+            commit: 386fa6559ea4996a604d1fac91f33f431d9b28d7
+            # newer compilers need the include that the source forgot
+            build: make -C src -j4 ARCH=bmi2 CXX="g++ -include cstdint"
+            exe: src/BlackCore-v6-0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      TC: ${{ inputs.tc || '10+0.1' }}
+      ROUNDS: ${{ inputs.rounds || 500 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+        with: { path: rs, ref: '${{ inputs.ref }}' }
+      - name: Build rsengine
+        run: |
+          make -C rs/engine -j4 ARCH=x86-64-avx2 > /dev/null
+          printf 'bench\nquit\n' | rs/engine/rsengine-x86-64-avx2 | tail -2
+      - name: Build ${{ matrix.name }}
+        run: |
+          git init -q other && cd other
+          git fetch -q --depth 1 ${{ matrix.url }} ${{ matrix.commit }}
+          git checkout -q FETCH_HEAD
+          ${{ matrix.build }} > ../build.log 2>&1 || { tail -40 ../build.log; exit 1; }
+          test -x ${{ matrix.exe }}
+      - name: Fetch the match program and the openings
+        run: |
+          curl -fsSL -o fc.tar https://github.com/Disservin/fastchess/releases/download/v1.8.3-alpha/fastchess-linux-x86-64.tar
+          curl -fsSL -o book.zip https://raw.githubusercontent.com/official-stockfish/books/37751b08db745aa02babfa74056dd1168b9da803/8moves_v3.pgn.zip
+          sha256sum -c <<'SUMS'
+          7ab4879eda78de88f210d87c04c65f9ea274d20e18d4f1745c6a3ddd8ef35d7e  fc.tar
+          7e1e9dd118b4bb97d8a8b5b8a790c86e21f8509d59a27d2883767d94477be02e  book.zip
+          SUMS
+          tar xf fc.tar && unzip -q book.zip
+      - name: Play
+        run: |
+          timeout 20000 fastchess-linux-x86-64/fastchess \
+            -engine cmd="$PWD/rs/engine/rsengine-x86-64-avx2" name=rsengine \
+            -engine cmd="$PWD/other/${{ matrix.exe }}" name=${{ matrix.name }} \
+            -each proto=uci tc="$TC" timemargin=100 option.Hash=64 option.Threads=1 \
+            -openings file=8moves_v3.pgn format=pgn order=random -srand 1 \
+            -rounds "$ROUNDS" -games 2 -repeat -concurrency 4 -recover \
+            -pgnout file=${{ matrix.name }}.pgn > match.log 2>&1 || true
+          grep -E "^(Results|Elo|LOS|Games|Ptnml)" match.log | tail -5
+          grep -ciE "loses on time|illegal|disconnect" match.log || true
+          test -s ${{ matrix.name }}.pgn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        with: { name: '${{ matrix.name }}', path: '${{ matrix.name }}.pgn' }
+
+  sum:
+    needs: play
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with: { path: games }
+      # the ratings and their errors: CCRL Blitz list of 22 December 2026, one processor
+      - run: |
+          python3 engine/tools/rating_sum.py \
+            stash35=3345:12=games/stash35/stash35.pgn \
+            stash37=3421:11=games/stash37/stash37.pgn \
+            frozenight=3362:8=games/frozenight/frozenight.pgn \
+            blackcore=3437:8=games/blackcore/blackcore.pgn | tee -a "$GITHUB_STEP_SUMMARY"
