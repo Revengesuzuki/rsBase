@@ -409,6 +409,99 @@ pub(super) mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    /// rsengine still writes about a move of one game when another one comes to the board, or when Ctrl+Z takes the moves
+    /// back: the text must not go to a move of the new game, nor to a move that is gone (a crash).
+    #[cfg(unix)]
+    #[test]
+    fn a_late_text_belongs_to_the_game_before() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = app();
+        let file = dir.join("engine.sh");
+        std::fs::write(&file, "#!/bin/sh\nn=0\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; explain*) n=$((n+1)); sleep 0.2; echo \"explanation $n.\";; quit) exit;; esac; done\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        a.engine.start(&file.to_string_lossy(), vec![], || {}).unwrap();
+        let wait = |a: &mut RsApp, done: &dyn Fn(&RsApp) -> bool| {
+            let since = std::time::Instant::now();
+            while !done(a) && since.elapsed().as_secs() < 10 { a.poll_engine(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+            assert!(done(a));
+        };
+        wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
+        a.load_pgn_text("1. e4 e5 *");
+        a.comment_moves_for_test();
+        assert!(a.load_pgn_text("1. d4 d5 *"));
+        a.comment_moves_for_test();
+        wait(&mut a, &|a| !a.comments_running());
+        let said: Vec<String> = a.game.mainline().iter().map(|&n| a.game.node(n).comment.clone()).collect();
+        assert_eq!(said, ["2.", "3."], "text 1 was about 1. e4");
+        a.game.to_end();
+        play(&mut a, "c4");
+        a.snapshot();
+        play(&mut a, "e6");
+        a.comment_moves_for_test();
+        assert!(a.comments_running());
+        a.undo();
+        for _ in 0..80 { a.poll_engine(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+        assert!(!a.comments_running());
+        a.engine.quit();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A change of a setting restarts rsengine, also while it writes. The questions that it had not answered were never
+    /// asked again: no comments for the rest of the game, and an annotated PGN stayed at its place.
+    #[cfg(unix)]
+    #[test]
+    fn a_restarted_engine_is_asked_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = app();
+        let engine = |name: &str, answer: &str| {
+            let file = dir.join(name);
+            std::fs::write(&file, format!("#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; explain*|describe*|complexity*) {answer};; quit) exit;; esac; done\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file.to_string_lossy().to_string()
+        };
+        let (silent, good) = (engine("silent.sh", ":"), engine("good.sh", "echo \"explanation ok\""));
+        let wait = |a: &mut RsApp, done: &dyn Fn(&RsApp) -> bool| {
+            let since = std::time::Instant::now();
+            while !done(a) && since.elapsed().as_secs() < 10 { a.poll_engine(); a.comment_tick(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+            assert!(done(a));
+        };
+        a.engine.start(&silent, vec![], || {}).unwrap();
+        wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
+        a.load_pgn_text("1. e4 e5 *");
+        a.cx_request();
+        a.comment_moves_for_test();
+        a.engine.quit();
+        a.engine.start(&good, vec![], || {}).unwrap();
+        wait(&mut a, &|a| !a.comments_running());
+        assert!(a.game.mainline().iter().all(|&n| !a.game.node(n).comment.is_empty()));
+        assert!(a.cx.waiting.is_none());
+        a.engine.quit();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The marks of a move go when it is taken back: the next move gets its number.
+    #[test]
+    fn a_new_move_has_no_marks_of_the_one_that_was_taken_back() {
+        let (mut a, dir, _one) = app();
+        a.reset_board();
+        a.snapshot();
+        play(&mut a, "e4");
+        let n = a.game.current;
+        a.gm_book.insert(n);
+        a.rev.great.insert(n);
+        a.rev.theory.insert(n, "x".into());
+        a.cb.threat = Some((n, crate::board::AutoShape { from: 1, to: 2, color: crate::board::ArrowColor::Red, width: 1.0, opacity: 1.0 }));
+        a.undo();
+        play(&mut a, "h4");
+        assert_eq!(a.game.current, n);
+        assert!(!a.gm_book.contains(&n) && !a.rev.great.contains(&n) && a.rev.theory.is_empty() && a.cb.threat.is_none());
+        // a game without names, then another one
+        a.gm_book.insert(n);
+        a.load_pgn_text("1. a3 *");
+        assert!(!a.gm_book.contains(&n));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     /// A file that cannot be read, or that holds no game, leaves the board and the list of databases as they are and
     /// says why.
     #[test]

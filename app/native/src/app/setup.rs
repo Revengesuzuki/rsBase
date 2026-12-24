@@ -18,6 +18,8 @@ pub struct SetupDlg {
     board: [u8; 64],
     white: bool,
     castle: [bool; 4],
+    /// where the rooks of these castlings stand. In Chess960 another rook can stand further out.
+    rooks: [i8; 4],
     ep: String,
     /// half-moves since the last capture or pawn move, and the number of the move
     counters: (u32, u32),
@@ -41,7 +43,7 @@ pub struct SetupDlg {
 impl SetupDlg {
     fn new(fen: &str, flipped: bool) -> Self {
         let p = Position::from_fen(fen, false).unwrap_or_else(|_| Position::start());
-        let mut d = SetupDlg { board: [0; 64], white: true, castle: [false; 4], ep: "-".into(), counters: (0, 1), c960: false, brush: 'P', flipped, fen: String::new(), leave: false, err: String::new(), pgn: String::new(), pgn_text: None, pgn_info: String::new(), painting: None, last_sq: None, turn_open: None };
+        let mut d = SetupDlg { board: [0; 64], white: true, castle: [false; 4], rooks: [-1; 4], ep: "-".into(), counters: (0, 1), c960: false, brush: 'P', flipped, fen: String::new(), leave: false, err: String::new(), pgn: String::new(), pgn_text: None, pgn_info: String::new(), painting: None, last_sq: None, turn_open: None };
         d.load(&p);
         d.sync(false);
         d
@@ -58,7 +60,7 @@ impl SetupDlg {
             if e > 0 { s += &e.to_string(); }
             if r > 0 { s.push('/'); }
         }
-        let c: String = ['K', 'Q', 'k', 'q'].iter().enumerate().filter(|&(i, _)| self.castle[i] && self.can_castle(i)).map(|x| *x.1).collect();
+        let c: String = ['K', 'Q', 'k', 'q'].iter().enumerate().filter(|&(i, _)| self.castle[i] && self.can_castle(i)).map(|(i, &k)| self.rook_letter(i).unwrap_or(k)).collect();
         format!("{s} {} {} {} {} {}", if self.white { 'w' } else { 'b' }, if c.is_empty() { "-".into() } else { c }, self.ep, self.counters.0, self.counters.1)
     }
 
@@ -72,6 +74,17 @@ impl SetupDlg {
         if i % 2 == 0 { row[k..].contains(&rp) } else { row[..k].contains(&rp) }
     }
 
+    /// The letter of the file for a castling whose rook is not the outermost one, which K, Q, k and q would mean
+    fn rook_letter(&self, i: usize) -> Option<char> {
+        let at = usize::try_from(self.rooks[i]).ok().filter(|_| self.c960)?;
+        let (rook, king) = if i < 2 { (b'R', b'K') } else { (b'r', b'k') };
+        let k = self.board.iter().position(|&p| p == king)?;
+        let outer = if i % 2 == 0 { at + 1..at / 8 * 8 + 8 } else { at / 8 * 8..at };
+        if self.board[at] != rook || (at > k) != (i % 2 == 0) || !self.board[outer].contains(&rook) { return None; }
+        let f = (b'a' + (at % 8) as u8) as char;
+        Some(if i < 2 { f.to_ascii_uppercase() } else { f })
+    }
+
     fn sync(&mut self, from_pgn: bool) {
         if !from_pgn && self.pgn_text.is_some() { self.pgn_text = None; self.pgn_info.clear(); }
         self.fen = self.fen_of();
@@ -82,6 +95,7 @@ impl SetupDlg {
         self.board = p.board;
         self.white = p.turn == Side::W;
         self.castle = p.castling;
+        self.rooks = p.castle_rook;
         self.ep = if p.ep >= 0 { sq_name(p.ep as u8) } else { "-".into() };
         self.counters = (p.halfmove, p.fullmove);
         self.c960 = p.chess960;
@@ -312,6 +326,15 @@ const LINE: f32 = 13.5 * 1.45;
 mod tests {
     use super::*;
     fn put(d: &mut SetupDlg, pc: char, s: &str) { d.brush = pc; let at = crate::chess::position::sq_from_name(s).unwrap() as usize; d.paint(at, false, false); }
+
+    #[test]
+    fn castling_keeps_its_rook() {
+        for f in ["1r2kr1r/8/8/8/8/8/8/RR2KR1R w FBfb - 0 1", "rnbqkbnr/8/8/8/8/8/8/RNBQKBNR w KQkq - 0 1", "4k3/8/8/8/8/8/8/1RK2R1R w HB - 0 1", "4k3/8/8/8/8/8/8/1RK2R1R w F - 0 1"] {
+            let p = Position::from_fen(f, false).unwrap();
+            let d = SetupDlg::new(f, false);
+            assert_eq!(Position::from_fen(&d.fen, false).unwrap().to_fen(), p.to_fen());
+        }
+    }
 
     #[test]
     fn a_castled_position_is_no_chess960() {

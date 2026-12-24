@@ -107,6 +107,9 @@ impl RsApp {
         if !ok { self.tree.am.error = t("Database files need the rsengine database core"); }
     }
 
+    /// Starts the core for the titled players' or for the downloaded games, if it does not run
+    pub(super) fn source_start(&mut self, ctx: &egui::Context, am: bool) { if am { self.am_start(ctx); } else { self.gm_start_pub(ctx); } }
+
     pub(super) fn am_pump(&mut self, ctx: &egui::Context) {
         if self.tree.am.be.state == State::Off { return; }
         let path = self.am_have().map(|h| h.path.to_string_lossy().to_string());

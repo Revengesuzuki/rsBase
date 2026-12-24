@@ -133,6 +133,14 @@ impl RsApp {
             let len = self.game.nodes.len();
             self.cm.forget_from(len);
             self.blunders.retain(|&n, _| n < len);
+            self.threat_forget();
+            self.hint_job = None;
+            self.hints = Default::default();
+            self.rev.forget_from(len);
+            self.gm_book.retain(|&n| n < len);
+            self.gm_not.retain(|&n| n < len);
+            // the comments on every move are being written, and some of the moves are gone
+            if self.comments.as_ref().is_some_and(|j| j.beyond(len)) { self.comments = None; }
             self.bc = None;
             self.search_node = self.search_node.filter(|&n| n < len);
             self.last_sound_node = self.last_sound_node.filter(|&n| n < len);

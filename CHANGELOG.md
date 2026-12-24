@@ -18,6 +18,23 @@
 - Endgame practice: when the tablebases answered late, the endgame could take the place of the game on the board after
   Training was closed, and "Start again" while a move was being checked could end the app. Answers for an endgame that is
   no longer on the board are dropped now.
+- Ctrl+Z while comments were being written on every move, or during a play-out that had started after the move, could end
+  the app.
+- A move that was taken back left its marks to the next move that was played: "Book move", "Great move", the arrow of a
+  threat. A game without names could take over book moves from the game before.
+- A comment, an explanation or a verdict that rsengine was still writing when another game came to the board could be
+  shown at a move of the new game.
+- When the database core closed during a search for similar positions, an opening report, a preparation or a repertoire
+  scan, the box "Reading the games…" stayed on the screen for good.
+- Endgame practice: the first endgame could say that no tablebase files were found although they were there.
+- The search for the novelty of a game went on in the next game when another one was opened meanwhile.
+- An opening report or a repertoire scan of the titled players' games waited for good when new games were added to them
+  meanwhile. It ends with a message now, and a repertoire scan can be cancelled.
+- When a setting restarted rsengine while it was writing, the commentary stayed empty for the rest of the game, and
+  an annotated PGN was never finished. The open questions are asked again now.
+- Opening another database while thousands of games were still being copied took the rest of the copies from the new one.
+  It opens when the copying is done.
+- Set up position: a Chess960 position whose castling rook is not the outermost one kept the wrong rook for castling.
 - Puzzles: starting a cycle while a puzzle of the last run was still being fetched could make a cycle of one puzzle.
 - Databases > Tools: the answer of a job that was stopped could be shown as the result of the next one.
 - Titled players: "Talbot Memorial" and other events with "bot" inside a word were taken for games of engines, so the

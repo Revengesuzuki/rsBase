@@ -161,6 +161,10 @@ impl Rsdb {
     #[cfg(test)]
     pub fn answer(&mut self, id: u64, r: Result<Reply, String>) { self.done.insert(id, r); }
 
+    /// A question that has no answer yet
+    #[cfg(test)]
+    pub fn ask(&mut self, id: u64) { self.pending.insert(id, vec![]); }
+
     /// The reply to a request, once it is complete
     pub fn take(&mut self, id: u64) -> Option<Result<Reply, String>> { self.done.remove(&id) }
 
@@ -182,8 +186,8 @@ impl Rsdb {
     pub fn stop(&mut self) {
         if let Some(p) = self.proc.take() { std::thread::spawn(move || p.kill()); }
         self.state = State::Off;
-        self.pending.clear();
-        self.done.clear();
+        // whoever still waits for an answer gets one
+        self.done = self.pending.drain().map(|(id, _)| (id, Err("The database core closed".into()))).collect();
     }
 }
 

@@ -724,8 +724,10 @@ impl RsApp {
 
     /// For the titled players' and the amateur games: waits until their file is open, sends the request and takes the answer, or a
     /// game to open.
-    pub(super) fn openrep_pump(&mut self) {
+    pub(super) fn openrep_pump(&mut self, ctx: &egui::Context) {
         let Some(job) = self.db.or_job.clone() else { return };
+        // the core may have been stopped meanwhile, because the file got new games
+        if let OrJob::Wait(src, _) = job { self.source_start(ctx, src == Src::Am); }
         match job {
             OrJob::Wait(Src::Am, fen) => {
                 if !self.tree.am.error.is_empty() { self.db.or_job = None; self.db.wait = None; let e = self.tree.am.error.clone(); self.show_toast(&e, true); return; }

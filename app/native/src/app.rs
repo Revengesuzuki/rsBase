@@ -502,12 +502,21 @@ impl RsApp {
         self.threat_forget();
         self.engine2_forget();
         self.db.board_no += 1;
+        self.gm_book.clear();
+        self.gm_not.clear();
     }
 
     fn poll_engine(&mut self) {
         for ev in self.engine.poll() {
             match ev {
-                Event::Ready => { self.cm.schedule(); if self.engine_on { self.start_analysis(); } self.run_tick(); }
+                Event::Unanswered => {
+                    self.cm.forget_questions();
+                    self.cx.waiting = None;
+                    if self.explain.as_ref().is_some_and(|j| j.tag == u64::MAX) { self.explain_finish(); }
+                    if let Some(j) = self.comments.as_mut() { j.waiting = None; }
+                    if let Some(r) = self.jobs.run.as_mut() { r.waiting = None; }
+                }
+                Event::Ready => { self.cm.schedule(); if self.report.is_some() { self.cx_request(); } if self.engine_on { self.start_analysis(); } self.run_tick(); }
                 Event::Info { tag, lines } => {
                     // the searched node keeps its best line, because the comments and the move label use it
                     if tag == self.search_tag {
@@ -528,8 +537,8 @@ impl RsApp {
                 }
                 Event::Error(e) => { self.explain_finish(); self.abort_run(); self.deep_finish(true); self.mq_closed(); self.engine_on = false; self.engine_error = Some(crate::i18n::file_names(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &crate::i18n::t_err(&e))]))); }
                 Event::Closed(e) => { if self.engine_on { self.engine_on = false; self.engine_error = e; } self.explain_finish(); self.abort_run(); self.deep_finish(true); self.mq_closed(); }
-                Event::Answer { prefix, text } => {
-                    if !self.cx_answer(&prefix, &text) && !self.explain_answer(&prefix, text.clone()) && !self.cm.on_answer(&prefix, text.clone()) && !self.job_answer(&prefix, text.clone()) { self.comment_answer(&prefix, text); }
+                Event::Answer { id, prefix, text } => {
+                    if !self.cx_answer(&prefix, &text) && !self.explain_answer(id, &prefix, text.clone()) && !self.cm.on_answer(id, &prefix, text.clone()) && !self.job_answer(id, &prefix, text.clone()) { self.comment_answer(id, &prefix, text); }
                 }
                 Event::Best { tag, lines, .. } => { if !self.mq_best(tag, &lines) && !self.job_best(tag, &lines) && !self.threat_best(tag, &lines) && !self.deep_best(tag) && !self.run_best(tag, &lines) && !self.bc_best(tag, &lines) && !self.hint_best(tag, &lines) { self.explain_best(tag, &lines); } }
                 Event::Cancelled { tag } => { self.mq_cancelled(tag); if self.explain.as_ref().is_some_and(|j| j.tag == tag) { self.explain_finish(); } self.run_cancelled(tag); self.job_cancelled(tag); self.hint_cancelled(tag); self.deep_cancelled(tag); }
@@ -788,7 +797,7 @@ impl eframe::App for RsApp {
         self.bc_tick();
         self.deep_tick();
         let ready = self.engine.running() && self.engine.state != engine::State::Starting;
-        if self.commentary_visible() && !self.comments.as_ref().is_some_and(|j| j.waiting) { if let Some(d) = { let book = self.is_book(self.game.current); self.cm.tick(&self.game, &mut self.engine, ready, book) } { ctx.request_repaint_after(d); } }
+        if self.commentary_visible() && !self.comments.as_ref().is_some_and(|j| j.waiting.is_some()) { if let Some(d) = { let book = self.is_book(self.game.current); self.cm.tick(&self.game, &mut self.engine, ready, book) } { ctx.request_repaint_after(d); } }
         // the verdict follows the score of the node, which is also the score of the evaluation bar
         if self.commentary_visible() && ready { self.cm.verdict_tick(&self.game, &mut self.engine); }
         self.ed.mods = ctx.input(|i| i.modifiers);
@@ -2379,7 +2388,7 @@ impl RsApp {
         let was_on = self.engine_on;
         if was_on { let mut ev = vec![]; self.engine.stop(&mut ev); }
         let first = if game.node(node).parent.is_some() { ExplainStep::SearchParent } else { ExplainStep::Answers };
-        self.explain = Some(ExplainJob { game, node, ask, step: first, tag: 0, was_on, before: None, after: None, move_text: None, pos_text: None });
+        self.explain = Some(ExplainJob { game, node, ask, step: first, tag: 0, ids: [0; 2], was_on, before: None, after: None, move_text: None, pos_text: None });
         self.explain_tick();
     }
 
@@ -2439,7 +2448,7 @@ impl RsApp {
                 g.node(p).parent.and_then(|x| cmt::eval_of(g, &known, x)));
             if let Some(e) = known.get(&p) { cmd.push_str(&cmt::more_lines_arg(&e.more, g.node(p).pos.turn)); }
             cmd.push_str(&cmt::was_arg(g, &known, p));
-            self.engine.command(&cmd, cmt::EXPLAIN_PREFIX, cmt::ANSWER_MS);
+            j.ids[0] = self.engine.command(&cmd, cmt::EXPLAIN_PREFIX, cmt::ANSWER_MS);
         } else { j.move_text = Some(None); }
         let mut cmd = cmt::describe_cmd(&j.game, &known, node);
         // when the live analysis has no line for this position yet, use the one that the Explain search found, so
@@ -2450,7 +2459,7 @@ impl RsApp {
                 cmd.push_str(&pv.iter().take(16).cloned().collect::<Vec<_>>().join(" "));
             }
         }
-        self.engine.command(&cmd, cmt::DESCRIBE_PREFIX, cmt::ANSWER_MS);
+        j.ids[1] = self.engine.command(&cmd, cmt::DESCRIBE_PREFIX, cmt::ANSWER_MS);
     }
 
     fn explain_best(&mut self, tag: u64, lines: &[Option<Info>]) {
@@ -2465,13 +2474,16 @@ impl RsApp {
         self.explain_tick();
     }
 
-    fn explain_answer(&mut self, prefix: &str, text: Option<String>) -> bool {
+    fn explain_answer(&mut self, id: u64, prefix: &str, text: Option<String>) -> bool {
         let Some(j) = &mut self.explain else { return false };
         if j.tag != u64::MAX { return false; }
-        if prefix == cmt::EXPLAIN_PREFIX && j.move_text.is_none() { j.move_text = Some(text); }
-        else if prefix == cmt::DESCRIBE_PREFIX && j.pos_text.is_none() { j.pos_text = Some(text); }
+        if prefix == cmt::EXPLAIN_PREFIX && j.ids[0] == id && j.move_text.is_none() { j.move_text = Some(text); }
+        else if prefix == cmt::DESCRIBE_PREFIX && j.ids[1] == id && j.pos_text.is_none() { j.pos_text = Some(text); }
         else { return false; }
-        if let (Some(m), Some(p)) = (j.move_text.clone(), j.pos_text.clone()) { self.explain_done(m, p); }
+        if let (Some(m), Some(p)) = (j.move_text.clone(), j.pos_text.clone()) {
+            // the move may have been taken back since the last frame
+            if self.explain_same_game() { self.explain_done(m, p); } else { self.explain_finish(); }
+        }
         true
     }
 

@@ -1182,7 +1182,9 @@ impl RsApp {
             if self.md.tr.set == SetStatus::Loading { self.md.tr.set = SetStatus::Error(t("The puzzle set needs rsengine (the engine that ships with rsBase).")); }
             if self.md.tr.eg_start.take().is_some() { self.show_toast(&t("Endgame practice needs rsengine (the engine that ships with rsBase)"), true); }
         }
-        let ids: Vec<u64> = self.md.tr.reqs.keys().copied().collect();
+        // in the order they were sent: "tbinit" says how many pieces the tables have before "tbprobe" needs it
+        let mut ids: Vec<u64> = self.md.tr.reqs.keys().copied().collect();
+        ids.sort_unstable();
         for id in ids {
             let Some(rep) = self.md.tr.core.take(id) else { continue };
             let Some(req) = self.md.tr.reqs.remove(&id) else { continue };
@@ -2692,6 +2694,25 @@ mod prompt_tests {
         a.train_global_tick(&ctx);
         assert!(matches!(a.md.mode, Mode::Analysis));
         assert_eq!(a.game.mainline().len(), 3);
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The first endgame asks for the tables and for the position at once, and both answers can come in one frame.
+    #[test]
+    fn answers_are_read_in_the_order_of_the_questions() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        for k in 0..12 {
+            a.md.tr.tb_max = 0;
+            a.md.tr.eg_start = Some(("kqk".into(), "Q".into(), "8/8/8/4k3/8/8/8/3QK3 w - - 0 1".into()));
+            let id = 9100 + 2 * k;
+            a.md.tr.reqs = [(id, CoreReq::TbInit), (id + 1, CoreReq::Probe(EgWait::Start))].into_iter().collect();
+            a.md.tr.core.answer(id, Ok(crate::rsdb::Reply { rows: vec![], info: ["10", "5"].map(String::from).to_vec() }));
+            a.md.tr.core.answer(id + 1, Ok(crate::rsdb::Reply { rows: vec![], info: ["win", "d1d4", "11", "d1d4"].map(String::from).to_vec() }));
+            a.train_global_tick(&Context::default());
+            assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.eg.is_some()), "round {k}: no tables found");
+            a.end_training();
+        }
         drop(a);
         let _ = std::fs::remove_dir_all(dir);
     }

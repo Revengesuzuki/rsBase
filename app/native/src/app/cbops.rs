@@ -131,8 +131,8 @@ impl RsApp {
         self.cb.threat_job = Some((tag, self.game.current, fen));
     }
 
-    /// Another game came to the board (see forget_searches).
-    pub(super) fn threat_forget(&mut self) { self.cb.threat = None; self.cb.threat_job = None; }
+    /// Another game came to the board (see forget_searches), or a move was taken back and the next one gets its number.
+    pub(super) fn threat_forget(&mut self) { self.cb.threat = None; self.cb.threat_job = None; self.cb.novelty = None; }
 
     /// The result of the search for the threat. Returns true when the tag belonged to it.
     pub(super) fn threat_best(&mut self, tag: u64, lines: &[Option<Info>]) -> bool {
