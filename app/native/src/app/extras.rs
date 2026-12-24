@@ -64,7 +64,7 @@ impl RsApp {
     pub(super) fn diagram_save(&mut self) {
         let svg = self.diagram_svg(640.0, true);
         if let Some(p) = rfd::FileDialog::new().add_filter("SVG", &["svg"]).set_file_name("diagram.svg").save_file() {
-            match std::fs::write(&p, svg) { Ok(_) => self.show_toast(&t("Diagram saved"), false), Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true) }
+            match crate::settings::write_atomic(&p, svg) { Ok(_) => self.show_toast(&t("Diagram saved"), false), Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true) }
         }
     }
 

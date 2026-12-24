@@ -2,6 +2,15 @@
 
 # Changelog
 
+## Unreleased
+
+- PGN: moves behind dots that stand apart from their number ("2. ... Nc6") or are one character ("2… Nc6") are read. The
+  rest of such a game was missing, on the board and in the searches. Moves written as two squares ("g1f3") are read too.
+- Saving an opening book on a full disk could leave an empty file in place of the book. The old book now stays, and rsBase
+  says that it could not save. The same goes for exports of a repertoire, a printed page and a diagram over an older file.
+- A PGN file saved as UTF-16 opened as one game without names. rsBase now says what is wrong with the file.
+- For developers: the workflow "packages" downloads a release, opens it on Windows, macOS and Linux and takes pictures.
+
 ## 2.8.1
 
 - Error report: a long opening name is shortened in the middle of the line, so "with White" and "with Black" stay

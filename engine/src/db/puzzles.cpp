@@ -378,6 +378,7 @@ bool PuzzleSet::import(const std::string& src, const std::string& dst, uint32_t 
             o.write(op.name.data(), std::streamsize(op.name.size()));
         }
         o.write(reinterpret_cast<const char*>(keep.data()), std::streamsize(keep.size() * sizeof(PuzzleRecord)));
+        o.flush();
         if (!o) { o.close(); fs::remove(tmp, ec); err = "Could not write the puzzle file (disk full?)"; return false; }
     }
     fs::rename(tmp, target, ec);

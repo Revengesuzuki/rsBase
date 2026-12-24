@@ -1508,6 +1508,10 @@ bool Database::index_headers(Game& g, std::string_view text) {
 bool Database::index_file(const std::string& path, std::string& err) {
     std::ifstream f(upath(path), std::ios::binary);
     if (!f) { err = "Could not open the file"; return false; }
+    // Every second byte of such a file is zero, so it would show as one game without names.
+    const int b0 = f.get(), b1 = f.get();
+    if ((b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF)) { err = "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again."; return false; }
+    f.clear();
     f.seekg(0, std::ios::end);
     const uint64_t total = uint64_t(f.tellg());
     f.seekg(0);
@@ -2457,7 +2461,7 @@ void Database::build_tree(TreeJob& job) {
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '5'};   // 005: figurines, German piece letters and words between the moves are read
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '6'};   // 006: dots apart from the move number, and moves written as two squares
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;

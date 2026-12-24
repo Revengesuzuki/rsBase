@@ -172,6 +172,7 @@
  "A file could not be written while unpacking the archive (is the disk full?).": "आर्काइव खोलते समय एक फ़ाइल लिखी नहीं जा सकी (क्या डिस्क भर गई है?)।",
  "The file could not be opened": "फ़ाइल खोली नहीं जा सकी",
  "Could not write the database (is the disk full?)": "डेटाबेस लिखा नहीं जा सका (क्या डिस्क भर गई है?)",
+ "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again.": "यह फ़ाइल UTF-16 में सहेजी गई है। इसे किसी टेक्स्ट एडिटर में UTF-8 के रूप में सहेजें, फिर दोबारा खोलें।",
  "Could not write the puzzle file (disk full?)": "पहेलियों की फ़ाइल लिखी नहीं जा सकी (क्या डिस्क भर गई है?)",
  "The .2cbh file could not be read.": ".2cbh फ़ाइल पढ़ी नहीं जा सकी।",
  "The ChessBase archive is damaged (a block could not be unpacked).": "ChessBase आर्काइव ख़राब है।",

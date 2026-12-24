@@ -181,6 +181,7 @@
  "A file could not be written while unpacking the archive (is the disk full?).": "No se pudo escribir un archivo al descomprimir el archivo comprimido (¿está lleno el disco?).",
  "The file could not be opened": "No se pudo abrir el archivo",
  "Could not write the database (is the disk full?)": "No se pudo escribir la base de datos (¿está lleno el disco?)",
+ "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again.": "Este archivo está guardado en UTF-16. Guárdelo en UTF-8 con un editor de texto y ábralo de nuevo.",
  "Could not write the puzzle file (disk full?)": "No se pudo escribir el archivo de problemas (¿está lleno el disco?)",
  "The .2cbh file could not be read.": "No se pudo leer el archivo .2cbh.",
  "The ChessBase archive is damaged (a block could not be unpacked).": "El archivo comprimido de ChessBase está dañado.",

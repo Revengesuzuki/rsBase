@@ -222,7 +222,9 @@ fn tokenize(s: &str) -> Vec<Tok> {
                 if matches!(w, "1-0" | "0-1" | "1/2-1/2" | "*") { toks.push(Tok::Result(w.to_string())); continue; }
                 // "12." "12..." "12.e4"
                 let digits = w.bytes().take_while(|c| c.is_ascii_digit()).count();
-                let rest = if digits > 0 && w[digits..].starts_with('.') { w[digits..].trim_start_matches('.') } else { w };
+                let dots = |c| c == '.' || c == '…';   // they also stand alone: "2. ... Nc6"
+                let rest = if w[digits..].starts_with(dots) { w[digits..].trim_start_matches(dots) } else { w };
+                if w == "0000" { toks.push(Tok::Null); continue; }
                 if rest.is_empty() || rest.bytes().all(|c| c.is_ascii_digit()) { continue; }
                 let sym_len = rest.bytes().rev().take_while(|c| *c == b'!' || *c == b'?').count();
                 if sym_len >= 1 && sym_len <= 2 && sym_len < rest.len() {
@@ -711,6 +713,19 @@ mod tests {
         let g = parse_game("1. e4 a6 2. e5 d5 3. exd6 e.p. cxd6 4. Nf3 *").unwrap();
         assert_eq!((g.mainline().len(), g.warnings), (7, 0));
         assert_eq!(parse_game("1. e4 e5 2. Nf3 +- Nc6 3. Ke4 a6 *").unwrap().warnings, 1);
+    }
+
+    #[test]
+    fn dots_apart_from_the_number_and_moves_as_squares() {
+        let sans = |t: &str| { let g = parse_game(t).unwrap(); (g.mainline().iter().map(|&n| g.node(n).san.clone()).collect::<Vec<_>>().join(" "), g.warnings) };
+        for t in ["1. e4 1. ... e5 2. Nf3 2. ... Nc6 *", "1. e4 e5 2. Nf3 ... Nc6 *", "1. e4 e5 2. Nf3 ...Nc6 *", "1. e4 1… e5 2. Nf3 {x} 2…Nc6 *", "1 . e4 e5 2 . Nf3 Nc6 *"] {
+            assert_eq!(sans(t), ("e4 e5 Nf3 Nc6".into(), 0), "{t}");
+        }
+        assert_eq!(sans("1. e2e4 e7e5 2. g1f3 b8c6 3. f1b5 g8f6 4. e1g1 f6e4 *"), ("e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4".into(), 0));
+        assert_eq!(sans("[FEN \"8/P6k/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. a7a8q h7g7 *"), ("a8=Q Kg7".into(), 0));
+        assert_eq!(sans("1. e4 0000 2. d4 *"), ("e4 -- d4".into(), 0));
+        // a pawn cannot do it, and neither can the knight
+        assert_eq!(sans("1. e2e5 *").1 + sans("1. g1g3 *").1, 2);
     }
 
     #[test]

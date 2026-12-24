@@ -522,7 +522,10 @@ impl Position {
             if let Some(r) = fr { if rank_of(m.from) + b'1' != r { return false; } }
             if m.promotion != 0 { promo.map(|p| p.to_ascii_lowercase() == m.promotion.to_ascii_lowercase()).unwrap_or(false) } else { promo.is_none() }
         }).collect();
-        if cands.len() == 1 { Some(cands[0]) } else { None }
+        if cands.len() == 1 { return Some(cands[0]); }
+        // both squares, as in UCI ("g1f3", "e1g1")
+        if pt.is_none() && ff.is_some() && fr.is_some() { return self.move_from_uci(&s); }
+        None
     }
 }
 

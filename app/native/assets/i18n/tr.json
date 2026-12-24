@@ -178,6 +178,7 @@
  "A file could not be written while unpacking the archive (is the disk full?).": "Arşiv açılırken bir dosya yazılamadı (disk dolu mu?).",
  "The file could not be opened": "Dosya açılamadı",
  "Could not write the database (is the disk full?)": "Veritabanı yazılamadı (disk dolu mu?)",
+ "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again.": "Bu dosya UTF-16 olarak kaydedilmiş. Bir metin düzenleyicide UTF-8 olarak kaydedip yeniden açın.",
  "Could not write the puzzle file (disk full?)": "Bulmaca dosyası yazılamadı (disk dolu mu?)",
  "The .2cbh file could not be read.": ".2cbh dosyası okunamadı.",
  "The ChessBase archive is damaged (a block could not be unpacked).": "ChessBase arşivi bozuk.",
