@@ -21,6 +21,8 @@ use crate::theme::{self, Palette};
 use crate::trainlogic::{short_of_time, time_use, Timed};
 use crate::widgets::Kit;
 
+mod report_page;
+
 /// The choices for the time per move (ms, label)
 pub const ANALYSIS_TIMES: [(u32, &str); 3] = [(500, "Quick · 0.5 s"), (1500, "Standard · 1.5 s"), (4000, "Deep · 4 s")];
 const VERIFY_FACTOR: u64 = 3;
@@ -1308,12 +1310,14 @@ impl RsApp {
         let cx_g = cx_text.as_ref().map(|s| gfx::galley_lines(&p0, s, gfx::font(13.0, 400), pal.muted, bw, 13.0 * 1.45));
         let cx_h = match &cx_g { Some(g) => 14.0 * 1.3 + 10.0 + 72.0 + 10.0 + g.rows.len() as f32 * 13.0 * 1.45 + 24.0, None => 0.0 };
         // the time of each move, for games with clocks
-        let time_g = self.time_text(&cx_nodes).map(|s| gfx::galley_lines(&p0, &s, gfx::font(13.0, 400), pal.muted, bw, 13.0 * 1.45));
+        let time_s = self.time_text(&cx_nodes);
+        let time_g = time_s.as_ref().map(|s| gfx::galley_lines(&p0, s, gfx::font(13.0, 400), pal.muted, bw, 13.0 * 1.45));
         let time_h = time_g.as_ref().map(|g| 14.0 * 1.3 + 10.0 + TIME_BOX_H + 10.0 + g.rows.len() as f32 * 13.0 * 1.45 + 24.0).unwrap_or(0.0);
         let cols_h = if one_col { quality_h + 24.0 + summary_h } else { quality_h.max(summary_h) };
         let content_h = head_h + 24.0 + course_h + 24.0 + cx_h + time_h + cols_h + 24.0 + note_h + foot_g.rows.len() as f32 * 18.0;
         let mut buttons = vec![];
         if !story.is_empty() { buttons.push(t("Add the summary to the game")); }
+        buttons.push(t("Print or PDF…"));
         buttons.push(t("Save annotated PGN"));
         buttons.push(t("Close"));
         let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "report", &t("Game report"), 860.0, content_h, &buttons);
@@ -1539,6 +1543,10 @@ impl RsApp {
         match clicked {
             Some(i) if i + 1 == n_btn => close = true,
             Some(i) if i + 2 == n_btn => { self.save_annotated(); }
+            Some(i) if i + 3 == n_btn => {
+                let doc = self.report_page(&d, &report_page::PageTexts { story: &story, novelty, critical: crit_text.as_deref(), hard: cx_text.as_deref(), time: time_s.as_deref(), foot: &foot });
+                self.doc_out(&format!("{}: {} – {}", t("Game report"), names[0], names[1]), &doc, true);
+            }
             Some(0) => {
                 let text = review::story_text(&story);
                 let r = self.game.root;

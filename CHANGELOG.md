@@ -7,6 +7,8 @@
 - Game report: a section on time for games with clocks. It draws the time of each move under the evaluation and says how
   much each side used, where the longest thinks were, and how many mistakes fell on moves played too fast or with little
   time left.
+- Game report: "Print or PDF…" makes a page of it with the graph, the time of each move, the table of the move quality,
+  the summary and a diagram for each key moment, seen from the side that had to move.
 - Games against the engine and engine matches keep the clock after each move in the PGN file.
 - In a narrow window the name of the database in the opening tree no longer covers the "Report" button.
 - While a dialog is open, messages appear at the top of the window, so they do not cover the dialog's buttons.

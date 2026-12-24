@@ -146,6 +146,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Game report** (Report button after an analysis): accuracy per player (the formula Lichess publishes), move-label
   counts, which engine and time produced it, the key moments with the engine's best moves
   (click a move to go to it; "Retry" opens the position in Training), and "Save annotated PGN" (commentary as comments, evals as `[%eval]`).
+  "Print or PDF…" opens a page in the browser with the graph, the time of each move, the table of the move quality, the
+  summary, and a diagram for each key moment, seen from the side that had to move, with the engine's line.
   Above the counts, a few sentences tell how the game went: the opening, the move where one side first got a clear
   advantage, the moves that turned the game around (at most three), a winning position that was not won, and how it
   ended. The moves in it are links to the position. "Add the summary to the game" puts it before the first move as a
