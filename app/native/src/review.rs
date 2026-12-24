@@ -4,7 +4,7 @@
 
 use crate::chess::position::Color as Side;
 use crate::commentary::Ev;
-use crate::i18n::{t, tv};
+use crate::i18n::{reason_text, t, tv};
 
 pub const LOSS_INACCURACY: f64 = 0.05;
 pub const LOSS_MISTAKE: f64 = 0.10;
@@ -88,19 +88,6 @@ pub fn standing_text(s: i32) -> String {
     if s == 0 { return t("the game was level"); }
     let k = (s.unsigned_abs() - 1) as usize;
     t(if s > 0 { ["White was slightly better", "White was clearly better", "White was winning"][k] } else { ["Black was slightly better", "Black was clearly better", "Black was winning"][k] })
-}
-
-/// The words to show for the reason why a game ended, which is stored in English (PGN Termination)
-pub fn reason_text(r: &str) -> String {
-    match r {
-        "checkmate" | "stalemate" | "insufficient material" | "50-move rule" | "threefold repetition" | "time forfeit" | "adjudicated (level)" | "engine returned no move" => t(r),
-        _ => {
-            if let Some(x) = r.strip_prefix("adjudicated (").and_then(|x| x.strip_suffix(')')) { return tv("adjudicated ({score})", &[("score", x)]); }
-            if let Some(x) = r.strip_suffix("-move limit").filter(|x| x.chars().all(|c| c.is_ascii_digit()) && !x.is_empty()) { return tv("{n}-move limit", &[("n", x)]); }
-            if let Some(x) = r.strip_suffix("-ply limit").filter(|x| x.chars().all(|c| c.is_ascii_digit()) && !x.is_empty()) { return tv("{n}-ply limit", &[("n", x)]); }
-            r.to_string()
-        }
-    }
 }
 
 fn ply_loss(p: &Ply) -> f64 { let (b, a) = (p.be.win(), p.ae.win()); if p.mover == Side::W { b - a } else { a - b } }

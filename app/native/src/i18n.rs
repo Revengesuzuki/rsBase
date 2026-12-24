@@ -332,6 +332,27 @@ mod tests {
         assert_eq!(super::unix_names(r"tablebases\syzygy; rsengine.exe."), "tablebases/syzygy; rsengine.");
     }
 
+    /// The reasons reach reason_text as data, so the test that looks for t("...") does not see them.
+    #[test]
+    fn every_reason_for_the_end_of_a_game_is_translated() {
+        let mut reasons = vec!["checkmate", "stalemate", "insufficient material", "50-move rule", "threefold repetition", "engine returned no move", "illegal move {move}"];
+        for src in [include_str!("app/play.rs"), include_str!("app/matches.rs")] {
+            let code = src.split("\nmod tests").next().unwrap();
+            for call in ["finish_play(", "end_match_game("] {
+                for part in code.split(call).skip(1) {
+                    let text = part.split(';').next().unwrap();
+                    reasons.extend(text.split('"').skip(1).step_by(2).filter(|x| x.len() > 7 && !x.contains(['{', '(']) && !x.ends_with("-ply limit")));
+                }
+            }
+            reasons.extend(code.lines().filter(|l| l.contains("flag = Some(")).flat_map(|l| l.split('"').skip(1).step_by(2)).filter(|x| x.len() > 7));
+        }
+        assert!(reasons.contains(&"time forfeit, the opponent has only a king") && reasons.contains(&"resignation") && reasons.contains(&"agreement"));
+        for l in ["tr", "de", "es", "fr", "pt-BR", "ru", "hi", "id", "fil"] {
+            let d: serde_json::Value = serde_json::from_str(super::raw(l).unwrap()).unwrap();
+            for r in &reasons { assert!(d.get(r).is_some(), "{l}: {r}"); }
+        }
+    }
+
     #[test]
     fn hindi_sentences_end_with_a_danda() {
         assert_eq!(super::danda("12.Nf3 e5 का प्यादा जीतता है. यह साथ ही शह देता है."), "12.Nf3 e5 का प्यादा जीतता है। यह साथ ही शह देता है।");

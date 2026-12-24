@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- Opening tree of a database: a game that came back to a position and played the same move again was counted twice. It
+  counts once now, and a game is no longer listed as theory for its own repetition.
+- Playing against another engine: when it answered with an illegal move or none, the game waited until its time was up.
+  It is asked once more now and then loses, as in an engine match.
+- The game report gave some reasons for the end of a game in English (resignation, agreement, illegal move), and "time
+  forfeit, the opponent has only a king" was English everywhere. They are translated now.
 - Windows showed 2.0.0.0 as the file version of rsengine.exe in every version since 2.0.0. It is the real one now.
 - For developers: the workflow "rating" plays rsengine against four engines with a known rating.
 

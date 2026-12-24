@@ -147,6 +147,8 @@ pub struct PlayState {
     score: Option<(Option<i32>, Option<i32>)>,
     /// the position in which it declined a draw; it is not asked again there
     declined: Option<NodeId>,
+    /// it answered with an illegal move or none, and was asked again
+    retried: bool,
 }
 
 /// Has the side nothing but its king? Then it cannot win on time.
@@ -351,7 +353,7 @@ impl RsApp {
         g.set_header("TimeControl", &tc_tag(base_ms, inc_ms));
         self.set_mode_game(g);
         self.game.go_to(at);
-        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, engine_id: entry.id.clone(), human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new(), score: None, declined: None }));
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, engine_id: entry.id.clone(), human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new(), score: None, declined: None, retried: false }));
         self.flipped = human == Side::B;
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
@@ -413,7 +415,7 @@ impl RsApp {
         let start = if s.start == 0 { g.root } else { g.mainline()[s.start - 1] };
         self.set_mode_game(g);
         self.game.go_to(last);
-        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name: s.eng_name, engine_id: s.engine, human, inc: s.inc, depth: s.depth, elo: s.elo, clock: s.clock, over: false, last: Instant::now(), thinking: 0, coach: s.coach, check: None, asking: None, takebacks: s.takebacks, start, message: String::new(), opening: src_of(&s.opening), asked: None, opening_note: String::new(), score: s.score, declined: s.declined.then_some(last) }));
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name: s.eng_name, engine_id: s.engine, human, inc: s.inc, depth: s.depth, elo: s.elo, clock: s.clock, over: false, last: Instant::now(), thinking: 0, coach: s.coach, check: None, asking: None, takebacks: s.takebacks, start, message: String::new(), opening: src_of(&s.opening), asked: None, opening_note: String::new(), score: s.score, declined: s.declined.then_some(last), retried: false }));
         self.changed(true);
         self.flipped = human == Side::B;
         self.view = View::Analysis;
@@ -574,8 +576,17 @@ impl RsApp {
                     if tag != p.thinking || p.over { continue; }
                     p.thinking = 0;
                     p.score = lines.into_iter().next().flatten().map(|l| (l.cp, l.mate));
-                    if best.is_empty() || best == "(none)" { continue; }
-                    if !self.opponent_moves(ctx, &best) { self.show_toast(&tv("The engine suggested an illegal move: {bestmove}", &[("bestmove", &best)]), true); }
+                    let retried = std::mem::replace(&mut p.retried, false);
+                    let no_move = best.is_empty() || best == "(none)";
+                    if !no_move && self.opponent_moves(ctx, &best) { continue; }
+                    // as in an engine match: the engine is asked once more, then it has lost
+                    if !retried {
+                        self.engine_search();
+                        if let Mode::Play(p) = &mut self.md.mode { p.retried = true; }
+                        continue;
+                    }
+                    let reason = if no_move { "engine returned no move".to_string() } else { format!("illegal move {best}") };
+                    self.finish_play(if turn == Side::W { "0-1" } else { "1-0" }, &reason);
                 }
                 EngOut::Failed { .. } => {}
                 EngOut::Dead(m) => {
@@ -820,6 +831,31 @@ mod tests {
         assert!(takes_draw(Some((Some(0), None)), 60, 30) && takes_draw(Some((Some(-300), None)), 4, 8) && takes_draw(Some((None, Some(-3))), 60, 30));
         assert!(!takes_draw(Some((Some(0), None)), 20, 30), "too early");
         assert!(!takes_draw(Some((Some(40), None)), 90, 6) && !takes_draw(Some((None, Some(5))), 90, 6) && !takes_draw(None, 90, 6));
+    }
+
+    /// An engine that answers with an illegal move or none loses. The game used to wait until its time was up.
+    #[cfg(unix)]
+    #[test]
+    fn an_engine_without_a_legal_move_loses() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        for (answer, reason) in [("a1a8", "illegal move a1a8"), ("(none)", "engine returned no move")] {
+            let file = dir.join("engine.sh");
+            std::fs::write(&file, format!("#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; go*) echo 'bestmove {answer}';; quit) exit;; esac; done\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            a.s.engine_path = file.to_string_lossy().into_owned();
+            a.reset_board();
+            a.start_play(&ctx, Side::W, 60000.0, 0.0, 0, 0, (START_FEN.into(), vec![]), false, el::BUILTIN, None);
+            let n = a.game.play_uci("e2e4", a.game.current).unwrap();
+            a.game.go_to(n);
+            a.after_play_move(&ctx);
+            let since = Instant::now();
+            while !matches!(&a.md.mode, Mode::Play(p) if p.over) && since.elapsed().as_secs() < 10 { a.play_tick(&ctx); std::thread::sleep(std::time::Duration::from_millis(5)); }
+            assert_eq!((a.game.header("Result"), a.game.header("Termination")), (Some("1-0"), Some(reason)));
+            a.leave_modes();
+        }
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// The draw offer, the question before a running game is left, and the result that stays in the game
