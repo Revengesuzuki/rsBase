@@ -1,12 +1,12 @@
 # SPSA parameters of the time management, for Actions > tune with "spsa_time.txt". The columns are explained in
 # spsa_params.txt. A run needs a time control in which the clock is really shared out: 2+0.02 or longer.
-TmMoves        45    10   100   4    0.01
-TmMovesMin     20     5    60   3    0.01
-TmInc          75     0   100   8    0.01
-TmHard        300   100  1000   40   0.01
-TmStabBase    115    50   250   8    0.01
-TmStabStep     80     0   300   10   0.01
-TmStabMin      65    20   100   6    0.01
-TmFallDiv     150    30  1000   20   0.01
-TmEffortBase   50     0   200   8    0.01
-TmEffortMult  160     0   400   16   0.01
+TmMoves        39    10   100   4    0.01
+TmMovesMin     15     5    60   3    0.01
+TmInc          84     0   100   8    0.01
+TmHard        387   100  1000   40   0.01
+TmStabBase    131    50   250   8    0.01
+TmStabStep     79     0   300   10   0.01
+TmStabMin      67    20   100   6    0.01
+TmFallDiv     144    30  1000   20   0.01
+TmEffortBase   53     0   200   8    0.01
+TmEffortMult  161     0   400   16   0.01

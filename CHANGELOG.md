@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 2.8.0
 
 - Game report: a section on time for games with clocks. It draws the time of each move under the evaluation and says how
   much each side used, where the longest thinks were, and how many mistakes fell on moves played too fast or with little
@@ -27,7 +27,8 @@
   being misread.
 - Engine: KillClear, OppWorse, IirTt, HistAge and TtAge were measured in 12,000 games each. None gained clearly, so they
   stay off.
-- Engine: the ten numbers of the time management can be tuned (`engine/tools/spsa_time.txt`). The defaults are unchanged.
+- Engine: ten numbers of the time management were tuned: +23.7 ± 5.5 Elo in 6,400 games at 3+0.03 and +20.8 ± 7.2 in 3,200
+  games at 10+0.1, with no loss on time. Four threads beat one by 91.1 ± 18.9 Elo at 10+0.1 (480 games).
 
 ## 2.7.0
 

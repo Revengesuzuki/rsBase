@@ -152,6 +152,21 @@ The four machines ended close to the values they started from (RazorBase 220 -> 
 2 %), so no match was played and the defaults stay. With 5000 pairs the learning rate of 0.002 is too low to move far:
 the next run uses 0.01 and adds LdFutBase, LdFutMult and QuietSeeMult, which came with LdPrune.
 
+## 24 December 2026: SPSA tuning of the time management (four GitHub machines, 2+0.02, 5000 pairs each)
+Ten numbers (`spsa_time.txt`), the average of the four machines: TmMoves 45 -> 39, TmMovesMin 20 -> 15, TmInc 75 -> 84,
+TmHard 300 -> 387, TmStabBase 115 -> 131, TmStabStep 80 -> 79, TmStabMin 65 -> 67, TmFallDiv 150 -> 144,
+TmEffortBase 50 -> 53, TmEffortMult 160 -> 161. The engine thinks longer early in the game and when the best move changes.
+Against 425fbef with the old numbers, Elo by pairs of games. No game was lost on time.
+| candidate | time control | games | Elo | result | date |
+|---|---|---|---|---|---|
+| spsa_time | 3+0.03 | 6400 | +23.7 +/- 5.5 | gain | 2026-12-24 |
+| spsa_time | 10+0.1 | 3200 | +20.8 +/- 7.2 | gain; default since 24 Dec | 2026-12-24 |
+
+## 24 December 2026: several threads (four GitHub machines, one game at a time on 4 cores)
+| candidate | time control | games | Elo | result | date |
+|---|---|---|---|---|---|
+| threads4 | Threads=4 against Threads=1, 10+0.1 | 480 | +91.1 +/- 18.9 | the app keeps half the cores as its default | 2026-12-24 |
+
 ## 23 December 2026: the playing levels (UCI_Elo) against Stockfish 16
 rsengine with a level of the old scale against Stockfish 16 (Ubuntu package) with `UCI_Elo`, 1+0.01 to 8+0.08, book off,
 `match.py`. The levels below 800 were an extension for this test: 1 ply, more root lines, a wider window, more noise.

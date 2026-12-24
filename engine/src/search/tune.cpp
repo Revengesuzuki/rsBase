@@ -16,9 +16,9 @@ int SingDepth = 7, SingMargin = 2;
 int HistBonusMult = 26;
 int AspDelta = 19;
 int QsDeltaMargin = 287;
-int TmEffortBase = 50, TmEffortMult = 160;
-int TmMoves = 45, TmMovesMin = 20, TmInc = 75, TmHard = 300;
-int TmStabBase = 115, TmStabStep = 80, TmStabMin = 65, TmFallDiv = 150;
+int TmEffortBase = 53, TmEffortMult = 161;
+int TmMoves = 39, TmMovesMin = 15, TmInc = 84, TmHard = 387;
+int TmStabBase = 131, TmStabStep = 79, TmStabMin = 67, TmFallDiv = 144;
 int ProbCut = 1, ProbCutMargin = 222;
 int HistPrune = 0, HistPruneMult = 3000;
 int CapLmr = 1;                        // SPRT: +6.6 Elo
@@ -95,11 +95,11 @@ const std::vector<Param>& params() {
         {"HistBonusMult", &HistBonusMult, 26, 1, 64},
         {"AspDelta", &AspDelta, 19, 5, 200},
         {"QsDeltaMargin", &QsDeltaMargin, 287, 0, 1000},
-        {"TmEffortBase", &TmEffortBase, 50, 0, 200},  {"TmEffortMult", &TmEffortMult, 160, 0, 400},
-        {"TmMoves", &TmMoves, 45, 10, 100},           {"TmMovesMin", &TmMovesMin, 20, 5, 60},
-        {"TmInc", &TmInc, 75, 0, 100},                {"TmHard", &TmHard, 300, 100, 1000},
-        {"TmStabBase", &TmStabBase, 115, 50, 250},    {"TmStabStep", &TmStabStep, 80, 0, 300},
-        {"TmStabMin", &TmStabMin, 65, 20, 100},       {"TmFallDiv", &TmFallDiv, 150, 30, 1000},
+        {"TmEffortBase", &TmEffortBase, 53, 0, 200},  {"TmEffortMult", &TmEffortMult, 161, 0, 400},
+        {"TmMoves", &TmMoves, 39, 10, 100},           {"TmMovesMin", &TmMovesMin, 15, 5, 60},
+        {"TmInc", &TmInc, 84, 0, 100},                {"TmHard", &TmHard, 387, 100, 1000},
+        {"TmStabBase", &TmStabBase, 131, 50, 250},    {"TmStabStep", &TmStabStep, 79, 0, 300},
+        {"TmStabMin", &TmStabMin, 67, 20, 100},       {"TmFallDiv", &TmFallDiv, 144, 30, 1000},
         {"ProbCut", &ProbCut, 1, 0, 1},               {"ProbCutMargin", &ProbCutMargin, 222, 50, 600},
         {"HistPrune", &HistPrune, 0, 0, 1},           {"HistPruneMult", &HistPruneMult, 3000, 500, 20000},
         {"CapLmr", &CapLmr, 1, 0, 1},
