@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # rsengine - NNUE training on the Lichess open evaluation database, starting from rsengine.rsnnue (Linux / macOS)
 # Source: https://database.lichess.org/lichess_db_eval.jsonl.zst (CC0)
 set -e
