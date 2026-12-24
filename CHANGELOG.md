@@ -10,6 +10,8 @@
 - Deleting the only move of a game while its comment was still shown could end the app. It no longer does.
 - "Cut following moves" from the menu of an earlier move left the board on a deleted move, and what was
   played from there got lost. The board now goes back to the move that was clicked.
+- "Insert" for a new move keeps the variations in the moves behind it. When one of those moves is no longer possible,
+  the old line stays as a variation; before, the rest of it was dropped.
 - "Type a move": Enter right after the last letter was sometimes ignored.
 - A game whose Result tag is not valid, such as "1/2", takes the result behind its moves, so saving no longer loses it.
 
