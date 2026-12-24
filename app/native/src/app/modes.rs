@@ -356,7 +356,7 @@ impl RsApp {
         self.board.cancel_anim();
         self.board.clear_selection();
         self.last_sound_node = None;
-        self.lines.clear();
+        self.forget_searches();
         self.ed.undo.clear();
         self.db.cur = None;
         self.changed(true);

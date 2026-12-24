@@ -131,6 +131,9 @@ impl RsApp {
         self.cb.threat_job = Some((tag, self.game.current, fen));
     }
 
+    /// Another game came to the board (see forget_searches).
+    pub(super) fn threat_forget(&mut self) { self.cb.threat = None; self.cb.threat_job = None; }
+
     /// The result of the search for the threat. Returns true when the tag belonged to it.
     pub(super) fn threat_best(&mut self, tag: u64, lines: &[Option<Info>]) -> bool {
         let Some((jt, node, fen)) = self.cb.threat_job.clone() else { return false };

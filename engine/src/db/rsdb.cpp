@@ -3251,6 +3251,13 @@ void Database::cmd_dups(long id, const std::vector<std::string>& a) {
         }
         mainline_sans(game_text(g, &f), sans);
         std::string key = std::to_string(g.white) + '|' + std::to_string(g.black) + '|' + std::to_string(g.result) + '|' + std::to_string(g.date) + '|';
+        // the start position too: a set of exercises has many "?" - "?" games with the same single move
+        if (g.fen) {
+            const std::string& fen = pool_.str[g.fen];
+            size_t to = 0;
+            for (int field = 0; field < 4 && to < fen.size(); ++field) to = std::min(fen.find(' ', to), fen.size() - 1) + 1;
+            key.append(fen, 0, to) += '|';
+        }
         for (const auto& s : sans) { key += s; key += ' '; }
         if (!seen.emplace(std::move(key), gi).second) dups.push_back(gi);
     }

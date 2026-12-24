@@ -154,6 +154,18 @@ int main() {
         auto t9 = reply_of(out3.str(), 9);
         CHECK(t9.end.size() > 4 && t9.end[3] == "11", "theory: without the player names 6.Be3 is the novelty");
     }
+    // games with the same names and moves from different positions are not duplicates (a set of mates in one)
+    {
+        const std::string mates = (dir / "mates.pgn").string();
+        std::ofstream f(mates, std::ios::binary);
+        for (const char* fen : {"6k1/5ppp/8/8/8/8/8/K2R4 w - - 0 1", "7k/6pp/8/8/8/8/8/K2R4 w - - 0 1", "7k/6pp/8/8/8/8/8/K2R4 w - - 3 9"})
+            f << "[Event \"Mates\"]\n[White \"?\"]\n[Black \"?\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n[FEN \"" << fen << "\"]\n\n1. Rd8# 1-0\n\n";
+        f.close();
+        std::stringstream in, out;
+        in << "1 open " << mates << "\n2 dups count\n3 waittree 20000\n4 dups count\nquit\n";
+        rs::db::run(in, out);
+        for (int i : {2, 4}) { const auto e = reply_of(out.str(), i).end; CHECK(e.size() > 3 && e[3] == "1", "one duplicate among three exercises"); }
+    }
     // a game that repeats a position counts once in the opening tree, and not at all in the theory of itself
     {
         const std::string rep = (dir / "rep.pgn").string();

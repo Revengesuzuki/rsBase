@@ -6,6 +6,10 @@
 
 - Opening tree of a database: a game that came back to a position and played the same move again was counted twice. It
   counts once now, and a game is no longer listed as theory for its own repetition.
+- rsBase could crash when a shorter game was opened while an engine still sent lines for the one before, and with a
+  longer one the lines could be taken for a position of the new game. The red arrow of a threat stayed on the board too.
+- Removing duplicate games: games with the same names and moves from different start positions, as in a collection of
+  mates in one, were taken for duplicates and removed. The start position counts now.
 - Playing against another engine: when it answered with an illegal move or none, the game waited until its time was up.
   It is asked once more now and then loses, as in an engine match.
 - The game report gave some reasons for the end of a game in English (resignation, agreement, illegal move), and "time

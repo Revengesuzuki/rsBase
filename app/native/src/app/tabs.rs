@@ -157,12 +157,9 @@ impl RsApp {
         self.report = None;
         self.cm.reset();
         self.board.cancel_anim();
-        self.lines.clear();
+        self.forget_searches();
         self.last_sound_node = None;
         self.bc = None;
-        self.hint_job = None;
-        self.search_node = None;
-        self.cb.threat = None;
         self.open_lines.clear();
         self.changed(true);
     }
@@ -378,6 +375,39 @@ pub(super) mod tests {
     }
 
     fn play(a: &mut RsApp, san: &str) { let at = a.game.current; let n = a.game.play_san(san, at).unwrap(); a.game.go_to(n); a.changed(true); }
+
+    /// Lines that an engine still sends for the game before are not taken for a node of the new one, which may be
+    /// shorter (a crash) or have another position there.
+    #[cfg(unix)]
+    #[test]
+    fn late_engine_lines_belong_to_the_game_before() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = app();
+        let file = dir.join("engine.sh");
+        std::fs::write(&file, "#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; go*) echo 'info depth 9 multipv 1 score cp 77 pv d2d4';; quit) exit;; esac; done\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for next in ["[Event \"x\"]\n\n*", "1. d4 d5 2. c4 e6 3. Nc3 *"] {
+            a.load_pgn_text("1. e4 e5 2. Nf3 Nc6 *");
+            a.game.to_end();
+            a.engine.start(&file.to_string_lossy(), vec![], || {}).unwrap();
+            a.engine_on = true;
+            let node = a.game.current;
+            let since = std::time::Instant::now();
+            while a.search_node != Some(node) && since.elapsed().as_secs() < 10 { a.poll_engine(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+            assert_eq!(a.search_node, Some(node));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            a.engine_on = false;
+            let arrow = crate::board::AutoShape { from: 1, to: 2, color: crate::board::ArrowColor::Red, width: 1.0, opacity: 1.0 };
+            a.cb.threat = Some((a.game.root, arrow));
+            assert!(a.load_pgn_text(next));
+            assert!(a.cb.threat.is_none(), "the threat of the game before");
+            a.game.to_end();
+            a.poll_engine();
+            assert!(a.cm.engine.is_empty() && a.lines.is_empty(), "{next}");
+            a.engine.quit();
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     /// A file that cannot be read, or that holds no game, leaves the board and the list of databases as they are and
     /// says why.

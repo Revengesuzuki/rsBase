@@ -127,7 +127,7 @@ impl RsApp {
         let replace = u.whole;
         let back = UndoStep { game: std::mem::replace(&mut self.game, u.game), whole: replace, db_cur: self.db.cur };
         self.board.cancel_anim();
-        if replace { self.db.cur = u.db_cur; self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.last_sound_node = None; self.lines.clear(); }
+        if replace { self.db.cur = u.db_cur; self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.forget_searches(); self.last_sound_node = None; }
         else {
             // moves entered since then are gone, and the next move gets the number of the first of them
             let len = self.game.nodes.len();
@@ -566,7 +566,7 @@ impl RsApp {
             self.db.cur = None;
             self.undo_for_new_game();
             self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None;
-            self.game = g; self.cm.reset(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true);
+            self.game = g; self.cm.reset(); self.forget_searches(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true);
             self.view = super::View::Analysis;
             self.show_toast(&tv("Chess960 start position {n}", &[("n", &n.to_string())]), false);
         }

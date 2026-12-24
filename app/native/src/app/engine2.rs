@@ -61,6 +61,9 @@ impl RsApp {
         self.e2.e.stop(&mut ev);
     }
 
+    /// Another game came to the board (see forget_searches).
+    pub(super) fn engine2_forget(&mut self) { self.e2.node = None; self.e2.lines.clear(); }
+
     /// Ends the second engine, because another one was chosen or the list has changed.
     pub(super) fn engine2_quit(&mut self) { self.engine2_off(); self.e2.e.quit(); }
 

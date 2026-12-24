@@ -366,7 +366,7 @@ impl RsApp {
                 self.blunders.clear();
                 self.bc = None;
                 self.report = None;
-                self.game = g; self.cm.reset(); self.board.cancel_anim(); self.last_sound_node = None; self.lines.clear(); self.changed(true);
+                self.game = g; self.cm.reset(); self.forget_searches(); self.board.cancel_anim(); self.last_sound_node = None; self.changed(true);
                 if self.s.auto_flip {
                     let h = |k: &str| self.game.header(k).unwrap_or("");
                     let mine = crate::trainlogic::sides_for(h("White"), h("Black"), &self.my_names(), false);
@@ -384,7 +384,7 @@ impl RsApp {
         if matches!(&self.md.mode, modes::Mode::Play(p) if !p.over) { self.show_toast(&t("Finish or stop the game first"), false); return; }
         self.leave_modes();
         self.md.saved = None;
-        if let Ok(g) = Game::new(fen, false) { self.db.cur = None; self.undo_for_new_game(); self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.game = g; self.cm.reset(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true); }
+        if let Ok(g) = Game::new(fen, false) { self.db.cur = None; self.undo_for_new_game(); self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.game = g; self.cm.reset(); self.forget_searches(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true); }
     }
 
     /// A new game from a position. The game on the board moves to a tab of its own if it has unsaved work.
@@ -490,6 +490,17 @@ impl RsApp {
         let job = Job { tag: self.search_tag, fen: self.game.start_fen.clone(), moves, go: self.s.live_go(), multipv: Some(self.s.multipv), searchmoves: vec![] };
         let mut ev = vec![];
         self.engine.search(job, &mut ev);
+    }
+
+    /// Another game came to the board: what the engines still send belongs to the old one, whose node numbers mean
+    /// nothing here.
+    fn forget_searches(&mut self) {
+        self.search_node = None;
+        self.lines.clear();
+        self.hint_job = None;
+        self.hints = Default::default();
+        self.threat_forget();
+        self.engine2_forget();
     }
 
     fn poll_engine(&mut self) {
