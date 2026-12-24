@@ -58,7 +58,6 @@ pub fn enc(s: &str) -> String {
 }
 
 /// The reverse; invalid sequences are kept as they are
-#[cfg(test)]
 pub fn dec(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());

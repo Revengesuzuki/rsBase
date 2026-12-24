@@ -645,6 +645,9 @@ impl RsApp {
         }
     }
 
+    /// The window closes when the changes are saved, or a question about them is open.
+    pub(super) fn db_closing(&self) -> bool { self.db.after_save == Some("quit") || self.db.unsaved_ask.is_some() || self.db.allow_close }
+
     pub(super) fn db_backups_request(&mut self) { if !self.db_request("backups", &[], Req::Backups) { self.show_toast(&t("The database core closed; reopen the database"), true); } }
     pub(super) fn db_restore_request(&mut self, stamp: String) { if !self.db_request("restore", &[stamp], Req::Restore) { self.show_toast(&t("The database core closed; reopen the database"), true); } }
 

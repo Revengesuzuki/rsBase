@@ -274,6 +274,24 @@ jobs:
           [ "$(stat -f %z analysis-wait_5000.png)" -gt 20000 ] || { echo "ERROR: no picture of the window"; exit 1; }
           hdiutil detach /Volumes/rsBase || true
 
+      # the small package updates an installed copy of itself that takes itself for an older version
+      - name: Try the update
+        shell: bash
+        env: { PYTHONUTF8: "1", GALLIUM_DRIVER: llvmpipe }
+        run: |
+          set -e
+          small=$(ls dist/rsBase-${{ matrix.name }}-small.*)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/native/Cargo.toml | head -1)
+          case "$RUNNER_OS" in
+            Windows)   # the machines have no graphics driver, so one that draws with the processor lies beside the program
+              curl -sSfL --retry 3 -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
+              echo "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08 *mesa.7z" | sha256sum -c
+              7z e mesa.7z -omesa x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
+              RSBASE_TRY_BESIDE=mesa python app/native/packaging/try_update.py "$small" "$version" ;;
+            macOS) python3 app/native/packaging/try_update.py "$small" "$version" ;;
+            Linux) xvfb-run -a -s "-screen 0 1400x900x24" python3 app/native/packaging/try_update.py "$small" "$version" ;;
+          esac
+
       - name: Pictures of the window
         if: runner.os != 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7

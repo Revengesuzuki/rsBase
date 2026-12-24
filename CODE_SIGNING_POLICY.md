@@ -25,7 +25,8 @@ GitHub and SignPath accounts of the maintainer use multi-factor authentication.
 
 ## Privacy
 
-rsBase has no telemetry. It goes online only for what you ask for: games from Lichess or Chess.com by user name, the
+rsBase has no telemetry. Once a day it asks GitHub for the newest version, which you can switch off in the settings.
+Otherwise it goes online only for what you ask for: games from Lichess or Chess.com by user name, the
 update of the titled players' games, the list of broadcasts in Live analysis and the one you follow, the Lichess puzzle
 file, and the online tablebase when you turn it on (it sends the position on the board). See `SECURITY.md` for the list of addresses.
 

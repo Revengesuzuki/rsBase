@@ -112,6 +112,8 @@ pub struct Settings {
     pub save_analysed: bool,
     /// keep the file a database had before each save (in "rsBase backups" beside it)
     pub db_backups: bool,
+    /// look for a new version once a day
+    pub auto_update: bool,
     pub live_interval: u32,
     pub dgt_port: String,
     pub dgt_connect: bool,
@@ -175,6 +177,7 @@ impl Default for Settings {
             online_tablebase: false,
             save_analysed: true,
             db_backups: true,
+            auto_update: true,
             live_interval: 8,
             dgt_port: String::new(),
             dgt_connect: false,

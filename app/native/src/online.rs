@@ -29,7 +29,6 @@ fn allowed_url(url: &str) -> bool {
         || url.strip_prefix("https://lichess.org/broadcast/").and_then(|r| r.strip_suffix("/players")).is_some_and(valid_lichess_id)
         || url.starts_with("https://api.chess.com/pub/player/")
         || url.starts_with("https://tablebase.lichess.ovh/standard?fen=")
-        || url == LATEST_URL
 }
 
 /// The address of the Lichess tablebase for a FEN with at most 7 pieces. None for anything else; the characters are
@@ -70,6 +69,25 @@ fn timed_out(err: &str) -> bool { err.contains("Operation timed out") || err.con
 /// An error of the site itself (500 to 599)
 fn site_error(err: &str) -> bool { err.split("returned error: ").nth(1).is_some_and(|c| c.starts_with('5')) }
 
+/// curl's message in the words of rsBase
+pub(crate) fn curl_error(err: &str) -> String {
+    if err.contains("404") {
+        "Not found (check the link or the user name)".into()
+    } else if err.contains("429") {
+        "The site received too many requests; try again in a minute".into()
+    } else if refused(err) {
+        REFUSED.into()
+    } else if no_connection(err) {
+        "No internet connection, or the site cannot be reached".into()
+    } else if timed_out(err) {
+        "The site did not answer in time".into()
+    } else if site_error(err) {
+        "The site has a problem at the moment; try again later".into()
+    } else {
+        format!("Download failed: {}", err.trim())
+    }
+}
+
 fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> {
     if !allowed_url(url) {
         return Err("address not allowed".into());
@@ -84,63 +102,12 @@ fn curl_timed(url: &str, accept: &str, max_time: u32) -> Result<String, String> 
         "curl was not found. It normally ships with Windows 10/11, macOS and Linux.".to_string()
     })?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(if err.contains("404") {
-            "Not found (check the link or the user name)".into()
-        } else if err.contains("429") {
-            "The site received too many requests; try again in a minute".into()
-        } else if refused(&err) {
-            REFUSED.into()
-        } else if no_connection(&err) {
-            "No internet connection, or the site cannot be reached".into()
-        } else if timed_out(&err) {
-            "The site did not answer in time".into()
-        } else if site_error(&err) {
-            "The site has a problem at the moment; try again later".into()
-        } else {
-            format!("Download failed: {}", err.trim())
-        });
+        return Err(curl_error(&String::from_utf8_lossy(&out.stderr)));
     }
     if out.stdout.len() > MAX_BYTES {
         return Err("Response too large".into());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-const LATEST_URL: &str = "https://api.github.com/repos/Revengesuzuki/rsBase/releases/latest";
-
-/// "v1.2.3" or "1.2.3" as numbers. None for a pre-release and anything else.
-fn version_numbers(v: &str) -> Option<[u32; 3]> {
-    let mut it = v.strip_prefix('v').unwrap_or(v).split('.').map(|x| if x.bytes().all(|b| b.is_ascii_digit()) { x.parse().ok() } else { None });
-    let n = [it.next()??, it.next()??, it.next()??];
-    if it.next().is_none() { Some(n) } else { None }
-}
-
-/// The version in GitHub's answer if it is newer than `own` (a pre-release of a version is older than the version).
-fn newer(json: &str, own: &str) -> Result<Option<String>, String> {
-    let v: serde_json::Value = serde_json::from_str(json).map_err(|_| "The answer could not be read".to_string())?;
-    let latest = v["tag_name"].as_str().and_then(version_numbers).ok_or("The answer could not be read")?;
-    let mine = version_numbers(own.split('-').next().unwrap_or(own)).ok_or("The answer could not be read")?;
-    let is_newer = latest > mine || latest == mine && own.contains('-');
-    Ok(is_newer.then(|| format!("{}.{}.{}", latest[0], latest[1], latest[2])))
-}
-
-/// Asks GitHub for the newest version, only when the user clicks "Check for updates".
-pub struct UpdateCheck { rx: std::sync::mpsc::Receiver<Result<Option<String>, String>> }
-
-impl UpdateCheck {
-    pub fn start(wake: impl Fn() + Send + 'static) -> UpdateCheck {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let r = curl_timed(LATEST_URL, "application/vnd.github+json", 20).and_then(|j| newer(&j, env!("CARGO_PKG_VERSION")));
-            let _ = tx.send(r);
-            wake();
-        });
-        UpdateCheck { rx }
-    }
-    pub fn try_take(&self) -> Option<Result<Option<String>, String>> {
-        match self.rx.try_recv() { Ok(r) => Some(r), Err(std::sync::mpsc::TryRecvError::Empty) => None, Err(_) => Some(Err("internal error".into())) }
-    }
 }
 
 pub fn lichess_url(user: &str, max: u32, speed: &str) -> String {
@@ -429,19 +396,6 @@ mod tests {
         assert!(update_url("abc", "", 5).contains("&since=1356998400070&"));
         let m = |x: &str| format!("https://api.chess.com/pub/player/x/games/{x}");
         assert_eq!(months_from(vec![m("2025/12"), m("2026/11"), m("2026/12"), m("2027/01")], 1_797_935_405), [m("2026/12"), m("2027/01")]);
-    }
-
-    #[test]
-    fn only_a_newer_version_is_an_update() {
-        let a = |tag: &str, own: &str| newer(&format!(r#"{{"tag_name": "{tag}"}}"#), own);
-        assert_eq!(a("v1.1.0", "1.0.0"), Ok(Some("1.1.0".into())));
-        assert_eq!(a("v1.10.0", "1.9.3"), Ok(Some("1.10.0".into())));
-        assert_eq!(a("v1.0.0", "1.0.0"), Ok(None));
-        assert_eq!(a("v1.0.0", "1.1.0"), Ok(None));
-        assert_eq!(a("v1.1.0", "1.1.0-rc.1"), Ok(Some("1.1.0".into())));
-        for bad in ["nets-1", "v1.1", "v1.1.0.1", "v1.1.0-rc.1", "v1.+1.0", ""] { assert!(a(bad, "1.0.0").is_err(), "{bad}"); }
-        assert!(newer("not json", "1.0.0").is_err());
-        assert!(allowed_url(LATEST_URL) && !allowed_url("https://api.github.com/user"));
     }
 
     #[test]

@@ -72,6 +72,8 @@ set(RS_LIB_SOURCES
     src/db/glicko2.cpp
     src/db/names.cpp
     src/db/timecontrol.cpp
+    src/update/json.cpp
+    src/update/update.cpp
 )
 
 add_library(rscore STATIC ${RS_LIB_SOURCES})

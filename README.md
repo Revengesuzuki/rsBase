@@ -96,8 +96,16 @@ and start `rsbase`. There is no installer and nothing else to set up.
 Each file also comes as `-small`, about a tenth of the size: without the puzzles and the endgame tables. You can download
 both later from inside rsBase, under *Training* and *Settings → Engine*.
 
+**Updates.** From version 2.9.0 on, rsBase looks for a new version once a day and shows what is new in it. After you click
+*Update* it downloads the small package, checks it, puts it in the place of the old version and starts again. Databases,
+settings, puzzles, tablebases and open games stay as they are. If anything goes wrong, the old version stays. You can
+switch the daily check off or check by hand under *Settings → Your data*. This works on Windows, macOS and Linux as long
+as rsBase may write in its own folder. Otherwise it opens the download page: for a copy built from source or in a
+read-only folder, and on the Mac when you start it from the disk image or from the Downloads folder instead of
+Applications. Versions before 2.9.0 have to be replaced by hand once.
+
 The builds are not signed ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS may ask again for every
-new version. `SHA256SUMS-app.txt` on the release page lists the hash of every file.
+version you download with the browser. `SHA256SUMS-app.txt` on the release page lists the hash of every file.
 
 **Windows.** Your browser may hold back the download; in Edge choose *Keep*, then *Show more* and *Keep anyway*. Unpack
 the whole folder before you start `rsbase.exe`. Smart App Control in Windows 11 blocks unknown programs without a *Run

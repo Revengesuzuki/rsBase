@@ -51,7 +51,7 @@ jobs:
           for t in test_rsdb test_cbimport test_titled test_names test_ctg test_san test_keys test_deep test_dgt test_kbnk \
                    test_puzzles test_pv_expand test_explain test_explain_ref test_explain_claims test_explain_compare \
                    test_complexity test_score test_facts test_motif test_positional test_threats test_buckets \
-                   test_data_pipeline test_fuzz_parsers test_uci test_pgn test_evalcache; do
+                   test_data_pipeline test_fuzz_parsers test_uci test_pgn test_evalcache test_update; do
             g++ -std=c++20 -O2 -pthread -Isrc -o "$t" "tests/$t.cpp" $obj $( [ "$RUNNER_OS" = Linux ] && echo -ldl ) $( [ "$RUNNER_OS" = Windows ] && echo -static -Wl,--stack,16777216 ) || { echo "::error::$t did not compile"; fail=1; continue; }
             # the claim checker plays 300 games by default, which takes about an hour; 20 are enough here
             args=""; [ "$t" = test_explain_claims ] && args=20

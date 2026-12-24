@@ -2,8 +2,14 @@
 
 # Changelog
 
-## Unreleased
+## 2.9.0
 
+- Updates: rsBase looks for a new version once a day and shows what is new in it. *Update* downloads the package for your
+  system, checks it, puts it in place and starts rsBase again. Databases, settings, tablebases and open games stay as
+  they are, and a running game, analysis or engine match is not interrupted. When the download breaks off or does not
+  match its checksum, the old version goes on; a download that broke off goes on where it was. The daily check can be
+  switched off under Settings > Your data, which also has the button for a check by hand. Where rsBase cannot replace
+  itself, it opens the download page.
 - Licence: rsBase stays under the GPL, version 3 or later. The new file `NOTICE` adds two terms under its section 7:
   copies and modified versions keep the copyright notice with the author's name and the project link, and modified
   versions are marked as changed and not presented as the original rsBase. Earlier versions stay under the licence they
