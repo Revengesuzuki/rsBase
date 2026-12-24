@@ -224,6 +224,7 @@
  "Analyzing games": "Анализ партий",
  "Stop": "Стоп",
  "Another database was opened; the analysis stopped": "Открыта другая база; анализ остановлен",
+ "Another database was opened in the meantime. Nothing was changed.": "Тем временем была открыта другая база. Ничего не изменено.",
  "Open a PGN database first to search for a position": "Сначала откройте базу PGN, чтобы искать позицию",
  "Autoplay: press any key to stop": "Автопросмотр: нажмите любую клавишу, чтобы остановить",
  "Move number": "Номер хода",

@@ -3,17 +3,20 @@
 // Additional terms: see NOTICE
 // Tests for rsdb, the database core: write a small PGN file and drive the protocol through string streams.
 #include "../src/core/bitboard.hpp"
+#include "../src/core/position.hpp"
 #include "../src/core/zobrist.hpp"
 #include "../src/db/rsdb.hpp"
 #include "../src/db/timecontrol.hpp"
 #include <array>
 #include <atomic>
+#include <deque>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1098,6 +1101,33 @@ int main() {
         CHECK(e2.size() > 3 && e2[2] == "err" && e2[3].find("UTF-16") != std::string::npos, "a UTF-16 file is refused with the reason");
     }
 
+    // Chess960: a step of the king and castling have the same squares in the usual notation, so the opening
+    // report and the book write such castling as "king takes own rook"
+    {
+        const fs::path g = dir / "castle960.pgn";
+        const std::string head = "[Event \"x\"]\n[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"r4k1r/pppppppp/8/8/8/8/PPPPPPPP/R4K1R w KQkq - 0 1\"]\n[Result \"1-0\"]\n\n";
+        std::ofstream(g, std::ios::binary) << head << "1. O-O O-O 1-0\n\n" << head << "1. Kg1 a6 1-0\n\n" << head << "1. O-O-O a6 1-0\n";
+        const std::string at = "r4k1r%2Fpppppppp%2F8%2F8%2F8%2F8%2FPPPPPPPP%2FR4K1R%20w%20KQkq%20-%200%201";
+        std::stringstream in, out;
+        in << "1 open " << g.string() << "\n2 openrep " << at << "\n3 booknew\n4 bookset " << at << " f1h1 5\n5 bookset " << at << " f1g1 3\n6 bookmoves " << at << "\nquit\n";
+        rs::db::run(in, out);
+        auto moves = [&](int id, const char* tag) {
+            std::set<std::string> got;
+            for (auto& f : reply_of(out.str(), id).rows) if (f.size() > 3 && f[1] == tag) got.insert(f[2] + " " + f[3]);
+            std::string all;
+            for (const auto& x : got) all += x + ", ";
+            return all;
+        };
+        CHECK(moves(2, "mv") == "f1a1 O-O-O, f1g1 Kg1, f1h1 O-O, ", "opening report: castling in Chess960: " + moves(2, "mv"));
+        CHECK(moves(6, "move") == "f1g1 3, f1h1 5, ", "opening book: castling in Chess960: " + moves(6, "move"));
+
+        rs::Position p;
+        const rs::Move oo = rs::Move::make(rs::SQ_E1, rs::SQ_H1, rs::CASTLING);
+        CHECK(p.set_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1") && !p.unusual_castling() && p.uci_of(oo) == "e1g1" && p.is_uci(oo, "e1g1") && p.is_uci(oo, "e1h1"), "castling from the usual squares");
+        CHECK(p.set_fen("r3k1r1/8/8/8/8/8/8/R3K2R w KQkq - 0 1") && p.unusual_castling(), "a rook on g8 makes it Chess960");
+        CHECK(p.set_fen("r4k1r/8/8/8/8/8/8/R3K2R w KQ - 0 1") && !p.unusual_castling(), "a king that cannot castle may stand anywhere");
+    }
+
     // pzmine: the first games of the list are written to a file, and the mate in one of the second game is found
     {
         const fs::path g = dir / "mine.pgn", part = dir / "part.pgn";
@@ -1282,6 +1312,30 @@ int main() {
         CHECK(info(o, 1, 4) == "1" && info(o, 3) == "2", "pending change ignored: only the new delete counts");
         o = session("1 open " + je + "\n2 recover apply\n3 filter\n");
         CHECK(info(o, 2) == "1" && info(o, 2, 4) == "2" && info(o, 3) == "2", "the journal holds the new session's change alone");
+
+        // A command names games by their numbers in the list it was made for. When another list has been opened before
+        // the command is read, the numbers belong to other games, and nothing may happen to those.
+        const fs::path second = sdir / "second.pgn";
+        four_games(jp);
+        four_games(second);
+        const std::string se = pe(second.string()), text = "7 putchunk " + pe("[Event \"late\"]\n\n1. b3 *") + "\n";
+        o = session("1 open " + je + "\n2 delete @1 0\n3 open " + se + "\n4 delete @1 1,2\n5 undelete @1 0\n6 medals @1 0 attack\n" + text +
+                    "8 putend @1 1\n9 game @1 1\n10 dups @1 remove\n11 rename @1 A B\n12 filter\n13 game @2 1\n14 putend @2 1\n15 delete @2 0\n16 filter\n");
+        CHECK(o.find("0\tlist\t1\n") < o.find("\n1\tend\tok") && o.find("0\tlist\t2\n") < o.find("\n3\tend\tok"), "the number of a list comes before the answer to open");
+        CHECK(info(o, 2) == "1" && info(o, 3) == "4", "the open list takes its own number [" + info(o, 2) + "]");
+        for (const int id : {4, 5, 6, 8, 9, 10, 11}) CHECK(info(o, id, 2) == "err" && info(o, id).rfind("Another database was opened", 0) == 0, "request " + std::to_string(id) + " for the list before is refused [" + info(o, id) + "]");
+        CHECK(info(o, 12) == "4" && reply_of(o, 13).rows.size() > 0, "the other list is as it was");
+        CHECK(info(o, 14, 2) == "ok" && info(o, 15) == "1" && info(o, 16) == "3", "and takes its own commands");
+        // text for a refused game does not stay behind for the next one
+        o = session("1 open " + je + "\n2 open " + se + "\n" + text + "3 putend @1 1\n8 putend @2 -1\n4 game 4\n");
+        CHECK(o.find("late") == std::string::npos, "the text of the refused game is gone");
+        // A save without the deleted games moves the others up; without deleted games every number stays.
+        o = session("1 open " + je + "\n2 putchunk " + pe("[Event \"new\"]\n\n1. b3 *") + "\n3 putend @1 1\n4 save " + je + "\n5 game @1 1\n6 delete @1 0\n7 save " + je + "\n8 game @1 1\n9 game @2 0\n");
+        CHECK(info(o, 5, 2) == "ok" && info(o, 8, 2) == "err" && info(o, 9, 2) == "ok" && o.find("0\tlist\t3") == std::string::npos, "a save that moves the numbers starts a new list");
+        CHECK(info(session("1 open " + je + "\n2 open " + pe((sdir / "missing.pgn").string()) + "\n3 game @1 0\n"), 3, 2) == "ok", "a file that is not there leaves the list open");
+        // the app sends the numbers of a long selection in parts, and "dups @1 remove" is a change like "dups remove"
+        o = session("1 open " + je + "\n2 dups @1 remove\n3 dups @1 count\n");
+        CHECK(info(o, 2, 2) == "ok" && info(o, 3) == "0", "duplicates are removed by the list's number");
 
         // a file that another program wrote to while it was open is not saved over: the offsets no longer fit
         const fs::path ext = sdir / "outside.pgn";

@@ -329,6 +329,16 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied) const {
          | (Bitboards::king_attacks_bb(s)        & pieces(KING));
 }
 
+bool Position::unusual_castling() const {
+    for (const int right : {WHITE_OO, WHITE_OOO, BLACK_OO, BLACK_OOO}) {
+        if (!(castling_rights() & right)) continue;
+        const Color c = right & WHITE_CASTLING ? WHITE : BLACK;
+        const File rook = right & (WHITE_OO | BLACK_OO) ? FILE_H : FILE_A;
+        if (file_of(king_square(c)) != FILE_E || file_of(castling_rook_square(right)) != rook) return true;
+    }
+    return false;
+}
+
 bool Position::is_square_attacked(Square s, Color by) const {
     return (attackers_to(s) & pieces(by)) != 0;
 }

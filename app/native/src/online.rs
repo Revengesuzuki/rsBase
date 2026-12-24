@@ -180,6 +180,8 @@ impl Fetch {
         std::thread::spawn(move || { let _ = tx.send(download(&site, user.trim(), max, &speed)); wake(); });
         Fetch { rx }
     }
+    #[cfg(test)]
+    pub fn ready(text: &str) -> Fetch { let (tx, rx) = std::sync::mpsc::channel(); let _ = tx.send(Ok(text.into())); Fetch { rx } }
     /// The new games of an account
     pub fn update(a: &crate::accounts::Account, wake: impl Fn() + Send + 'static) -> Fetch {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -261,6 +263,8 @@ pub fn update(site: &str, user: &str, speed: &str, last: i64) -> Result<String, 
             for (sp, from) in asks {
                 let pgn = curl(&update_url(user, sp, from), "application/x-chess-pgn")?;
                 games.extend(split_games(&pgn).into_iter().map(str::to_string));
+                // the next update goes on from the newest game, which must not come from the second question then
+                if games.len() >= MAX_GAMES as usize { break; }
             }
         }
         "chesscom" => {

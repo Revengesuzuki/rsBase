@@ -485,6 +485,24 @@ impl RsApp {
     /// The core is about to go while changes may not be in the file: keeps its journal, see Rsdb::abandon.
     pub(super) fn db_leave(&mut self) { if self.db_unsaved() > 0 || self.db_saving() { self.db.be.abandon(); } }
 
+    /// Is a job, a report or a dialog there that knows games of the open list by their numbers?
+    pub(super) fn db_numbers_in_use(&self) -> bool {
+        let d = &self.db;
+        self.jobs.run.is_some() || self.md.tr.er.is_some() || d.job.is_some() || d.wait.is_some() || d.similar.is_some() || d.dossier.is_some()
+            || d.openrep.is_some() || d.medals.is_some() || d.copy_to.is_some() || d.confirm.is_some()
+    }
+
+    /// The core has another list open. What knew the games by their numbers ends.
+    fn db_numbers_gone(&mut self) {
+        self.job_other_list();
+        self.unlink_games();
+        self.md.tr.er = None;
+        let d = &mut self.db;
+        (d.similar, d.dossier, d.medals, d.copy_to) = (None, None, None, None);
+        d.openrep.take_if(|r| r.src == Src::Db);
+        d.last_deleted.clear();
+    }
+
     /// Is the open list one that has no file and would be lost with games or changes that are nowhere else?
     pub(super) fn db_list_at_risk(&self) -> bool {
         self.db_in_memory() && match self.db.list_kept { Some(n) => self.db.unsaved != n, None => !self.db.list_again || self.db.unsaved > 0 }
@@ -631,13 +649,11 @@ impl RsApp {
     pub(super) fn db_restore_request(&mut self, stamp: String) { if !self.db_request("restore", &[stamp], Req::Restore) { self.show_toast(&t("The database core closed; reopen the database"), true); } }
 
     /// After the core wrote or replaced the file: the list is read again. `total` is the number of games now.
-    fn db_file_replaced(&mut self, total: usize, same_numbers: bool) {
+    fn db_file_replaced(&mut self, total: usize) {
         self.db.unsaved = 0;
         self.db.total = total;
         self.db.tree_ready = false;
         self.db.last_deleted.clear();
-        // the game on the board keeps its link to the list only while the game numbers are the same
-        if !same_numbers { self.unlink_games(); }
         self.db_apply_filter();
     }
     pub(super) fn db_medals_request(&mut self, row: usize, gid: u32, keys: String) { self.db_request("medals", &[gid.to_string(), keys], Req::Medals(row)); }
@@ -823,6 +839,8 @@ impl RsApp {
 
     pub(super) fn db_job_request(&mut self, cmd: &str, args: &[String], r: JobReq) -> bool { self.db_request(cmd, args, Req::Job(r)) }
 
+    #[cfg(test)]
+    pub(super) fn db_shown_for_test(&mut self, path: &str) { self.db_opened(path.into(), "user", "a.pgn".into(), 1, Instant::now()); }
     /// A request of a job that the core has not answered yet
     #[cfg(test)]
     pub(super) fn db_job_pending(&mut self, id: u64, r: JobReq) { self.db.reqs.insert(id, Req::Job(r)); }
@@ -975,6 +993,7 @@ impl RsApp {
                 }
                 DbEvent::TreeReady(pos, ms) => { self.db.tree_info = (pos, ms); self.tree_is_ready(); }
                 DbEvent::Changes(n) => self.db.unsaved = n,
+                DbEvent::List => self.db_numbers_gone(),
                 DbEvent::Exit => {
                     self.db.unsaved = 0; self.db.after_save = None;
                     if self.db.cb.as_ref().is_some_and(|c| !c.done) { self.cb_import_failed(&t("The database core closed; reopen the database")); }
@@ -1125,7 +1144,7 @@ impl RsApp {
                         self.db.path = p;
                     }
                     let n = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
-                    self.db_file_replaced(n, r.info.get(2).is_some_and(|x| x == "1"));
+                    self.db_file_replaced(n);
                     if r.info.get(1).is_some_and(|x| !x.is_empty()) { self.db.backed_up = self.db.path.clone(); }
                     if self.db.kind == "gm" { let p = self.db.path.clone(); self.td_count(&p, n); self.db_request("tdcount", &[p, n.to_string()], Req::Quiet); }
                     self.mine_games_later();
@@ -1145,7 +1164,7 @@ impl RsApp {
                 (Req::Backups, Err(e)) | (Req::Restore, Err(e)) => self.show_toast(&crate::i18n::t_err(&e), true),
                 (Req::Restore, Ok(r)) => {
                     let n = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
-                    self.db_file_replaced(n, false);
+                    self.db_file_replaced(n);
                     self.show_toast(&t("Backup restored. The file from before the restore is a backup now."), false);
                 }
                 (Req::Recover, Ok(r)) => {
@@ -1208,7 +1227,6 @@ impl RsApp {
         self.db.tree_ready = false;
         self.db.list_again = false;
         self.db.list_kept = None;
-        self.unlink_games();
         self.tree.forget(Src::Db);
         self.db.selected = None;
         self.db.marked.clear();

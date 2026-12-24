@@ -210,6 +210,7 @@
  "Analyzing games": "Menganalisis partai",
  "Stop": "Berhenti",
  "Another database was opened; the analysis stopped": "Database lain dibuka; analisis dihentikan",
+ "Another database was opened in the meantime. Nothing was changed.": "Sementara itu database lain dibuka. Tidak ada yang diubah.",
  "Open a PGN database first to search for a position": "Buka database PGN dahulu untuk mencari posisi",
  "Autoplay: press any key to stop": "Putar otomatis: tekan tombol apa saja untuk berhenti",
  "Move number": "Nomor langkah",

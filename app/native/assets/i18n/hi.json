@@ -212,6 +212,7 @@
  "Analyzing games": "बाज़ियों का विश्लेषण हो रहा है",
  "Stop": "रोकें",
  "Another database was opened; the analysis stopped": "दूसरा डेटाबेस खोला गया; विश्लेषण रुक गया",
+ "Another database was opened in the meantime. Nothing was changed.": "इस बीच दूसरा डेटाबेस खोला गया। कुछ भी नहीं बदला गया।",
  "Open a PGN database first to search for a position": "स्थिति खोजने के लिए पहले PGN डेटाबेस खोलें",
  "Autoplay: press any key to stop": "ऑटोप्ले: रोकने के लिए कोई भी कुंजी दबाएँ",
  "Move number": "चाल संख्या",

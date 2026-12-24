@@ -218,6 +218,7 @@
  "Analyzing games": "Oyunlar analiz ediliyor",
  "Stop": "Durdur",
  "Another database was opened; the analysis stopped": "Başka bir veritabanı açıldı; analiz durdu",
+ "Another database was opened in the meantime. Nothing was changed.": "Bu arada başka bir veritabanı açıldı. Hiçbir şey değiştirilmedi.",
  "Open a PGN database first to search for a position": "Pozisyon aramak için önce bir PGN veritabanı açın",
  "Autoplay: press any key to stop": "Otomatik oynatma: durdurmak için bir tuşa basın",
  "Move number": "Hamle numarası",

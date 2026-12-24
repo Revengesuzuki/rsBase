@@ -7,6 +7,7 @@
 #include "bitboard.hpp"
 #include "zobrist.hpp"
 #include <string>
+#include <string_view>
 #include <vector>
 #include <deque>
 #include <array>
@@ -69,6 +70,12 @@ public:
     // castling data that also covers Chess960, indexed by a single right (WHITE_OO, WHITE_OOO, ...)
     Square castling_rook_square(int right) const { return castling_rook_sq_[right]; }
     Bitboard castling_path(int right) const { return castling_path_[right]; }
+    // The move as the app and data files write it. Castling is "e1g1", but "king takes own rook" where a king or a rook
+    // does not stand on its usual square: there "f1g1" is a step of the king as well.
+    std::string uci_of(Move m) const { return move_to_uci(m, m.type_of() == CASTLING && unusual_castling()); }
+    // Is s this move? Castling may also be given as "king takes own rook" when it is the usual one.
+    bool is_uci(Move m, std::string_view s) const { return uci_of(m) == s || (m.type_of() == CASTLING && move_to_uci(m, true) == s); }
+    bool unusual_castling() const;
     Square ep_square() const { return st_->ep_square; }
     int rule50_count() const { return st_->rule50; }
     int game_ply() const { return game_ply_; }

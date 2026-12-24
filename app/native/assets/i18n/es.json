@@ -221,6 +221,7 @@
  "Analyzing games": "Analizando partidas",
  "Stop": "Detener",
  "Another database was opened; the analysis stopped": "Se abrió otra base de datos; el análisis se detuvo",
+ "Another database was opened in the meantime. Nothing was changed.": "Entretanto se abrió otra base de datos. No se cambió nada.",
  "Open a PGN database first to search for a position": "Abre primero una base PGN para buscar una posición",
  "Autoplay: press any key to stop": "Reproducción automática: pulsa cualquier tecla para parar",
  "Move number": "Número de jugada",

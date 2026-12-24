@@ -43,6 +43,15 @@
   one was not written down.
 - `rsdb pzimport` made a puzzle set from the first part of a .zst file that was cut off. It says now that the file could
   not be unpacked.
+- When another database was opened while "Analyze games" was running, by dropping a file on the window for instance, the
+  game being analysed was written over the game with the same number in the new database. A command for the games of
+  one list is refused in every other one now, and a job, a report or a dialog about the old list ends.
+- An update of your Lichess and Chess.com games could do the same to "Analyze games" and to open reports of that list. It
+  waits for them now. It also no longer stops when a first download ends at the same time, and it ends with a message
+  when changes to the open list cannot be saved, instead of trying again without end.
+- Deleting or copying more than 400 selected games failed in a database with more than a million games.
+- Chess960: castling was written like a step of the king ("f1g1"). In the opening report and the opening book a click on
+  O-O played Kg1, O-O could not be added to a book, and a puzzle found in such a game could not be solved.
 - Opening another database while thousands of games were still being copied took the rest of the copies from the new one.
   It opens when the copying is done.
 - Set up position: a Chess960 position whose castling rook is not the outermost one kept the wrong rook for castling.

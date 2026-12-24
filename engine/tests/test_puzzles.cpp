@@ -392,6 +392,15 @@ int main() {
         PuzzleImportStats st3;
         CHECK(PuzzleSet::import(mined, out, 1000, st3, err) && st3.kept == ms.puzzles, "pzmine: the import reads every mined puzzle: " + err);
         CHECK(!mine_puzzles((dir / "none.pgn").string(), mined, 5000, log, ms, err), "pzmine: missing PGN");
+
+        // Chess960: from f8 "f8g8" would be a step of the king, so castling is written as "king takes own rook"
+        std::ofstream(pgn) << "[Event \"x\"]\n[White \"A\"]\n[Black \"B\"]\n[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"qnr2k1r/p4ppp/8/8/8/3Q4/PPB2PPP/1N4K1 w h - 0 1\"]\n[Result \"*\"]\n\n"
+             "1. Nc3 Nc6 2. Nb1 Nb8 3. Nc3 Nc6 4. Nb1 Nb8 5. Nc3 Nc6 6. Nb1 Nb8 7. a3 O-O 8. Qxh7# *\n";
+        MineStats m9;
+        CHECK(mine_puzzles(pgn, mined, 20000, log, m9, err) && m9.puzzles == 1, "pzmine: a puzzle in a Chess960 game (" + std::to_string(m9.puzzles) + ")");
+        std::ifstream f9(mined);
+        const std::string row(std::istreambuf_iterator<char>(f9), {});
+        CHECK(row.find(",f8h8 d3h7,") != std::string::npos, "pzmine: castling from f8: " + row);
     }
 
     fs::remove_all(dir);

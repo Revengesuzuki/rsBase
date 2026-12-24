@@ -210,6 +210,7 @@
  "Analyzing games": "Sinusuri ang mga laro",
  "Stop": "Itigil",
  "Another database was opened; the analysis stopped": "May ibang database na binuksan; itinigil ang pagsusuri",
+ "Another database was opened in the meantime. Nothing was changed.": "May ibang database na binuksan samantala. Walang binago.",
  "Open a PGN database first to search for a position": "Magbukas muna ng PGN database para makahanap ng posisyon",
  "Autoplay: press any key to stop": "Autoplay: pindutin ang kahit anong key para itigil",
  "Move number": "Numero ng tira",

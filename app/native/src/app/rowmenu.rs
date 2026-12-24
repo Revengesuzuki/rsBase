@@ -15,7 +15,9 @@ use crate::pattern::MEDALS;
 use crate::widgets::Kit;
 
 /// how many game numbers one rsdb command gets, because a line can have at most 4,000 characters
-pub const CHUNK: usize = 400;
+pub const CHUNK: usize = 300;
+// numbers of eight digits, each with an encoded comma
+const _: () = assert!(CHUNK * 11 + 40 < 4000);
 const COPY_TEXT_MAX: usize = 2000;
 /// how many games can be merged into one at a time
 const MERGE_MAX: usize = 200;
