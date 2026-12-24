@@ -194,6 +194,19 @@ pub fn ellipsize(p: &Painter, text: &str, f: &FontId, max_w: f32) -> String {
     if cut != text { crate::overflow::shortened(text, &cut, text_width(p, text, f.clone()) - max_w); }
     cut
 }
+/// ellipsize for a sentence around a name of any length: the name gives way and the words around it stay, so that
+/// "… with White" and "… with Black" are still told apart. Without room for a piece of the name the end is cut.
+pub fn ellipsize_name(p: &Painter, text: &str, name: &str, f: &FontId, max_w: f32) -> String {
+    let w = text_width(p, text, f.clone());
+    if w <= max_w { return text.to_string(); }
+    if let Some((head, tail)) = text.split_once(name).filter(|_| !name.is_empty()) {
+        let room = text_width(p, name, f.clone()) - (w - max_w) - 1.0;
+        let short = ellipsize_quiet(p, name, f, room);
+        let s = format!("{head}{short}{tail}");
+        if short.chars().count() > 4 && text_width(p, &s, f.clone()) <= max_w { return s; }
+    }
+    ellipsize(p, text, f, max_w)
+}
 /// ellipsize for a text that the user can unfold, such as the commentary above "More"
 pub fn ellipsize_quiet(p: &Painter, text: &str, f: &FontId, max_w: f32) -> String {
     if text_width(p, text, f.clone()) <= max_w { return text.to_string(); }

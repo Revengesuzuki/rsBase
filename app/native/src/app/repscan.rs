@@ -459,7 +459,7 @@ impl RsApp {
                         let games = tn("{n} game", "{n} games", h.games as i64, &[]);
                         let mut line = h.line.clone();
                         if h.kind != 2 { line.push(h.mv.clone()); }
-                        let next = h.answers.iter().take(3).map(|(m, n)| format!("{} ({})", san_after(&line, m), format_int(*n as i64))).collect::<Vec<_>>().join(", ");
+                        let next = h.answers.iter().take(3).map(|(m, n)| format!("{} ({})", san_after(&line, m), format_int(*n as i64))).collect::<Vec<_>>();
                         let why = match h.kind { 0 => tv("prepared: {moves}", &[("moves", &h.prepared.iter().map(|m| san_after(&h.line, m)).collect::<Vec<_>>().join(", "))]), 1 => t("Not prepared"), 2 => t("No answer prepared"), _ => t("The line ends here") };
                         let mut info = if mine { format!("{games} \u{b7} {why}") } else { format!("{} \u{b7} {why} \u{b7} {games}", how_often(h.reach)) };
                         if h.known > 0 {
@@ -467,11 +467,17 @@ impl RsApp {
                             info.push_str(&format!(" \u{b7} {}", tv("{side} scored {pct}", &[("side", &side_name), ("pct", &crate::i18n::pct(v as i64))])));
                         }
                         if !h.last.is_empty() { info.push_str(&format!(" \u{b7} {}", tv("last on {date}", &[("date", &h.last)]))); }
-                        if !next.is_empty() && h.kind != 0 {
-                            info.push_str(&format!(" \u{b7} {}", if h.kind != 2 { tv("then: {moves}", &[("moves", &next)]) } else { tv("played: {moves}", &[("moves", &next)]) }));
-                        }
+                        // as many of the moves as fit, at least one; all of them show under the mouse
+                        let with = |n: usize| {
+                            if next.is_empty() || h.kind == 0 { return info.clone(); }
+                            let moves = next[..n].join(", ");
+                            format!("{info} \u{b7} {}", if h.kind != 2 { tv("then: {moves}", &[("moves", &moves)]) } else { tv("played: {moves}", &[("moves", &moves)]) })
+                        };
+                        let all = with(next.len());
+                        let fits = |s: &str| gfx::text_width(&p, s, sf.clone()) <= r.width() - 20.0;
+                        let info = (1..=next.len()).rev().map(with).find(|s| fits(s)).unwrap_or_else(|| with(next.len().min(1)));
                         gfx::text_in_line(&p, x0, r.top() + 6.0 + 20.0 + 2.0, 18.0, &gfx::ellipsize(&p, &info, &sf, r.width() - 20.0), sf.clone(), pal.muted);
-                        let resp = if gfx::text_width(&p, &info, sf.clone()) > r.width() - 20.0 { resp.on_hover_text(info.as_str()) } else { resp };
+                        let resp = if !fits(&all) { resp.on_hover_text(all.as_str()) } else { resp };
                         if resp.clicked() { open = Some((*h).clone()); }
                     }
                     let mut h = content_h;

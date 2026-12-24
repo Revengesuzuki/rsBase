@@ -2,6 +2,12 @@
 
 # Changelog
 
+## Unreleased
+
+- Error report: a long opening name is shortened in the middle of the line, so "with White" and "with Black" stay
+  readable.
+- Repertoire scan: a line shows as many of the played moves as fit, instead of cutting the last one off.
+
 ## 2.8.0
 
 - Game report: a section on time for games with clocks. It draws the time of each move under the evaluation and says how
