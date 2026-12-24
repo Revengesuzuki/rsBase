@@ -9,6 +9,10 @@
 - Saving an opening book on a full disk could leave an empty file in place of the book. The old book now stays, and rsBase
   says that it could not save. The same goes for exports of a repertoire, a printed page and a diagram over an older file.
 - A PGN file saved as UTF-16 opened as one game without names. rsBase now says what is wrong with the file.
+- Engine: "bench" during a search took away the memory that search was using. The search then gave a wrong move or the
+  engine ended. It now stops the search first. The same goes for the commands for training.
+- Engine on the Mac: a search thread gets a stack of 8 MB. macOS gives 512 KB, which a very deep search of an endgame can
+  use up.
 - For developers: the workflow "packages" downloads a release, opens it on Windows, macOS and Linux and takes pictures.
 
 ## 2.8.1

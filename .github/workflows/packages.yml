@@ -72,7 +72,8 @@ jobs:
         run: |
           mkdir -p out
           e=$(ls "$RES"/engine/rsengine-* | head -1)
-          (printf 'uci\nposition startpos moves e2e4 e7e5 g1f3\ngo movetime 5000\n'; sleep 8; printf 'bench\nquit\n') | "$e" | tr -d '\r' > engine.log
+          (printf 'uci\nposition startpos moves e2e4 e7e5 g1f3\ngo movetime 5000\n'; sleep 8; printf 'bench\nquit\n') | "$e" > raw.log || { c=$?; cp raw.log out/engine.log; tail -3 raw.log; echo "::error::the engine ended with $c"; exit 1; }
+          tr -d '\r' < raw.log > engine.log
           grep '^id name' engine.log; grep '^info depth' engine.log | tail -1; grep '^bestmove' engine.log | head -1; tail -3 engine.log
           grep -q "^id name.* ${TAG#v}" engine.log || { echo "::error::the engine has another version than $TAG"; exit 1; }
           grep -q '^bestmove [a-h][1-8]' engine.log || { echo "::error::no move from the engine"; exit 1; }

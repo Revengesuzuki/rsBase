@@ -5,6 +5,7 @@
 // It uses the built-in net, so it does not depend on rsengine.rsnnue.
 #include "../src/core/bitboard.hpp"
 #include "../src/core/io.hpp"
+#include "../src/core/thread.hpp"
 #include "../src/core/zobrist.hpp"
 #include "../src/eval/eval.hpp"
 #include "../src/eval/nnue.hpp"
@@ -50,6 +51,13 @@ static bool wait_for(const std::string& part, int ms) {
     return has(printed(), part);
 }
 
+// Uses kb KB of the stack, 4 at a time as the search does.
+static int use_stack(int kb) {
+    volatile char frame[4096];
+    for (size_t i = 0; i < sizeof(frame); i += 512) frame[i] = char(kb);
+    return kb <= 4 ? frame[0] : use_stack(kb - 4) + frame[512];
+}
+
 // the last info line of each MultiPV line
 static std::vector<std::string> last_lines(const std::string& text) {
     std::vector<std::string> out;
@@ -89,6 +97,33 @@ int main() {
             check(!wait_for("bestmove", 400), "go infinite ended without stop: " + pos);
             uci.process_line("stop");
             check(has(printed(), "bestmove"), "no bestmove after stop: " + pos);
+        }
+
+        // "bench" uses the memory of a running search, so that search has to end first, with a move of its own position
+        send(uci, {"position startpos moves e2e4", "go infinite"});
+        check(wait_for("info depth 5 ", 20000), "go infinite searches");
+        uci.process_line("bench 3");
+        {
+            const std::string t = printed();
+            const size_t move = t.find("bestmove "), bench = t.find("Bench [");
+            check(move < bench && bench != std::string::npos, "bench waits for the end of the search");
+            Position p;
+            p.set_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+            const std::string m = move == std::string::npos ? "" : t.substr(move + 9, 4);
+            check(p.parse_uci_move(m) != MOVE_NONE, "the search answers for its own position, not with " + m);
+        }
+
+        // macOS gives a thread 512 KB by default, less than a line of MAX_PLY moves can need
+        {
+#if defined(_WIN32)
+            const int kb = 1024;
+#else
+            const int kb = 4096;
+#endif
+            int sum = -1;
+            SearchThread t([&] { sum = use_stack(kb); });
+            t.join();
+            check(sum != -1, "a search thread has a large stack");
         }
 
         // a forced move: no thinking in a game, but a score in a search by nodes
