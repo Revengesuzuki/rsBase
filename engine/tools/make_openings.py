@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Generates balanced openings for engine matches.
 
 Each opening is a few random legal moves from the start position. It is kept only if the engine scores the final position

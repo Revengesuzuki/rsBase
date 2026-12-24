@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Estimates the rating of rsengine from matches against engines with a known rating (used by .github/workflows/rating.yml).
 
   python tools/rating_sum.py stash35=3345:12=stash35.pgn frozenight=3362:8=frozenight.pgn

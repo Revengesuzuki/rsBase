@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Tunes rsengine's search parameters (src/search/tune.cpp) with SPSA.
 
 SPSA (simultaneous perturbation stochastic approximation) is the usual way to tune the numbers in an engine's search

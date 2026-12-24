@@ -1,4 +1,7 @@
 @echo off
+rem Copyright (C) 2026 Revengesuzuki
+rem SPDX-License-Identifier: GPL-3.0-or-later
+rem Additional terms: see NOTICE
 setlocal
 cd /d "%~dp0"
 rem Usage: train_continue.bat [START_NET] [OUT_NET] [POSITIONS] [FT_DIM]

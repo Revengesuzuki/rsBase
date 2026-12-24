@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Tests for the titled players' database (src/db/titled.cpp): which games the filter keeps, how a game already in the
 // database is recognised, and the update through the rsdb commands tdstate and tdupdate.
 //

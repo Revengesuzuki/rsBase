@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // PGN::parse_string on the parts of the PGN standard that a simple reader gets wrong: brackets inside a tag value,
 // escapes, comments inside variations, lines that start with '%'.
 // Build and run (from engine\, after `make`):

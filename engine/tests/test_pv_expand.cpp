@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Training positions taken from the PVs of Lichess cloud evaluations (parse_lichess_eval_line_multi in
 // src/data/stream_parser.cpp). Build (from engine/, after `make`):
 //   g++ -std=c++20 -O2 -Isrc -pthread tests/test_pv_expand.cpp $(ls src/*/*.native.o) -o tests/test_pv_expand

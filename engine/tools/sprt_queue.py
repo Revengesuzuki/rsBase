@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Runs a queue of SPRT tests between engine configurations, one candidate after another.
 
 Each candidate is a set of search options that are not listed in the "uci" reply (see src/search/tune.hpp). Engine A is the

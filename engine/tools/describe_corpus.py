@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Asks rsengine for the texts about real games in the same way as the app. For every position it runs a short search
 # (score and PV) and then "describe fen F eval cp S prev P keys 1 pv ...", and for every move "explain fen F played M
 # forms 1 prev P before S after S best ... reply ...". It writes one JSON line per game ({"game", "moves", "texts",

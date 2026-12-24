@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // The verdict on a score (src/explain/score): every score must get the same words and the same format everywhere.
 // Build and run it with the other commentary tests:  make -f Makefile -f tests/explain-tests.mk explain-tests
 #include "../src/explain/score.hpp"

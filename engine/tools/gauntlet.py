@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Plays rsengine against a list of engines with known ratings (anchors), one match per anchor, and estimates its rating
 from all of them together.
 

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Trains rsengine's net on its own self-play data on 2 x T4 (GPU T4 x2).
 # Inputs: the rsengine-src dataset and the outputs of rsengine-selfplay-101 / -202 / -303.
 # GPU 0: only the heads, starting from rsengine.rsnnue.

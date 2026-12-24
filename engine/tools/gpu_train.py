@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """GPU trainer for rsengine's NNUE (PyTorch). Made for Kaggle's free "GPU T4 x2" notebooks, works on any CUDA GPU.
 
 Trains exactly the network the C++ trainer trains (same inputs, layers, loss, weight limits), only much faster.

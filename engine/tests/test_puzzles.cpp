@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // The puzzle set (src/db/puzzles.cpp): importing the Lichess CSV, the .rspz file, and picking by rating and theme.
 // Build and run (from engine\, after `make`):
 //   g++ -std=c++20 -O2 -march=native -Isrc tests/test_puzzles.cpp src/*/*.native.o -o test_puzzles -pthread

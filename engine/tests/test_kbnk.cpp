@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // The distance-to-mate table for K+B+N vs K (src/tb/kbnk). Every value must follow from the values of its children
 // according to the engine's own move generator, positions with colours reversed must agree, and a few known positions
 // must give known values. Build (from engine/): g++ -std=c++20 -O2 -Isrc tests/test_kbnk.cpp $(ls src/*/*.cpp | grep

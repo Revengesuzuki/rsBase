@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Builds rsBase's "Grandmaster games" database from the Lichess broadcast files (CPU only, needs no GPU quota).
 # Input: the rsengine-src dataset. Needs internet access (database.lichess.org). Output: the .pgn and a log in
 # /kaggle/working. make_gmdb.cpp is embedded, because the source in the dataset may be too old to take the tournament

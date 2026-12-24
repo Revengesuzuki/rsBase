@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Tests for rsdb, the database core: write a small PGN file and drive the protocol through string streams.
 #include "../src/core/bitboard.hpp"
 #include "../src/core/zobrist.hpp"

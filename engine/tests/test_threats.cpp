@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // test_threats: the threat inputs of the NNUE (src/eval/nnue_threats.hpp).
 //  1. threat_features() against a plain list made with Position::attackers_to(), on random positions
 //  2. colour symmetry: White's inputs in a position equal Black's inputs with the colours reversed

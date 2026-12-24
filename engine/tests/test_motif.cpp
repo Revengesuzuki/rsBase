@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // The motif of a winning line (src/explain/motif.cpp). The positions come from the shipped puzzle set (Lichess, CC0),
 // one or two per motif. The first move of each line is the mistake and the rest wins. The last lines are positions in
 // which a looser rule would see a motif that is not there.
