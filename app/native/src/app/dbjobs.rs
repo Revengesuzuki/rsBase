@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Jobs of the Tools menu that run the engine over the games of the list:
 //! - Analyze games: writes evaluations ([%eval]), ?! ? ?? with the engine's line and, if wanted, rsengine's comments
 //!   into the open database. The file is written when the user leaves the database.
@@ -86,7 +89,8 @@ pub struct JobRun {
     quick: bool,
     k: usize,
     wi: usize,
-    waiting: bool,
+    /// the number of the question to rsengine that is not answered yet
+    pub waiting: Option<u64>,
     found: HashMap<NodeId, Found>,
     choices: HashMap<NodeId, Choices>,
     side: Side,
@@ -387,7 +391,7 @@ impl RsApp {
 
     fn new_run(&mut self, kind: Kind, count: usize, ms: u64, own: Option<Engine>, eng_name: String, was_on: bool) {
         let n = count.min(self.db.view);
-        self.jobs.run = Some(JobRun { kind, ms, gids: vec![None; n], pages: 0, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: false,
+        self.jobs.run = Some(JobRun { kind, ms, gids: vec![None; n], pages: 0, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: None,
             found: HashMap::new(), choices: HashMap::new(), side: Side::W, tag: 0, own, eng_name, t0: Instant::now(),
             ident: self.db_ident(), was_on, status: String::new(), detail: String::new(), progress: 0.0, cache: None, cache_key: 0, cached: false });
         // fix the list of games before the job changes them, because a filter on comments could otherwise reorder it
@@ -563,7 +567,7 @@ impl RsApp {
         loop {
             let ident = self.db_ident();
             let Some(r) = self.jobs.run.as_mut() else { return };
-            if r.tag != 0 || r.waiting { return; }
+            if r.tag != 0 || r.waiting.is_some() { return; }
             match r.phase {
                 Phase::Rows | Phase::Fetch | Phase::Put => return,
                 Phase::Start => {
@@ -626,7 +630,7 @@ impl RsApp {
                     return;
                 }
                 Phase::Words => {
-                    if self.cm.busy() || self.explain.is_some() || self.comments.is_some() { return; }
+                    if self.cm.busy() || self.explain.is_some() || self.comments.is_some() || self.engine.state == engine::State::Starting { return; }
                     let g = r.game.as_ref().unwrap();
                     if r.wi >= r.nodes.len() || !self.engine.running() || self.engine.no_commentary {
                         if self.engine.no_commentary { if let Kind::Batch { no_words, .. } = &mut r.kind { *no_words = true; } }
@@ -640,8 +644,7 @@ impl RsApp {
                     let ne = r.found.get(&n).map(|f| f.pv.clone());
                     let cmd = cmt::explain_cmd(g, p, n, pe.as_deref(), ne.as_deref(), cmt::eval_of(g, &eng, p), cmt::eval_of(g, &eng, n),
                         gp.and_then(|x| cmt::eval_of(g, &eng, x)));
-                    r.waiting = true;
-                    self.engine.command(&cmd, cmt::EXPLAIN_PREFIX, cmt::ANSWER_MS);
+                    r.waiting = Some(self.engine.command(&cmd, cmt::EXPLAIN_PREFIX, cmt::ANSWER_MS));
                     return;
                 }
             }
@@ -763,6 +766,9 @@ impl RsApp {
         true
     }
 
+    /// The engine was restarted during this search
+    pub(super) fn job_again(&mut self, tag: u64) { if let Some(r) = self.jobs.run.as_mut().filter(|r| r.tag == tag && r.own.is_none()) { r.tag = 0; } }
+
     pub(super) fn job_cancelled(&mut self, tag: u64) {
         let Some(r) = self.jobs.run.as_ref().filter(|r| r.tag == tag && tag != 0) else { return };
         match &r.own {
@@ -774,10 +780,10 @@ impl RsApp {
     }
 
     /// rsengine's comment on a move of the batch job
-    pub(super) fn job_answer(&mut self, prefix: &str, text: Option<String>) -> bool {
+    pub(super) fn job_answer(&mut self, id: u64, prefix: &str, text: Option<String>) -> bool {
         let Some(r) = self.jobs.run.as_mut() else { return false };
-        if !r.waiting || prefix != cmt::EXPLAIN_PREFIX || r.phase != Phase::Words { return false; }
-        r.waiting = false;
+        if r.waiting != Some(id) || prefix != cmt::EXPLAIN_PREFIX || r.phase != Phase::Words { return false; }
+        r.waiting = None;
         match text {
             None => { if let Kind::Batch { no_words, .. } = &mut r.kind { *no_words = true; } r.phase = Phase::Put; self.job_put(); }
             Some(s) => {
@@ -799,6 +805,8 @@ impl RsApp {
     /// Ends the job: stops the engine's search, reads the list again and shows the summary or the report.
     pub(super) fn job_finish(&mut self) {
         let Some(mut r) = self.jobs.run.take() else { return };
+        // an answer that is still on its way must not reach the next job
+        self.db_job_forget();
         let mut ev = vec![];
         if let Some(mut e) = r.own.take() { e.quit(); } else if r.tag != 0 { self.engine.stop(&mut ev); }
         let same = self.db_ident() == r.ident;
@@ -938,5 +946,34 @@ impl RsApp {
             self.show_toast(&tv("{what} copied", &[("what", &t("Report"))]), false);
         }
         if close || clicked == Some(1) { self.jobs.conf_report = None; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::database::JobReq;
+
+    /// A job is stopped while the core is busy, and the next one is started: the list of games that then comes for the
+    /// first one is not the list of the second.
+    #[test]
+    fn answers_for_a_stopped_job_do_not_reach_the_next() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let run = |a: &RsApp| JobRun { kind: Kind::Conf { name: "A".into(), total: Default::default(), opp: Default::default(), rows: vec![], not_in: 0, failed: 0 }, ms: 100,
+            gids: vec![None; 2], pages: 1, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: None, found: Default::default(),
+            choices: Default::default(), side: Side::W, tag: 0, own: None, eng_name: String::new(), t0: Instant::now(), ident: a.db_ident(), was_on: false, status: String::new(),
+            detail: String::new(), progress: 0.0, cache: None, cache_key: 0, cached: false };
+        a.jobs.run = Some(run(&a));
+        a.db_job_pending(7, JobReq::Rows);
+        a.job_stop();
+        a.jobs.run = Some(run(&a));
+        let row = ["row", "0", "5"].map(String::from).to_vec();
+        a.db.be.answer(7, Ok(crate::rsdb::Reply { rows: vec![row], info: vec![] }));
+        a.db_pump(&egui::Context::default());
+        let r = a.jobs.run.as_ref().unwrap();
+        assert_eq!((r.pages, r.gids.clone()), (1, vec![None; 2]));
+        a.jobs.run = None;
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

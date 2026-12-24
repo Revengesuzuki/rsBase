@@ -1,4 +1,7 @@
 @echo off
+rem Copyright (C) 2026 Revengesuzuki
+rem SPDX-License-Identifier: GPL-3.0-or-later
+rem Additional terms: see NOTICE
 rem Measures the ChessBase import on this computer: writes a ChessBase database of ten million games from the
 rem titled-players PGN (repeated 35 times, each pass with its own players and years), imports it, and checks every
 rem move that came back. It does this for the classic format (.cbh) and for the newer one (.2cbh).

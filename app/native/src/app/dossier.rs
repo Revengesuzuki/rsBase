@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The player dossier, from all games of a player in the open database: Elo and performance by year, tournaments,
 //! results by opening with each colour, the most frequent first moves, weak and strong openings, and the playing
 //! style. The numbers come from the C++ core (rsdb "report" and "style").
@@ -549,7 +552,7 @@ fn style_section(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, y0: f
             gfx::text_in_line(p, x0 + 5.0, y, ROW, &"★".repeat(g.stars as usize), gfx::font(13.0, 400), gold(pal));
             let me_w = g.result == "1-0";
             let opp = if me_w { format!("{}{}", g.black, if g.belo > 0 { format!(" {}", g.belo) } else { String::new() }) } else { format!("{}{}", g.white, if g.welo > 0 { format!(" {}", g.welo) } else { String::new() }) };
-            let who = format!("{} against {opp}", if me_w { t("White") } else { t("Black") });
+            let who = tv("{color} against {opponent}", &[("color", &if me_w { t("White") } else { t("Black") }), ("opponent", &opp)]);
             let date = g.date.replace(".??", "");
             let dw = gfx::text_width(p, &date, f.clone());
             let ex = x0 + 5.0 + 58.0 + (w - 58.0) * 0.42;

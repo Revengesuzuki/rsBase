@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Amateur games from Lichess as a source of the opening tree: the dialog that chooses the rating range and starts
 //! the download (amfetch.rs), and the database core that reads the downloaded file. The titled players' games show
 //! what masters play; these show what a player of the user's own strength meets.
@@ -106,6 +109,9 @@ impl RsApp {
         let ok = self.engine_path_for_db().is_some_and(|p| self.tree.am.be.start(&p, move || c.request_repaint()));
         if !ok { self.tree.am.error = t("Database files need the rsengine database core"); }
     }
+
+    /// Starts the core for the titled players' or for the downloaded games, if it does not run
+    pub(super) fn source_start(&mut self, ctx: &egui::Context, am: bool) { if am { self.am_start(ctx); } else { self.gm_start_pub(ctx); } }
 
     pub(super) fn am_pump(&mut self, ctx: &egui::Context) {
         if self.tree.am.be.state == State::Off { return; }

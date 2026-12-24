@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The Tools menu of the database view and its dialogs: duplicates, the crosstable of the selected game's tournament,
 //! saving the filtered games, recent files, the player dossier, and "Copy to another database…". The C++ core does
 //! the work (rsdb commands dups, export, append, filecount).

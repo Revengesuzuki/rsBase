@@ -1,4 +1,7 @@
 @echo off
+rem Copyright (C) 2026 Revengesuzuki
+rem SPDX-License-Identifier: GPL-3.0-or-later
+rem Additional terms: see NOTICE
 rem Builds databases\Puzzles.rspz again from the Lichess puzzle file, so that every puzzle carries its opening and
 rem the game it comes from. Run it after `make`, with rsBase closed and zstd.exe in this folder. It needs about 2 GB of free disk space while
 rem it runs and about a minute on the import itself.

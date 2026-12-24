@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Tests for comparing the played line with the engine's best line. When the reply alone does not show what the played
 // move gives away, the commentary reads both lines at their quiet points and compares the material or, if that is
 // equal, the evaluation terms in one sentence. The inputs are real rsengine lines (40k nodes each), so no search is

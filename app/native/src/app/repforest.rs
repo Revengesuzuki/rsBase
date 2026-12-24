@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! What the Repertoire screen, the practice of lines and the print show of one side of a repertoire: its trees, the
 //! lines in them, and the layout of the list. A large repertoire has tens of thousands of lines, so all of it is built
 //! once after a change and kept until the next one.

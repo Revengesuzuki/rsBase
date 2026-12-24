@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // Deep Analysis: rsengine grows a tree of lines from one position on its own, deeper with every round.
 //

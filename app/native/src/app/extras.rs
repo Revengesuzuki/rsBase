@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Smaller features: the diagram of the board (save as SVG, copy as an image), and PGN and FEN files dropped on the
 //! window
 

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The downloads against the real sites. Every other test uses sample answers, which cannot tell that a site has
 //! changed its files or addresses. They need the internet, so they are ignored in a normal run; live.yml runs them:
 //!   cargo test --release livetest -- --ignored --nocapture --test-threads=1

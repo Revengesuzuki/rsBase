@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Sounds of the board (move, capture, castle, check, checkmate, stalemate): the rsBase set that is packed into the
 //! exe, or the user's own files in the folder sounds next to the app.
 

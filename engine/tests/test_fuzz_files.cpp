@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Fuzz test for the files that come from outside: the NNUE net, the puzzle set (.rspz), the Polyglot opening book,
 // and the CSV of the puzzle import. test_fuzz_parsers.cpp does the same for text (FEN, PGN, rsdb).
 //

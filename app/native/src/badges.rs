@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The markers for move quality on the board: a flat disc in the colour of the label, with a 1px darker rim and a
 //! faint light ring inside, so it can be read on light and dark squares without a shadow. The disc and the vector
 //! glyphs (star, check, book) are one SVG per class, drawn at the screen's pixel size. The text signs (!! ! ?! ? ??

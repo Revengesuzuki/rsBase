@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // make_gmdb: builds the "Titled players" database of rsBase from Lichess broadcast files. It keeps games in which
 // both players have a FIDE title for over-the-board chess (GM, IM, FM, CM, WGM, WIM, WFM, WCM) when run with
 // --titled, and games between two GMs without it. The rules are in src/db/titled.cpp, which the app's own update

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Fuzz test for everything that reads text from outside: FEN (Position::set_fen), SAN (PGN::san_to_move), PGN
 // (PGN::parse_string), the rsdb database core (PGN text opened as a database, then listed, searched, exported) and
 // the commentary commands (explain and describe with broken arguments).

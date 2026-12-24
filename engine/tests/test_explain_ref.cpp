@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Reference positions for "describe": what a strong player would expect the text to say about each position, and what
 // it must not say. The expectations come from chess and not from the current output. A failing case is therefore
 // either a gap in src/explain or a wrong expectation; fix the one that is wrong.

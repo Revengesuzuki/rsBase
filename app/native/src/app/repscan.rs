@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Repertoire → "Scan a database": the C++ core (rsdb "repscan") follows every game of a database as long as it stays
 //! in the repertoire for one colour, and reports where the opponents leave it. Kind 1 is a move for which nothing is
 //! prepared, kind 2 a prepared move without an answer to it, kind 3 a move after the end of a line. The core also says
@@ -226,11 +229,20 @@ impl RsApp {
         else { self.tree.gm_failed().then(|| t("Open a database first (the titled players' games could not be loaded).")) }
     }
 
-    pub(super) fn repscan_pump(&mut self) {
+    pub(super) fn repscan_cancel(&mut self) {
+        match self.db.rs_job.take() {
+            Some(RepScanJob::Sent(from, id, _)) => self.repscan_core(from).cancel(id),
+            Some(RepScanJob::Wait(..)) | None => {}
+            mine => self.db.rs_job = mine,
+        }
+    }
+
+    pub(super) fn repscan_pump(&mut self, ctx: &egui::Context) {
         self.rep_import_pump();
         let Some(job) = self.db.rs_job.take() else { return };
         match job {
             RepScanJob::Wait(from, c) => {
+                self.source_start(ctx, from == From::Am);
                 if let Some(e) = self.repscan_core_error(from) { self.db.wait = None; self.show_toast(&e, true); return; }
                 if !(if from == From::Am { self.tree.am.ready } else { self.tree.gm_is_open() }) { self.db.rs_job = Some(job); return; }
                 let text = rep_text(self.rep(), c);

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Repertoire → "My games against my repertoire": compares the user's own games with the repertoire of one colour. The
 //! games come from the accounts in the list of databases, from My analysed games and from the open PGN file; a game
 //! that is in more than one of them counts once. The result has the form of a repertoire scan (repscan.rs) and is
@@ -225,6 +228,17 @@ mod tests {
         assert_eq!(d.holes[0].prepared, ["f1b5"]);
         assert_eq!(d.holes[1].answers, [("d2d4".to_string(), 1)]);
         assert_eq!(d.holes[3].answers, [("d2d4".to_string(), 1)]);
+    }
+
+    /// The chapters of a study and the games of a broadcast share the start of their address, which is no game's id.
+    #[test]
+    fn games_from_a_study_are_all_counted() {
+        let r = rep(&["e4 e5"], Side::W);
+        for site in ["study/AbCdEfGh", "broadcast/some-open/round-3/AbCdEfGh"] {
+            let games: Vec<String> = ["1. e4 e5 2. Nf3", "1. d4 d5", "1. c4 e5"].iter().enumerate()
+                .map(|(i, m)| game("me", "a", "2026.01.01", "1-0", m).replace("[White", &format!("[Site \"https://lichess.org/{site}/Chapter{i}\"]\n[White"))).collect();
+            assert_eq!(run(&["me"], &games, &r, Side::W).games, 3, "{site}");
+        }
     }
 
     #[test]

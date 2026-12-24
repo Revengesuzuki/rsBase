@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Downloads the Syzygy tables for three to five pieces (about 1 GB) from the Lichess mirror, for a package of rsBase
 //! that comes without them. Every file is checked against the SHA-256 list of the repository. The files are collected
 //! in "syzygy.part" in the data folder, which becomes "syzygy" when all of them are there, so the engine never sees an
@@ -104,7 +107,7 @@ fn fetch(data: &Path, list: &[(String, String)], server: &str, proto: &str, canc
             let p = part.join(name);
             if sha256_file(&p).map_err(|e| e.to_string())? != *sum {
                 let _ = std::fs::remove_file(&p);
-                return Err(format!("{name} is damaged"));
+                return Err(format!("The downloaded file is damaged: {name}"));
             }
             done += 1;
             progress(done);
@@ -230,7 +233,7 @@ mod tests {
         let (r, n) = go(&server("", "K20vK.rtbw"), false);
         assert!(r.is_err() && n == 12 && !dir(&data).exists(), "{r:?} {n}");
         let (r, _) = go(&server("K25vK.rtbw", ""), false);
-        assert_eq!(r, Err("K25vK.rtbw is damaged".into()));
+        assert_eq!(r, Err("The downloaded file is damaged: K25vK.rtbw".into()));
         assert!(!dir(&data).exists() && !data.join("syzygy.part").join("K25vK.rtbw").exists());
         // half a file, as after a crash
         std::fs::write(data.join("syzygy.part").join("K3vK.rtbw"), "K3vK").unwrap();

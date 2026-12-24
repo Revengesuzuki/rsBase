@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The list of current tournament broadcasts in the Live tab, and the check that a broadcast must pass before it can
 //! be followed. Lichess gives its official broadcasts a tier (3 to 5). A broadcast without one was set up by a user
 //! and can contain online games in progress, so it is neither listed nor followed.

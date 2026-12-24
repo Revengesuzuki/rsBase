@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The user's accounts on Lichess and Chess.com, whose games are kept in a PGN file of their own and brought up to
 //! date with a click. An update asks only for what came after the newest game; games that are already known, also
 //! those the user has deleted from the file since, are not added again. What the user wrote into the file stays.
@@ -39,8 +42,10 @@ pub fn game_id(game: &str) -> Option<String> {
     // "live/123456789", or "daily/" and 36 characters
     let ok = |id: &str| (6..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
     let at = |tag: &str, start: &str| header(game, tag).and_then(|x| x.strip_prefix(start)).map(str::to_string);
-    // the first eight letters are the game, the rest of a Lichess address says who looks at it
-    at("Site", "https://lichess.org/").map(|x| x.chars().take(8).collect::<String>()).or_else(|| at("Link", "https://www.chess.com/game/")).filter(|x| ok(x))
+    // the first eight letters are the game, the rest of a Lichess address says who looks at it: "q7ZvsdUF/black", or four
+    // more letters for a player. "study/..." and "broadcast/..." are no games, and their chapters no copies of one.
+    let lichess = |x: String| x.split(['/', '#', '?']).next().filter(|g| matches!(g.len(), 8 | 12) && g.bytes().all(|b| b.is_ascii_alphanumeric()) && !["analysis", "training"].contains(g)).map(|g| g[..8].to_string());
+    at("Site", "https://lichess.org/").and_then(lichess).or_else(|| at("Link", "https://www.chess.com/game/")).filter(|x| ok(x))
 }
 
 /// When a game was played, in seconds since 1970 (UTC). A game of Chess.com counts from its end.
@@ -118,6 +123,9 @@ mod tests {
         assert_eq!(game_id(&g).as_deref(), Some("q7ZvsdUF"));
         assert_eq!(played(&g), Some(1_797_935_405));
         assert_eq!(month_of(1_797_935_405), "2026/12");
+        for (site, id) in [("q7ZvsdUF/black", Some("q7ZvsdUF")), ("q7ZvsdUFabcd", Some("q7ZvsdUF")), ("q7ZvsdUF#12", Some("q7ZvsdUF")), ("study/AbCdEfGh/IjKlMnOp", None), ("broadcast/x/y/AbCdEfGh", None), ("analysis", None)] {
+            assert_eq!(game_id(&li(site, "2026.12.22", "10:30:05")).as_deref(), id, "{site}");
+        }
         let c = "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2024.01.31\"]\n[UTCDate \"2024.01.31\"]\n[UTCTime \"23:59:00\"]\n[EndDate \"2024.02.01\"]\n[Link \"https://www.chess.com/game/live/123456789\"]\n\n1. d4 *";
         assert_eq!(game_id(c).as_deref(), Some("live/123456789"));
         let daily = r#"[Link "https://www.chess.com/game/daily/804c837c-ed98-11f1-961a-f1d1c101000b"]"#;

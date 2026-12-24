@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // make_bigdb: writes a large artificial PGN database for speed tests of rsdb (open, filters, tree, search). Each game
 // starts with the first 8-24 plies of a random game from a real PGN file, so the opening tree has the shape of a real
 // database: a few main lines with many branches. It goes on with random legal moves, half of the time a capture,

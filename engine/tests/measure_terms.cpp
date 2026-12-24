@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Measures how often the classical evaluation terms agree with the search. The commentary explains scores with these
 // terms, so a term that often points the other way would be a bad reason to give.
 // For each position (one FEN per line on stdin) rsengine searches three lines at a fixed depth. Lines 2 and 3 are

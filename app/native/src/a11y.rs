@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Names for the controls that the app paints itself, so that a screen reader can say what they are.
 //!
 //! The controls are clickable rectangles with text and icons painted over them (gfx.rs), and egui does not know about

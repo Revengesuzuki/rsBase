@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Tests for rsdb, the database core: write a small PGN file and drive the protocol through string streams.
 #include "../src/core/bitboard.hpp"
 #include "../src/core/zobrist.hpp"
@@ -153,6 +156,33 @@ int main() {
               "theory: the game's own two copies are not counted, so 2...d6 is the novelty");
         auto t9 = reply_of(out3.str(), 9);
         CHECK(t9.end.size() > 4 && t9.end[3] == "11", "theory: without the player names 6.Be3 is the novelty");
+    }
+    // games with the same names and moves from different positions are not duplicates (a set of mates in one)
+    {
+        const std::string mates = (dir / "mates.pgn").string();
+        std::ofstream f(mates, std::ios::binary);
+        for (const char* fen : {"6k1/5ppp/8/8/8/8/8/K2R4 w - - 0 1", "7k/6pp/8/8/8/8/8/K2R4 w - - 0 1", "7k/6pp/8/8/8/8/8/K2R4 w - - 3 9"})
+            f << "[Event \"Mates\"]\n[White \"?\"]\n[Black \"?\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n[FEN \"" << fen << "\"]\n\n1. Rd8# 1-0\n\n";
+        f.close();
+        std::stringstream in, out;
+        in << "1 open " << mates << "\n2 dups count\n3 waittree 20000\n4 dups count\nquit\n";
+        rs::db::run(in, out);
+        for (int i : {2, 4}) { const auto e = reply_of(out.str(), i).end; CHECK(e.size() > 3 && e[3] == "1", "one duplicate among three exercises"); }
+    }
+    // a game that repeats a position counts once in the opening tree, and not at all in the theory of itself
+    {
+        const std::string rep = (dir / "rep.pgn").string();
+        std::ofstream(rep, std::ios::binary) <<
+            "[Event \"A\"]\n[White \"Ann\"]\n[Black \"Bob\"]\n[Result \"1/2-1/2\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Ng1 Nb8 4. Nf3 Nc6 5. Ng1 Nb8 6. Nc3 1/2-1/2\n\n"
+            "[Event \"B\"]\n[White \"Cid\"]\n[Black \"Dan\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 1-0\n";
+        std::stringstream in, out;
+        in << "1 open " << rep << "\n2 waittree 20000\n3 tree rnbqkbnr%2Fpppp1ppp%2F8%2F4p3%2F4P3%2F8%2FPPPP1PPP%2FRNBQKBNR%20w%20KQkq%20-%200%202"
+           << "\n4 theory test Ann Bob " << fen_enc << " e2e4 e7e5 g1f3 b8c6 f3g1 c6b8 g1f3 b8c6 f3g1 c6b8 b1c3\nquit\n";
+        rs::db::run(in, out);
+        const auto t = reply_of(out.str(), 3), th = reply_of(out.str(), 4);
+        CHECK(t.rows.size() == 2 && t.rows[0][3] == "Nf3" && t.rows[0][4] == "2" && t.rows[0][5] == "1" && t.rows[0][6] == "1",
+              "tree: 2.Nf3 in two games, although one of them played it twice");
+        CHECK(th.end.size() > 4 && th.end[3] == "4" && th.end[4] == "novelty", "theory: a repetition does not make the game's own moves known");
     }
     // Round 4: a database in memory (opentext), searches for material and pawn structure, dump
     {

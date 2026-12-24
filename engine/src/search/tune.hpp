@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // Search parameters that can be changed at run time with "setoption name <Name> value <int>". They are not listed in
 // the "uci" reply, so normal users never see them. They exist so that engine-vs-engine tests (tools/sprt_queue.py)

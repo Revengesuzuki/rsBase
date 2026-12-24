@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Amateur games for the opening tree: reads the beginning of a monthly file of rated games from Lichess and keeps
 //! the games in which both players are in the rating range the user chose. A whole monthly file has about 30 GB, so
 //! curl writes to a pipe, the data are unpacked and filtered while they arrive, and the download ends as soon as
@@ -123,7 +126,7 @@ fn run(dir: &Path, choice: Choice, now_ms: i64, st: &Arc<Mutex<Stage>>, cancel: 
             else if crate::online::no_connection(&text) { "No internet connection, or Lichess cannot be reached".into() }
             else if !text.trim().is_empty() { format!("Download failed: {}", text.trim()) }
             else if r.is_ok() || read.get() >= MAX_READ { "There are too few games in this rating range. Choose a wider one.".into() }
-            else { match r { Err(Unzstd::NotZstd(e) | Unzstd::Damaged(e)) => format!("The downloaded file is damaged ({e})"), Ok(_) => unreachable!() } });
+            else { match r { Err(Unzstd::NotZstd(e) | Unzstd::Damaged(e)) => format!("The downloaded file is damaged: {e}"), Ok(_) => unreachable!() } });
     }
     Err("Lichess has not published the games of the last two months yet".into())
 }

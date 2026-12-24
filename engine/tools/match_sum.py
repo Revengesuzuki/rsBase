@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Adds up the games of several match.py runs of one test (their --state files) and writes the result as Markdown.
 
   python tools/match_sum.py --name cutfirst --sprt 0 5 part1/games.txt part2/games.txt

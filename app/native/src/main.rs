@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // rsBase, an open-source chess analysis and database app for rsengine.
 // Release builds for Windows open no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

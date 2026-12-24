@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Helpers for the GPU trainer (tools/gpu_train.py): the C++ feature library, .rspack and .rsf files.
 
 Everything that involves chess (feature indices, packing, quantization) is done by rsengine's C++ code; this file only

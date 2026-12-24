@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #include "db/puzzles.hpp"
 
 #include "core/movegen.hpp"
@@ -89,6 +92,7 @@ public:
         return p < 0 ? total_ : uint64_t(p);
     }
     uint64_t total() const { return total_; }
+    bool damaged() const { return zst_ && zst_->damaged(); }
 
 private:
     std::ifstream in_;
@@ -352,6 +356,7 @@ bool PuzzleSet::import(const std::string& src, const std::string& dst, uint32_t 
         if (progress && (st.lines & 0xFFFF) == 0) progress(in.done(), in.total());
     }
     (void)header_seen;
+    if (in.damaged()) { err = "The .zst file could not be unpacked"; return false; }
     if (keep.empty()) {
         err = st.lines ? "No puzzles found: is this the Lichess puzzle file (lichess_db_puzzle.csv)?" : "The file is empty";
         return false;

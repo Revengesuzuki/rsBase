@@ -1,4 +1,7 @@
 @echo off
+rem Copyright (C) 2026 Revengesuzuki
+rem SPDX-License-Identifier: GPL-3.0-or-later
+rem Additional terms: see NOTICE
 setlocal
 cd /d "%~dp0"
 rem Trains a net on the data from selfplay_data.bat, starting from START_NET. The target of every position mixes

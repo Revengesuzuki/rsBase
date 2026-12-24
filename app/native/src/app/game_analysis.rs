@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! "Analyze game" and the game report. The analysis runs from the last move back to the first, checks mistakes a
 //! second time, makes the evaluations consistent, finds positions with only one good move and writes the annotations.
 //! Also here: the progress bar, the evaluation graph and the accuracy table in the side panel, the report, the
@@ -40,6 +43,17 @@ pub struct Review {
     pub novelty: Option<NodeId>,
 }
 
+impl Review {
+    /// Undo took back the nodes from `len` on; the next moves get their numbers.
+    pub fn forget_from(&mut self, len: usize) {
+        self.great.retain(|&n| n < len);
+        self.critical.retain(|&n| n < len);
+        self.alt.retain(|&n, _| n < len);
+        self.theory.retain(|&n, _| n < len);
+        self.novelty = self.novelty.filter(|&n| n < len);
+    }
+}
+
 /// How the engine's answer to "complexity" starts (engine/src/explain/complexity.cpp)
 pub const CX_PREFIX: &str = engine::SOFT_PREFIX;
 /// A position with this complexity or more counts as hard. The report says how often each side kept the balance in
@@ -52,7 +66,7 @@ pub const CX_HARD: u8 = 60;
 #[derive(Default)]
 /// `tension`: for each position the tension in thousandths and the attacked square through which most paths lead (see
 /// complexity.cpp)
-pub struct Cx { pub moves: Vec<String>, pub vals: Vec<(u8, u16, u16)>, pub tension: Vec<(u32, Option<u8>)>, waiting: Option<Vec<String>> }
+pub struct Cx { pub moves: Vec<String>, pub vals: Vec<(u8, u16, u16)>, pub tension: Vec<(u32, Option<u8>)>, pub waiting: Option<Vec<String>> }
 
 #[derive(Clone, Debug)]
 pub struct RunInfo { pub engine: String, pub ms: u64, pub verified: u32, pub seconds: u64 }
@@ -90,7 +104,8 @@ pub struct Run {
 
 /// Writes the comment on every move into the notation, either during the analysis or before an annotated PGN is
 /// saved.
-pub struct CommentJob { nodes: Vec<NodeId>, i: usize, pub waiting: bool, added: u32, save_after: bool }
+pub struct CommentJob { nodes: Vec<NodeId>, i: usize, /** the number of the question that is not answered yet */ pub waiting: Option<u64>, added: u32, save_after: bool }
+impl CommentJob { pub fn beyond(&self, len: usize) -> bool { self.nodes.iter().any(|&n| n >= len) } }
 
 /// What was chosen in the dialog "Analyze game"
 #[derive(Clone)]
@@ -602,7 +617,7 @@ impl RsApp {
         r.step = Step::Comment;
         r.label = t("Writing commentary…");
         if self.s.commentary && self.s.commentary_in_notation && self.engine.running() && !self.engine.no_commentary {
-            self.comments = Some(CommentJob { nodes: nodes[1..].to_vec(), i: 0, waiting: false, added: 0, save_after: false });
+            self.comments = Some(CommentJob { nodes: nodes[1..].to_vec(), i: 0, waiting: None, added: 0, save_after: false });
             self.comment_tick();
         }
     }
@@ -630,6 +645,13 @@ impl RsApp {
         if self.run.is_some() { self.finish_run(true); }
     }
 
+    /// The engine was restarted during this search
+    pub(super) fn run_again(&mut self, tag: u64) {
+        let Some(r) = self.run.as_mut().filter(|r| r.tag == tag && r.alt.is_none()) else { return };
+        r.tag = 0;
+        if r.step == Step::Back { r.k -= 1; }   // the next step of this pass adds one
+    }
+
     pub(super) fn run_cancelled(&mut self, tag: u64) {
         if self.run.as_ref().is_some_and(|r| r.tag == tag && tag != 0) { self.abort_run(); }
     }
@@ -638,7 +660,8 @@ impl RsApp {
 
     pub(super) fn comment_tick(&mut self) {
         let Some(j) = &self.comments else { return };
-        if j.waiting { return; }
+        // a restarted engine gets the language first, and then the question
+        if j.waiting.is_some() || self.engine.state == engine::State::Starting { return; }
         if self.cm.busy() || self.explain.is_some() { return; }
         loop {
             let j = self.comments.as_mut().unwrap();
@@ -663,16 +686,16 @@ impl RsApp {
                 self.game.node(p).parent.and_then(|g| cmt::eval_of(&self.game, &self.cm.engine, g)));
             if let Some(e) = self.cm.engine.get(&p) { cmd.push_str(&cmt::more_lines_arg(&e.more, self.game.node(p).pos.turn)); }
             cmd.push_str(&cmt::was_arg(&self.game, &self.cm.engine, p));
-            self.engine.command(&cmd, cmt::EXPLAIN_PREFIX, cmt::ANSWER_MS);
-            self.comments.as_mut().unwrap().waiting = true;
+            let id = self.engine.command(&cmd, cmt::EXPLAIN_PREFIX, cmt::ANSWER_MS);
+            self.comments.as_mut().unwrap().waiting = Some(id);
             return;
         }
     }
 
-    pub(super) fn comment_answer(&mut self, prefix: &str, text: Option<String>) -> bool {
+    pub(super) fn comment_answer(&mut self, id: u64, prefix: &str, text: Option<String>) -> bool {
         let Some(j) = &mut self.comments else { return false };
-        if !j.waiting || prefix != cmt::EXPLAIN_PREFIX { return false; }
-        j.waiting = false;
+        if j.waiting != Some(id) || prefix != cmt::EXPLAIN_PREFIX { return false; }
+        j.waiting = None;
         match text {
             None => { self.comments_done(); }
             Some(s) => {
@@ -696,7 +719,7 @@ impl RsApp {
         if self.comments.is_some() { return; }
         let mut nodes = vec![self.game.root];
         nodes.extend(self.game.mainline());
-        self.comments = Some(CommentJob { nodes: nodes[1..].to_vec(), i: 0, waiting: false, added: 0, save_after: true });
+        self.comments = Some(CommentJob { nodes: nodes[1..].to_vec(), i: 0, waiting: None, added: 0, save_after: true });
         self.comment_tick();
     }
 
@@ -1686,6 +1709,15 @@ impl RsApp {
 
 #[cfg(test)]
 mod tests {
+    impl crate::app::RsApp {
+        /// Writes the comment on every move, without the dialog for saving at the end
+        pub fn comment_moves_for_test(&mut self) {
+            self.comments = Some(super::CommentJob { nodes: self.game.mainline(), i: 0, waiting: None, added: 0, save_after: false });
+            self.comment_tick();
+        }
+        pub fn comments_running(&self) -> bool { self.comments.is_some() }
+    }
+
     use super::*;
 
     #[test]

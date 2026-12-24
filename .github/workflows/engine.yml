@@ -82,7 +82,7 @@ jobs:
           mkdir -p ../dist/rsengine-${{ matrix.name }}
           cp rsengine-* ../dist/rsengine-${{ matrix.name }}/
           [ -f rsengine.rsnnue ] && cp rsengine.rsnnue ../dist/rsengine-${{ matrix.name }}/ || true
-          cp README.md ../LICENSE ../THIRD_PARTY_NOTICES.md ../dist/rsengine-${{ matrix.name }}/
+          cp README.md ../LICENSE ../NOTICE ../THIRD_PARTY_NOTICES.md ../dist/rsengine-${{ matrix.name }}/
           if [ "${{ matrix.os }}" = windows-latest ]; then   # the exe contains the MinGW-w64 runtime
             for l in crt winpthreads; do
               mkdir -p ../dist/rsengine-${{ matrix.name }}/licenses/$l

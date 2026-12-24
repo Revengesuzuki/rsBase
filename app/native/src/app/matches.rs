@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Engine against engine: a match between two engines of the list, or a round-robin tournament of three or more. The
 //! games are played with clocks on the analysis board, and each opening is played twice with colours reversed.
 //! Afterwards the games can be opened as a database.
@@ -229,7 +232,7 @@ impl RsApp {
             let main = self.main_engine_path();
             let ea = el::resolve_id(&list, &a.opts[a.a].0, &main);
             let eb = el::resolve_id(&list, &a.opts[a.b].0, &main);
-            let (Some(ea), Some(eb)) = (ea, eb) else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", "engine not found in the list")]), true); return };
+            let (Some(ea), Some(eb)) = (ea, eb) else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", &t("engine file not found"))]), true); return };
             let ctx = ui.ctx().clone();
             if op == "board" && self.game.outcome(self.game.current).is_some() { self.show_toast(&t("The game is over in this position"), false); self.md.match_ask = Some(a); return; }
             let fen = self.game.pos().to_fen();

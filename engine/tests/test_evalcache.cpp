@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // The evaluation cache of the search against an evaluation from scratch, in random games. The accumulator stack runs
 // along as in the search, with positions that are skipped, taken back and reached again. Also checks the update of an
 // accumulator by rows against adding and subtracting one row at a time. Build (from engine/, after `make`):

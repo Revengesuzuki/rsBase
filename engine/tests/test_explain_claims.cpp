@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Checks the claims in the commentary (src/explain): every fact in the English text that can be checked is compared
 // with the board, with code that shares nothing with src/explain. The texts name squares, pieces, material, files and
 // kinds of pawns; a sentence that names a piece that is not there, or calls a pawn passed that is not, is a wrong

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The Settings view. A list of the sections is on the left, 196px wide, and becomes a wrapped row at the top when
 //! the window is narrower than 960px. Each setting is a row with a label of 204px and its control, which move below
 //! each other under 760px.
@@ -21,6 +24,7 @@ use crate::widgets::Kit;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES_URL: &str = "https://github.com/Revengesuzuki/rsBase/releases";
+const PROJECT_URL: &str = "https://github.com/Revengesuzuki/rsBase";
 const LINE: f32 = 13.5 * 1.45;
 const HINT: f32 = 12.0 * 1.45;
 
@@ -308,12 +312,7 @@ impl RsApp {
                 if key == "threads" { self.s.threads = n; } else { self.s.hash = n; }
                 self.s.save();
                 self.set_ui.bufs.insert(key.into(), n.to_string());
-                if self.engine.running() {
-                    let mut ev = vec![];
-                    self.engine.stop(&mut ev);
-                    self.engine.set_option(if key == "threads" { "Threads" } else { "Hash" }, &n.to_string());
-                    if self.engine_on { self.start_analysis(); }
-                }
+                self.set_engine_number(key, n);
                 let _ = ctx;
             }
             "analysisMs" => {
@@ -324,6 +323,15 @@ impl RsApp {
             "myNames" => { self.s.my_names = v.trim().chars().take(200).collect(); self.s.save(); }
             _ => {}
         }
+    }
+
+    /// Threads or hash of the engine that is running
+    pub(super) fn set_engine_number(&mut self, key: &str, n: u32) {
+        if !self.engine.running() { return; }
+        let mut ev = vec![];
+        self.engine.set_between(if key == "threads" { "Threads" } else { "Hash" }, &n.to_string(), &mut ev);
+        for e in ev { if let crate::engine::Event::Again { tags } = e { self.search_again(tags); } }
+        if self.engine_on { self.start_analysis(); }
     }
 
     fn pick_path(&mut self, ctx: &egui::Context, key: &str) {
@@ -464,7 +472,7 @@ impl RsApp {
                 DgtEvent::NewGame => { self.open_new_game(crate::chess::position::START_FEN); }
                 DgtEvent::Connected(port) => self.show_toast(&tv("DGT board connected on {port}", &[("port", &port)]), false),
                 DgtEvent::Failed(e) => self.show_toast(&tv("Not connected: {error}", &[("error", &e)]), true),
-                DgtEvent::Closed(why) => if !why.is_empty() { self.show_toast(&format!("DGT board: {why}"), true) },
+                DgtEvent::Closed(why) => if !why.is_empty() { self.show_toast(&t("The DGT board was unplugged or no longer answers"), true) },
                 DgtEvent::Ports(_) => {}
             }
         }
@@ -855,6 +863,8 @@ impl RsApp {
             y += 32.0;
             gap!();
             y += hint_block(&mut c, cx, y, cw, &tv("rsBase {version}. It never checks for updates by itself and sends nothing over the internet unless you use an online feature. New versions are published on GitHub Releases: {url}", &[("version", APP_VERSION), ("url", RELEASES_URL)]));
+            gap!();
+            y += hint_block(&mut c, cx, y, cw, &tv("Copyright (C) 2026 Revengesuzuki, {url}. rsBase is free software under the GNU General Public License, version 3 or later, and comes without any warranty. You may pass it on under these terms; the files LICENSE and NOTICE contain them.", &[("url", PROJECT_URL)]));
             gap!();
             if btn(&mut c, ctl_x, y, "copy-rel", &t("Copy the Releases link"), true, true) { acts.push(Act::CopyLink); }
             let bw = btn_w(&p, &t("Copy the Releases link"));

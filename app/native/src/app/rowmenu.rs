@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The menu of a row in the game list, and the actions for selected games: open, medals, copy as PGN (Ctrl+C), add to
 //! the clip database, delete (Del) and restore (Ctrl+Z). The C++ core does the work. The numbers of games that are
 //! not on the screen are fetched first, 2,000 at a time.

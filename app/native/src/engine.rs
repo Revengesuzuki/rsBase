@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! UCI engines: the process, and the controller that keeps track of the search. Lines from the engine arrive on a
 //! reader thread and are handled in `poll` once per frame, so the interface never waits for an engine.
 
@@ -131,8 +134,8 @@ impl Proc {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
         let mut child = cmd.spawn().map_err(|e| crate::i18n::io_err(&e))?;
-        let stdin = child.stdin.take().ok_or("Could not open engine input")?;
-        let stdout = child.stdout.take().ok_or("Could not open engine output")?;
+        let stdin = child.stdin.take().ok_or("no pipe to the engine")?;
+        let stdout = child.stdout.take().ok_or("no pipe from the engine")?;
         let (tx, rx) = channel();
         std::thread::Builder::new().name("engine-out".into()).spawn(move || {
             let mut r = BufReader::new(stdout);
@@ -365,7 +368,13 @@ pub enum Event {
     Best { tag: u64, best: String, ponder: Option<String>, lines: Vec<Option<Info>> },
     Cancelled { tag: u64 },
     Str(String),
-    Answer { prefix: String, text: Option<String> },
+    /// `id`: the number that `command` gave for the question. The one who asked may be gone, and then it is for nobody.
+    Answer { id: u64, prefix: String, text: Option<String> },
+    /// The engine was ended or restarted before these searches had ended and before it had answered every question.
+    /// Whoever waits has to ask again.
+    Unanswered { tags: Vec<u64> },
+    /// These searches were stopped for new threads or hash and have no result. Whoever waits has to start them again.
+    Again { tags: Vec<u64> },
     Error(String),
     Closed(Option<String>),
 }
@@ -383,7 +392,10 @@ pub struct Engine {
     start_step: u8,             // 0 = waiting for uciok, 1 = waiting for readyok
     start_opts: Vec<(String, String)>,
     deadline: Option<Instant>,
-    waiting_answer: Vec<(String, Instant)>,
+    waiting_answer: Vec<(u64, String, Instant)>,
+    asked: u64,
+    /// an engine was ended while it had searches to end or questions to answer: the next poll says so
+    left: Option<Vec<u64>>,
     /// when the running search must have ended at the latest, for one with a fixed time or one that was stopped
     overdue: Option<Instant>,
     pub no_commentary: bool,
@@ -396,7 +408,7 @@ impl Default for Engine { fn default() -> Self { Engine::new() } }
 
 impl Engine {
     pub fn new() -> Engine {
-        Engine { proc: None, name: String::new(), path: String::new(), options: HashMap::new(), state: State::Off, pending: None, current: None, multipv: None, c960: false, start_step: 0, start_opts: vec![], deadline: None, waiting_answer: vec![], overdue: None, no_commentary: false, log: vec![], option_order: vec![] }
+        Engine { asked: 0, left: None, proc: None, name: String::new(), path: String::new(), options: HashMap::new(), state: State::Off, pending: None, current: None, multipv: None, c960: false, start_step: 0, start_opts: vec![], deadline: None, waiting_answer: vec![], overdue: None, no_commentary: false, log: vec![], option_order: vec![] }
     }
     pub fn running(&self) -> bool { self.proc.is_some() }
     pub fn has(&self, opt: &str) -> bool { self.options.contains_key(opt) }
@@ -423,8 +435,8 @@ impl Engine {
     }
 
     pub fn quit(&mut self) {
-        self.pending = None;
-        self.current = None;
+        let tags = [self.current.take().map(|c| c.0), self.pending.take().map(|p| p.tag)];
+        if tags != [None, None] || !self.waiting_answer.is_empty() { self.left.get_or_insert_default().extend(tags.into_iter().flatten()); }
         self.waiting_answer.clear();
         self.overdue = None;
         if let Some(p) = self.proc.take() { std::thread::spawn(move || p.kill()); }
@@ -486,6 +498,14 @@ impl Engine {
         if self.state == State::Searching { self.send_stop(); }
     }
 
+    /// Sets an option that a running search cannot take over. The search is stopped, and its half result does not count.
+    pub fn set_between(&mut self, name: &str, value: &str, out: &mut Vec<Event>) {
+        let tags: Vec<u64> = [self.current.take().map(|c| c.0), self.pending.take().map(|p| p.tag)].into_iter().flatten().collect();
+        if !tags.is_empty() { out.push(Event::Again { tags }); }
+        self.stop(&mut vec![]);
+        self.set_option(name, value);
+    }
+
     fn send_stop(&mut self) {
         self.state = State::Stopping;
         self.overdue = Some(Instant::now() + ANSWER_TIME);
@@ -493,16 +513,19 @@ impl Engine {
     }
 
     /// Sends a command of rsengine that gives one line of text, such as explain or describe. The answer starts with
-    /// `prefix`; after a timeout it is None.
-    pub fn command(&mut self, line: &str, prefix: &str, ms: u64) {
-        if self.proc.is_none() || self.no_commentary { return; }
-        self.waiting_answer.push((prefix.to_string(), Instant::now() + Duration::from_millis(ms)));
+    /// `prefix`; after a timeout it is None. Returns the number that the answer will carry, 0 when nothing was sent.
+    pub fn command(&mut self, line: &str, prefix: &str, ms: u64) -> u64 {
+        if self.proc.is_none() || self.no_commentary { return 0; }
+        self.asked += 1;
+        self.waiting_answer.push((self.asked, prefix.to_string(), Instant::now() + Duration::from_millis(ms)));
         self.send(line);
+        self.asked
     }
 
     /// Handles everything the engine has sent since the last frame.
     pub fn poll(&mut self) -> Vec<Event> {
         let mut out = vec![];
+        if let Some(tags) = self.left.take() { out.push(Event::Unanswered { tags }); }
         let mut lines = vec![];
         let mut exited = false;
         if let Some(p) = &self.proc {
@@ -533,13 +556,13 @@ impl Engine {
         }
         let now = Instant::now();
         let mut timed_out = vec![];
-        self.waiting_answer.retain(|(p, d)| if *d < now { timed_out.push(p.clone()); false } else { true });
-        for p in timed_out {
+        self.waiting_answer.retain(|(id, p, d)| if *d < now { timed_out.push((*id, p.clone())); false } else { true });
+        for (id, p) in timed_out {
             // If no comment arrives in time, the engine does not have these commands. The complexity and verdict
             // commands do not exist in older versions of rsengine, so a timeout there leaves the comments switched
             // on.
             if p != SOFT_PREFIX && p != crate::commentary::VERDICT_PREFIX { self.no_commentary = self.proc.is_some(); }
-            out.push(Event::Answer { prefix: p, text: None });
+            out.push(Event::Answer { id, prefix: p, text: None });
         }
         out
     }
@@ -560,16 +583,16 @@ impl Engine {
         let soft = if line == "info string Unknown command: complexity" { Some(SOFT_PREFIX) }
                    else if line == "info string Unknown command: verdict" { Some(crate::commentary::VERDICT_PREFIX) } else { None };
         if let Some(sp) = soft {
-            if let Some(i) = self.waiting_answer.iter().position(|(p, _)| p == sp) {
-                let (p, _) = self.waiting_answer.remove(i);
-                out.push(Event::Answer { prefix: p, text: None });
+            if let Some(i) = self.waiting_answer.iter().position(|(_, p, _)| p == sp) {
+                let (id, p, _) = self.waiting_answer.remove(i);
+                out.push(Event::Answer { id, prefix: p, text: None });
                 return;
             }
         }
-        if let Some(i) = self.waiting_answer.iter().position(|(p, _)| answer_text(line, p).is_some()) {
-            let (p, _) = self.waiting_answer.remove(i);
+        if let Some(i) = self.waiting_answer.iter().position(|(_, p, _)| answer_text(line, p).is_some()) {
+            let (id, p, _) = self.waiting_answer.remove(i);
             let text = answer_text(line, &p).unwrap_or_default().to_string();
-            out.push(Event::Answer { text: Some(text), prefix: p });
+            out.push(Event::Answer { id, text: Some(text), prefix: p });
             return;
         }
         if self.state == State::Starting {
@@ -621,6 +644,16 @@ fn answer_text<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
+    /// Windows shows the four numbers as the file version, apart from the text.
+    #[test]
+    fn the_engine_has_the_version_of_the_app() {
+        let h = include_str!("../../../engine/src/version.h");
+        let of = |name: &str| h.lines().find_map(|l| l.strip_prefix("#define ")?.strip_prefix(name)?.strip_prefix(' ')).unwrap().trim();
+        let version = env!("CARGO_PKG_VERSION");
+        assert_eq!(of("RS_VERSION"), format!("\"{version}\""));
+        assert_eq!(of("RS_VERSION_NUMBERS"), format!("{},0", version.replace('.', ",")));
+    }
+
     #[test]
     fn lines_as_text() {
         let line = |cp, mate, pv: &str| Info { cp, mate, depth: Some(9), pv: pv.split(' ').map(String::from).collect(), ..Default::default() };

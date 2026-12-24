@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Editing the game: undo (Ctrl+Z) and redo (Ctrl+Shift+Z), the menu of a move (right-click in the notation), the dialog for comments (Ctrl+A
 //! / Ctrl+Shift+A), the question "New move" when a move is entered where the game already continues, and the keys for
 //! editing (Del, Ctrl+Y, [ ] and the annotation keys).
@@ -127,12 +130,20 @@ impl RsApp {
         let replace = u.whole;
         let back = UndoStep { game: std::mem::replace(&mut self.game, u.game), whole: replace, db_cur: self.db.cur };
         self.board.cancel_anim();
-        if replace { self.db.cur = u.db_cur; self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.last_sound_node = None; self.lines.clear(); }
+        if replace { self.db.cur = u.db_cur; self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None; self.cm.reset(); self.forget_searches(); self.last_sound_node = None; }
         else {
             // moves entered since then are gone, and the next move gets the number of the first of them
             let len = self.game.nodes.len();
             self.cm.forget_from(len);
             self.blunders.retain(|&n, _| n < len);
+            self.threat_forget();
+            self.hint_job = None;
+            self.hints = Default::default();
+            self.rev.forget_from(len);
+            self.gm_book.retain(|&n| n < len);
+            self.gm_not.retain(|&n| n < len);
+            // the comments on every move are being written, and some of the moves are gone
+            if self.comments.as_ref().is_some_and(|j| j.beyond(len)) { self.comments = None; }
             self.bc = None;
             self.search_node = self.search_node.filter(|&n| n < len);
             self.last_sound_node = self.last_sound_node.filter(|&n| n < len);
@@ -566,7 +577,7 @@ impl RsApp {
             self.db.cur = None;
             self.undo_for_new_game();
             self.abort_run(); self.rev = Default::default(); self.blunders.clear(); self.bc = None; self.report = None;
-            self.game = g; self.cm.reset(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true);
+            self.game = g; self.cm.reset(); self.forget_searches(); self.last_sound_node = None; self.board.cancel_anim(); self.changed(true);
             self.view = super::View::Analysis;
             self.show_toast(&tv("Chess960 start position {n}", &[("n", &n.to_string())]), false);
         }

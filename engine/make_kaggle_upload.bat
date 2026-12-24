@@ -1,4 +1,7 @@
 @echo off
+rem Copyright (C) 2026 Revengesuzuki
+rem SPDX-License-Identifier: GPL-3.0-or-later
+rem Additional terms: see NOTICE
 setlocal
 cd /d "%~dp0"
 rem Packs what Kaggle needs (engine source, tools, rsengine.rsnnue and, when it is here, the net with threat inputs) into kaggle_upload\rsengine-src.zip.

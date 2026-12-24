@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Play out the position: an engine plays the position on the board to the end several times, against itself or
 //! against a second engine of the list, and the results show how the position tends to go. The board does not show
 //! these games. Afterwards they can be added as variations or opened as a database.
@@ -120,6 +123,8 @@ pub struct PlayoutRun {
     start_fen: String,
     prefix: Vec<String>,
     at: NodeId,
+    /// the position it started from; the move that led there can be taken back meanwhile
+    at_fen: String,
     turn: Side,
     names: String,
     k: usize,
@@ -208,7 +213,7 @@ impl RsApp {
             let main = self.main_engine_path();
             let ea = el::resolve_id(&list, &a.opts[a.eng].0, &main);
             let eb = if a.opp == 0 { None } else { el::resolve_id(&list, &a.opts[a.opp - 1].0, &main) };
-            let Some(ea) = ea else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", "engine not found in the list")]), true); return };
+            let Some(ea) = ea else { self.show_toast(&tv("Could not start the engine: {message}", &[("message", &t("engine file not found"))]), true); return };
             let ctx = ui.ctx().clone();
             self.run_playout(&ctx, ea, eb, TIMES[a.tm], COUNTS[a.n], a.vary);
             return;
@@ -240,7 +245,7 @@ impl RsApp {
         let at = self.game.current;
         let prefix: Vec<String> = self.game.path(at).iter().map(|&n| self.game.node(n).uci.clone()).collect();
         let turn = self.game.node(at).pos.turn;
-        self.md.playout = Some(PlayoutRun { a, b, ms, games, vary, start_fen: self.game.start_fen.clone(), prefix, at, turn, names: String::new(), k: 0, g: None, node: 0, moves: vec![], judge: Adjudicator::default(),
+        self.md.playout = Some(PlayoutRun { a, b, ms, games, vary, start_fen: self.game.start_fen.clone(), prefix, at, at_fen: self.game.node(at).pos.to_fen(), turn, names: String::new(), k: 0, g: None, node: 0, moves: vec![], judge: Adjudicator::default(),
             tag: 0, done: vec![], stopped: false, was_on, started: false, label: t("Starting…"), progress: 0.0 });
     }
 
@@ -294,7 +299,7 @@ impl RsApp {
         let la = if r.a.label.is_empty() { super::modes::short(&r.a.e.name) } else { r.a.label.clone() };
         let lb = r.b.as_ref().map(|b| if b.label.is_empty() { super::modes::short(&b.e.name) } else { b.label.clone() }).unwrap_or_else(|| la.clone());
         let (la, lb) = if two && la == lb { (format!("{la} (A)"), format!("{lb} (B)")) } else { (la, lb) };
-        r.names = if two { format!("{la} and {lb}") } else { la.clone() };
+        r.names = if two { format!("{la} – {lb}") } else { la.clone() };
         let (wl, bl) = if !two { (la.clone(), la.clone()) } else if a_white { (la.clone(), lb.clone()) } else { (lb.clone(), la.clone()) };
         let mut g = r.g.take().unwrap();
         g.set_header("Event", "rsBase play-out");
@@ -317,9 +322,7 @@ impl RsApp {
         if let Some(b) = r.b.as_mut() { b.quit(); }
         if r.was_on { if let Some(c) = self.ctx.clone() { self.toggle_engine(&c, Some(true)); } }
         if r.done.is_empty() { if !r.stopped { self.show_toast(&t("No game was finished"), true); } return; }
-        let at_fen = self.game.node(r.at).pos.to_fen();
-        let root_fen = self.game.start_fen.clone();
-        self.md.po_results = Some(PlayoutResults { turn: r.turn, done: r.done, games: r.games, names: r.names, ms: r.ms, at: r.at, at_fen, game_root_fen: root_fen });
+        self.md.po_results = Some(PlayoutResults { turn: r.turn, done: r.done, games: r.games, names: r.names, ms: r.ms, at: r.at, at_fen: r.at_fen, game_root_fen: r.start_fen });
     }
 
     pub(super) fn playout_tick(&mut self, _ctx: &Context) {
@@ -343,10 +346,7 @@ impl RsApp {
                     let turn = g.node(r.node).pos.turn;
                     let next = if !uci.is_empty() && uci != "(none)" { g.play_uci(&uci, r.node) } else { None };
                     let Some(next) = next else {
-                        let a_white = r.k % 2 == 0;
-                        let side = if r.b.is_some() && ((turn == Side::W) != a_white) { r.b.as_ref().unwrap().label.clone() } else { r.a.label.clone() };
-                        let who = if side.is_empty() { "the engine".to_string() } else { side };
-                        let why = if !uci.is_empty() && uci != "(none)" { format!("{who} gave an illegal move ({uci})") } else { format!("{who} gave no move") };
+                        let why = if !uci.is_empty() && uci != "(none)" { format!("illegal move {uci}") } else { "engine returned no move".to_string() };
                         self.playout_game_end(if turn == Side::W { "0-1" } else { "1-0" }, &why);
                         return;
                     };
@@ -458,6 +458,31 @@ impl RsApp {
 mod tests {
     use super::*;
     fn l(u: &str, cp: Option<i32>, mate: Option<i32>) -> Option<Info> { let mut i = Info::default(); i.pv = vec![u.into()]; i.cp = cp; i.mate = mate; Some(i) }
+
+    /// A play-out takes minutes, and the move it started after can be taken back meanwhile. The end of the play-out read
+    /// that move (a crash).
+    #[cfg(unix)]
+    #[test]
+    fn the_move_before_a_playout_can_be_taken_back() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
+        let ctx = Context::default();
+        a.reset_board();
+        a.snapshot();
+        let n = a.game.play_uci("e2e4", a.game.current).unwrap();
+        a.game.go_to(n);
+        let fen = a.game.pos().to_fen();
+        let e = el::resolve_id(&a.engine_list(), el::BUILTIN, &a.main_engine_path()).unwrap();
+        a.run_playout(&ctx, e, None, 100, 4, false);
+        a.md.playout.as_mut().unwrap().done.push(Played { moves: vec!["e7e5".into()], result: "1-0".into(), reason: String::new(), label: String::new(), pgn: String::new() });
+        a.undo();
+        a.playout_act(&ctx, "stop");
+        assert_eq!(a.md.po_results.as_ref().unwrap().at_fen, fen);
+        a.quit_mode_engines();
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn playout_rules() {
         let lines = vec![l("e2e4", Some(30), None), l("d2d4", Some(10), None), l("g2g4", Some(-80), None)];

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Database jobs that run the engine over many games, independent of the UI.
 //!
 //! Batch analysis writes the engine's results into each game in the same way as the analysis of a single game:

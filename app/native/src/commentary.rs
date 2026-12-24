@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The comment box and "Explain". rsengine's C++ commands `explain` and `describe` write the text. This module keeps
 //! the engine's scores per node, asks the engine, caches the answers and works out the label of a move. Drawing is
 //! done in app.rs.
@@ -59,7 +62,7 @@ pub struct Verdict { pub score: String, pub band: i32, pub text: String, pub cha
 pub const VERDICT_QUIET_PLIES: usize = 8;
 
 #[derive(Debug)]
-struct Pending { node: NodeId, key: String, move_text: Option<Option<String>>, pos_text: Option<Option<String>> }
+struct Pending { node: NodeId, key: String, /** the numbers of the two questions */ ids: [u64; 2], move_text: Option<Option<String>>, pos_text: Option<Option<String>> }
 
 #[derive(Default)]
 pub struct Commentary {
@@ -76,8 +79,8 @@ pub struct Commentary {
     pub shown: Option<(NodeId, Instant)>,
     /// the verdict of each node
     pub verdicts: HashMap<NodeId, Verdict>,
-    /// the node and score of a verdict that was requested and has not arrived yet
-    verdict_pending: Option<(NodeId, String)>,
+    /// the node and score of a verdict that was requested and has not arrived yet, and the number of the question
+    verdict_pending: Option<(NodeId, String, u64)>,
     /// the sentence under the mouse, and what it draws on the board
     pub pointed: Option<crate::app::cmarks::Pointed>,
 }
@@ -103,6 +106,7 @@ impl Commentary {
         self.verdicts.retain(|&n, _| n < len);
         self.shown = self.shown.filter(|x| x.0 < len);
         self.verdict_pending = self.verdict_pending.take().filter(|x| x.0 < len);
+        self.pending = self.pending.take().filter(|x| x.node < len);
     }
 
     /// Requests new texts once the board has been still for 180 ms.
@@ -140,6 +144,7 @@ impl Commentary {
             return None;
         }
         let p = game.node(n).parent;
+        let mut ids = [0; 2];
         let move_text = if let Some(p) = p.filter(|_| !book) {
             let pe = self.engine.get(&p).map(|x| x.pv.clone());
             let more = self.engine.get(&p).map(|x| x.more.clone()).unwrap_or_default();
@@ -148,11 +153,11 @@ impl Commentary {
             let mut cmd = with_forms(&explain_cmd(game, p, n, pe.as_deref(), ne.as_deref(), eval_of(game, &self.engine, p), eval_of(game, &self.engine, n), ev_prev));
             cmd.push_str(&more_lines_arg(&more, game.node(p).pos.turn));
             cmd.push_str(&was_arg(game, &self.engine, p));
-            engine.command(&cmd, EXPLAIN_PREFIX, ANSWER_MS);
+            ids[0] = engine.command(&cmd, EXPLAIN_PREFIX, ANSWER_MS);
             None
         } else { Some(Some(String::new())) };
-        engine.command(&with_keys(&describe_cmd(game, &self.engine, n)), DESCRIBE_PREFIX, ANSWER_MS);
-        self.pending = Some(Pending { node: n, key, move_text, pos_text: None });
+        ids[1] = engine.command(&with_keys(&describe_cmd(game, &self.engine, n)), DESCRIBE_PREFIX, ANSWER_MS);
+        self.pending = Some(Pending { node: n, key, ids, move_text, pos_text: None });
         None
     }
 
@@ -176,8 +181,8 @@ impl Commentary {
             if self.verdicts.get(&x).is_some_and(|v| v.score == key) { continue; }
             let mut cmd = verdict_cmd(&game.node(x).pos.to_fen(), &score, prev);
             if let Some(f) = &from { cmd.push_str(" from "); cmd.push_str(f); }
-            engine.command(&cmd, VERDICT_PREFIX, ANSWER_MS);
-            self.verdict_pending = Some((x, key));
+            let id = engine.command(&cmd, VERDICT_PREFIX, ANSWER_MS);
+            self.verdict_pending = Some((x, key, id));
             return;
         }
     }
@@ -185,10 +190,14 @@ impl Commentary {
     /// The verdict to show for `n`. This is the last answer for the node and may be one score behind for a moment.
     pub fn verdict_text(&self, n: NodeId) -> Option<&str> { self.verdicts.get(&n).map(|v| v.text.as_str()) }
 
-    /// Handles an answer of the engine (Event::Answer). Returns true when it belonged to the comments.
-    pub fn on_answer(&mut self, prefix: &str, text: Option<String>) -> bool {
+    /// The engine was ended or restarted before it had answered
+    pub fn forget_questions(&mut self) { self.pending = None; self.verdict_pending = None; }
+
+    /// Handles an answer of the engine (Event::Answer). Returns true when it belonged to the comments. An answer to a
+    /// question about the game before does not: its node numbers mean other moves here.
+    pub fn on_answer(&mut self, id: u64, prefix: &str, text: Option<String>) -> bool {
         if prefix == VERDICT_PREFIX {
-            let Some((node, score)) = self.verdict_pending.take() else { return false };
+            let Some((node, score, _)) = self.verdict_pending.take_if(|x| x.2 == id) else { return false };
             // "0 Equal (+0.28)." An empty or missing answer, from an older rsengine or for a score it could not use,
             // is stored as an empty line for this score. Otherwise the same question would be asked again on every
             // frame. Band 99 = none.
@@ -200,8 +209,8 @@ impl Commentary {
             return true;
         }
         let Some(pd) = &mut self.pending else { return false };
-        if prefix == EXPLAIN_PREFIX && pd.move_text.is_none() { pd.move_text = Some(text); }
-        else if prefix == DESCRIBE_PREFIX && pd.pos_text.is_none() { pd.pos_text = Some(text); }
+        if prefix == EXPLAIN_PREFIX && pd.ids[0] == id && pd.move_text.is_none() { pd.move_text = Some(text); }
+        else if prefix == DESCRIBE_PREFIX && pd.ids[1] == id && pd.pos_text.is_none() { pd.pos_text = Some(text); }
         else { return false; }
         if pd.move_text.is_some() && pd.pos_text.is_some() {
             let pd = self.pending.take().unwrap();
@@ -910,6 +919,8 @@ pub struct ExplainJob {
     pub ask: Option<WhyAsk>,
     pub step: ExplainStep,
     pub tag: u64,
+    /// the numbers of the two questions for the texts
+    pub ids: [u64; 2],
     pub was_on: bool,
     pub before: Option<NodeEngine>,
     pub after: Option<NodeEngine>,
@@ -1562,17 +1573,17 @@ mod tests {
         let n = g.current;
         let mut c = Commentary::default();
         // an answer that nobody asked for is not for the comments
-        assert!(!c.on_answer(VERDICT_PREFIX, Some("0 Equal (+0.20).".into())));
-        c.verdict_pending = Some((n, "cp 20".into()));
-        assert!(c.on_answer(VERDICT_PREFIX, Some("0 Equal (+0.20).".into())));
+        assert!(!c.on_answer(1, VERDICT_PREFIX, Some("0 Equal (+0.20).".into())));
+        c.verdict_pending = Some((n, "cp 20".into(), 1));
+        assert!(c.on_answer(1, VERDICT_PREFIX, Some("0 Equal (+0.20).".into())));
         assert_eq!(c.verdict_text(n), Some("Equal (+0.20)."));
         assert_eq!(c.verdicts[&n].band, 0);
         // the next question for the same node carries the band that is shown, which rsengine uses for its hysteresis
         assert_eq!(verdict_cmd("8/8/8/8/8/8/8/K1k5 w - - 0 1", "cp 45", Some(c.verdicts[&n].band)), "verdict fen 8/8/8/8/8/8/8/K1k5 w - - 0 1 cp 45 prev 0");
         assert_eq!(verdict_cmd("8/8/8/8/8/8/8/K1k5 w - - 0 1", "mate -3", None), "verdict fen 8/8/8/8/8/8/8/K1k5 w - - 0 1 mate -3");
         // an engine without the command: no verdict, and nothing else breaks
-        c.verdict_pending = Some((n, "cp 30".into()));
-        assert!(c.on_answer(VERDICT_PREFIX, None));
+        c.verdict_pending = Some((n, "cp 30".into(), 1));
+        assert!(c.on_answer(1, VERDICT_PREFIX, None));
         assert_eq!(c.verdicts[&n].score, "cp 30");
         assert_eq!(c.verdict_text(n), Some(""));
         assert_eq!(position_text("Material is level.", c.verdict_text(n)), "Material is level.");
@@ -1629,8 +1640,8 @@ mod tests {
         let g = Game::new(crate::chess::position::START_FEN, false).unwrap();
         let n = g.current;
         let mut c = Commentary::default();
-        c.verdict_pending = Some((n, "cp 93|0|cp 44".into()));
-        assert!(c.on_answer(VERDICT_PREFIX, Some("1 White is slightly better (+0.93).\u{1e}White is slightly better (+0.44 → +0.93).".into())));
+        c.verdict_pending = Some((n, "cp 93|0|cp 44".into(), 1));
+        assert!(c.on_answer(1, VERDICT_PREFIX, Some("1 White is slightly better (+0.93).\u{1e}White is slightly better (+0.44 → +0.93).".into())));
         assert_eq!(c.verdicts[&n].text, "White is slightly better (+0.93).");
         assert_eq!(c.verdicts[&n].change, "White is slightly better (+0.44 → +0.93).");
         assert_eq!(c.verdicts[&n].band, 1);

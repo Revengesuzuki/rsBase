@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Tests for the titled players' database (src/db/titled.cpp): which games the filter keeps, how a game already in the
 // database is recognised, and the update through the rsdb commands tdstate and tdupdate.
 //
@@ -158,6 +161,9 @@ int main(int argc, char** argv) {
         filter(t, pgn(g));
         CHECK(t.stats().unreadable + t.stats().short_game == 2, "an impossible move: left out");
         CHECK(t.stats().kept == 2 && t.stats().read == 12, "nothing else got through");
+        g = ok; g.moves = MOVES_C; g.broadcast = "Talbot Memorial";
+        filter(t, pgn(g));
+        CHECK(t.stats().kept == 3 && t.stats().engine == 1, "a name that ends in \"bot\" is no engine event");
     }
     // dates: day first, UTCDate, the month of the file, and a date in the future
     {

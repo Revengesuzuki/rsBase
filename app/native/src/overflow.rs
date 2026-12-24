@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Finds texts that do not fit the place they were given: cut off, shortened with "…", running out of their box or
 //! into another text or an icon. For developers, switched on with RSBASE_OVERFLOW_LOG (1 for overflow.log in the data folder, or
 //! the path of a file).

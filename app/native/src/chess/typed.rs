@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Reads a move typed on the keyboard: SAN with English piece letters or those of the interface language, with or
 //! without "x", "-", "=", "+", "#", castling as O-O or 0-0, or a UCI move ("e2e4", "e7e8q").
 

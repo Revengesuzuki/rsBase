@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! A worksheet to print: diagrams of puzzles with a line for the answer, and the solutions on a page of their own. The
 //! puzzles come from the puzzle set, with the difficulty, themes and opening chosen in the training menu, or from the
 //! user's own mistakes. Printing changes neither the rating nor the dates for repetition.

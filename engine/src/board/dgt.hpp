@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // Support for DGT electronic boards (USB or serial). When rsengine receives the "dgt" command in its UCI loop it
 // switches to this mode: it talks to the board over the serial port and tells the app, line by line, which move was

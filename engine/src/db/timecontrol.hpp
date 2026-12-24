@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Reads the TimeControl tag of a PGN game and puts the game in a speed class.
 //
 // The PGN standard uses seconds ("5400+30", "40/5400+30:1800+30"), but arbiters type what they like: "90+30",

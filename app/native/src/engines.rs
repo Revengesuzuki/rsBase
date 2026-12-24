@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The engine list: the UCI engines that the user added, each with its own saved options, and which engine does which
 //! job. It is stored in settings.engines and settings.engineJobs. The engine that ships with rsBase is the built-in
 //! entry with the id "rsengine" and is never part of the stored list.

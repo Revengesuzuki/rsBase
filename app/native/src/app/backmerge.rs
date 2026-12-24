@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Merges a backup of another computer into the data of this one: repertoires, review dates, own puzzles, training
 //! results and saved searches. Nothing here is removed. Other settings, engines, open tabs and the list of databases
 //! stay as they are, because they belong to the computer.

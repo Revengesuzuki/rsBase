@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Gets the Lichess puzzle file ready for the import: downloads it with curl and unpacks the .zst with ruzstd, which
 //! is pure Rust and needs nothing else installed on Windows. Both run on a background thread; the UI polls `stage()`
 //! and can cancel. rsengine's `pzimport` then reads the unpacked .csv.
@@ -212,8 +215,8 @@ fn unpack_inner(src: &Path, dst: &Path, st: &Arc<Mutex<Stage>>, cancel: &AtomicB
     let mut input = BufReader::with_capacity(1 << 20, Counting { inner: f, read: 0, total, st, cancel, last: 0 });
     let file = File::create(dst).map_err(|e| format!("Could not write the unpacked file: {e}"))?;
     let mut out = BufWriter::with_capacity(1 << 20, Capped { inner: file, left: MAX_UNPACKED });
-    let damaged = |e: String| if cancel.load(Ordering::Relaxed) { "cancelled".to_string() } else { format!("The puzzle file is damaged ({e})") };
-    let frames = unzstd(&mut input, &mut out).map_err(|e| match e { Unzstd::NotZstd(e) => format!("This is not a zstd file ({e})"), Unzstd::Damaged(e) => damaged(e) })?;
+    let damaged = |e: String| if cancel.load(Ordering::Relaxed) { "cancelled".to_string() } else { format!("The puzzle file is damaged: {e}") };
+    let frames = unzstd(&mut input, &mut out).map_err(|e| match e { Unzstd::NotZstd(e) => format!("The puzzle file is damaged: {e}"), Unzstd::Damaged(e) => damaged(e) })?;
     out.flush().map_err(|e| format!("Could not write the unpacked file: {e}"))?;
     if frames == 0 { return Err("The puzzle file is empty".into()); }
     Ok(())

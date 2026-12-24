@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Reads and writes PGN. Broken input never causes a crash; a game that cannot be read is skipped and the reason
 //! reported.
 

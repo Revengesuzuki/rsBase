@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # rsengine - cross-platform Makefile (Windows MinGW/MSYS2, Linux, macOS Intel + Apple Silicon)
 #
 #   make                     -> optimized for THIS computer (ARCH=native). Best if you build it yourself.

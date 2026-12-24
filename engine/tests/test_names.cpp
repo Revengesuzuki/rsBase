@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Spellings of player names (src/db/names.cpp): which names are grouped and which are kept apart.
 // Build: g++ -std=c++20 -O2 -Isrc tests/test_names.cpp src/db/names.cpp -o test_names
 #include "../src/db/names.hpp"

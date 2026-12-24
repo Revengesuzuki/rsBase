@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Help while entering and studying moves: the blunder check after a move that was entered with the engine panel off,
 //! the coloured target squares of assisted analysis, and the symbol of the move on the board.
 

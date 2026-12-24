@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Self-play data for rsengine (CPU only, needs no GPU quota). Input: the rsengine-src dataset.
 # datagen lets rsengine play itself (5000 nodes per move, rsengine.rsnnue) and writes PGN with an evaluation on every
 # move and the real result. It stops cleanly before Kaggle's 12-hour limit.

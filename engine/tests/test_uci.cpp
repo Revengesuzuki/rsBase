@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // The UCI commands (src/uci/uci.cpp) and the MultiPV search behind them, through the text a chess program sees.
 // Build and run (from engine\, after `make`):
 //   g++ -std=c++20 -O2 -Isrc tests/test_uci.cpp $(ls src/*/*.o | grep -v main) -o test_uci -pthread

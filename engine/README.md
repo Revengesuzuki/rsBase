@@ -206,4 +206,4 @@ make -f Makefile -f tests/explain-tests.mk explain-tests
 
 ## Licence
 
-GPL-3.0-or-later, like the rest of rsBase. The nets are under the same licence.
+GPL-3.0-or-later with the terms in the file `NOTICE`, like the rest of rsBase. The nets are under the same licence.

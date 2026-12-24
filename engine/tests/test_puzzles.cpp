@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // The puzzle set (src/db/puzzles.cpp): importing the Lichess CSV, the .rspz file, and picking by rating and theme.
 // Build and run (from engine\, after `make`):
 //   g++ -std=c++20 -O2 -march=native -Isrc tests/test_puzzles.cpp src/*/*.native.o -o test_puzzles -pthread
@@ -8,6 +11,7 @@
 #include "../src/db/puzzles.hpp"
 #include "../src/db/glicko2.hpp"
 #include "../src/db/pzmine.hpp"
+#include "../src/data/zstd_stream.hpp"
 #include "../src/eval/eval.hpp"
 #include "../src/eval/nnue.hpp"
 #include <cmath>
@@ -336,6 +340,26 @@ int main() {
     CHECK(!set.open(out, err), "truncated file refused");
     CHECK(!set.open((dir / "none.rspz").string(), err), "missing file");
     CHECK(!PuzzleSet::import((dir / "none.csv").string(), out, 1000, st, err), "missing csv");
+    if (rs::Data::ZstdLineReader::is_libzstd_available()) {
+        // The same file as a .zst with two blocks that are not compressed, then cut off after the first one: a part of
+        // the puzzles must not replace the set.
+        std::ifstream in(csv, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const std::string zst = (dir / "sample.csv.zst").string(), part = (dir / "part.rspz").string();
+        const size_t half = text.size() / 2;
+        auto block = [](const std::string& t, bool last) {
+            const uint32_t h = uint32_t(t.size()) << 3 | uint32_t(last);
+            return std::string{char(h & 255), char(h >> 8 & 255), char(h >> 16 & 255)} + t;
+        };
+        const std::string head("\x28\xB5\x2F\xFD\x00\x38", 6), one = head + block(text.substr(0, half), false);
+        auto write = [&](const std::string& t) { std::ofstream(zst, std::ios::binary) << t; };
+        PuzzleImportStats whole, cut;
+        write(one + block(text.substr(half), true));
+        CHECK(PuzzleSet::import(zst, part, 1000, whole, err) && whole.kept > 1, "a .zst file: " + err);
+        fs::remove(part);
+        write(one);
+        CHECK(!PuzzleSet::import(zst, part, 1000, cut, err) && !fs::exists(part), "a .zst file that was cut off");
+    }
     {
         std::ofstream o(csv, std::ios::binary);
         o << "PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags\n";

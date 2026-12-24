@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Game tabs: up to 8 open games above the side panel. Ctrl+T opens a tab, Ctrl+W closes one (after a question when
 //! the game has unsaved moves), Ctrl+Tab and Ctrl+Shift+Tab switch, and the middle mouse button closes. A game opened
 //! from a database or a file gets a new tab when the game on the board has unsaved work. The other tabs are stored as
@@ -157,12 +160,9 @@ impl RsApp {
         self.report = None;
         self.cm.reset();
         self.board.cancel_anim();
-        self.lines.clear();
+        self.forget_searches();
         self.last_sound_node = None;
         self.bc = None;
-        self.hint_job = None;
-        self.search_node = None;
-        self.cb.threat = None;
         self.open_lines.clear();
         self.changed(true);
     }
@@ -378,6 +378,161 @@ pub(super) mod tests {
     }
 
     fn play(a: &mut RsApp, san: &str) { let at = a.game.current; let n = a.game.play_san(san, at).unwrap(); a.game.go_to(n); a.changed(true); }
+
+    /// Lines that an engine still sends for the game before are not taken for a node of the new one, which may be
+    /// shorter (a crash) or have another position there.
+    #[cfg(unix)]
+    #[test]
+    fn late_engine_lines_belong_to_the_game_before() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = app();
+        let file = dir.join("engine.sh");
+        std::fs::write(&file, "#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; go*) echo 'info depth 9 multipv 1 score cp 77 pv d2d4';; quit) exit;; esac; done\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for next in ["[Event \"x\"]\n\n*", "1. d4 d5 2. c4 e6 3. Nc3 *"] {
+            a.load_pgn_text("1. e4 e5 2. Nf3 Nc6 *");
+            a.game.to_end();
+            a.engine.start(&file.to_string_lossy(), vec![], || {}).unwrap();
+            a.engine_on = true;
+            let node = a.game.current;
+            let since = std::time::Instant::now();
+            while a.search_node != Some(node) && since.elapsed().as_secs() < 10 { a.poll_engine(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+            assert_eq!(a.search_node, Some(node));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            a.engine_on = false;
+            let arrow = crate::board::AutoShape { from: 1, to: 2, color: crate::board::ArrowColor::Red, width: 1.0, opacity: 1.0 };
+            a.cb.threat = Some((a.game.root, arrow));
+            assert!(a.load_pgn_text(next));
+            assert!(a.cb.threat.is_none(), "the threat of the game before");
+            a.game.to_end();
+            a.poll_engine();
+            assert!(a.cm.engine.is_empty() && a.lines.is_empty(), "{next}");
+            a.engine.quit();
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// rsengine still writes about a move of one game when another one comes to the board, or when Ctrl+Z takes the moves
+    /// back: the text must not go to a move of the new game, nor to a move that is gone (a crash).
+    #[cfg(unix)]
+    #[test]
+    fn a_late_text_belongs_to_the_game_before() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = app();
+        let file = dir.join("engine.sh");
+        std::fs::write(&file, "#!/bin/sh\nn=0\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; explain*) n=$((n+1)); sleep 0.2; echo \"explanation $n.\";; quit) exit;; esac; done\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        a.engine.start(&file.to_string_lossy(), vec![], || {}).unwrap();
+        let wait = |a: &mut RsApp, done: &dyn Fn(&RsApp) -> bool| {
+            let since = std::time::Instant::now();
+            while !done(a) && since.elapsed().as_secs() < 10 { a.poll_engine(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+            assert!(done(a), "{:?} {:?}", a.engine.state, a.engine.log);
+        };
+        wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
+        a.load_pgn_text("1. e4 e5 *");
+        a.comment_moves_for_test();
+        assert!(a.load_pgn_text("1. d4 d5 *"));
+        a.comment_moves_for_test();
+        wait(&mut a, &|a| !a.comments_running());
+        let said: Vec<String> = a.game.mainline().iter().map(|&n| a.game.node(n).comment.clone()).collect();
+        assert_eq!(said, ["2.", "3."], "text 1 was about 1. e4");
+        a.game.to_end();
+        play(&mut a, "c4");
+        a.snapshot();
+        play(&mut a, "e6");
+        a.comment_moves_for_test();
+        assert!(a.comments_running());
+        a.undo();
+        for _ in 0..80 { a.poll_engine(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+        assert!(!a.comments_running());
+        a.engine.quit();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A change of a setting restarts rsengine, also while it writes. The questions that it had not answered were never
+    /// asked again: no comments for the rest of the game, and an annotated PGN stayed at its place.
+    #[cfg(unix)]
+    #[test]
+    fn a_restarted_engine_is_asked_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = app();
+        let engine = |name: &str, answer: &str| {
+            let file = dir.join(name);
+            std::fs::write(&file, format!("#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; explain*|describe*|complexity*|go*) {answer};; quit) exit;; esac; done\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file.to_string_lossy().to_string()
+        };
+        let (silent, good) = (engine("silent.sh", ":"), engine("good.sh", "echo \"explanation ok\"; echo \"info depth 9 score cp 12 pv a2a3\"; echo \"bestmove a2a3\""));
+        let wait = |a: &mut RsApp, done: &dyn Fn(&RsApp) -> bool| {
+            let since = std::time::Instant::now();
+            while !done(a) && since.elapsed().as_secs() < 10 { a.poll_engine(); a.comment_tick(); a.mq_tick(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+            assert!(done(a), "{:?} {:?}", a.engine.state, a.engine.log);
+        };
+        a.engine.start(&silent, vec![], || {}).unwrap();
+        wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
+        a.load_pgn_text("1. e4 e5 *");
+        a.cx_request();
+        a.comment_moves_for_test();
+        a.engine.quit();
+        a.engine.start(&good, vec![], || {}).unwrap();
+        wait(&mut a, &|a| !a.comments_running());
+        assert!(a.game.mainline().iter().all(|&n| !a.game.node(n).comment.is_empty()));
+        assert!(a.cx.waiting.is_none());
+        // the same for searches: the analysis of a game, and the check of a move in a training
+        for replay in [false, true] {
+            a.engine.quit();
+            a.engine.start(&silent, vec![], || {}).unwrap();
+            wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
+            a.load_pgn_text("1. e4 e5 2. Nf3 *");
+            let ctx = egui::Context::default();
+            let tag = if replay { a.mq_search(&ctx, crate::chess::position::START_FEN, vec![], crate::engine::Go::Limits(vec![("movetime", 50)]), 1, vec![]) } else { a.start_run(&ctx, 50, false, ""); 0 };
+            wait(&mut a, &|a| a.engine.state == crate::engine::State::Searching);
+            a.engine.quit();
+            a.engine.start(&good, vec![], || {}).unwrap();
+            wait(&mut a, &|a| if replay { a.mq_done(tag) } else { a.game.mainline().iter().all(|n| a.cm.engine.contains_key(n)) && a.cm.engine.contains_key(&a.game.root) });
+            if replay { assert!(a.mq_take(tag).flatten().is_some(), "the search has no result"); } else { a.abort_run(); }
+        }
+        // New threads or hash end the search that is running. Its half result does not count, and it is done again.
+        let half = engine("half.sh", "case \"$x\" in go*) ;; *) continue;; esac; if [ -z \"$n\" ]; then n=1; echo \"info depth 1 score cp 900 pv a2a3\"; else echo \"info depth 9 score cp 12 pv a2a3\"; echo \"bestmove a2a3\"; fi;; stop) echo \"bestmove a2a3\"");
+        for replay in [false, true] {
+            a.engine.quit();
+            a.engine.start(&half, vec![], || {}).unwrap();
+            wait(&mut a, &|a| a.engine.state == crate::engine::State::Idle);
+            a.load_pgn_text("1. e4 e5 2. Nf3 *");
+            let ctx = egui::Context::default();
+            let tag = if replay { a.mq_search(&ctx, crate::chess::position::START_FEN, vec![], crate::engine::Go::Limits(vec![("movetime", 50)]), 1, vec![]) } else { a.start_run(&ctx, 50, false, ""); 0 };
+            wait(&mut a, &|a| a.engine.state == crate::engine::State::Searching);
+            a.set_engine_number("hash", 32);
+            wait(&mut a, &|a| if replay { a.mq_done(tag) } else { a.game.mainline().iter().all(|n| a.cm.engine.contains_key(n)) && a.cm.engine.contains_key(&a.game.root) });
+            if replay { assert_eq!(a.mq_take(tag).flatten().unwrap()[0].as_ref().unwrap().depth, Some(9)); }
+            else { assert!(a.cm.engine.values().all(|e| e.depth == 9), "a half search counts"); a.abort_run(); }
+        }
+        a.engine.quit();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The marks of a move go when it is taken back: the next move gets its number.
+    #[test]
+    fn a_new_move_has_no_marks_of_the_one_that_was_taken_back() {
+        let (mut a, dir, _one) = app();
+        a.reset_board();
+        a.snapshot();
+        play(&mut a, "e4");
+        let n = a.game.current;
+        a.gm_book.insert(n);
+        a.rev.great.insert(n);
+        a.rev.theory.insert(n, "x".into());
+        a.cb.threat = Some((n, crate::board::AutoShape { from: 1, to: 2, color: crate::board::ArrowColor::Red, width: 1.0, opacity: 1.0 }));
+        a.undo();
+        play(&mut a, "h4");
+        assert_eq!(a.game.current, n);
+        assert!(!a.gm_book.contains(&n) && !a.rev.great.contains(&n) && a.rev.theory.is_empty() && a.cb.threat.is_none());
+        // a game without names, then another one
+        a.gm_book.insert(n);
+        a.load_pgn_text("1. a3 *");
+        assert!(!a.gm_book.contains(&n));
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     /// A file that cannot be read, or that holds no game, leaves the board and the list of databases as they are and
     /// says why.

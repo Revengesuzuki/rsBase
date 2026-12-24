@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Further commands of the analysis screen: show the threat (X), find the novelty compared with the open database
 //! (Shift+F6), save the game to the database or update it there (Ctrl+S / Ctrl+R), go to the next or previous game of
 //! the list (F10 / F11, or with Ctrl or Shift backwards), classify the opening (Ctrl+Alt+C) and search the database
@@ -130,6 +133,9 @@ impl RsApp {
         self.engine.search(job, &mut ev);
         self.cb.threat_job = Some((tag, self.game.current, fen));
     }
+
+    /// Another game came to the board (see forget_searches), or a move was taken back and the next one gets its number.
+    pub(super) fn threat_forget(&mut self) { self.cb.threat = None; self.cb.threat_job = None; self.cb.novelty = None; }
 
     /// The result of the search for the threat. Returns true when the tag belonged to it.
     pub(super) fn threat_best(&mut self, tag: u64, lines: &[Option<Info>]) -> bool {

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // DES, the block cipher of FIPS 46-3, in the one mode ChessBase uses it: each block of eight bytes by itself (ECB).
 // A password-protected archive (.cbz) is a .cbv archive enciphered this way from its first byte to its last.

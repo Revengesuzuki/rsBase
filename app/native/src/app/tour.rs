@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! For developers: a walk through the screens and dialogs, to look for texts that do not fit (overflow.rs).
 //! `RSBASE_SHOTS=tour:<folder>` runs it and saves a screenshot of every stop in the folder; `tour:` alone saves none.
 //! It needs rsengine and the included databases. Set XDG_DATA_HOME (Linux) or APPDATA (Windows) to an empty folder

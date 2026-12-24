@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The game tree: main line, nested variations, comments and NAGs. Nodes are stored in an arena, and a node index
 //! stays valid for the life of the game, because deleted nodes are only unlinked.
 

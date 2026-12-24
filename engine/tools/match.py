@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Plays matches between two builds or configurations of rsengine (Windows / Linux / macOS).
 
 Needs only Python 3.8+, no extra packages. Each opening is played twice with colours swapped. rsengine itself decides when

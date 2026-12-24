@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // rsdb, the database core of rsBase. The app starts a second rsengine process and sends it "rsdb".
 //
 // Protocol, one line per message. Requests (app -> rsdb):
@@ -2309,6 +2312,7 @@ void Database::build_tree(TreeJob& job) {
     struct BMove { uint64_t elo_sum; uint32_t n, w, d, b, elo_n; uint16_t move; };
     struct BShard { std::vector<uint64_t> keys; std::vector<uint32_t> first{0}; std::vector<BMove> moves; };
     struct Raw { uint64_t key; uint16_t move, elo; uint8_t res; };
+    constexpr uint8_t R_AGAIN = 255;   // in Raw::res: not counted
     struct Agg { uint64_t key; BMove m; };
     constexpr size_t ROUND = size_t(1) << 22;   // 4 M positions (64 MB) per round
     // Many more shards than threads, because only the shards being merged at a given moment need their memory twice.
@@ -2345,7 +2349,11 @@ void Database::build_tree(TreeJob& job) {
                     for (uint32_t i = 0; i < cnt; ++i) {
                         const uint16_t mv = cache->mv[m0 + i];
                         const int elo = pos.side_to_move() == WHITE ? g.welo : g.belo;
-                        out[i] = Raw{pos.key(), mv, uint16_t(elo), g.result};
+                        // a game that comes back to a position and plays the same move again counts once
+                        bool again = false;
+                        for (int back = 4; back <= pos.rule50_count() && back <= int(i) && !again; back += 2)
+                            again = out[i - back].key == pos.key() && out[i - back].move == mv;
+                        out[i] = Raw{pos.key(), mv, uint16_t(elo), again ? R_AGAIN : g.result};
                         pos.do_move(Move(mv), states[i]);
                     }
                 }
@@ -2411,12 +2419,12 @@ void Database::build_tree(TreeJob& job) {
         // group the positions of this round by shard with a counting sort, so that each shard can sort its own slice
         // in place
         std::fill(pb.begin(), pb.end(), 0);
-        for (const Raw& r : raw) pb[Tree::shard_of(r.key, S) + 1]++;
+        for (const Raw& r : raw) if (r.res != R_AGAIN) pb[Tree::shard_of(r.key, S) + 1]++;
         for (size_t s = 0; s < S; ++s) pb[s + 1] += pb[s];
         part.resize(raw.size());
         {
             std::vector<size_t> at(pb.begin(), pb.end() - 1);
-            for (const Raw& r : raw) part[at[Tree::shard_of(r.key, S)]++] = r;
+            for (const Raw& r : raw) if (r.res != R_AGAIN) part[at[Tree::shard_of(r.key, S)]++] = r;
         }
         std::vector<Raw>().swap(raw);
         {
@@ -2792,8 +2800,9 @@ void Database::cmd_theory(long id, const std::vector<std::string>& a) {
     const std::string label = a[0].empty() ? std::string("database") : a[0].substr(0, 60);
     const size_t first_move = 4;
 
-    // the moves of the game, validated once
+    // the moves of the game, validated once, and the positions they were played in
     std::vector<uint16_t> game_moves;
+    std::vector<uint64_t> game_keys;
     {
         Position p2 = pos;
         std::deque<StateInfo> st;
@@ -2801,6 +2810,7 @@ void Database::cmd_theory(long id, const std::vector<std::string>& a) {
             Move m = p2.parse_uci_move(a[k]);
             if (m == MOVE_NONE) { end_err(id, "illegal move " + clean_field(a[k])); return; }
             game_moves.push_back(m.raw());
+            game_keys.push_back(p2.key());
             st.emplace_back();
             p2.do_move(m, st.back());
         }
@@ -2835,11 +2845,12 @@ void Database::cmd_theory(long id, const std::vector<std::string>& a) {
             }
         }
     }
-    auto self_at = [&](size_t ply, uint16_t move) {   // copies of the game that played `move` at `ply`
-        if (ply >= game_moves.size() || game_moves[ply] != move) return 0u;
-        unsigned n = 0;
-        for (size_t L : self_len) if (L > ply) ++n;
-        return n;
+    // copies of the game that played `move` in the position at `ply`, then or at another time they had it
+    auto self_at = [&](size_t ply, uint16_t move) {
+        for (size_t k = 0; k < std::min(game_moves.size(), size_t(tree_plies_)); ++k)
+            if (game_moves[k] == move && game_keys[k] == game_keys[ply])
+                return uint32_t(std::count_if(self_len.begin(), self_len.end(), [&](size_t len) { return len > k; }));
+        return 0u;
     };
 
     auto move_text = [](int ply, const std::string& san) {   // ply: plies before the move, counted from the start of
@@ -3243,6 +3254,13 @@ void Database::cmd_dups(long id, const std::vector<std::string>& a) {
         }
         mainline_sans(game_text(g, &f), sans);
         std::string key = std::to_string(g.white) + '|' + std::to_string(g.black) + '|' + std::to_string(g.result) + '|' + std::to_string(g.date) + '|';
+        // the start position too: a set of exercises has many "?" - "?" games with the same single move
+        if (g.fen) {
+            const std::string& fen = pool_.str[g.fen];
+            size_t to = 0;
+            for (int field = 0; field < 4 && to < fen.size(); ++field) to = std::min(fen.find(' ', to), fen.size() - 1) + 1;
+            key.append(fen, 0, to) += '|';
+        }
         for (const auto& s : sans) { key += s; key += ' '; }
         if (!seen.emplace(std::move(key), gi).second) dups.push_back(gi);
     }

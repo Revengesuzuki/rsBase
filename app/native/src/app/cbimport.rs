@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Bringing a ChessBase database into rsBase (.cbh, .2cbh, or the .cbv archive of either). The database core turns
 //! it into a PGN file in rsBase's own data folder (rsdb command cbimport) and the app opens that file like any other
 //! database. The ChessBase files are only read. When the import is done a dialog lists what came across and what PGN

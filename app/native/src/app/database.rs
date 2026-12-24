@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The Database view: the start page with its three groups (my analysed games, your databases, titled players'
 //! games), opening a PGN file with the C++ core (rsdb), the list of games, selecting games (Ctrl/Shift+click) and
 //! opening a game on the analysis board. The list can be sorted and filtered, only its visible rows are drawn, and
@@ -78,7 +81,12 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(bool), OpenText(String, bool, Instant), Job(JobReq), CbImport(String) }
+enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(PutGame), OpenText(String, bool, Instant), Job(JobReq), CbImport(String) }
+
+/// A game on its way into the database: whether it is a new one there, its text, and the game that was on the board
+/// (DbState::board_no). Another one can be there when the answer comes.
+#[derive(Clone, Debug)]
+struct PutGame { new: bool, text: String, board: u64 }
 
 /// The results of engine games that go back to their dialog when the user keeps the open list
 pub enum WantBack { Match((String, String)), Table(super::matches::TourTable), Playout(super::playout::PlayoutResults) }
@@ -157,8 +165,8 @@ pub struct DbState {
     reqs: HashMap<u64, Req>,
     /// the game on the board came from this list: (index in the view, game id)
     pub cur: Option<(usize, u32)>,
-    /// the game sent to the database, until the core has answered
-    put_text: Option<String>,
+    /// counts the games that came to the board, see RsApp::forget_searches
+    pub(super) board_no: u64,
     /// number of games in "My analysed games" and in "Games against the engine", read when the start page is drawn
     pub mine_count: Option<(usize, usize)>,
     /// "My analysed games" or "Games against the engine" is open and has changed, so it must be read again
@@ -665,10 +673,12 @@ impl RsApp {
 
     /// The report that the box "Reading the games…" waits for: whether there is one, and giving it up
     pub(super) fn db_report_waits(&self) -> bool {
-        matches!(self.db.or_job, Some(super::openrep::OrJob::Wait(..) | super::openrep::OrJob::Report(..))) || self.db.reqs.values().any(is_report)
+        matches!(self.db.or_job, Some(super::openrep::OrJob::Wait(..) | super::openrep::OrJob::Report(..)))
+            || matches!(self.db.rs_job, Some(super::repscan::RepScanJob::Wait(..) | super::repscan::RepScanJob::Sent(..))) || self.db.reqs.values().any(is_report)
     }
     pub(super) fn db_report_cancel(&mut self) {
         if let Some(super::openrep::OrJob::Report(src, id, _)) = self.db.or_job.take() { self.or_core(src).cancel(id); }
+        self.repscan_cancel();
         self.db_cancel(is_report);
         self.db.wait = None;
     }
@@ -770,9 +780,8 @@ impl RsApp {
             if self.db.be.request("putchunk", &[&chunk]).is_none() { return false; }
             i += n;
         }
-        self.db.put_text = Some(text.to_string());
         let g = gid.map(|x| x.to_string()).unwrap_or_else(|| "-1".into());
-        self.db_request("putend", &[g], Req::Put(gid.is_none()))
+        self.db_request("putend", &[g], Req::Put(PutGame { new: gid.is_none(), text: text.to_string(), board: self.db.board_no }))
     }
 
     /// Opens a PGN text, such as downloaded games, as a database in memory. The core reads it like a file, so all
@@ -813,6 +822,16 @@ impl RsApp {
     }
 
     pub(super) fn db_job_request(&mut self, cmd: &str, args: &[String], r: JobReq) -> bool { self.db_request(cmd, args, Req::Job(r)) }
+
+    /// A request of a job that the core has not answered yet
+    #[cfg(test)]
+    pub(super) fn db_job_pending(&mut self, id: u64, r: JobReq) { self.db.reqs.insert(id, Req::Job(r)); }
+
+    /// Drops the answers that a Tools job still waits for
+    pub(super) fn db_job_forget(&mut self) {
+        let old: Vec<u64> = self.db.reqs.iter().filter(|(_, r)| matches!(r, Req::Job(_))).map(|(&id, _)| id).collect();
+        for id in old { self.db.reqs.remove(&id); self.db.be.forget(id); }
+    }
 
     /// Writes a game of a Tools job over the game with that id. No message is shown, because the job counts the
     /// answers.
@@ -917,8 +936,11 @@ impl RsApp {
         // one are written first.
         let risk = self.db_list_at_risk() && (self.db.want_open.is_some() || self.db.want_text.is_some());
         let held = risk || (self.db_unsaved() > 0 || self.db_saving()) && (self.db.want_open.is_some() || self.db.want_text.is_some() || self.db.want_cb.is_some());
-        if held && self.db.unsaved_ask.is_none() && self.db.after_save.is_none() { if risk { self.db_ask_list("open"); } else { self.db_flush("open"); } }
-        if self.db.be.ready() && !held {
+        // Games that are being copied or deleted are sent to the core in parts, by their numbers. In another database the
+        // same numbers are other games.
+        let picking = self.db.job.is_some();
+        if held && !picking && self.db.unsaved_ask.is_none() && self.db.after_save.is_none() { if risk { self.db_ask_list("open"); } else { self.db_flush("open"); } }
+        if self.db.be.ready() && !held && !picking {
             if let Some((l, txt, again)) = self.db.want_text.take() { self.db_open_list(ctx, l, txt, again); }
             if let Some(src) = self.db.want_cb.take() {
                 match super::cbimport::target_file(&src) {
@@ -941,6 +963,7 @@ impl RsApp {
                 self.db_request("open", &[p.clone()], Req::Open(p, k, Instant::now()));
             }
         }
+        let mut closed = false;
         for ev in std::mem::take(&mut self.db.be.events) {
             match ev {
                 DbEvent::Progress(what, done, total) if what == "cbimport" || what == "cbunpack" => self.cb_progress(what == "cbunpack", done, total),
@@ -956,7 +979,9 @@ impl RsApp {
                     self.db.unsaved = 0; self.db.after_save = None;
                     if self.db.cb.as_ref().is_some_and(|c| !c.done) { self.cb_import_failed(&t("The database core closed; reopen the database")); }
                     if self.db.total > 0 { self.show_toast(&t("The database core closed; reopen the database"), true); }
-                    self.db.total = 0; self.db.view = 0; self.db.tree_ready = false; self.db.reqs.clear(); self.db.job = None; self.db.at_home = true;
+                    self.db.total = 0; self.db.view = 0; self.db.tree_ready = false; self.db.job = None; self.db.at_home = true; self.db.restoring = (0, 0);
+                    // every open request has an error for an answer below, so that those who asked stop waiting
+                    closed = true;
                 }
             }
         }
@@ -1014,19 +1039,20 @@ impl RsApp {
                     if let Some(i) = self.db.open_after_rows { if self.db.rows.contains_key(&i) { self.db.open_after_rows = None; self.db_open_at(i); } }
                 }
                 (Req::Rows(page, _), Err(_)) => { self.db.pages.remove(&page); }
-                (Req::Put(new), Ok(r)) => {
+                (Req::Put(p), Ok(r)) => {
+                    let here = p.board == self.db.board_no;
                     self.db.tree_ready = false;
-                    if let Some(text) = self.db.put_text.take() { self.mark_clean_as(text); }
-                    if new {
+                    if here { self.mark_clean_as(p.text); }
+                    if p.new {
                         let gid: u32 = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0);
                         self.db.total += 1;
-                        self.db.cur = Some((usize::MAX, gid));
+                        if here { self.db.cur = Some((usize::MAX, gid)); }
                         let name = self.db.title.clone();
                         self.show_toast(&tv("Game saved to “{name}” (game {total}).", &[("name", &name), ("total", &self.db.total.to_string())]), false);
                     } else { self.show_toast(&t("Game updated in the database"), false); }
                     self.db_apply_filter();
                 }
-                (Req::Put(new), Err(e)) => self.show_toast(&tv(if new { "Could not save: {message}" } else { "Could not update: {message}" }, &[("message", &e)]), true),
+                (Req::Put(p), Err(e)) => self.show_toast(&tv(if p.new { "Could not save: {message}" } else { "Could not update: {message}" }, &[("message", &e)]), true),
                 (Req::Job(j), r) => self.job_db_reply(j, r),
                 (Req::Report(q), r) => self.report_answer(q, r),
                 (Req::Similar(min, mat), r) => self.similar_answer(min, mat, r),
@@ -1142,6 +1168,8 @@ impl RsApp {
                 _ => {}
             }
         }
+        // the message about the closed core counts, not the last of the answers
+        if closed { self.toast = toast.clone(); }
         if changed {
             // rsBase itself adds games to the titled players' file, and reads it again when that is done
             let own = self.db.reopen_mine || self.db.kind == "gm" && self.db.td.adding();
@@ -1155,8 +1183,8 @@ impl RsApp {
         if self.db.be.state == State::Starting || !self.db.reqs.is_empty() { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         self.gm_pump(ctx);
         self.am_pump(ctx);
-        self.openrep_pump();
-        self.repscan_pump();
+        self.openrep_pump(ctx);
+        self.repscan_pump(ctx);
         if self.db.rs_job.is_some() { ctx.request_repaint_after(std::time::Duration::from_millis(60)); }
         if self.db.or_job.is_some() { ctx.request_repaint_after(std::time::Duration::from_millis(60)); }
     }
@@ -2366,6 +2394,87 @@ fn flex_wrap(items: &[(&'static str, f32, f32, f32)], left: f32, right: f32, top
 mod tests {
     use super::*;
     /// A list without a file asks before it goes, unless it was saved, was given up, or can be had again.
+    #[test]
+    fn another_database_waits_for_the_games_that_are_copied() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.db.be.state = crate::rsdb::State::Ready;
+        a.db.job = Some(crate::app::rowmenu::PickJob { kind: "copyto", idx: vec![0], gids: (0..900).collect(), texts: vec![], done: 400, chunks: 1, busy: true, target: "x.pgn".into(), label: String::new() });
+        a.db.want_open = Some(("other.pgn".into(), "user"));
+        a.db_pump(&egui::Context::default());
+        assert!(a.db.want_open.is_some(), "games 400 to 899 of the other database would be copied");
+        a.db.job = None;
+        a.db_pump(&egui::Context::default());
+        assert!(a.db.want_open.is_none());
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_scan_ends_with_the_core_that_reads_for_it() {
+        use crate::app::repscan::{From, RepScanJob};
+        use crate::chess::position::Color as Side;
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = egui::Context::default();
+        let sent = |a: &mut crate::app::RsApp| {
+            a.db.wait = Some(("Repertoire scan".into(), "Reading the games…".into()));
+            a.tree.gm.ask(9);
+            a.db.rs_job = Some(RepScanJob::Sent(From::Gm, 9, Side::W));
+        };
+        // the file of the titled players gets new games
+        sent(&mut a);
+        a.gm_release();
+        a.repscan_pump(&ctx);
+        assert!(a.db.wait.is_none() && a.db.rs_job.is_none());
+        // and the box has a button
+        sent(&mut a);
+        assert!(a.db_report_waits());
+        a.db_report_cancel();
+        assert!(a.db.wait.is_none() && a.db.rs_job.is_none());
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn nothing_waits_for_a_core_that_has_closed() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.db.wait = Some(("Similar positions".into(), "Reading the games…".into()));
+        a.db.reqs.insert(5, super::Req::Similar(70, false));
+        a.db.reqs.insert(6, super::Req::Tree("x".into()));
+        a.tree.waiting.insert((super::Src::Db, 6), "x".into());
+        for id in [5, 6] { a.db.be.answer(id, Err("The database core closed".into())); }
+        a.db.total = 3;
+        a.db.be.events.push(super::DbEvent::Exit);
+        a.db_pump(&egui::Context::default());
+        assert_eq!(a.toast.as_ref().unwrap().0, "The database core closed; reopen the database");
+        assert!(a.db.wait.is_none(), "the box has no button to close it");
+        assert!(a.db.reqs.is_empty() && a.tree.waiting.is_empty());
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_saved_game_is_not_taken_for_the_one_that_came_after() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = egui::Context::default();
+        let put = |a: &mut crate::app::RsApp, id: u64| {
+            a.db.reqs.insert(id, super::Req::Put(super::PutGame { new: true, text: "1. e4 *".into(), board: a.db.board_no }));
+        };
+        let answer = |a: &mut crate::app::RsApp, id: u64| {
+            a.db.be.answer(id, Ok(crate::rsdb::Reply { rows: vec![], info: vec!["7".into()] }));
+            a.db_pump(&ctx);
+        };
+        put(&mut a, 1);
+        answer(&mut a, 1);
+        assert_eq!(a.db.cur, Some((usize::MAX, 7)), "the game on the board is the one that was saved");
+        // another game is on the board when the answer comes: "Replace" would write it over the saved one
+        put(&mut a, 2);
+        a.set_mode_game(crate::chess::pgn::parse_game("1. d4 d5 *").unwrap());
+        answer(&mut a, 2);
+        assert_eq!(a.db.cur, None);
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_list_without_a_file_is_not_lost() {
         let (mut a, dir, _one) = crate::app::tabs::tests::app();

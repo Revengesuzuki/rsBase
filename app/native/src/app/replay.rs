@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Replay training: the game on the board is played again, and the user guesses the moves of one side or of both. The
 //! move of the game gets 3 points. When the engine checks the guesses, another move gets 2 points if it is as good
 //! and 1 point if it is close. A hint costs a point. The guesses stay in the notation as variations, so that the game

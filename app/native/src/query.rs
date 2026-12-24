@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The typed search terms of the search field over the game list, such as `white:carlsen eco:B90-B99 elo:>2600`.
 //! A term is a name, a colon and a value without a space between them; a value with spaces stands in quotation marks.
 //! Every term becomes a field of the search mask (pattern::Mask), so the core has one filter and no second one.

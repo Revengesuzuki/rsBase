@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The crosstable of a tournament. The "Table" button in the list of tournaments asks the C++ core for the games of
 //! the event ("event"). A tournament held every year under one name is split into its editions. The standings are calculated here, by points, then Sonneborn-Berger, then Elo, and shown in a
 //! wide dialog.

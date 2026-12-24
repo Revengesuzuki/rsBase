@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Client of rsdb, the C++ database core. rsengine is started a second time and told "rsdb". Requests are lines "<id>
 //! <command> <args…>" with percent-encoded arguments. Replies are tab-separated lines "<id>\t<type>\t…" that end with
 //! "<id>\tend\tok|err\t…". Id 0 is used for events (progress, tree ready). Everything is polled from the interface
@@ -157,6 +160,14 @@ impl Rsdb {
         Some(id)
     }
 
+    /// An answer as if the core had sent it
+    #[cfg(test)]
+    pub fn answer(&mut self, id: u64, r: Result<Reply, String>) { self.done.insert(id, r); }
+
+    /// A question that has no answer yet
+    #[cfg(test)]
+    pub fn ask(&mut self, id: u64) { self.pending.insert(id, vec![]); }
+
     /// The reply to a request, once it is complete
     pub fn take(&mut self, id: u64) -> Option<Result<Reply, String>> { self.done.remove(&id) }
 
@@ -178,8 +189,8 @@ impl Rsdb {
     pub fn stop(&mut self) {
         if let Some(p) = self.proc.take() { std::thread::spawn(move || p.kill()); }
         self.state = State::Off;
-        self.pending.clear();
-        self.done.clear();
+        // whoever still waits for an answer gets one
+        self.done = self.pending.drain().map(|(id, _)| (id, Err("The database core closed".into()))).collect();
     }
 }
 

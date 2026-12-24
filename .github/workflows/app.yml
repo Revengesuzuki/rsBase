@@ -158,7 +158,7 @@ jobs:
               cp "app/native/target/release/rsbase$ext" "$root/"
               fill_engine "$root/engine"
               cp -R databases tablebases "$root/"
-              cp README.md LICENSE THIRD_PARTY_NOTICES.md "$root/"
+              cp README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md "$root/"
               copy_licenses "$root/licenses"
               if [ "$RUNNER_OS" = "Windows" ]; then
                 # rsbase.exe has to start on a Windows without the Visual C++ runtime (app/native/.cargo/config.toml)
@@ -180,7 +180,7 @@ jobs:
               # the small package first: puzzles and tables wait in data/
               mkdir data && mv databases/Puzzles.rspz tablebases/syzygy data/
               mv databases tablebases "$app/Resources/"
-              cp README.md LICENSE THIRD_PARTY_NOTICES.md "$app/Resources/"
+              cp README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md "$app/Resources/"
               copy_licenses "$app/Resources/licenses"
               python3 app/native/packaging/icons.py app/native/assets/img/icon.ico "$app/Resources/rsbase.icns"
               version=$(sed -n 's/^version = "\([0-9.]*\).*/\1/p' app/native/Cargo.toml | head -1)   # numbers only, as macOS wants it

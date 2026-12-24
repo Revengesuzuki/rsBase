@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The opening repertoire. For White and for Black it stores the moves the user has prepared, and the replies for
 //! which they were prepared. The key is the position, so transpositions are recognised. The Repertoire view shows the
 //! lines by opening with a board, imports lines from a PGN file, and exports and prints them. On the analysis board

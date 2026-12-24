@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Puts rsBase into the program menu of this user and offers it for .pgn files.
 # Run it again after moving the folder. "add-to-menu.sh --remove" takes the entry away.
 set -e

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 # Tests for the commentary (src/explain): hand-made cases and the set of reference positions.
 # Run from engine\ after `make`, together with the main Makefile, whose objects and flags it uses:
 #   make -f Makefile -f tests/explain-tests.mk explain-tests

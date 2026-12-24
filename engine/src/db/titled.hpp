@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // The games of titled players: the filter that makes rsBase's shipped database from Lichess broadcast files, and the
 // update that adds newer games to it.

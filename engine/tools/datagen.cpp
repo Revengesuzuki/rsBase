@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // rsengine datagen: self-play training data for the NNUE (Windows, Linux, macOS)
 //
 // Plays games against itself from random openings, searches every position with a node limit and writes the games as

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Shows comments on the board: when the mouse points at a sentence in the comment box, its moves are drawn as arrows
 //! and the squares it names are circled. The first move of the line has the blue of the engine, and the moves after
 //! it have the warm grey of the other engine lines, each one lighter than the one before.

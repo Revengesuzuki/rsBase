@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 #pragma once
 // Glicko-2 rating update for the puzzle trainer (Glickman, "Example of the Glicko-2 system", 2013:
 // http://www.glicko.net/glicko/glicko2.pdf). Only the player's rating changes; a puzzle keeps its imported rating.

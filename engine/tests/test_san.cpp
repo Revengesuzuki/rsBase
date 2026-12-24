@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // SAN decoding: the fast PGN::san_to_move must give exactly the same move as PGN::san_to_move_reference.
 //   1. Every legal move of many positions, written as SAN by move_to_san, must come back as the same move. The same
 //      positions also test the move generator against is_legal() and Position::key_after.

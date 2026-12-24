@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Settings, stored as JSON in the app's data folder (Windows: %APPDATA%\dev.rsengine.rsbase).
 
 use std::collections::BTreeMap;

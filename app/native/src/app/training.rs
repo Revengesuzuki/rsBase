@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Training: puzzles from the user's own mistakes with spaced repetition, the Lichess puzzle set with a puzzle
 //! rating, endgame practice against the Syzygy tablebases, repertoire practice, "Find mistakes for training" and the
 //! error report for games of a database, and "Retry" in the game report. A small rsengine process in rsdb mode (the
@@ -464,6 +467,7 @@ impl RsApp {
         self.md.tr.sight = None;
         self.md.tr.puzset = None;
         self.md.tr.drill = None;
+        self.eg_drop();
         self.close_set();
         self.md.mode = Mode::Analysis;
         self.md.shapes.clear();
@@ -518,6 +522,14 @@ impl RsApp {
         self.md.shapes.clear();
     }
 
+    /// Starts a run through puzzles of the set. What the core still picks for the run before does not belong to this one.
+    fn begin_set(&mut self, ps: PuzSet) {
+        let old: Vec<u64> = self.md.tr.reqs.iter().filter(|(_, r)| matches!(r, CoreReq::PzPick(_) | CoreReq::PzSpecial(_))).map(|(&id, _)| id).collect();
+        for id in old { self.md.tr.reqs.remove(&id); self.md.tr.core.forget(id); }
+        self.eg_drop();
+        self.md.tr.puzset = Some(ps);
+    }
+
     fn next_set_puzzle(&mut self) {
         let Some(ps) = self.md.tr.puzset.as_mut() else { return };
         let rated = ps.mode == SetMode::Rated;
@@ -538,7 +550,7 @@ impl RsApp {
             return;
         }
         if ps.empty { self.md.tr.puzset = None; self.set_idle(); self.show_toast(&t("No puzzles match this theme; choose another one"), true); return; }
-        if !ps.fetching { self.fetch_set(); }
+        if !ps.fetching { self.fetch_set(); if self.md.tr.puzset.is_none() { return; } }
         // the panel says "Loading the next puzzle…" until the core answers
         if let Mode::Train(_) = self.md.mode { let mut s = TrainState::idle(); s.msg = t("Loading the next puzzle…"); s.busy = true; self.md.mode = Mode::Train(Box::new(s)); }
     }
@@ -546,6 +558,7 @@ impl RsApp {
     /// Puts a puzzle on the board. A puzzle of the set starts one move earlier, and the opponent's move is played
     /// first.
     fn show_puzzle(&mut self, p: Puzzle) {
+        self.eg_drop();
         let Ok(mut g) = Game::new(&p.fen, false) else { self.set_idle(); return };
         g.set_header("Event", if p.kind == "set" { "Puzzle set" } else { "Training" });
         g.set_header("White", if p.white.is_empty() { "?" } else { &p.white });
@@ -716,7 +729,7 @@ impl RsApp {
     fn start_timed(&mut self) {
         let seed = 1 + (tl::now_ms() as u64 % 2_147_483_646);
         let run = TimedRun { ends: None, solved: 0, good: 0, bad: 0, row: 0, band: 0, seed, cursor: 0, over: false };
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Timed(run) });
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Timed(run) });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
@@ -727,7 +740,7 @@ impl RsApp {
         let (lo, hi, seed, cursor) = (lo.to_string(), (lo + TIMED_BAND_WIDTH).to_string(), seed.max(1).to_string(), cursor.to_string());
         match self.md.tr.core.request("pzpick", &[TIMED_PER_BAND, &lo, &hi, "-", &seed, &cursor]) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzSpecial(true)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
     }
 
@@ -777,8 +790,23 @@ impl RsApp {
     fn start_endgame(&mut self, id: &str, name: &str, fen: &str) {
         if self.syzygy_dir().is_empty() { self.show_toast(&t("No tablebase files were found in the Syzygy folder (Settings → Engine)"), true); return; }
         if !self.ensure_core() { self.show_toast(&t("Endgame practice needs rsengine (the engine that ships with rsBase)"), true); return; }
+        self.eg_forget_probe(false);
         self.md.tr.eg_start = Some((id.to_string(), name.to_string(), fen.to_string()));
         self.tb_probe(fen, EgWait::Start);
+    }
+
+    /// An endgame that waits for the tablebases is not wanted any more: Training was left, or something else was chosen.
+    pub(super) fn eg_drop(&mut self) {
+        self.md.tr.eg_start = None;
+        self.md.tr.eg_hunt = None;
+        self.eg_forget_probe(true);
+    }
+
+    /// Drops the answer for the first position of an endgame, which would be taken for the one that is chosen next. `all`:
+    /// also the answers about moves, when the endgame they belong to leaves the board.
+    fn eg_forget_probe(&mut self, all: bool) {
+        let old: Vec<u64> = self.md.tr.reqs.iter().filter(|(_, r)| matches!(r, CoreReq::Probe(EgWait::Start)) || all && matches!(r, CoreReq::Probe(_) | CoreReq::EgTry(..))).map(|(&id, _)| id).collect();
+        for id in old { self.md.tr.reqs.remove(&id); self.md.tr.core.forget(id); }
     }
 
     fn tb_probe(&mut self, fen: &str, w: EgWait) {
@@ -822,6 +850,7 @@ impl RsApp {
         let Some(start) = probe else { self.show_toast(&t("This position is not in your tablebases (castling rights, or a table file is missing)"), true); return };
         if start.result == "loss" { self.show_toast(&t("This position is lost for the side to move; choose another one"), true); return; }
         let Ok(mut g) = Game::new(&fen, false) else { return };
+        self.eg_forget_probe(true);
         let side = if fen.split(' ').nth(1) == Some("b") { Side::B } else { Side::W };
         g.set_header("Event", "Endgame practice");
         g.set_header(if side == Side::W { "White" } else { "Black" }, "You");
@@ -1133,11 +1162,10 @@ impl RsApp {
                 DbEvent::Exit => {
                     self.md.tr.tb_folder = None;
                     if self.drop_mine() { self.show_toast(&t("The search for puzzles failed"), true); }
-                    if self.md.tr.set == SetStatus::Ready || self.md.tr.set == SetStatus::Loading { self.md.tr.set = SetStatus::Unknown; }
                     let stopped = self.md.tr.import.as_ref().is_some_and(|i| i.1);
                     if self.md.tr.import.take().is_some() && !stopped { self.show_toast(&t("The import failed"), true); }
                     self.drop_temp_csv();
-                    self.md.tr.reqs.clear();
+                    self.core_gone();
                 }
                 _ => {}
             }
@@ -1148,6 +1176,15 @@ impl RsApp {
             let path = puzzle_file().unwrap_or_else(|| crate::settings::data_dir().join(PUZZLE_FILE).to_string_lossy().to_string());
             if let Some(id) = self.md.tr.core.request("pzopen", &[&path]) { self.md.tr.reqs.insert(id, CoreReq::PzOpen); }
         }
+        // puzzles that were asked for while the set was loading
+        if self.md.tr.set != SetStatus::Loading && self.md.tr.puzset.as_ref().is_some_and(|p| p.fetching)
+            && !self.md.tr.reqs.values().any(|r| matches!(r, CoreReq::PzPick(_) | CoreReq::PzSpecial(_))) {
+            match self.md.tr.set.clone() {
+                SetStatus::Broken(e) | SetStatus::Error(e) => self.set_lost(&e),
+                SetStatus::Missing => self.set_lost(""),   // the start page offers the download
+                _ => self.fetch_set(),
+            }
+        }
         // an endgame that was chosen while the core was starting
         if self.md.tr.core.ready() && !self.md.tr.reqs.values().any(|r| matches!(r, CoreReq::Probe(_))) {
             if let Some(fen) = self.md.tr.eg_start.as_ref().map(|e| e.2.clone()) { self.tb_probe(&fen, EgWait::Start); }
@@ -1156,7 +1193,9 @@ impl RsApp {
             if self.md.tr.set == SetStatus::Loading { self.md.tr.set = SetStatus::Error(t("The puzzle set needs rsengine (the engine that ships with rsBase).")); }
             if self.md.tr.eg_start.take().is_some() { self.show_toast(&t("Endgame practice needs rsengine (the engine that ships with rsBase)"), true); }
         }
-        let ids: Vec<u64> = self.md.tr.reqs.keys().copied().collect();
+        // in the order they were sent: "tbinit" says how many pieces the tables have before "tbprobe" needs it
+        let mut ids: Vec<u64> = self.md.tr.reqs.keys().copied().collect();
+        ids.sort_unstable();
         for id in ids {
             let Some(rep) = self.md.tr.core.take(id) else { continue };
             let Some(req) = self.md.tr.reqs.remove(&id) else { continue };
@@ -1192,7 +1231,7 @@ impl RsApp {
                 CoreReq::PzPick(widen) => {
                     let items: Vec<Puzzle> = match &rep { Ok(r) => r.rows.iter().filter_map(|f| tl::parse_pick_row(f)).map(|x| tl::to_train_puzzle(&x)).collect(), Err(_) => vec![] };
                     if let Ok(r) = &rep { let c = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0); self.set_state().cursor = c; self.save_set_state(); }
-                    if let Err(e) = &rep { self.show_toast(e, true); }
+                    if let Err(e) = &rep { self.set_lost(e); continue; }
                     if items.is_empty() && widen < tl::WINDOWS.len() && rep.is_ok() {
                         // nothing in the window: open it (±100, ±200, ±400), then take any rating with this theme
                         let (r, lvl) = { let s = self.set_state(); (s.rating, s.level.clone()) };
@@ -1209,6 +1248,7 @@ impl RsApp {
                 }
                 CoreReq::PzSheet(n, print, widen) => self.sheet_answer(n, print, widen, &rep),
                 CoreReq::PzSpecial(wide) => {
+                    if let Err(e) = &rep { self.set_lost(e); continue; }
                     let items: Vec<Puzzle> = match &rep { Ok(r) => r.rows.iter().filter_map(|f| tl::parse_pick_row(f)).map(|x| tl::to_train_puzzle(&x)).collect(), Err(_) => vec![] };
                     let cursor: u64 = rep.as_ref().ok().and_then(|r| r.info.first()).and_then(|x| x.parse().ok()).unwrap_or(0);
                     let Some(ps) = self.md.tr.puzset.as_mut() else { continue };
@@ -1316,13 +1356,24 @@ impl RsApp {
         if let Some(o) = &op { args.push(o); }
         match self.md.tr.core.request("pzpick", &args) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzPick(widen)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
+    }
+
+    /// The core cannot send any more puzzles. Those that are here can still be solved.
+    fn set_lost(&mut self, why: &str) {
+        let Some(ps) = self.md.tr.puzset.as_mut() else { return };
+        ps.fetching = false;
+        if !ps.queue.is_empty() || matches!(&self.md.mode, Mode::Train(tr) if !tr.idle) { return; }
+        self.md.tr.puzset = None;
+        self.set_idle();
+        if !why.is_empty() { self.show_toast(why, true); }
     }
 
     fn fetch_set(&mut self) {
         if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = true; }
         if self.md.tr.set != SetStatus::Ready { self.load_set(); }
+        if self.md.tr.set == SetStatus::Loading { return; }   // asked again when the set is open
         let mode = self.md.tr.puzset.as_ref().map(|p| p.mode.clone()).unwrap_or(SetMode::Rated);
         match mode {
             SetMode::Rated => {}
@@ -1356,7 +1407,7 @@ impl RsApp {
         if daily && !wide { args.push("pop:90"); }
         match self.md.tr.core.request("pzpick", &args) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzSpecial(wide)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
     }
 
@@ -1364,14 +1415,14 @@ impl RsApp {
         let today = tl::today_utc();
         let rec: Option<(String, bool)> = self.store.get(DAILY_KEY).and_then(|s| serde_json::from_str(s).ok());
         if let Some((d, won)) = &rec { if *d == today { self.show_toast(&t(if *won { "You solved today's puzzle. A new one comes tomorrow." } else { "You tried today's puzzle. A new one comes tomorrow." }), false); return; } }
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Daily });
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Daily });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
 
     fn start_streak(&mut self) {
         let seed = 1 + (tl::now_ms() as u64 % 2_147_483_646);
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false,
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false,
             mode: SetMode::Streak { target: STREAK_START, solved: 0, skip_left: true, seed, cursor: 0, over: false } });
         self.md.tr.drill = None;
         self.next_set_puzzle();
@@ -1439,7 +1490,7 @@ impl RsApp {
 
     fn start_hidden(&mut self) {
         let seed = 1 + (tl::now_ms() as u64 % 2_147_483_646);
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Hidden(HiddenRun { seed, cursor: 0, shown: false }) });
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Hidden(HiddenRun { seed, cursor: 0, shown: false }) });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
@@ -1450,7 +1501,7 @@ impl RsApp {
         let (lo, hi, seed, cursor) = ((rec.level - w).max(0).to_string(), (rec.level + w).to_string(), seed.max(1).to_string(), cursor.to_string());
         match self.md.tr.core.request("pzpick", &["1", &lo, &hi, rec.theme(), &seed, &cursor]) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzSpecial(wide)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
     }
 
@@ -1481,7 +1532,7 @@ impl RsApp {
         } else {
             self.store.remove(CYCLE_KEY);
         }
-        self.md.tr.puzset = Some(PuzSet { queue, fetching: false, empty: false, mode: SetMode::Cycle(run) });
+        self.begin_set(PuzSet { queue, fetching: false, empty: false, mode: SetMode::Cycle(run) });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
@@ -1491,7 +1542,7 @@ impl RsApp {
         let (lo, hi) = (lo.max(0).to_string(), hi.max(lo + 100).to_string());
         match self.md.tr.core.request("pzpick", &[CYCLE_SIZE, &lo, &hi, "-", &seed, "0", "pop:80"]) {
             Some(id) => { self.md.tr.reqs.insert(id, CoreReq::PzSpecial(wide)); }
-            None => { if let Some(ps) = self.md.tr.puzset.as_mut() { ps.fetching = false; ps.empty = true; } }
+            None => self.set_lost("The database core closed"),
         }
     }
 
@@ -1512,7 +1563,7 @@ impl RsApp {
     }
 
     fn start_puzzle_set(&mut self) {
-        self.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Rated });
+        self.begin_set(PuzSet { queue: vec![], fetching: false, empty: false, mode: SetMode::Rated });
         self.md.tr.drill = None;
         self.next_set_puzzle();
     }
@@ -1540,6 +1591,12 @@ impl RsApp {
         self.md.tr.set = SetStatus::Loading;
         let c = self.ctx.clone();
         self.md.tr.fetch = Some(crate::pzfetch::PzFetch::download(crate::settings::data_dir(), move || if let Some(c) = &c { c.request_repaint(); }));
+    }
+
+    /// The core has ended. Each question that is open gets an error as its answer, except for those that are settled here.
+    fn core_gone(&mut self) {
+        if matches!(self.md.tr.set, SetStatus::Ready | SetStatus::Loading) { self.md.tr.set = SetStatus::Unknown; }
+        self.md.tr.reqs.retain(|_, r| !matches!(r, CoreReq::PzOpen | CoreReq::PzInfo | CoreReq::Import | CoreReq::Mine));
     }
 
     fn drop_temp_csv(&mut self) { if let Some(p) = self.md.tr.temp_csv.take() { let _ = std::fs::remove_file(p); } }
@@ -1605,8 +1662,7 @@ impl RsApp {
             }
             "analyze" | "analyze-last" => {
                 let g = if a == "analyze-last" { match self.md.tr.last_game.clone() { Some(g) => g, None => return } } else { self.game.clone() };
-                if let Mode::Train(tr) = &self.md.mode { if tr.eg.is_some() && !tr.done { self.md.tr.eg_hunt = None; } }
-                self.md.tr.puzset = None; self.md.tr.drill = None; self.close_set();
+                self.md.tr.puzset = None; self.md.tr.drill = None; self.eg_drop(); self.close_set();
                 self.md.mode = Mode::Analysis;
                 self.md.shapes.clear();
                 self.md.saved = None;
@@ -2215,7 +2271,7 @@ impl RsApp {
         gfx::text_in_line(&p, body.left(), body.top(), form::LH, &status, gfx::font(13.5, 400), pal.muted);
         form::progress(&p, &pal, body.left(), body.top() + form::LH + 10.0, body.width(), frac);
         form::small_para(&p, &pal, body.left(), body.top() + form::LH + 24.0, body.width(), &note, None);
-        if clicked == Some(0) { self.drop_mine(); self.md.tr.core.stop(); self.md.tr.reqs.clear(); self.md.tr.set = SetStatus::Unknown; }
+        if clicked == Some(0) { self.drop_mine(); self.md.tr.core.stop(); self.core_gone(); }
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
 
@@ -2640,7 +2696,7 @@ impl RsApp {
             if let Some(f) = &self.md.tr.fetch { f.cancel(); }
             return;
         }
-        if clicked == Some(0) { self.drop_temp_csv(); if let Some(im) = self.md.tr.import.as_mut() { im.1 = true; } self.md.tr.core.stop(); self.md.tr.import = None; self.md.tr.reqs.clear(); self.md.tr.set = SetStatus::Unknown; }
+        if clicked == Some(0) { self.drop_temp_csv(); if let Some(im) = self.md.tr.import.as_mut() { im.1 = true; } self.md.tr.core.stop(); self.md.tr.import = None; self.core_gone(); }
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
 }
@@ -2651,6 +2707,134 @@ fn tl_rating(ss: &SetState) -> String { format!("{}{}", ss.rating, if ss.provisi
 mod prompt_tests {
     use super::*;
     /// The year is cut out of a date the user may have typed in any form
+    /// The tablebases answer after Training was left (a slow disk, many files): the endgame must not take the place of the
+    /// game on the board.
+    #[test]
+    fn an_endgame_that_comes_too_late_leaves_the_board_alone() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        a.set_mode_game(crate::chess::pgn::parse_game("1. d4 d5 2. c4 *").unwrap());
+        a.open_training_menu(&ctx);
+        a.md.tr.eg_start = Some(("kqk".into(), "Q".into(), "8/8/8/4k3/8/8/8/3QK3 w - - 0 1".into()));
+        a.md.tr.reqs.insert(9002, CoreReq::Probe(EgWait::Start));
+        a.end_training();
+        a.md.tr.tb_max = 5;
+        a.md.tr.core.answer(9002, Ok(crate::rsdb::Reply { rows: vec![], info: ["win", "d1d4", "11", "d1d4"].map(String::from).to_vec() }));
+        a.train_global_tick(&ctx);
+        assert!(matches!(a.md.mode, Mode::Analysis));
+        assert_eq!(a.game.mainline().len(), 3);
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The first endgame asks for the tables and for the position at once, and both answers can come in one frame.
+    #[test]
+    fn answers_are_read_in_the_order_of_the_questions() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        for k in 0..12 {
+            a.md.tr.tb_max = 0;
+            a.md.tr.eg_start = Some(("kqk".into(), "Q".into(), "8/8/8/4k3/8/8/8/3QK3 w - - 0 1".into()));
+            let id = 9100 + 2 * k;
+            a.md.tr.reqs = [(id, CoreReq::TbInit), (id + 1, CoreReq::Probe(EgWait::Start))].into_iter().collect();
+            a.md.tr.core.answer(id, Ok(crate::rsdb::Reply { rows: vec![], info: ["10", "5"].map(String::from).to_vec() }));
+            a.md.tr.core.answer(id + 1, Ok(crate::rsdb::Reply { rows: vec![], info: ["win", "d1d4", "11", "d1d4"].map(String::from).to_vec() }));
+            a.train_global_tick(&Context::default());
+            assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.eg.is_some()), "round {k}: no tables found");
+            a.end_training();
+        }
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// "Start again" while a move is still being checked: the answer is about the old run and must not count in the new one.
+    #[test]
+    fn an_answer_about_a_move_of_the_last_run_does_not_count_in_the_next() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        let reply = |r: &str| Ok(crate::rsdb::Reply { rows: vec![], info: [r, "d1d4", "11", "d1d4"].map(String::from).to_vec() });
+        a.md.tr.tb_max = 5;
+        let start = |a: &mut RsApp, id: u64| {
+            a.md.tr.eg_start = Some(("kqk".into(), "Q".into(), "8/8/8/4k3/8/8/8/3QK3 w - - 0 1".into()));
+            a.md.tr.reqs.insert(id, CoreReq::Probe(EgWait::Start));
+            a.md.tr.core.answer(id, reply("win"));
+            a.train_global_tick(&ctx);
+        };
+        start(&mut a, 9003);
+        let root = a.game.root;
+        let n = a.game.play_uci("d1d5", root).unwrap();
+        a.md.tr.reqs.insert(9004, CoreReq::Probe(EgWait::AfterUser(n, root)));
+        start(&mut a, 9005);
+        a.md.tr.core.answer(9004, reply("draw"));
+        a.train_global_tick(&ctx);
+        let Mode::Train(tr) = &a.md.mode else { panic!("no endgame") };
+        assert_eq!(tr.eg.as_ref().unwrap().mistakes, 0);
+        assert!(tr.timer.is_none());
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// "Daily puzzle" is chosen while the set is still loading, then a new cycle: the one puzzle that comes for the first
+    /// must not become the set of the second.
+    #[test]
+    fn an_answer_for_the_run_before_is_dropped() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.md.tr.reqs.insert(9001, CoreReq::PzSpecial(true));
+        a.start_cycle(true);
+        let row = "item\tXUEDS\tr1b1kb1r/1p1p2pp/p3pqn1/7Q/7P/2NB4/PP3PP1/R1B2RK1 b kq - 0 15\tf6h4 d3g6\t1477\tfork\t82\t";
+        a.md.tr.core.answer(9001, Ok(crate::rsdb::Reply { rows: vec![row.split('\t').map(String::from).collect()], info: vec!["1".into()] }));
+        a.train_global_tick(&Context::default());
+        assert!(a.store.get(CYCLE_KEY).is_none(), "a set of one puzzle was stored");
+        assert!(a.md.tr.puzset.as_ref().is_none_or(|p| p.queue.is_empty()));
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The core ends while it is asked: the attempt is still written down, and the wait for the next puzzle ends.
+    #[cfg(unix)]
+    #[test]
+    fn a_core_that_ends_leaves_nobody_waiting() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = Context::default();
+        let file = dir.join("core.sh");
+        std::fs::write(&file, "#!/bin/sh\nread x\necho rsdb ready 1\nwhile read x; do case \"$x\" in *pzpick*) exit;; esac; done\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        a.open_training_menu(&ctx);
+        a.md.tr.core = Rsdb::default();
+        assert!(a.md.tr.core.start(&file.to_string_lossy(), || {}));
+        a.md.tr.set = SetStatus::Ready;
+        let wait = |a: &mut RsApp, done: &dyn Fn(&RsApp) -> bool| {
+            let since = Instant::now();
+            while !done(a) && since.elapsed().as_secs() < 5 { a.train_global_tick(&ctx); std::thread::sleep(Duration::from_millis(5)); }
+        };
+        wait(&mut a, &|a| a.md.tr.core.ready());
+        let before = std::fs::read_to_string(RsApp::history_path()).unwrap_or_default();
+        let att = tl::Attempt { id: "abcde".into(), t: 1e12, won: true, secs: 3.0, before: 1500, after: 1500, pr: 1500, ..Default::default() };
+        let id = a.md.tr.core.request("pzglicko", &["1"]).unwrap();
+        a.md.tr.reqs.insert(id, CoreReq::Glicko("x".into(), 1.0, att));
+        a.start_puzzle_set();
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.busy), "{:?}", a.toast);
+        a.toast = None;
+        wait(&mut a, &|a| a.toast.is_some());
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if !tr.busy), "still waiting");
+        assert!(a.md.tr.puzset.is_none() && a.md.tr.reqs.is_empty());
+        assert_eq!(a.toast.as_ref().map(|x| x.0.as_str()), Some("The database core closed"));
+        assert!(std::fs::read_to_string(RsApp::history_path()).unwrap_or_default().len() > before.len(), "the attempt is lost");
+        // chosen while the core is still starting: the question waits for it
+        a.md.tr.core = Rsdb::default();
+        assert!(a.md.tr.core.start(&file.to_string_lossy(), || {}));
+        a.md.tr.set = SetStatus::Loading;
+        a.toast = None;
+        a.start_puzzle_set();
+        assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.busy) && a.md.tr.reqs.is_empty());
+        wait(&mut a, &|a| a.md.tr.core.ready());
+        a.md.tr.set = SetStatus::Ready;
+        a.train_global_tick(&ctx);
+        assert!(a.md.tr.reqs.values().any(|r| matches!(r, CoreReq::PzPick(_))), "never asked");
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_date_with_other_letters_is_shown() {
         let g = crate::chess::pgn::parse_game("[White \"A\"]\n[Black \"B\"]\n[Date \"22 \u{15e}ubat 2024\"]\n\n1. e4 *").unwrap();

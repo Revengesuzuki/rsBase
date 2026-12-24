@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Database → Tools → Similar positions: the games of the list whose main line comes closest to the position on the
 //! board, judged by the pawn structure and, if wanted, the material. The C++ core searches ("similar" in
 //! engine/src/db/rsdb.cpp). A game opens at its most similar position.

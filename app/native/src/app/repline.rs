@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Practising lines of the repertoire from start to end: the user plays the prepared moves and the opponent answers
 //! with the moves of the line. Each position is also a card of the repertoire review and is graded there.
 //! The notes on positions of the repertoire are edited here too.

@@ -2,6 +2,62 @@
 
 # Changelog
 
+## Unreleased
+
+- Licence: rsBase stays under the GPL, version 3 or later. The new file `NOTICE` adds two terms under its section 7:
+  copies and modified versions keep the copyright notice with the author's name and the project link, and modified
+  versions are marked as changed and not presented as the original rsBase. Earlier versions stay under the licence they
+  were released with. `NOTICE` is in every package, and Settings > Your data shows the copyright and the licence.
+- Opening tree of a database: a game that came back to a position and played the same move again was counted twice. It
+  counts once now, and a game is no longer listed as theory for its own repetition.
+- rsBase could crash when a shorter game was opened while an engine still sent lines for the one before, and with a
+  longer one the lines could be taken for a position of the new game. The red arrow of a threat stayed on the board too.
+- Removing duplicate games: games with the same names and moves from different start positions, as in a collection of
+  mates in one, were taken for duplicates and removed. The start position counts now.
+- Playing against another engine: when it answered with an illegal move or none, the game waited until its time was up.
+  It is asked once more now and then loses, as in an engine match.
+- Saving a game into a database: when another game came to the board before the database had answered, rsBase took that one
+  for the saved game, and Ctrl+R (update the game in the database) would have written it over the other.
+- Live: when one game of a broadcast round could not be read, a click on a later game opened the one after it.
+- Endgame practice: when the tablebases answered late, the endgame could take the place of the game on the board after
+  Training was closed, and "Start again" while a move was being checked could end the app. Answers for an endgame that is
+  no longer on the board are dropped now.
+- Ctrl+Z while comments were being written on every move, or during a play-out that had started after the move, could end
+  the app.
+- A move that was taken back left its marks to the next move that was played: "Book move", "Great move", the arrow of a
+  threat. A game without names could take over book moves from the game before.
+- A comment, an explanation or a verdict that rsengine was still writing when another game came to the board could be
+  shown at a move of the new game.
+- When the database core closed during a search for similar positions, an opening report, a preparation or a repertoire
+  scan, the box "Reading the games…" stayed on the screen for good.
+- Endgame practice: the first endgame could say that no tablebase files were found although they were there.
+- The search for the novelty of a game went on in the next game when another one was opened meanwhile.
+- An opening report or a repertoire scan of the titled players' games waited for good when new games were added to them
+  meanwhile. It ends with a message now, and a repertoire scan can be cancelled.
+- When a setting restarted rsengine while it was writing, the commentary stayed empty for the rest of the game, and
+  an annotated PGN was never finished. The analysis of a game, a job over many games and the check of a move in Training
+  stood still too, also when the download of the tablebases ended. All of them go on now.
+- New threads or hash in Settings during the analysis of a game left the position being searched without a score. It
+  is searched again now.
+- When the database core ended during Training, the next puzzle was waited for without end, and the result of the last
+  one was not written down.
+- `rsdb pzimport` made a puzzle set from the first part of a .zst file that was cut off. It says now that the file could
+  not be unpacked.
+- Opening another database while thousands of games were still being copied took the rest of the copies from the new one.
+  It opens when the copying is done.
+- Set up position: a Chess960 position whose castling rook is not the outermost one kept the wrong rook for castling.
+- Puzzles: starting a cycle while a puzzle of the last run was still being fetched could make a cycle of one puzzle.
+- Databases > Tools: the answer of a job that was stopped could be shown as the result of the next one.
+- Titled players: "Talbot Memorial" and other events with "bot" inside a word were taken for games of engines, so the
+  titles in them were left out when the list was built.
+- Texts that were English in every language are translated: some reasons for the end of a game, the depth in the second
+  engine and in Deep Analysis, the list of attacking games in a player's profile, and errors of the DGT board, of
+  downloads and of damaged files.
+- "My games against my repertoire" counted only the first game of a Lichess study or broadcast, because all of its games
+  name the same address. Every game counts now, and a study is no longer looked up as a Lichess game.
+- Windows showed 2.0.0.0 as the file version of rsengine.exe in every version since 2.0.0. It is the real one now.
+- For developers: the workflow "rating" plays rsengine against four engines with a known rating.
+
 ## 2.8.2
 
 - PGN: moves behind dots that stand apart from their number ("2. ... Nc6") or are one character ("2… Nc6") are read. The

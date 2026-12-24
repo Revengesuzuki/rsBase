@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The page for the first start: what the app can do, the theme, and a button to skip it. Nothing has to be filled
 //! in. It appears only when there are no settings and no stored game yet.
 

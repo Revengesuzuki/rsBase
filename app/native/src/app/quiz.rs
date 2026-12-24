@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Training questions in a game: the user can write them ("Training question…" at a move or at the start) and solve
 //! them. While solving, the game is played up to each question, the clock runs, and the user plays the answer on the
 //! board. The right move at the first try gets all points, at the second try half. After three wrong tries, or when

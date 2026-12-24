@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The user's own shortcuts (Settings → Your shortcuts): every action below can get a key, which is checked before
 //! the built-in ones. They are stored as settings.keys = {"Ctrl+Alt+D": "deep", ...}.
 

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The small controls of the interface: icon buttons, outlined buttons, switches, tabs, separators, tooltips. The
 //! caller gives every control its exact rectangle.
 

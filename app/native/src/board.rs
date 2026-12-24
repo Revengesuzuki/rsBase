@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The chess board: squares, coordinates, last move, selection, targets of the selected piece, moves by dragging or
 //! clicking, promotion picker, arrows and coloured squares drawn with the right button, engine arrows, and the 160 ms
 //! animation of a move. Pieces, arrows and marks are SVG pictures drawn by resvg.

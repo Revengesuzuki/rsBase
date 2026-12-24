@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Incremental keys (pawn, minor, non-pawn), cuckoo tables, upcoming repetition and the fifty-move rule. Build (from
 // engine/): g++ -std=c++20 -O2 -Isrc tests/test_keys.cpp $(ls src/*/*.cpp | grep -v main.cpp) -o test_keys -pthread
 #include "core/bitboard.hpp"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // Speed test of the NNUE evaluation: positions from random games, each evaluated many times.
 // Build from engine\ after make (it uses the objects), then run: bench_nnue <net.rsnnue> [repeats]
 // The checksum must stay the same when a change only makes the code faster.

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Database → Tools → "Player name spellings…": the C++ core (rsdb "names") finds different spellings of the same
 //! player (the same words, initials, or a typing error in the surname). In the dialog the user picks the spelling to
 //! keep in each group and switches groups off. Then rsdb "rename" rewrites the White and Black tags. Nothing is

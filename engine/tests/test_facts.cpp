@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 // The facts behind the comment on a move (src/explain/facts): scores and loss, lines with their labels, changes in
 // attacks, null-move threats, refutation, and the parser for the arguments of explain and facts.
 #include "../src/core/bitboard.hpp"
