@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The user's accounts on Lichess and Chess.com, whose games are kept in a PGN file of their own and brought up to
 //! date with a click. An update asks only for what came after the newest game; games that are already known, also
 //! those the user has deleted from the file since, are not added again. What the user wrote into the file stays.

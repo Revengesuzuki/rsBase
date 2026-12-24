@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Engine against engine: a match between two engines of the list, or a round-robin tournament of three or more. The
 //! games are played with clocks on the analysis board, and each opening is played twice with colours reversed.
 //! Afterwards the games can be opened as a database.

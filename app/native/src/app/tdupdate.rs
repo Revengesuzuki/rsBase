@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Database → Titled players' games → "Update": brings the shipped database up to date with the tournament games
 //! Lichess has published since. The files are downloaded on a background thread (tdfetch.rs). A database core of
 //! its own (rsdb command tdupdate) then filters them and appends the games that are new, so the open database and

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The controls for dialogs: labelled fields, drop-downs with their list of choices, check boxes with a wrapped
 //! label, text fields, progress bars and tables. Their sizes follow a CSS design.
 

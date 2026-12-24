@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! What the error report found out about a game, kept in a file, so that the same games always give the same findings
 //! and only new games are searched. The key is made of the moves, the engine and the time per move. The file has one
 //! line per game: "key<TAB>evaluations<TAB>lines of the positions around mistakes".

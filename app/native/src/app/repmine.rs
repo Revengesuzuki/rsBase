@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Repertoire → "My games against my repertoire": compares the user's own games with the repertoire of one colour. The
 //! games come from the accounts in the list of databases, from My analysed games and from the open PGN file; a game
 //! that is in more than one of them counts once. The result has the form of a repertoire scan (repscan.rs) and is

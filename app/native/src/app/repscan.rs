@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Repertoire → "Scan a database": the C++ core (rsdb "repscan") follows every game of a database as long as it stays
 //! in the repertoire for one colour, and reports where the opponents leave it. Kind 1 is a move for which nothing is
 //! prepared, kind 2 a prepared move without an answer to it, kind 3 a move after the end of a line. The core also says

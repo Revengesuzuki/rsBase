@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Amateur games for the opening tree: reads the beginning of a monthly file of rated games from Lichess and keeps
 //! the games in which both players are in the rating range the user chose. A whole monthly file has about 30 GB, so
 //! curl writes to a pipe, the data are unpacked and filtered while they arrive, and the download ends as soon as

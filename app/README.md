@@ -564,5 +564,5 @@ native/assets/      fonts, sounds, logo, opening data, translations
 
 ## License
 
-GPL-3.0-or-later. The piece set and the sounds in `native/assets/sounds/` were made for this project and are covered by the same
+GPL-3.0-or-later with the terms in `NOTICE`. The piece set and the sounds in `native/assets/sounds/` were made for this project and are covered by the same
 license.

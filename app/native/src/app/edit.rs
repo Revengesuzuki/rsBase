@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Editing the game: undo (Ctrl+Z) and redo (Ctrl+Shift+Z), the menu of a move (right-click in the notation), the dialog for comments (Ctrl+A
 //! / Ctrl+Shift+A), the question "New move" when a move is entered where the game already continues, and the keys for
 //! editing (Del, Ctrl+Y, [ ] and the annotation keys).

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Jobs of the Tools menu that run the engine over the games of the list:
 //! - Analyze games: writes evaluations ([%eval]), ?! ? ?? with the engine's line and, if wanted, rsengine's comments
 //!   into the open database. The file is written when the user leaves the database.

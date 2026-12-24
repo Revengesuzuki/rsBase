@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! "Download online games": the public games of an account on Lichess or Chess.com are opened as a new database,
 //! which can be saved as PGN, or kept in a file that is brought up to date with a click (src/accounts.rs). The download
 //! itself is in src/online.rs.

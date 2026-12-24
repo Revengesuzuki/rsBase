@@ -122,6 +122,7 @@
  "Not now": "Не сейчас",
  "Show the log": "Показать журнал",
  "rsBase {version}. It never checks for updates by itself and sends nothing over the internet unless you use an online feature. New versions are published on GitHub Releases: {url}": "rsBase {version}. Никогда сам не проверяет обновления и ничего не отправляет в интернет, если вы не пользуетесь сетевой функцией. Новые версии публикуются на GitHub Releases: {url}",
+ "Copyright (C) 2026 Revengesuzuki, {url}. rsBase is free software under the GNU General Public License, version 3 or later, and comes without any warranty. You may pass it on under these terms; the files LICENSE and NOTICE contain them.": "Copyright (C) 2026 Revengesuzuki, {url}. rsBase — свободная программа под лицензией GNU General Public License версии 3 или более поздней, без каких-либо гарантий. Её можно распространять на этих условиях; они приведены в файлах LICENSE и NOTICE.",
  "Copy the Releases link": "Скопировать ссылку на Releases",
  "Check for updates": "Проверить обновления",
  "Asks GitHub for the newest version number. Nothing is downloaded or installed.": "Запрашивает у GitHub номер последней версии. Ничего не загружается и не устанавливается.",

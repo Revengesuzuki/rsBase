@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Merges games: the moves of one game are added to another as variations.
 //!
 //! - Moves that both games share are walked together. Comments, symbols and evaluations that the target lacks are

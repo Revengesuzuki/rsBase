@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The search mask of the game list (Ctrl+F): game data, material, pawn structure, placement of pieces, annotations
 //! and moves. The filter itself runs in the C++ core (rsdb "filter"), and crate::pattern makes its arguments.
 

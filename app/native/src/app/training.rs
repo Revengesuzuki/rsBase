@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Training: puzzles from the user's own mistakes with spaced repetition, the Lichess puzzle set with a puzzle
 //! rating, endgame practice against the Syzygy tablebases, repertoire practice, "Find mistakes for training" and the
 //! error report for games of a database, and "Retry" in the game report. A small rsengine process in rsdb mode (the

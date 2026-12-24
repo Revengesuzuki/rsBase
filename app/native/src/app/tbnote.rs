@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The line about the Lichess tablebase in the comment box. If it is switched on in the settings, positions with up
 //! to 7 pieces show the exact result and the best moves. The answers for 500 positions are kept, and only one request
 //! runs at a time.

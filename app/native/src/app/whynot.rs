@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! "Why not this move?": the user names a move without playing it, on the board, in the engine lines or in the opening
 //! tree. rsengine explains it in the Explain dialog, next to the scores of the move and of the best move. The dialog
 //! lies over the side panel, and the board shows the position after the move with the engine's answer as an arrow.

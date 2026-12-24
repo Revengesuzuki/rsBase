@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Deep Analysis: rsengine grows a tree of lines from the position on the board ("go deep",
 //! engine/src/search/deep.cpp), and after every round the tree is written into the notation as variations. The game
 //! menu (⋯) is here too.

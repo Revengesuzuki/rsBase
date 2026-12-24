@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The typed terms of the search field over the game list (crate::query reads them): what the list is filtered by when
 //! terms and the search mask are both in use, the message about a term that cannot be read, and the help list with
 //! examples.

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Print, PDF and HTML for the game on the board (Ctrl+P, ⋯ menu) and for games of the database (Tools menu). The
 //! document is made in printdoc.rs. The app has no print dialog of its own. "Print or PDF…" therefore opens the
 //! document in the system's browser, whose print dialog appears at once and can also save a PDF ("Save as PDF" /

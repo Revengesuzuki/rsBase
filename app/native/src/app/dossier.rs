@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The player dossier, from all games of a player in the open database: Elo and performance by year, tournaments,
 //! results by opening with each colour, the most frequent first moves, weak and strong openings, and the playing
 //! style. The numbers come from the C++ core (rsdb "report" and "style").

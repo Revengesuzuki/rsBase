@@ -109,6 +109,7 @@
  "Not now": "Nanti saja",
  "Show the log": "Tampilkan catatan",
  "rsBase {version}. It never checks for updates by itself and sends nothing over the internet unless you use an online feature. New versions are published on GitHub Releases: {url}": "rsBase {version}. Aplikasi ini tidak pernah memeriksa pembaruan sendiri dan tidak mengirim apa pun lewat internet kecuali Anda memakai fitur online. Versi baru diterbitkan di GitHub Releases: {url}",
+ "Copyright (C) 2026 Revengesuzuki, {url}. rsBase is free software under the GNU General Public License, version 3 or later, and comes without any warranty. You may pass it on under these terms; the files LICENSE and NOTICE contain them.": "Copyright (C) 2026 Revengesuzuki, {url}. rsBase adalah perangkat lunak bebas di bawah GNU General Public License, versi 3 atau yang lebih baru, dan disediakan tanpa jaminan apa pun. Anda boleh menyebarkannya dengan ketentuan ini; isinya ada di berkas LICENSE dan NOTICE.",
  "Copy the Releases link": "Salin tautan Releases",
  "Check for updates": "Periksa pembaruan",
  "Asks GitHub for the newest version number. Nothing is downloaded or installed.": "Menanyakan nomor versi terbaru ke GitHub. Tidak ada yang diunduh atau dipasang.",

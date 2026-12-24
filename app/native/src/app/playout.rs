@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Play out the position: an engine plays the position on the board to the end several times, against itself or
 //! against a second engine of the list, and the results show how the position tends to go. The board does not show
 //! these games. Afterwards they can be added as variations or opened as a database.

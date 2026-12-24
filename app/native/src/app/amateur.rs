@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Amateur games from Lichess as a source of the opening tree: the dialog that chooses the rating range and starts
 //! the download (amfetch.rs), and the database core that reads the downloaded file. The titled players' games show
 //! what masters play; these show what a player of the user's own strength meets.

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Revengesuzuki
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms: see NOTICE
 """Takes the pictures out of icon.ico for the packages: icons.py <icon.ico> <out.png | out.icns>
 
 A .png gets the picture of 256 pixels (Linux menu). An .icns gets 128 and 256 pixels, plus 128 at double size (macOS).

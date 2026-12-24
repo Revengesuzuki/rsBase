@@ -164,7 +164,13 @@ Security problems go [here](SECURITY.md), not into a public issue. What changed 
 
 ## Licence
 
-The code, the networks and the board sounds are under the [GPL, version 3 or later](LICENSE). The games come from the
+The code, the networks and the board sounds are under the [GPL, version 3 or later](LICENSE). [NOTICE](NOTICE) adds two
+terms that section 7 of the GPL allows: a copy or a modified version keeps the copyright notice with the author's name
+and the link to this project, and a modified version is marked as changed and not presented as the original rsBase.
+They apply to what Revengesuzuki wrote, not to the work of others, such as `engine/src/tb/syzygy.cpp`, which is based on
+Stockfish. Versions up to 2.8.2 stay under the licence they were released with.
+
+The games come from the
 [Lichess broadcast archive](https://database.lichess.org/#broadcasts) and are shared under CC BY-SA 4.0; the puzzles are
 CC0. Everything else is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

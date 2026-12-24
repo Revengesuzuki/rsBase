@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The modes of the analysis board: analysis, a game against the engine, a match or tournament between engines,
 //! training (puzzles, puzzle set, endgames, repertoire practice), replay training, and training questions. A mode
 //! replaces the engine panel with a panel of its own, shows the names of the players next to the board and decides

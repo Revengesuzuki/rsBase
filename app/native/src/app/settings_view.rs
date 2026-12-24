@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The Settings view. A list of the sections is on the left, 196px wide, and becomes a wrapped row at the top when
 //! the window is narrower than 960px. Each setting is a row with a label of 204px and its control, which move below
 //! each other under 760px.
@@ -21,6 +24,7 @@ use crate::widgets::Kit;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES_URL: &str = "https://github.com/Revengesuzuki/rsBase/releases";
+const PROJECT_URL: &str = "https://github.com/Revengesuzuki/rsBase";
 const LINE: f32 = 13.5 * 1.45;
 const HINT: f32 = 12.0 * 1.45;
 
@@ -859,6 +863,8 @@ impl RsApp {
             y += 32.0;
             gap!();
             y += hint_block(&mut c, cx, y, cw, &tv("rsBase {version}. It never checks for updates by itself and sends nothing over the internet unless you use an online feature. New versions are published on GitHub Releases: {url}", &[("version", APP_VERSION), ("url", RELEASES_URL)]));
+            gap!();
+            y += hint_block(&mut c, cx, y, cw, &tv("Copyright (C) 2026 Revengesuzuki, {url}. rsBase is free software under the GNU General Public License, version 3 or later, and comes without any warranty. You may pass it on under these terms; the files LICENSE and NOTICE contain them.", &[("url", PROJECT_URL)]));
             gap!();
             if btn(&mut c, ctl_x, y, "copy-rel", &t("Copy the Releases link"), true, true) { acts.push(Act::CopyLink); }
             let bw = btn_w(&p, &t("Copy the Releases link"));

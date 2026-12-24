@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Set up a position, with the pencil button of the board. Pieces are placed with the left mouse button and erased
 //! with the right one, also while dragging. There are controls for the side to move, castling rights, start position,
 //! clear and flip, a field for the FEN, and a box for a PGN, which loads a whole game.

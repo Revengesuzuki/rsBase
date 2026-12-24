@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The Database view: the start page with its three groups (my analysed games, your databases, titled players'
 //! games), opening a PGN file with the C++ core (rsdb), the list of games, selecting games (Ctrl/Shift+click) and
 //! opening a game on the analysis board. The list can be sorted and filtered, only its visible rows are drawn, and

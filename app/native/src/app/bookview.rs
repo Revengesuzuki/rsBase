@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The viewer for opening books: the moves of a Polyglot book (.bin) in any position, with their weights and how
 //! often the engine would pick them. Weights can be changed, and moves added and removed. Nothing is written before
 //! "Save". The C++ core reads and writes the book (bookopen, bookmoves, bookset and booksave in rsdb.cpp). The dialog

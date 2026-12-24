@@ -109,6 +109,7 @@
  "Not now": "Mamaya na",
  "Show the log": "Ipakita ang tala",
  "rsBase {version}. It never checks for updates by itself and sends nothing over the internet unless you use an online feature. New versions are published on GitHub Releases: {url}": "rsBase {version}. Hindi ito kusang naghahanap ng update at wala itong ipinapadala sa internet maliban kung gumamit ka ng online na feature. Inilalabas ang mga bagong bersyon sa GitHub Releases: {url}",
+ "Copyright (C) 2026 Revengesuzuki, {url}. rsBase is free software under the GNU General Public License, version 3 or later, and comes without any warranty. You may pass it on under these terms; the files LICENSE and NOTICE contain them.": "Copyright (C) 2026 Revengesuzuki, {url}. Ang rsBase ay malayang software sa ilalim ng GNU General Public License, bersyon 3 o mas bago, at walang anumang garantiya. Maaari mo itong ipamahagi ayon sa mga tuntuning ito; nasa mga file na LICENSE at NOTICE ang mga ito.",
  "Copy the Releases link": "Kopyahin ang link ng Releases",
  "Check for updates": "Tingnan kung may update",
  "Asks GitHub for the newest version number. Nothing is downloaded or installed.": "Itinatanong sa GitHub ang numero ng pinakabagong bersyon. Walang dina-download o ini-install.",

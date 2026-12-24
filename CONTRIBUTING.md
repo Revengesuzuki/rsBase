@@ -59,6 +59,13 @@ and Russian run 30–40% longer than English, and nothing may be cut off.
 The look is deliberately quiet: light hairlines, few colours, no big coloured buttons, no green washes. New screens
 follow the analysis screen.
 
+## Licence
+
+rsBase is under the GPL, version 3 or later, with the two terms in `NOTICE`. Code that is not compatible with GPL-3.0
+cannot be taken in. Code by others keeps its own notices and gets an entry in `THIRD_PARTY_NOTICES.md`. A new source
+file of the project starts with the same three lines as the others (copyright, SPDX identifier, "Additional terms: see
+NOTICE").
+
 ## Translations
 
 Corrections from native speakers are very welcome. Edit the language file in `app/native/assets/i18n/` and keep the

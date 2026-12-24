@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The game report as a page to print: the players and their accuracy, the graph with the time of each move below it,
 //! the quality of the moves, the summary, and a diagram for each of the key moments. printdoc.rs adds the styles.
 

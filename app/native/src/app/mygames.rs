@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! "My analysed games": every game that was analysed with "Analyze game" is kept in one PGN file in the app's data
 //! folder. A game that is analysed again replaces its earlier copy (the one with the same rsBaseId tag). A finished game
 //! against the engine goes to a file of its own, and moves from there to My analysed games when it is analysed.

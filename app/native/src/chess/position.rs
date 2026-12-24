@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Chess rules: FEN, legal moves, SAN, UCI. Square index: a1 = 0, h1 = 7, a8 = 56, h8 = 63. Pieces are ASCII letters:
 //! upper case (PNBRQK) for White, lower case for Black, 0 for an empty square.
 

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! "Analyze game" and the game report. The analysis runs from the last move back to the first, checks mistakes a
 //! second time, makes the evaluations consistent, finds positions with only one good move and writes the annotations.
 //! Also here: the progress bar, the evaluation graph and the accuracy table in the side panel, the report, the

@@ -111,6 +111,7 @@
  "Not now": "अभी नहीं",
  "Show the log": "लॉग दिखाएँ",
  "rsBase {version}. It never checks for updates by itself and sends nothing over the internet unless you use an online feature. New versions are published on GitHub Releases: {url}": "rsBase {version}। यह ख़ुद कभी अपडेट नहीं जाँचता और जब तक आप कोई ऑनलाइन सुविधा न इस्तेमाल करें, इंटरनेट पर कुछ नहीं भेजता। नए संस्करण GitHub Releases पर आते हैं: {url}",
+ "Copyright (C) 2026 Revengesuzuki, {url}. rsBase is free software under the GNU General Public License, version 3 or later, and comes without any warranty. You may pass it on under these terms; the files LICENSE and NOTICE contain them.": "Copyright (C) 2026 Revengesuzuki, {url}. rsBase, GNU General Public License संस्करण 3 या उसके बाद के संस्करण के तहत मुक्त सॉफ़्टवेयर है और बिना किसी वारंटी के मिलता है। आप इसे इन्हीं शर्तों पर आगे बाँट सकते हैं; शर्तें LICENSE और NOTICE फ़ाइलों में हैं।",
  "Copy the Releases link": "Releases लिंक कॉपी करें",
  "Check for updates": "अपडेट जाँचें",
  "Asks GitHub for the newest version number. Nothing is downloaded or installed.": "GitHub से सबसे नए संस्करण का नंबर पूछता है। कुछ भी डाउनलोड या इंस्टॉल नहीं होता।",

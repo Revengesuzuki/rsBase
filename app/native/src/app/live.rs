@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Live analysis: follows a tournament broadcast on Lichess and analyses its games while they are played. Online
 //! games in progress (a Lichess game, the current game of a player, TV, Chess.com) are not followed, so the app
 //! cannot be used to get help from an engine during such a game. The download code gets only the id of a broadcast,

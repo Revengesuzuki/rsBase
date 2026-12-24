@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Game tabs: up to 8 open games above the side panel. Ctrl+T opens a tab, Ctrl+W closes one (after a question when
 //! the game has unsaved moves), Ctrl+Tab and Ctrl+Shift+Tab switch, and the middle mouse button closes. A game opened
 //! from a database or a file gets a new tab when the game on the board has unsaved work. The other tabs are stored as

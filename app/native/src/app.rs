@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The rsBase window: the top bar, the five views, the analysis screen (board and side panel), keyboard, sounds and
 //! the engine analysis. All sizes are in points.
 

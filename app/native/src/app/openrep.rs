@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The opening report for the position on the board: the moves played from here and their scores, the score by Elo of
 //! the player to move, the main lines, the choice by year, the endgames that were reached, the players, and some
 //! games to look at. The C++ core counts ("openrep" in engine/src/db/rsdb.cpp). The games come from the open

@@ -119,6 +119,7 @@
  "Not now": "Agora não",
  "Show the log": "Mostrar o registro",
  "rsBase {version}. It never checks for updates by itself and sends nothing over the internet unless you use an online feature. New versions are published on GitHub Releases: {url}": "rsBase {version}. Nunca procura atualizações sozinho e não envia nada pela internet, a menos que você use um recurso online. Novas versões são publicadas no GitHub Releases: {url}",
+ "Copyright (C) 2026 Revengesuzuki, {url}. rsBase is free software under the GNU General Public License, version 3 or later, and comes without any warranty. You may pass it on under these terms; the files LICENSE and NOTICE contain them.": "Copyright (C) 2026 Revengesuzuki, {url}. O rsBase é software livre sob a Licença Pública Geral GNU, versão 3 ou posterior, e vem sem nenhuma garantia. Você pode redistribuí-lo sob estes termos, que estão nos arquivos LICENSE e NOTICE.",
  "Copy the Releases link": "Copiar o link do Releases",
  "Check for updates": "Procurar atualizações",
  "Asks GitHub for the newest version number. Nothing is downloaded or installed.": "Pergunta ao GitHub o número da versão mais recente. Nada é baixado nem instalado.",

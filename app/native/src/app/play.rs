@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Play against an engine: the dialog, the clocks, the engine's moves, take back, resign, and the coach (rsengine
 //! checks each move of the user and offers to take a blunder back). The opponent has a process of its own, so the
 //! analysis engine keeps its settings. In the opening it can answer as the players of a database did: each move comes

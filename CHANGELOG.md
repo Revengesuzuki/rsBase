@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Licence: rsBase stays under the GPL, version 3 or later. The new file `NOTICE` adds two terms under its section 7:
+  copies and modified versions keep the copyright notice with the author's name and the project link, and modified
+  versions are marked as changed and not presented as the original rsBase. Earlier versions stay under the licence they
+  were released with. `NOTICE` is in every package, and Settings > Your data shows the copyright and the licence.
 - Opening tree of a database: a game that came back to a position and played the same move again was counted twice. It
   counts once now, and a game is no longer listed as theory for its own repetition.
 - rsBase could crash when a shorter game was opened while an engine still sent lines for the one before, and with a

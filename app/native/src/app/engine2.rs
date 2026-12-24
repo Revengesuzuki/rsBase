@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! The second engine: a UCI engine from the list (Settings → Engines, job "second") that analyses the position at the
 //! same time as the main engine (Alt+F3). It gets half of the cores and at most 256 MB of hash, unless the list has
 //! other values for it. Its best move is a grey arrow.

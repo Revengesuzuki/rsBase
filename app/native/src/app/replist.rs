@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Several repertoires with names. One of them is active: the Repertoire view shows it, the comment box compares with
 //! it, and lines are added to it and practised from it.
 //!

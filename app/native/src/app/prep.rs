@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Revengesuzuki
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms: see NOTICE
 //! Preparation for one opponent: what this player is likely to play against the user's colour, where the user's
 //! repertoire has no answer to it, and the positions in which the player scores badly or well. The numbers come from the
 //! C++ core (rsdb "prep"), from the games of the open database. Each of them counts the games that reach a position,
