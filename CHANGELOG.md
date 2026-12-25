@@ -21,6 +21,9 @@
   find the best move. The result shows how many it solved, and a click opens a position on the board.
 - Opening index (Database → Openings, or Ctrl+E): the ECO codes of the list with their names, games, results in percent,
   average Elo and years. It follows the filter, so it also shows what one player plays. A click lists the games.
+- Endgame index (Database → Tools, or Ctrl+Shift+E): the endgames the games of the list came to, such as rook against
+  rook and bishop, with games, results in percent, average Elo and years. An endgame counts from four moves on, with at
+  most two pieces a side besides pawns. A click lists the games.
 - Add missing ECO codes (Database → Tools): games without a code get the one of their opening, also when they came to it
   by another move order. Codes that are there stay.
 - ECO codes with something behind them, as in `B90j` or `B90/08`, are found by a search for the code. The name shown for

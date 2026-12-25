@@ -37,6 +37,9 @@
 //   openings <order> <limit>   index of the ECO codes over the filtered list: rows op, code, games, won by White, drawn,
 //                              won by Black, average Elo, first and last year. Order n, eco, w, d, b or elo.
 //                              end ok <codes> <games without a code>
+//   endings <order> <limit>    the same for the endgames that lasted 8 plies: at most two pieces a side, no queen with
+//                              another piece, no pawns counted. The code is the value of the filter "mat" (with hold=8).
+//                              end ok <endgames> <games without one>
 //   event <name>               the games of one tournament (for the crosstable): rows White, Black, Result, WhiteElo,
 //                              BlackElo, Date. Events that differ only in a round at the end of the name ("X - Round 3")
 //                              are one tournament. end ok <name>, without the round if several were joined
@@ -220,6 +223,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <condition_variable>
 #include <cctype>
 #include <cmath>
@@ -234,6 +238,7 @@
 #include <istream>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <ostream>
 #include <sstream>
 #include <string>
@@ -1406,7 +1411,26 @@ private:
     void cmd_similar(long id, const std::vector<std::string>& a);
     void cmd_style(long id, const std::vector<std::string>& a);
     void cmd_events(long id, const std::vector<std::string>& a);
+    struct IndexRow {
+        uint32_t n = 0, res[4] = {}, rated = 0;
+        uint64_t elo = 0;
+        int first = 0, last = 0;
+        std::string code;
+        void add(const Game& g) {
+            ++n;
+            ++res[g.result & 3];
+            for (const uint16_t e : {g.welo, g.belo}) if (e) { elo += e; ++rated; }
+            if (g.year) { first = first ? std::min<int>(first, g.year) : g.year; last = std::max<int>(last, g.year); }
+        }
+        void add(const IndexRow& o) {
+            n += o.n; rated += o.rated; elo += o.elo;
+            for (int i = 0; i < 4; ++i) res[i] += o.res[i];
+            if (o.first) { first = first ? std::min(first, o.first) : o.first; last = std::max(last, o.last); }
+        }
+    };
+    void index_rows(long id, std::vector<IndexRow>& found, const std::vector<std::string>& a);
     void cmd_openings(long id, const std::vector<std::string>& a);
+    void cmd_endings(long id, const std::vector<std::string>& a);
     void cmd_event(long id, const std::vector<std::string>& a);
     void cmd_dups(long id, const std::vector<std::string>& a);
     void cmd_putend(long id, const std::vector<std::string>& a);
@@ -3262,27 +3286,12 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
     end_ok(id, (hits.empty() ? std::string() : clean_field(pool_.str[hits[0].pool])) + "\t" + std::to_string(first) + "\t" + std::to_string(last) + "\t" + std::to_string(elo));
 }
 
-void Database::cmd_openings(long id, const std::vector<std::string>& a) {
+// The rows of an opening or endgame index that have games, sorted and sent.
+void Database::index_rows(long id, std::vector<IndexRow>& found, const std::vector<std::string>& a) {
     const std::string sort = a.empty() ? "n" : a[0];
     const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1]), 1, 20000) : 3000);
-    struct O { uint32_t n = 0, res[4] = {}, rated = 0; uint64_t elo = 0; int first = 0, last = 0; std::string code; };
-    std::vector<O> found(500);
-    std::vector<int> code_of(pool_.str.size(), -2);   // text of an ECO tag -> 0 for A00 to 499 for E99, -1 for none
-    uint64_t without = 0;
-    for (uint32_t gi : view_) {
-        const Game& g = games_[gi];
-        int& code = code_of[g.eco];
-        if (code == -2) code = eco_code(pool_.str[g.eco]);
-        if (code < 0) { ++without; continue; }
-        O& o = found[size_t(code)];
-        ++o.n;
-        ++o.res[g.result & 3];
-        for (const uint16_t e : {g.welo, g.belo}) if (e) { o.elo += e; ++o.rated; }
-        if (g.year) { o.first = o.first ? std::min<int>(o.first, g.year) : g.year; o.last = std::max<int>(o.last, g.year); }
-    }
-    for (int i = 0; i < 500; ++i) found[size_t(i)].code = std::string(1, char('A' + i / 100)) + char('0' + i / 10 % 10) + char('0' + i % 10);
-    std::erase_if(found, [](const O& o) { return !o.n; });
-    const auto value = [&](const O& o) -> double {
+    std::erase_if(found, [](const IndexRow& o) { return !o.n; });
+    const auto value = [&](const IndexRow& o) -> double {
         const double known = std::max(1u, o.n - o.res[R_NONE]);
         if (sort == "w") return o.res[R_WHITE] / known;
         if (sort == "d") return o.res[R_DRAW] / known;
@@ -3290,13 +3299,97 @@ void Database::cmd_openings(long id, const std::vector<std::string>& a) {
         if (sort == "elo") return o.rated ? double(o.elo) / o.rated : 0;
         return sort == "eco" ? 0 : o.n;
     };
-    std::stable_sort(found.begin(), found.end(), [&](const O& x, const O& y) { return value(x) > value(y); });
+    std::stable_sort(found.begin(), found.end(), [&](const IndexRow& x, const IndexRow& y) { return value(x) > value(y); });
     for (size_t i = 0; i < std::min(limit, found.size()); ++i) {
-        const O& o = found[i];
+        const IndexRow& o = found[i];
         reply(id, "op", {o.code, std::to_string(o.n), std::to_string(o.res[R_WHITE]), std::to_string(o.res[R_DRAW]), std::to_string(o.res[R_BLACK]),
             std::to_string(o.rated ? (o.elo + o.rated / 2) / o.rated : 0), std::to_string(o.first), std::to_string(o.last)});
     }
+}
+
+void Database::cmd_openings(long id, const std::vector<std::string>& a) {
+    std::vector<IndexRow> found(500);
+    std::vector<int> code_of(pool_.str.size(), -2);   // text of an ECO tag -> 0 for A00 to 499 for E99, -1 for none
+    uint64_t without = 0;
+    for (uint32_t gi : view_) {
+        const Game& g = games_[gi];
+        int& code = code_of[g.eco];
+        if (code == -2) code = eco_code(pool_.str[g.eco]);
+        if (code < 0) { ++without; continue; }
+        found[size_t(code)].add(g);
+    }
+    for (int i = 0; i < 500; ++i) found[size_t(i)].code = std::string(1, char('A' + i / 100)) + char('0' + i / 10 % 10) + char('0' + i % 10);
+    index_rows(id, found, a);
     end_ok(id, std::to_string(found.size()) + '\t' + std::to_string(without));
+}
+
+// The pieces a side can have in an endgame, besides king and pawns, as numbers of Q R B N
+static constexpr int8_t ENDING[11][4] = {{0, 0, 0, 0}, {0, 0, 0, 1}, {0, 0, 1, 0}, {0, 1, 0, 0}, {1, 0, 0, 0}, {0, 0, 0, 2},
+    {0, 0, 1, 1}, {0, 0, 2, 0}, {0, 1, 0, 1}, {0, 1, 1, 0}, {0, 2, 0, 0}};
+static constexpr int ENDING_PLIES = 8;   // an endgame counts when it lasts this long
+
+void Database::cmd_endings(long id, const std::vector<std::string>& a) {
+    // the number of an endgame: 11 * White's row in the table + Black's, or -1
+    static const std::vector<int8_t> row_of = [] {
+        std::vector<int8_t> v(81, -1);
+        for (int i = 0; i < 11; ++i) v[size_t(ENDING[i][0] * 27 + ENDING[i][1] * 9 + ENDING[i][2] * 3 + ENDING[i][3])] = int8_t(i);
+        return v;
+    }();
+    const auto kind = [&](const Position& p) {
+        int k = 0;
+        for (Color c : {WHITE, BLACK}) {
+            int at = 0;
+            for (PieceType t : {QUEEN, ROOK, BISHOP, KNIGHT}) {
+                const int n = Bitboards::popcount(p.pieces(c, t));
+                if (n > 2) return -1;
+                at = at * 3 + n;
+            }
+            if (row_of[size_t(at)] < 0) return -1;
+            k = k * 11 + row_of[size_t(at)];
+        }
+        return k;
+    };
+    const std::shared_ptr<const MoveCache> cache = moves(view_.size());
+    const unsigned T = worker_count();
+    std::vector<std::vector<IndexRow>> part(T, std::vector<IndexRow>(121));
+    std::vector<uint32_t> none(T, 0);
+    std::atomic<uint32_t> next{0}, done{0};
+    const uint32_t N = uint32_t(view_.size());
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < T; ++t) th.emplace_back([&, t] {
+        Position pos;
+        for (uint32_t from; (from = next.fetch_add(256)) < N && !stop_; done.fetch_add(256))
+            for (uint32_t i = from; i < std::min(N, from + 256); ++i) {
+                const uint32_t gi = view_[i];
+                const Game& g = games_[gi];
+                if (g.fen ? !set_normalized(pos, pool_.str[g.fen]) : !pos.set_fen(Position::START_FEN)) continue;
+                bool cut = false;
+                const std::vector<uint16_t> own = cache ? std::vector<uint16_t>{} : read_line(g, cut);
+                const size_t n = cache ? cache->len[gi] : own.size();
+                std::bitset<121> seen;
+                int now = kind(pos), run = 1;
+                for (size_t k = 0; k < n; ++k) {
+                    const Move m = Move(cache ? cache->mv[cache->off[gi] + k] : own[k]);
+                    const bool same = !pos.is_capture(m) && m.type_of() != PROMOTION;
+                    pos.do_move_internal(m);
+                    const int then = same ? now : kind(pos);
+                    run = then == now ? run + 1 : 1;
+                    now = then;
+                    if (now >= 0 && run == ENDING_PLIES && !seen[size_t(now)]) { seen.set(size_t(now)); part[t][size_t(now)].add(g); }
+                }
+                none[t] += seen.none();
+            }
+    });
+    watch(th, done, N, "find");
+    std::vector<IndexRow>& all = part[0];
+    for (size_t k = 0; k < 121; ++k) {
+        for (unsigned t = 1; t < T; ++t) all[k].add(part[t][k]);
+        // as the filter "mat" wants it: Q R B N and pawns of White, then of Black
+        for (const int8_t* r : {ENDING[k / 11], ENDING[k % 11]})
+            for (int i = 0; i < 5; ++i) all[k].code += (all[k].code.empty() ? "" : ",") + (i < 4 ? std::to_string(r[i]) : std::string());
+    }
+    index_rows(id, all, a);
+    end_ok(id, std::to_string(all.size()) + '\t' + std::to_string(std::accumulate(none.begin(), none.end(), 0u)));
 }
 
 void Database::cmd_events(long id, const std::vector<std::string>& a) {
@@ -6121,7 +6214,7 @@ void Database::handle(const std::string& raw) {
     if (id <= 0) return;
     {
         std::lock_guard<std::mutex> lk(queue_mx_);
-        static const std::unordered_set<std::string> reading{"open", "filter", "sort", "rows", "players", "events", "openings", "event", "dups", "names", "report",
+        static const std::unordered_set<std::string> reading{"open", "filter", "sort", "rows", "players", "events", "openings", "endings", "event", "dups", "names", "report",
             "openrep", "similar", "style", "mkbook", "repscan", "prep", "theory", "waittree", "cbimport"};
         // what changes the games is not cut short: the change journal must get the whole change
         can_stop_ = reading.count(cmd) && !(cmd == "dups" && line.find(" remove") != std::string::npos);
@@ -6135,7 +6228,7 @@ void Database::handle(const std::string& raw) {
         // These read games from the file by the places found when it was opened, or change games by their numbers.
         // Both are wrong once another program has written to the file.
         static const std::unordered_set<std::string> of_file{"filter", "sort", "rows", "game", "tree", "theory", "players", "report", "openrep",
-            "similar", "style", "mkbook", "events", "openings", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall", "ecofill", "settag",
+            "similar", "style", "mkbook", "events", "openings", "endings", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall", "ecofill", "settag",
             "repscan", "prep", "dump", "save", "export", "recover"};
         static const std::unordered_set<std::string> by_number{"game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall", "ecofill", "settag"};
         if (by_number.count(cmd) && from_old_list(args)) { chunk_.clear(); end_err(id, OTHER_LIST); return; }
@@ -6154,6 +6247,7 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "style") cmd_style(id, args);
         else if (cmd == "events") cmd_events(id, args);
         else if (cmd == "openings") cmd_openings(id, args);
+        else if (cmd == "endings") cmd_endings(id, args);
         else if (cmd == "event") cmd_event(id, args);
         else if (cmd == "dups") cmd_dups(id, args);
         else if (cmd == "putchunk") { if (!args.empty() && chunk_.size() < (64u << 20)) chunk_ += args[0]; end_ok(id); }

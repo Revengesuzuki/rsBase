@@ -786,14 +786,14 @@ impl RsApp {
     fn db_request_index(&mut self) {
         self.db_cancel(|r| matches!(r, Req::Players | Req::Events | Req::Openings));
         match self.db.index {
-            Some("openings") => { let k = self.db.opening_sort.to_string(); self.db_request("openings", &[if k.is_empty() { "n".into() } else { k }], Req::Openings); }
+            Some(what @ ("openings" | "endings")) => { let k = self.db.opening_sort.to_string(); self.db_request(what, &[if k.is_empty() { "n".into() } else { k }], Req::Openings); }
             Some("players") => { let k = self.db.player_sort.to_string(); self.db_request("players", &[if k.is_empty() { "n".into() } else { k }, INDEX_LIMIT.to_string()], Req::Players); }
             Some(_) => { let k = self.db.event_sort.to_string(); self.db_request("events", &[if k.is_empty() { "last".into() } else { k }, INDEX_LIMIT.to_string()], Req::Events); }
             None => {}
         }
     }
 
-    fn db_toggle_index(&mut self, mode: &'static str) {
+    pub(super) fn db_toggle_index(&mut self, mode: &'static str) {
         if self.db.total == 0 { return; }
         self.db.index = if self.db.index == Some(mode) { None } else { Some(mode) };
         self.db.players.clear(); self.db.events.clear(); self.db.openings.clear();
@@ -1162,7 +1162,7 @@ impl RsApp {
                 }
                 (Req::Openings, Ok(r)) => {
                     let n = |f: &Vec<String>, k: usize| f.get(k).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
-                    self.db.openings = r.rows.iter().filter(|f| f.len() >= 9).map(|f| ORow { eco: f[1].clone(), name: crate::eco::name_of(&f[1]).unwrap_or_default(), n: n(f, 2), res: [n(f, 3), n(f, 4), n(f, 5)], elo: n(f, 6), first: n(f, 7), last: n(f, 8) }).collect();
+                    self.db.openings = r.rows.iter().filter(|f| f.len() >= 9).map(|f| ORow { eco: f[1].clone(), name: if f[1].contains(',') { crate::pattern::ending_name(&f[1]) } else { format!("{}  {}", f[1], crate::eco::name_of(&f[1]).unwrap_or_default()) }, n: n(f, 2), res: [n(f, 3), n(f, 4), n(f, 5)], elo: n(f, 6), first: n(f, 7), last: n(f, 8) }).collect();
                     self.db.index_ready = true;
                 }
                 (Req::Pick(tok), r) => { if tok == self.db.token || self.db.job.as_ref().is_some_and(|j| !j.gids.is_empty()) { self.pick_answer(r); } else { self.db.job = None; } }
@@ -1902,7 +1902,7 @@ impl RsApp {
                     Key::Z if m.ctrl || m.command => self.undelete_last(),
                     Key::Delete => self.pick_start("delete"),
                     Key::T if m.ctrl || m.command => self.db_toggle_index("events"),
-                    Key::E if m.ctrl || m.command => self.db_toggle_index("openings"),
+                    Key::E if m.ctrl || m.command => self.db_toggle_index(if m.shift { "endings" } else { "openings" }),
                     _ => {}
                 }
             }
@@ -1919,12 +1919,13 @@ impl RsApp {
         if self.db_unsaved() > 0 && self.db.after_save.is_none() { self.db_flush("stay"); }
     }
 
-    /// The list of players or tournaments
+    /// The list of players, tournaments, openings or endgames
     fn db_index(&mut self, ui: &mut egui::Ui, r: Rect) {
         let pal = self.pal;
         let p = ui.painter().clone();
         gfx::box_rect(&p, r, 6.0, pal.panel, pal.line_soft);
-        let (players, openings) = (self.db.index == Some("players"), self.db.index == Some("openings"));
+        let (players, endings) = (self.db.index == Some("players"), self.db.index == Some("endings"));
+        let openings = endings || self.db.index == Some("openings");
         let inner = Rect::from_min_max(Pos2::new(r.left() + 1.0 + 8.0, r.top() + 1.0), Pos2::new(r.right() - 1.0 - 8.0, r.bottom() - 1.0 - 8.0));
         let cw = inner.width() - 16.0;
         // The column widths, with gaps of 12. Players: name (at least 150), then 80 110 70 110 110. Tournaments: name
@@ -1945,7 +1946,7 @@ impl RsApp {
         let heads: Vec<(String, Option<&'static str>)> = if players {
             vec![(t("Player"), Some("name")), (t("Games"), Some("n")), (t("White / Black"), None), (t("Score"), Some("score")), (t("Peak Elo"), Some("elo")), (t("Years"), None)]
         } else if openings {
-            vec![(t("Opening"), Some("eco")), (t("Games"), Some("n")), ("1-0".into(), Some("w")), ("½-½".into(), Some("d")), ("0-1".into(), Some("b")), (t("Average Elo"), Some("elo")), (t("Years"), None)]
+            vec![(if endings { t("Endgame") } else { t("Opening") }, Some("eco")), (t("Games"), Some("n")), ("1-0".into(), Some("w")), ("½-½".into(), Some("d")), ("0-1".into(), Some("b")), (t("Average Elo"), Some("elo")), (t("Years"), None)]
         } else {
             vec![(t("Tournament"), Some("name")), (t("Place"), None), (t("Year"), Some("last")), (t("Games"), Some("n")), (t("Players"), None), (t("Crosstable"), None)]
         };
@@ -1983,12 +1984,12 @@ impl RsApp {
                 for (i, o) in self.db.openings.iter().enumerate() {
                     let known = o.res.iter().sum::<u64>();
                     let pct = |k: usize| if known > 0 { crate::i18n::pct((o.res[k] as f64 * 100.0 / known as f64).round() as i64) } else { String::new() };
-                    let resp = row(&mut kit, y, i, &[format!("{}  {}", o.eco, o.name), format_int(o.n as i64), pct(0), pct(1), pct(2), if o.elo > 0 { o.elo.to_string() } else { String::new() }, years(o.first, o.last)]);
-                    if resp.hovered() { resp.clone().on_hover_text(t("List the games with this opening")); }
+                    let resp = row(&mut kit, y, i, &[o.name.clone(), format_int(o.n as i64), pct(0), pct(1), pct(2), if o.elo > 0 { o.elo.to_string() } else { String::new() }, years(o.first, o.last)]);
+                    if resp.hovered() { resp.clone().on_hover_text(if endings { t("List the games with this endgame") } else { t("List the games with this opening") }); }
                     if resp.clicked() { pick = Some(o.eco.clone()); }
                     y += 32.8;
                 }
-                if self.db.openings.is_empty() && self.db.index_ready { gfx::text_in_line(&p, inner.left() + 8.0, y + 12.0, 20.0, &t("The games have no ECO codes."), gfx::font(13.0, 400), pal.muted); y += 44.0; }
+                if self.db.openings.is_empty() && self.db.index_ready { gfx::text_in_line(&p, inner.left() + 8.0, y + 12.0, 20.0, &if endings { t("No game came to an endgame.") } else { t("The games have no ECO codes.") }, gfx::font(13.0, 400), pal.muted); y += 44.0; }
             } else if players {
                 for (i, pl) in self.db.players.iter().take(INDEX_LIMIT).enumerate() {
                     let resp = row(&mut kit, y, i, &[pl.name.clone(), format_int(pl.n as i64), format!("{} / {}", pl.w, pl.b),
@@ -2064,7 +2065,7 @@ impl RsApp {
         if let Some(k) = sort_click { if openings { self.db.opening_sort = k; } else if players { self.db.player_sort = k; } else { self.db.event_sort = k; } self.db_request_index(); }
         if let Some(name) = table_click { self.db_event_request(name, String::new()); }
         if let Some(name) = pick {
-            if openings { self.mask_pick_eco(name); } else if players { self.mask_pick_player(name); } else { self.mask_pick_event(name); }
+            if endings { self.mask_pick_ending(name); } else if openings { self.mask_pick_eco(name); } else if players { self.mask_pick_player(name); } else { self.mask_pick_event(name); }
             self.db.index = None;
             self.db_apply_filter();
         }

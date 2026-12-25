@@ -939,6 +939,9 @@ impl RsApp {
         m.eco_from = code.clone(); m.eco_to = code;
     }
 
+    /// The games with this material for 8 plies, which is what the endgame index counts
+    pub(super) fn mask_pick_ending(&mut self, mat: String) { self.db.pattern = Some(Pattern { mat, hold: 8, ..Default::default() }); }
+
     pub(super) fn mask_any(&self) -> bool { self.db.typed.has_terms() || self.db.term_err.is_some() || self.db.mask.is_some() || self.db.pattern.is_some() || self.db.mq.is_some() || self.db.pos_filter.is_some() }
 }
 

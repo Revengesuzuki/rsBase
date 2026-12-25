@@ -2877,5 +2877,9 @@
  "Field": "Campo",
  "New text": "Texto nuevo",
  "Leave the field empty to remove what is there.": "Deje el campo vacío para borrar lo que contiene.",
- "{n} game gets this text.": ["{n} partida recibe este texto.", "{n} partidas reciben este texto."]
+ "{n} game gets this text.": ["{n} partida recibe este texto.", "{n} partidas reciben este texto."],
+ "Endgame index": "Índice de finales",
+ "List the games with this endgame": "Listar las partidas con este final",
+ "No game came to an endgame.": "Ninguna partida llegó a un final.",
+ "Ctrl+Shift+E (in the list)": "Ctrl+Shift+E (en la lista)"
 }

@@ -999,6 +999,7 @@ impl RsApp {
         if name.contains("-players") { self.db.shot_index = Some("players"); }
         if name.contains("-events") { self.db.shot_index = Some("events"); }
         if name.contains("-openings") { self.db.shot_index = Some("openings"); }
+        if name.contains("-endings") { self.db.shot_index = Some("endings"); }
         if name.contains("-pickp") { self.db.shot_index = Some("players"); self.db.shot_pick = true; }
         if let Some(i) = name.find("-masktab") { let tab = name[i + 8..].chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0) as usize; self.db.shot_mask = Some((tab, name.contains("-maskfill"))); }
         for k in ["menu", "medals", "del", "undel"] { if name.contains(&format!("-row{k}.")) || name.contains(&format!("-row{k}-")) { self.db.shot_row = Some(k); } }

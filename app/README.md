@@ -190,7 +190,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   and whether it holds the moves of both sides or one. It takes the games in the list, so filter first.
 - **Database (C++ core):** large PGN files are indexed by rsengine's `rsdb` mode. ChessBase-style search mask
   (players, either color, event, Elo, years, ECO range, board position), sorting, virtual scrolling, player index (Ctrl+P),
-  tournament index (Ctrl+T), opening index (Ctrl+E: every ECO code with games, results, average Elo and years), crosstables with Sonneborn-Berger, duplicate removal, player name spellings (Tools → "Player name spellings…": pick the spelling to keep per player,
+  tournament index (Ctrl+T), opening index (Ctrl+E: every ECO code with games, results, average Elo and years), endgame index (Ctrl+Shift+E: which endgames the games came to), crosstables with Sonneborn-Berger, duplicate removal, player name spellings (Tools → "Player name spellings…": pick the spelling to keep per player,
   possible typing errors start switched off), missing ECO codes added from the moves (Tools → "Add missing ECO codes"), export of filtered games.
   Right-click a game: **Medals…** (best game, novelty, model opening, strategy, tactics, attack, sacrifice, defence,
   endgame, blunder, my mark; saved in the PGN as a `[Medals]` tag, searchable in the search mask) and **Delete game**

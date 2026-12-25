@@ -2670,5 +2670,9 @@
  "Field": "Kolom",
  "New text": "Teks baru",
  "Leave the field empty to remove what is there.": "Kosongkan kolom untuk menghapus isinya.",
- "{n} game gets this text.": ["{n} partai mendapat teks ini."]
+ "{n} game gets this text.": ["{n} partai mendapat teks ini."],
+ "Endgame index": "Indeks babak akhir",
+ "List the games with this endgame": "Tampilkan partai dengan babak akhir ini",
+ "No game came to an endgame.": "Tidak ada partai yang sampai ke babak akhir.",
+ "Ctrl+Shift+E (in the list)": "Ctrl+Shift+E (di daftar)"
 }
