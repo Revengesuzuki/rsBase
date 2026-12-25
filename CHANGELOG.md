@@ -75,6 +75,9 @@
   part as the whole file.
 - AlphaZero-style training: a net that was saved and loaded again answered differently, because the running statistics of
   its normalization were not in the file. Older files can still be read.
+- Match tools: `match.py`, `match_sum.py` and `gauntlet.py` left games lost on time out when they read a file of finished
+  games, `match.py` gave a game to the last mover when both engines claimed to be winning, and `spsa.py --status` could
+  put the state of a run aside.
 
 ## 2.9.0
 

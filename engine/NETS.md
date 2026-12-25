@@ -12,7 +12,7 @@ from one of those weights. The self-play nets (B, `rs_sp36_*`) were then trained
 rsengine's own search.
 
 A clean line, trained from rsengine's own data only (generation 0 labelled by the classical evaluation, then
-self-play), is planned; it is in `TRAINING.md` and will be listed here when a net from it exists.
+self-play), is planned and will be listed here when a net from it exists.
 
 ## Acceptance rule
 

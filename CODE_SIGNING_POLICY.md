@@ -2,7 +2,7 @@
 
 # Code signing policy
 
-rsBase 1.0 is not signed. Windows may show "Windows protected your PC" on the first start (More info → Run anyway),
+rsBase is not signed. Windows may show "Windows protected your PC" on the first start (More info → Run anyway),
 and the macOS builds carry a free ad-hoc signature only. The [README](README.md#install) describes the first start on
 each system. Later Windows releases may be signed through the SignPath Foundation (free code signing provided by
 SignPath.io, certificate by SignPath Foundation) if the project is accepted. The rest of this page says how that will
@@ -27,8 +27,8 @@ GitHub and SignPath accounts of the maintainer use multi-factor authentication.
 
 rsBase has no telemetry. Once a day it asks GitHub for the newest version, which you can switch off in the settings.
 Otherwise it goes online only for what you ask for: games from Lichess or Chess.com by user name, the
-update of the titled players' games, the list of broadcasts in Live analysis and the one you follow, the Lichess puzzle
-file, and the online tablebase when you turn it on (it sends the position on the board). See `SECURITY.md` for the list of addresses.
+update of the titled players' games, the list of broadcasts in Live analysis and the one you follow, amateur games
+for the opening tree, the Lichess puzzle file, the Syzygy tables, and the online tablebase when you turn it on (it sends the position on the board). See `SECURITY.md` for the list of addresses.
 
 ## Removing rsBase
 

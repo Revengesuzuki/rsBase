@@ -124,7 +124,7 @@ def play_game(white, black, referee, opening, args):
     moves = opening.split()
     base_ms, inc_ms = args.base_ms, args.inc_ms
     clock = {"w": base_ms, "b": base_ms}
-    adj_count = 0
+    adj_count, adj_white = 0, None
     for e in (white, black):
         e.new_game()
     while True:
@@ -151,12 +151,12 @@ def play_game(white, black, referee, opening, args):
         if mv in ("0000", "(none)"):
             return 0.5, f"no move from {eng.name}"
         moves.append(mv)
-        # resignation: the mover has reported a decisive score for several moves in a row
+        # resignation: both engines have reported a decisive score for the same side, several moves in a row
         if score is not None and abs(score) >= args.resign_cp:
-            adj_count += 1
+            white_wins = (stm == "w") == (score > 0)
+            adj_count = adj_count + 1 if white_wins == adj_white else 1
+            adj_white = white_wins
             if adj_count >= 6:
-                winner_is_mover = score > 0
-                white_wins = (stm == "w") == winner_is_mover
                 return (1.0 if white_wins else 0.0), "adjudicated"
         else:
             adj_count = 0
@@ -240,7 +240,7 @@ def main():
     if args.state and os.path.isfile(args.state):
         with open(args.state) as f:
             for line in f:
-                parts = line.split()
+                parts = line.strip().split(None, 2)       # the reason can have spaces
                 if len(parts) != 3:
                     continue                              # a line cut off by the restart
                 i, sc, why = int(parts[0]), float(parts[1]), parts[2]

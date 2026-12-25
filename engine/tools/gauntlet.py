@@ -78,7 +78,7 @@ def score_of(state_path, games):
         return 0, 0, 0
     with open(state_path) as f:
         for line in f:
-            p = line.split()
+            p = line.strip().split(None, 2)
             if len(p) != 3:
                 continue
             i, sc = int(p[0]), float(p[1])
