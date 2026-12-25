@@ -161,6 +161,7 @@
  "This .zip archive is packed in a way rsBase does not know. Unpack it first.": "Arsip .zip ini dikemas dengan cara yang tidak dikenal rsBase. Ekstrak dulu.",
  "This archive holds no PGN file and no database.": "Arsip ini tidak berisi berkas PGN maupun database.",
  "The disk is nearly full. The games were not imported.": "Disk hampir penuh. Partai-partainya tidak diimpor.",
+ "The import was stopped. No games were added.": "Impor dihentikan. Tidak ada partai yang ditambahkan.",
  "This file holds no games in PGN format.": "Berkas ini tidak berisi partai dalam format PGN.",
  "This file is damaged or cut short. Download it again.": "Berkas ini rusak atau tidak lengkap. Unduh lagi.",
  "The .cbh file could not be read.": "Berkas .cbh tidak dapat dibaca.",
@@ -2638,5 +2639,8 @@
  "Position query, character {n}: “{w}” is not a number, which is needed here": "Kueri posisi, karakter {n}: di sini diperlukan angka, “{w}” bukan angka",
  "Position query: too long or too deeply nested": "Kueri posisi: terlalu panjang atau terlalu bertingkat",
  "Position query, character {n}: “{w}” does not fit here": "Kueri posisi, karakter {n}: “{w}” tidak cocok di sini",
- "Query: {q}": "Kueri: {q}"
+ "Query: {q}": "Kueri: {q}",
+ "Search all databases": "Cari di semua database",
+ "New search": "Pencarian baru",
+ "not searched": "tidak dicari"
 }

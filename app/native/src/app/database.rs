@@ -204,6 +204,8 @@ pub struct DbState {
     pub mq: Option<crate::pattern::MoveQuery>,
     pub pos_filter: Option<String>,
     pub form: Option<super::mask::MaskForm>,
+    /// the search in all databases
+    pub all: Option<super::allsearch::AllSearch>,
     /// report how many games the mask found when the core answers
     pub toast_found: bool,
     /// for tests
@@ -374,7 +376,7 @@ impl RsApp {
     }
 
     /// Starts the database core if needed. Returns false if it cannot run.
-    fn db_backend(&mut self, ctx: &egui::Context) -> bool {
+    pub(super) fn db_backend(&mut self, ctx: &egui::Context) -> bool {
         match self.db.be.state {
             State::Ready | State::Starting => true,
             _ => {
@@ -413,6 +415,13 @@ impl RsApp {
         if !self.db_backend(ctx) { return false; }
         self.db.want_cb = Some(src.to_string());
         true
+    }
+    /// Ends the import that is running. False when it was not sent to the core yet; then it is simply dropped.
+    pub(super) fn db_cb_stop(&mut self) -> bool {
+        (self.db.want_cb, self.db.want_cb_pw) = (None, String::new());
+        let id = self.db.reqs.iter().find(|(_, r)| matches!(r, Req::CbImport(_))).map(|(&id, _)| id);
+        if let Some(id) = id { self.db.be.stop_request(id); }
+        id.is_some()
     }
     /// Opens a database when the core is running. For menus, which have no context at hand.
     pub(super) fn db_open_pending(&mut self, path: &str, kind: &'static str) { self.db.want_open = Some((path.to_string(), kind)); self.db.status = t("Opening…"); }
@@ -528,6 +537,8 @@ impl RsApp {
         // the opening tree has a process of its own that reads this file; Windows replaces no file that is in use
         if self.db.kind == "gm" { self.gm_release(); }
         if self.db.kind == "am" { self.am_release(); }
+        let path = self.db.path.clone();
+        self.all_release(&path);
         let ok = self.db_request("save", &args, Req::SaveHere);
         if !ok { self.db.after_save = None; self.show_toast(&t("The database core closed; reopen the database"), true); }
         ok
@@ -739,6 +750,17 @@ impl RsApp {
         self.db_cancel(|r| matches!(r, Req::Filter(_) | Req::Rows(..) | Req::Players | Req::Events));
         if !self.db_request("filter", &args, Req::Filter(tok)) { self.show_toast(&t("The database core closed; reopen the database"), true); }
         if self.db.index.is_some() { self.db_request_index(); }
+    }
+
+    /// The files of the start page as (path, kind, title), for the search in all of them
+    pub(super) fn all_files(&mut self) -> Vec<(String, &'static str, String)> {
+        let text = |p: std::path::PathBuf| p.to_string_lossy().to_string();
+        let mut v = vec![(text(super::mygames::my_games_path()), "mine", t("My analysed games")), (text(super::mygames::played_path()), "played", t("Games against the engine")), (super::rowmenu::clip_path(), "clip", t("Clip database"))];
+        v.retain(|x| std::fs::metadata(&x.0).is_ok_and(|m| m.len() > 0));
+        v.extend(self.library().into_iter().map(|p| { let name = base_name(&p); (p, "user", name) }));
+        if let Some(p) = self.gm_db_path() { v.push((p, "gm", t("Titled players, since 2020"))); }
+        if let Some(h) = self.am_have() { v.push((text(h.path), "am", self.am_title())); }
+        v
     }
 
     /// Asks the core whether a position query can be read. Only the last text counts.
@@ -1253,6 +1275,7 @@ impl RsApp {
         self.db.form = None;
         self.db.index = None;
         self.db.focus_list = true;
+        self.all_opened(kind);
         self.db_apply_filter();
         self.db.status = tv("{beTotal} games indexed in {round} ms. Building the opening tree…", &[("beTotal", &format_int(self.db.total as i64)), ("round", &t0.elapsed().as_millis().to_string())]);
     }
@@ -1295,6 +1318,10 @@ impl RsApp {
                 if kit.button(Pos2::new(inner_r - bw, y + 1.0), 28.0, "db-open-cancel", None, &bl, None, true, "").0.clicked() { act = Some(("open-cancel", String::new())); }
                 let sf = gfx::font(12.5, 400);
                 gfx::text_in_line(&p, inner_r - bw - 12.0 - gfx::text_width(&p, s, sf.clone()), y + 6.0, 18.125, s, sf, pal.muted);
+            } else {
+                let bl = t("Search all databases");
+                let bw = (10.0 + 14.0 + 6.0 + gfx::text_width(&p, &bl, gfx::font(12.5, 500)) + 10.0).round();
+                if kit.button(Pos2::new(inner_r - bw, y + 1.0), 28.0, "db-all", Some("search"), &bl, None, true, &crate::i18n::keys("Ctrl+F".into())).0.clicked() { act = Some(("all", String::new())); }
             }
             y += 26.4 + 4.0 + 20.0;
             // a group: a line, the title with its buttons, and the content
@@ -1480,7 +1507,9 @@ impl RsApp {
             kit.ui.allocate_rect(Rect::from_min_max(Pos2::new(body.left(), top), Pos2::new(body.right(), y)), egui::Sense::hover());
         });
         self.svg = svg;
+        if act.is_none() && opening.is_none() && self.menu.is_none() && !super::typing(ctx) && !crate::wheel::dialog_open(ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) { act = Some(("all", String::new())); }
         match act {
+            Some(("all", _)) => self.all_open(ctx),
             Some(("import", _)) => self.db_pick_file(ctx),
             Some(("open-cancel", _)) => self.db_cancel_open(),
             Some(("online", _)) => self.open_online(),
@@ -2069,7 +2098,7 @@ impl RsApp {
         if self.tree.gm.state == State::Failed { self.tree.gm_failed = true; }
         if self.tree.gm.ready() && !self.tree.gm_open && self.tree.gm_req.is_none() {
             match self.gm_db_path() {
-                Some(p) => { self.tree.gm_req = self.tree.gm.request("open", &[&p]); }
+                Some(p) => { self.tree.gm_req = self.tree.gm.request("open", &[&p, "tree"]); }
                 None => self.tree.gm_failed = true,
             }
         }

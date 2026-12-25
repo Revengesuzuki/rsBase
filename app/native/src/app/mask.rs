@@ -39,6 +39,8 @@ pub struct MaskForm {
     saved: Vec<String>, picked: String, naming: Option<String>, naming_shown: bool,
     /// the name that is typed is a new one for the picked search
     renaming: bool,
+    /// the search goes through all databases, not through the open one
+    all: bool,
     /// the open drop-down (key of the field, its box)
     open: Option<(&'static str, Rect)>,
     scroll: f32,
@@ -74,7 +76,7 @@ impl MaskForm {
             text: q.text.clone(), nags: q.nags.iter().copied().collect(), man_color, man_piece,
             man_sq: q.man.chars().skip(1).collect::<String>().replace('-', " "), sac: q.sac, theme: q.theme.clone(), tside: q.tside.clone(), beauty: q.beauty,
             query: q.query.clone(), query_sent: String::new(), query_err: String::new(),
-            saved: vec![], picked: String::new(), naming: None, naming_shown: false, renaming: false,
+            saved: vec![], picked: String::new(), naming: None, naming_shown: false, renaming: false, all: false,
             open: None, scroll: 0.0, content_h: 640.0, focus: true, before: String::new(), leave: String::new(),
         }
     }
@@ -96,7 +98,7 @@ impl MaskForm {
     /// Puts a saved search into the fields
     fn fill(&mut self, s: &SavedSearch) {
         let (saved, before) = (std::mem::take(&mut self.saved), std::mem::take(&mut self.before));
-        *self = MaskForm { saved, before, picked: s.name.clone(), focus: false, content_h: self.content_h,
+        *self = MaskForm { saved, before, all: self.all, picked: s.name.clone(), focus: false, content_h: self.content_h,
             ..MaskForm::new(s.mask.as_ref(), s.pattern.as_ref(), s.moves.as_ref(), s.position) };
     }
 
@@ -315,6 +317,16 @@ impl RsApp {
         self.mask_names();
     }
 
+    /// The dialog for a search in all databases, filled in with the last one
+    pub(super) fn open_mask_all(&mut self) {
+        let q = self.db.all.as_ref().map(|a| a.q.clone()).unwrap_or_default();
+        let mut f = MaskForm::new(q.mask.as_ref(), q.pattern.as_ref(), q.moves.as_ref(), q.position);
+        f.all = true;
+        f.before = f.typed();
+        self.db.form = Some(f);
+        self.mask_names();
+    }
+
     fn mask_names(&mut self) {
         let names = self.s.searches.iter().map(|s| s.name.clone()).collect();
         if let Some(f) = self.db.form.as_mut() { f.saved = names; }
@@ -450,6 +462,7 @@ impl RsApp {
     /// Searches with the fields of the dialog. Returns false when a field is not valid.
     fn mask_apply(&mut self, f: &mut MaskForm) -> bool {
         let Some(s) = self.mask_read(f) else { return false };
+        if f.all { self.all_start(s); return true; }
         self.terms_to_mask();
         self.db.mask = s.mask;
         self.db.pattern = s.pattern;
@@ -466,7 +479,7 @@ impl RsApp {
         let Some(mut f) = self.db.form.take() else { return };
         let pal = self.pal;
         let buttons = [t("Reset"), t("Cancel"), t("Search")];
-        let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "mask", &t("Search games"), 690.0, f.content_h, &buttons);
+        let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "mask", &t(if f.all { "Search all databases" } else { "Search games" }), 690.0, f.content_h, &buttons);
         // a click beside the question about a taken name is not meant for this dialog
         if self.db.confirm.is_some() { close = false; }
         let popup_open = f.open.is_some();

@@ -17,6 +17,14 @@
   `.zip` with a ChessBase or Scid database in it works too, and a damaged or half-loaded file is refused.
 - A second import of the same ChessBase database adds only its new games to the first one again. Since 1.0 the app did
   not recognise its earlier import and wrote all games into a second file, "name (2).pgn".
+- A long import can be stopped. It then leaves no file behind, and the games of an earlier import stay as they were. The same
+  holds when the computer goes off in the middle: half an import no longer looks like a finished database.
+- One search in all databases: Database → Search all databases, or Ctrl+F on the start page. It takes everything the
+  search mask can ask for (players, Elo, position, material, pieces, manoeuvre, position query) and lists each database
+  with the number of games found in it. A click opens the database with these games, and the button brings the list back.
+  The database that is open stays open meanwhile.
+- Saving changes to the titled players' or the amateur games removed the crash protection of those changes a moment too
+  early, before the file was written.
 - PGN files that are not UTF-8: rsBase finds out in which Windows code page they were written, from the names and
   comments in them. Turkish, Russian, Polish, Czech, Hungarian, Serbian, Croatian and Romanian letters were shown as
   other signs ("Yýlmaz" for "Yılmaz"), and a search for the right name found nothing. Quotation marks and dashes of old

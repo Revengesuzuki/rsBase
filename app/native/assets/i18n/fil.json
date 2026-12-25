@@ -161,6 +161,7 @@
  "This .zip archive is packed in a way rsBase does not know. Unpack it first.": "Naka-pack ang .zip archive na ito sa paraang hindi alam ng rsBase. I-unpack muna ito.",
  "This archive holds no PGN file and no database.": "Walang PGN file o database sa archive na ito.",
  "The disk is nearly full. The games were not imported.": "Halos puno na ang disk. Hindi na-import ang mga laro.",
+ "The import was stopped. No games were added.": "Itinigil ang pag-import. Walang naidagdag na laro.",
  "This file holds no games in PGN format.": "Walang laro sa PGN format ang file na ito.",
  "This file is damaged or cut short. Download it again.": "Sira o kulang ang file na ito. I-download ulit.",
  "The .cbh file could not be read.": "Hindi mabasa ang .cbh file.",
@@ -2638,5 +2639,8 @@
  "Position query, character {n}: “{w}” is not a number, which is needed here": "Query ng posisyon, karakter {n}: numero ang kailangan dito, hindi “{w}”",
  "Position query: too long or too deeply nested": "Query ng posisyon: masyadong mahaba o masyadong maraming antas",
  "Position query, character {n}: “{w}” does not fit here": "Query ng posisyon, karakter {n}: hindi akma ang “{w}” dito",
- "Query: {q}": "Query: {q}"
+ "Query: {q}": "Query: {q}",
+ "Search all databases": "Maghanap sa lahat ng database",
+ "New search": "Bagong paghahanap",
+ "not searched": "hindi hinanap"
 }

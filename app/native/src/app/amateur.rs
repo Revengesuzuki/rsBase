@@ -123,7 +123,7 @@ impl RsApp {
             match ev { DbEvent::TreeReady(..) => { am.ready = true; fresh = true; } DbEvent::Exit => { am.open = false; am.ready = false; } _ => {} }
         }
         if am.be.state == State::Failed { am.error = t("The database core closed"); }
-        if am.be.ready() && !am.open && am.req.is_none() { if let Some(p) = path { am.req = am.be.request("open", &[&p]); } }
+        if am.be.ready() && !am.open && am.req.is_none() { if let Some(p) = path { am.req = am.be.request("open", &[&p, "tree"]); } }
         if let Some(r) = am.req.and_then(|id| am.be.take(id)) {
             am.req = None;
             match r { Ok(_) => am.open = true, Err(e) => { am.error = tv("Could not open: {message}", &[("message", &e)]); am.be.stop(); } }

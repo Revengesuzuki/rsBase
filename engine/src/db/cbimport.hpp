@@ -69,6 +69,8 @@ struct CbReport {
 };
 
 // done and total are in records of the header file (or bytes while an archive is unpacked, with unpacking = true).
+// It may throw to end the import: then no file is left behind, an earlier import stays as it was, and the exception
+// goes on to the caller.
 using CbProgress = std::function<void(uint64_t done, uint64_t total, bool unpacking)>;
 
 // rsBase's name for one of ChessBase's sixteen medals (bit 0 to 15 of the medal value in a database and of

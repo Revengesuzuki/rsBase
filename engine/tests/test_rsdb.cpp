@@ -1443,6 +1443,22 @@ int main() {
         o = session("1 open " + je + "\n2 recover apply\n3 filter\n");
         CHECK(info(o, 2) == "1" && info(o, 2, 4) == "2" && info(o, 3) == "2", "the journal holds the new session's change alone");
 
+        // a second core that only reads ("tree", "look") must not take the journal away from the one that has the
+        // database open; the file has not changed, so the journal still fits it
+        session("1 open " + je + "\n2 delete 0\n", false);
+        o = session("1 open " + je + " look\n2 filter white=W4\n");
+        CHECK(info(o, 1, 4) == "0" && info(o, 2) != "?", "look: nothing pending is reported, the search works [" + info(o, 1, 4) + "]");
+        session("1 open " + je + " tree\n");
+        o = session("1 open " + je + "\n", false);
+        CHECK(info(o, 1, 4) == "1", "look and tree leave the journal alone [" + info(o, 1, 4) + "]");
+        // nor may it clear away the temporary file of a save that is still going on
+        const fs::path going(jp.string() + ".rsdb-tmp");
+        { std::ofstream t(going); t << "half"; }
+        session("1 open " + je + " look\n");
+        CHECK(fs::exists(going), "look: the temporary file of a running save stays");
+        session("1 open " + je + "\n");
+        CHECK(!fs::exists(going), "open: the temporary file of a broken save goes");
+
         // A command names games by their numbers in the list it was made for. When another list has been opened before
         // the command is read, the numbers belong to other games, and nothing may happen to those.
         const fs::path second = sdir / "second.pgn";

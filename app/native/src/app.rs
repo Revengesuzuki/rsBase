@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use egui::{Color32, Context, Key, Modifiers, Pos2, Rect, Vec2};
 
+mod allsearch;
 mod amateur;
 mod assist;
 mod bookview;
@@ -876,6 +877,7 @@ impl eframe::App for RsApp {
             self.num_modal(ui, full);
             self.typed_modal(ui, full);
             self.book_modal(ui, full);
+            self.all_modal(ui, full);
             self.mask_modal(ui, full);
             self.crosstable_modal(ui, full);
             self.medals_modal(ui, full);

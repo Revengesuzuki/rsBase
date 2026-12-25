@@ -33,7 +33,7 @@ const STOPS: &[&str] = &[
         "live-go_live", "broadcasts-go_live-go_sample",
     "repempty-repertoire", "repfilled-repadd-gm_rep+addw-repertoire-wait_500", "repmenu-go_repmenu", "replist-repertoire-go_replist", "repnew-repertoire-go_repnew", "repdelete-repertoire-go_repdelete", "repreview-repertoire-go_repreview", "repnote-repertoire-go_repnote", "replines-gm_rep+linesw-wait_800", "repclear-repertoire-go_repclear", "repprint-repertoire-go_repprint", "repdrill-gm_rep+drillw-wait_800",
     "dbhome-database-dbhome-wait_400", "dblist-database-dbgm-wait_4000", "dbplayers-database-players-wait_1500", "dbevents-database-events-wait_1500", "dbgames-database-go_list-wait_300",
-    "maskgame-database-masktab0-maskfill", "maskmaterial-database-masktab1-maskfill", "maskpawns-database-masktab2-maskfill", "maskpieces-database-masktab3-maskfill", "maskmoves-database-masktab4-maskfill",
+    "allsearch-database-go_allfound", "maskgame-database-masktab0-maskfill", "maskmaterial-database-masktab1-maskfill", "maskpawns-database-masktab2-maskfill", "maskpieces-database-masktab3-maskfill", "maskmoves-database-masktab4-maskfill",
     "cbreportdlg-database-dbhome-cbreport-wait_200", "rowmenu-database-rowmenu-wait_200", "medalsdlg-database-rowmedals-wait_200", "toolsmenu-database-tools-wait_200", "duplicates-database-dups-wait_4000", "nameslist-database-names-wait_3000",
     "copydlg-database-copyto-wait_300", "dossierdlg-database-dosask-wait_200", "dossier-database-dossier-wait_3000", "prepdlg-database-prepask-wait_200", "prep-database-prep-wait_2500", "similardlg-database-simask-wait_200", "similarlist-database-ply_20-similar-wait_5000",
     "openreport-database-ply_8-openrep-wait_5000", "printdbdlg-database-printdb-wait_1500", "batchdlg-database-batchask-wait_200", "confdlg-database-confask-wait_200", "onlinedlg-database-online-wait_200",
@@ -102,7 +102,7 @@ impl RsApp {
         self.db.shot_close_menus();
         let d = &mut self.db;
         (d.form, d.medals, d.confirm, d.copy_to, d.names, d.repscan) = (None, None, None, None, None, None);
-        (d.prep_ask, d.prep) = (None, None);
+        (d.prep_ask, d.prep, d.all) = (None, None, None);
         (d.dossier_ask, d.dossier, d.similar_ask, d.similar, d.openrep, d.index) = (None, None, None, None, None, None);
         (self.jobs.online, self.jobs.batch_ask, self.jobs.conf_ask, self.jobs.conf_report) = (None, None, None, None);
         let s = &mut self.set_ui;
@@ -165,6 +165,7 @@ impl RsApp {
             "repdelete" => self.rep_list_action("gm-rep-delete"),
             "repclear" => self.md.rep.ask_clear(),
             "repprint" => self.md.rep.print_ask = true,
+            "allfound" => self.all_sample(),
             "list" => { self.db.index = None; self.db.at_home = false; }
             "drop" => self.set_ui.open_drop("lang", Rect::from_min_size(Pos2::new(600.0, 200.0), Vec2::new(200.0, 30.0))),
             _ => {}

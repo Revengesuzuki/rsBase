@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -180,6 +181,34 @@ int main() {
         const Result r = import(dir / "club.zip", dir / "club.pgn");
         CHECK(r.ok && r.rep.format == "ZIP SCID5" && r.pgn == slurp(dir / "five.pgn"), "a database in a .zip archive " + r.err);
         CHECK(!fs::exists(dir / "club.pgn.unpack"), "its unpacked files are gone afterwards");
+    }
+
+    // ----- an import that is cancelled: at every place where it reports how far it is ---------------------------------------
+    {
+        const auto listing = [&] { std::set<std::string> l; for (const auto& e : fs::recursive_directory_iterator(dir)) l.insert(u8(e.path()) + ' ' + (e.is_regular_file() ? slurp(e.path()) : "")); return l; };
+        struct Cancel {};
+        rs::db::CbOptions again;
+        again.update = true;
+        write(dir, "stop", "5", si5.substr(0, 56), sg5, sn5);
+        import(dir / "stop.si5", dir / "stop.pgn");
+        write(dir, "stop", "5", si5, sg5, sn5);
+        const auto before = listing();
+        int cancelled = 0;
+        bool clean = true;
+        // a new import, an unpacked archive, and an update that would have two more games
+        for (const auto& [src, dst] : {std::pair{"five.si5", "new.pgn"}, {"club.zip", "new.pgn"}, {"stop.si5", "stop.pgn"}}) {
+            for (int at = 1;; ++at) {
+                int call = 0;
+                rs::db::CbReport rep;
+                std::string err;
+                const auto stop = [&](uint64_t, uint64_t, bool) { if (++call == at) throw Cancel{}; };
+                try { rs::db::cb_import(u8(dir / src), u8(dir / dst), again, rep, err, stop); break; } catch (const Cancel&) { ++cancelled; }
+                clean = clean && listing() == before;
+            }
+            for (const char* made : {"new.pgn", "new.pgn.cbsync"}) fs::remove(dir / made, ec);
+        }
+        CHECK(cancelled >= 7 && clean, "a cancelled import leaves everything as it was (" + std::to_string(cancelled) + " places)");
+        CHECK(one_line(slurp(dir / "stop.pgn")) == one_line(slurp(dir / "five.pgn")), "and the same import brings the games afterwards");
     }
 
     // ----- files that are missing or something else --------------------------------------------------------------------

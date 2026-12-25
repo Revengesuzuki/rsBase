@@ -18,7 +18,7 @@ rsdb
 
 | Command | What it does |
 |---|---|
-| `open`, `opentext`, `dump` | Opens a PGN file, or a list in memory for downloaded and pasted games; writes the list out again |
+| `open`, `opentext`, `dump` | Opens a PGN file, or a list in memory for downloaded and pasted games; writes the list out again. `open <path> look` is for a second process that only searches: it leaves the change journal and unfinished saves alone |
 | `filter` | Every search of the app's search mask, see below |
 | `tree` | The moves played in a position, with results, average rating and games. Transpositions count |
 | `theory` | Where a game leaves the games of the database, and what was played there instead. The game's own copy is not counted |

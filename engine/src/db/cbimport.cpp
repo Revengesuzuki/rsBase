@@ -2181,6 +2181,17 @@ bool cbz_decipher(const fs::path& src, const fs::path& dst, const std::string& p
     return true;
 }
 
+// The working files of an import. They go when it ends, whether it was done, failed or was cancelled (progress threw).
+struct WorkingFiles {
+    std::vector<fs::path> unpacked, others;
+    fs::path unpack_dir;
+    ~WorkingFiles() {
+        std::error_code ec;
+        for (const fs::path& p : others) fs::remove(p, ec);
+        remove_unpacked(unpacked, unpack_dir);
+    }
+};
+
 } // namespace
 
 bool cb_import(const std::string& src, const std::string& dst, const CbOptions& opt, CbReport& rep, std::string& err,
@@ -2210,12 +2221,15 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
         return false;
     }
 
-    std::vector<fs::path> unpacked;
-    const fs::path unpack_dir = upath(dst + ".unpack");
+    // The games go to a working file first. It becomes the PGN, or is joined to the one of the earlier import, only when
+    // everything was read. So a run that fails, or a computer that goes off, never leaves half a database that looks whole.
+    WorkingFiles temp{{}, {sync_part, adding}, upath(dst + ".unpack")};
+    std::vector<fs::path>& unpacked = temp.unpacked;
+    const fs::path& unpack_dir = temp.unpack_dir;
     bool zipped = false;
     if (ext == ".zip") {
         fs::path inner;
-        if (!unzip_database(main, unpack_dir, unpacked, inner, err, progress)) { remove_unpacked(unpacked, unpack_dir); return false; }
+        if (!unzip_database(main, unpack_dir, unpacked, inner, err, progress)) return false;
         zipped = !inner.empty();
         if (zipped) { main = inner; ext = lower(u8(main.extension())); }
     }
@@ -2227,24 +2241,20 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
             // the deciphered archive lives in the unpack folder only until its files are out
             fs::create_directories(unpack_dir, ec);
             plain = unpack_dir / "archive.cbv";
-            if (!cbz_decipher(main, plain, opt.password, err, progress)) { fs::remove(plain, ec); fs::remove(unpack_dir, ec); return false; }
+            temp.others.push_back(plain);
+            if (!cbz_decipher(main, plain, opt.password, err, progress)) return false;
             main = plain;
         }
-        const bool unpacked_ok = unpack_archive(main, unpack_dir, unpacked, inner, err, progress);
+        if (!unpack_archive(main, unpack_dir, unpacked, inner, err, progress)) return false;
         if (protected_archive) fs::remove(plain, ec);
-        if (!unpacked_ok) { remove_unpacked(unpacked, unpack_dir); return false; }
         main = inner;
         ext = lower(u8(main.extension()));
     }
 
-    // New games go to their own file first. An update joins it to the PGN only when everything was read, so a
-    // failed run leaves the earlier import exactly as it was.
-    const fs::path fresh = update ? adding : target;
-    bool ok = false, created = false, list_ok = false, list_new = false;
+    bool ok = false, list_ok = false, list_new = false;
     {
-        std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
+        std::ofstream out(adding, std::ios::binary | std::ios::trunc);
         SyncWriter list(sync_part, sync, update ? &known : nullptr, src);
-        created = bool(out);
         if (!update || source != src) list.begin();   // the list names the database, so a new path is written down too
         if (!out) err = "The PGN file could not be created.";
         else {
@@ -2295,8 +2305,11 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
             err = "Adding the new games to the PGN file failed (is the disk full?).";
         }
     }
-    if (update) fs::remove(adding, ec);
-    if (!ok && created && !update) fs::remove(target, ec);   // a half-written file is worse than none
+    if (ok && !update) {
+        sync_file(adding);
+        fs::rename(adding, target, ec);
+        if (ec) { ok = false; err = "The PGN file could not be created."; }
+    }
 
     // The list of what was written is only replaced once the PGN is complete.
     if (ok && list_ok && list_new) {
@@ -2304,7 +2317,6 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
         sync_file(sync_part);
         if (!replace_file(sync_part, sync, why)) { fs::remove(sync, ec); fs::rename(sync_part, sync, ec); }
     }
-    fs::remove(sync_part, ec);
     if (update) append_end(target);
     return ok;
 }
