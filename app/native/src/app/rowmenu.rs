@@ -290,7 +290,7 @@ impl RsApp {
         let Some(r) = self.db.rows.get(&i) else { return };
         let have: Vec<&str> = r.medals().split([' ', ',']).filter(|s| !s.is_empty()).collect();
         let who = [r.white(), r.black()].iter().filter(|x| !x.is_empty() && **x != "?").cloned().collect::<Vec<_>>().join(" – ");
-        let who = if who.is_empty() { format!("game {}", r.n()) } else { who };
+        let who = if who.is_empty() { format!("#{}", r.n()) } else { who };
         self.db.medals = Some(MedalsDlg { row: i, gid: r.gid(), who, on: MEDALS.iter().map(|m| have.contains(&m.0)).collect() });
     }
 

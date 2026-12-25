@@ -16,7 +16,7 @@
 use crate::chess::game::nag_symbol;
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::{t, tn, tv};
+use crate::i18n::{local_san, mid_sentence, t, tn, tv};
 
 pub const PIECES: [char; 5] = ['Q', 'R', 'B', 'N', 'P'];
 /// the order in which clicks on the pawn board cycle through the marks
@@ -253,19 +253,19 @@ pub fn marks_from_fen(fen: &str) -> Option<[char; 64]> { parse_pieces(fen.split_
 
 fn sq_name(i: usize) -> String { format!("{}{}", (b'a' + (i & 7) as u8) as char, (i >> 3) + 1) }
 
-/// "Nf3 Bg2 vs Nf6, d1 empty"
+/// "Nf3 Bg2 / Nf6, empty square: d1"
 pub fn describe_pieces(spec: &str) -> String {
     let Some(marks) = parse_pieces(spec) else { return String::new() };
     let list = |white: bool| -> Vec<String> {
         marks.iter().enumerate().filter(|(_, &m)| m != ' ' && m != 'o' && m.is_ascii_uppercase() == white)
-            .map(|(i, &m)| { let u = m.to_ascii_uppercase(); format!("{}{}", if u == 'P' { String::new() } else { u.to_string() }, sq_name(i)) }).collect()
+            .map(|(i, &m)| { let u = m.to_ascii_uppercase(); format!("{}{}", if u == 'P' { String::new() } else { local_san(&u.to_string()) }, sq_name(i)) }).collect()
     };
     let cut = |a: &[String]| if a.len() > 4 { format!("{} +{}", a[..4].join(" "), a.len() - 4) } else { a.join(" ") };
     let (w, b) = (list(true), list(false));
     let e: Vec<String> = marks.iter().enumerate().filter(|(_, &m)| m == 'o').map(|(i, _)| sq_name(i)).collect();
     let dash = |s: String| if s.is_empty() { "—".to_string() } else { s };
-    let mut s = format!("{} vs {}", dash(cut(&w)), dash(cut(&b)));
-    if !e.is_empty() { s.push_str(&format!(", {} empty", cut(&e))); }
+    let mut s = format!("{} / {}", dash(cut(&w)), dash(cut(&b)));
+    if !e.is_empty() { s.push_str(&format!(", {}: {}", t("empty square"), cut(&e))); }
     s
 }
 
@@ -280,7 +280,7 @@ pub fn describe_pattern(p: &Pattern) -> String {
                 else if v.contains('-') { format!("{pc}({v})") } else if v == "1" { pc.to_string() } else { format!("{pc}{v}") }
             }).collect()
         };
-        let (w, b) = (side(0), side(5));
+        let (w, b) = (local_san(&side(0)), local_san(&side(5)));
         parts.push(tv("Material: {white} vs {black}", &[("white", if w.is_empty() { "—" } else { &w }), ("black", if b.is_empty() { "—" } else { &b })]));
     }
     if !p.pawns.is_empty() { parts.push(if p.pexact { t("Exact pawn structure") } else { t("Pawn structure") }); }
@@ -340,17 +340,17 @@ pub fn describe_move_query(q: &MoveQuery) -> String {
     if !q.man.is_empty() {
         let mut ch = q.man.chars();
         let first = ch.next().unwrap();
-        let m = format!("{}{}", first.to_ascii_uppercase(), ch.as_str());
+        let m = local_san(&format!("{}{}", first.to_ascii_uppercase(), ch.as_str()));
         parts.push(if first.is_ascii_lowercase() { tv("Manoeuvre: Black {m}", &[("m", &m)]) } else { tv("Manoeuvre: White {m}", &[("m", &m)]) });
     }
     if q.sac > 0 {
         let what = SACRIFICES.iter().find(|x| x.0 == q.sac).map(|x| t(x.1)).unwrap_or_else(|| tv("{n} pawns or more", &[("n", &q.sac.to_string())]));
-        parts.push(tv("Sacrifice: {what}", &[("what", &what.to_lowercase())]));
+        parts.push(tv("Sacrifice: {what}", &[("what", &mid_sentence(&what))]));
     }
     if !q.theme.is_empty() {
         let name = THEMES.iter().find(|x| x.0 == q.theme).map(|x| t(x.1)).unwrap_or(q.theme.clone());
         let by = if q.theme != "oppcastle" && (q.tside == "w" || q.tside == "b") { if q.tside == "w" { t(" by White") } else { t(" by Black") } } else { String::new() };
-        parts.push(tv("Theme: {name}{by}", &[("name", &name.to_lowercase()), ("by", &by)]));
+        parts.push(tv("Theme: {name}{by}", &[("name", &mid_sentence(&name)), ("by", &by)]));
     }
     if (1..=3).contains(&q.beauty) {
         parts.push(if q.beauty < 3 { tv("Beauty: {stars} or more", &[("stars", &stars(q.beauty))]) } else { tv("Beauty: {stars}", &[("stars", &stars(q.beauty))]) });
@@ -397,7 +397,7 @@ mod tests {
         let m = marks_from_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1").unwrap();
         assert_eq!(m[4], 'K'); assert_eq!(m[28], 'P'); assert_eq!(m[60], 'k');
         assert!(parse_pieces("KK6/8/8/8/8/8/8/8").is_none());
-        assert_eq!(describe_pieces("8/8/8/8/8/5N2/8/3o4"), "Nf3 vs —, d1 empty");
+        assert_eq!(describe_pieces("8/8/8/8/8/5N2/8/3o4"), "Nf3 / —, empty square: d1");
     }
 
     #[test]

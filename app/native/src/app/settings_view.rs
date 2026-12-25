@@ -1096,7 +1096,7 @@ impl RsApp {
             self.set_ui.recording = None;
             let had = self.s.keys.get(&c).cloned();
             self.set_key(&id, &c);
-            if let Some(h) = had { if h != id { self.show_toast(&tv("{c} now does “{label}” (it was “{actionLabel}”)", &[("c", &c), ("label", &super::shortcuts::action_label(&id)), ("actionLabel", &super::shortcuts::action_label(&h))]), false); } }
+            if let Some(h) = had { if h != id { self.show_toast(&tv("{c} now does “{label}” (it was “{actionLabel}”)", &[("c", &crate::i18n::keys(c)), ("label", &super::shortcuts::action_label(&id)), ("actionLabel", &super::shortcuts::action_label(&h))]), false); } }
             return true;
         }
         // take the key events away, so that nothing else reacts to them

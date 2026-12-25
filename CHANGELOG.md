@@ -42,6 +42,10 @@
 - An impossible move of the king onto its own rook, typed or sent by another engine (such as "e1e2" with a rook on e2),
   was played as castling.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
+- Training: a Streak of puzzles that was left before a wrong move did not count for the best streak.
+- Medals of a game without player names: the title of the dialog had the English word "game" in every language.
+- Search by pieces: the line above the list said "vs" and "empty" in English in every language. In German, sacrifices,
+  themes and "Weiß" lost their capital letters there and in the opening report.
 
 ## 2.9.0
 

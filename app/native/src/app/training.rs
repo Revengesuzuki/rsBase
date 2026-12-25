@@ -1456,10 +1456,11 @@ impl RsApp {
                 if won { *solved += 1; *target += STREAK_STEP; }
                 else {
                     *over = true;
-                    let n = *solved;
                     if let Mode::Train(tr) = &mut self.md.mode { tr.timer = None; }
-                    if n > self.streak_best() { self.store.set(STREAK_KEY, &n.to_string()); }
                 }
+                // stored with every puzzle, because a streak can also be left
+                let n = *solved;
+                if n > self.streak_best() { self.store.set(STREAK_KEY, &n.to_string()); }
             }
             SetMode::Timed(r) => {
                 if won { r.solved += 1; }
@@ -2825,6 +2826,18 @@ mod prompt_tests {
         a.train_global_tick(&Context::default());
         assert!(a.store.get(CYCLE_KEY).is_none(), "a set of one puzzle was stored");
         assert!(a.md.tr.puzset.as_ref().is_none_or(|p| p.queue.is_empty()));
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The panel calls the running streak the best one, so leaving it must not lose that.
+    #[test]
+    fn a_streak_that_is_left_counts() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.start_streak();
+        for _ in 0..3 { a.special_finish(true); }
+        a.end_training();
+        assert_eq!(a.streak_best(), 3);
         drop(a);
         let _ = std::fs::remove_dir_all(dir);
     }

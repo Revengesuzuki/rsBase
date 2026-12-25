@@ -310,6 +310,9 @@ fn san_with(san: &str, l: &[&str; 5]) -> String {
     }).collect()
 }
 
+/// A label inside a sentence. German nouns keep their capital letter.
+pub fn mid_sentence(s: &str) -> String { if lang() == "de" { s.to_string() } else { s.to_lowercase() } }
+
 /// The words to show for the reason why a game ended, which is stored in English (PGN Termination)
 pub fn reason_text(r: &str) -> String {
     match r {
