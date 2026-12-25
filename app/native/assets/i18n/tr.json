@@ -2792,5 +2792,18 @@
  "Engine test": "Motor testi",
  "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Motor her oyunun başlangıç konumunu alır ve ilk hamleyi, ! işaretli hamleler varsa onlardan birini bulmalıdır. ? işaretli hamle yanlıştır.",
  "{n} game without a move to find was skipped.": ["Bulunacak hamlesi olmayan {n} oyun atlandı."],
- "No game of the list has a first move to find": "Listedeki hiçbir oyunda bulunacak bir ilk hamle yok"
+ "No game of the list has a first move to find": "Listedeki hiçbir oyunda bulunacak bir ilk hamle yok",
+ "Average Elo": "Ortalama Elo",
+ "Opening index (Ctrl+E)": "Açılış dizini (Ctrl+E)",
+ "Opening index": "Açılış dizini",
+ "Ctrl+E (in the list)": "Ctrl+E (listede)",
+ "List the games with this opening": "Bu açılışın oyunlarını listele",
+ "The games have no ECO codes.": "Oyunlarda ECO kodu yok.",
+ "Opening book from these games…": "Bu oyunlardan açılış kitabı…",
+ "Played at least": "En az oynanma",
+ "The first moves of the games in the list become an opening book in the Polyglot format, which rsengine and most other engines read. A win counts two points for a move, a draw one.": "Listedeki oyunların ilk hamlelerinden Polyglot biçiminde bir açılış kitabı yapılır; bu biçimi rsengine ve diğer motorların çoğu okur. Kazanılan oyun hamleye iki puan, berabere biten oyun bir puan verir.",
+ "No move was played often enough for a book": "Hiçbir hamle bir kitaba yetecek kadar sık oynanmamış",
+ "{n} time": ["{n} kez"],
+ "Book saved: {n} position": ["Kitap kaydedildi: {n} pozisyon"],
+ "Add missing ECO codes": "Eksik ECO kodlarını ekle"
 }

@@ -34,6 +34,9 @@
 //                              (novelty), the database moves at that point and a sentence about it. If the game itself is
 //                              in the database (same players, same moves), it is not counted.
 //   players <order> <limit>    player index over the filtered list;  events <order> <limit>: tournament index
+//   openings <order> <limit>   index of the ECO codes over the filtered list: rows op, code, games, won by White, drawn,
+//                              won by Black, average Elo, first and last year. Order n, eco, w, d, b or elo.
+//                              end ok <codes> <games without a code>
 //   event <name>               the games of one tournament (for the crosstable): rows White, Black, Result, WhiteElo,
 //                              BlackElo, Date. Events that differ only in a round at the end of the name ("X - Round 3")
 //                              are one tournament. end ok <name>, without the round if several were joined
@@ -52,7 +55,7 @@
 //   opentext                   open the text sent with putchunk as an in-memory database (no file)
 //   dump                       every game as a row (%, tab, CR, LF percent-encoded), to save an in-memory database
 //   list <n> (event)           the list <n> is open from here on. The commands that go by the numbers of games (game,
-//                              putend, delete, undelete, medals, dups, rename, renameall) take "@<n>" as their first
+//                              putend, delete, undelete, medals, dups, rename, renameall, ecofill) take "@<n>" as their first
 //                              argument and are refused when that list is no longer the open one
 //   delete <game,...>          mark games as deleted (they leave the list, and "save" leaves them out of the file)
 //   undelete <game,...>        bring deleted games back (until the database is saved)
@@ -65,6 +68,9 @@
 //   bookmoves <fen>            move <uci> <weight>, then end ok <entries> <positions>
 //   bookset <fen> <uci> <w>    sets a weight (0-65535; a new move is added), -1 takes the move out
 //   booksave <path>            writes the book as it is now
+//   mkbook <path> <plies> <n>  a Polyglot book of the games in the list: the first moves of their main lines, those that
+//                              were played n times or more; [white|black]: only the moves of that side.
+//                              end ok <entries> <positions> <games>
 //   medals <game> <name,...>   set the medals of a game (stored as a [Medals "..."] tag; empty = none)
 //   names [limit]              player names that are one player written in different ways (see names.hpp), over the whole
 //                              database. Rows "nm\t<group>\t<kind>\t<name>\t<games>\t<first year>\t<last year>", the
@@ -74,6 +80,9 @@
 //                              (exact names; the changed games become overlays, written to disk with "save"); end ok <games>
 //   renameall                  the same for many players in one pass over the games. The groups were sent with putchunk as
 //                              lines "<to>\t<from>\t<from>..."; end ok <games>
+//   ecofill                    gives an ECO tag to every game without one. The table was sent with putchunk as lines
+//                              "<code>\t<moves in SAN>"; the deepest position of a game that is in it counts, also when the
+//                              game came there by another move order; end ok <games>
 //   repscan <w|b> [limit] [goal]
 //                              repertoire scan. The repertoire of one colour was sent with putchunk as lines
 //                              "<FEN>\t<uci> <uci>..." (the moves prepared in that position; in the opponent's positions the
@@ -199,6 +208,7 @@
 #include "tb/syzygy.hpp"
 #include "book/polyglot.hpp"
 #include "book/ctg.hpp"
+#include "data/book_builder.hpp"
 
 #include "core/movegen.hpp"
 #include "core/movetext.hpp"
@@ -404,6 +414,13 @@ struct Game {
     uint16_t tc_base = 0;    // the first period from the TimeControl tag as TimeControl::base has it, 0 = unknown
     uint16_t plies = NO_PLIES;   // length of the main line, see count_plies
 };
+
+// 0 for A00 to 499 for E99, -1 for anything else. Some programs write more behind the code, as in "B90/08" or "B90j".
+int eco_code(const std::string& s) {
+    const auto digit = [&](size_t i) { return s.size() > i && s[i] >= '0' && s[i] <= '9' ? s[i] - '0' : -1; };
+    const int volume = s.empty() ? -1 : (s[0] | 32) - 'a';
+    return volume >= 0 && volume < 5 && digit(1) >= 0 && digit(2) >= 0 && digit(3) < 0 ? volume * 100 + digit(1) * 10 + digit(2) : -1;
+}
 
 // What the protocol calls the speed classes of timecontrol.hpp
 constexpr const char* SPEEDS[] = {"unknown", "bullet", "blitz", "rapid", "classical", "correspondence"};
@@ -1337,6 +1354,7 @@ private:
     PuzzleSet puzzles_;
     Book::PolyglotBook book_;   // the opening book being viewed or edited
     void cmd_book(long id, const std::string& cmd, const std::vector<std::string>& a);
+    void cmd_mkbook(long id, const std::vector<std::string>& a);
     void cmd_puzzles(long id, const std::string& cmd, const std::vector<std::string>& a);
 
     // tree (background)
@@ -1386,6 +1404,7 @@ private:
     void cmd_similar(long id, const std::vector<std::string>& a);
     void cmd_style(long id, const std::vector<std::string>& a);
     void cmd_events(long id, const std::vector<std::string>& a);
+    void cmd_openings(long id, const std::vector<std::string>& a);
     void cmd_event(long id, const std::vector<std::string>& a);
     void cmd_dups(long id, const std::vector<std::string>& a);
     void cmd_putend(long id, const std::vector<std::string>& a);
@@ -1401,6 +1420,8 @@ private:
     using NameGroup = std::vector<std::string>;   // the spelling to write, then the spellings it replaces
     void cmd_rename(long id, const std::vector<std::string>& a);
     void cmd_renameall(long id);
+    void cmd_ecofill(long id);
+    void set_tag(Game& g, const char* key, const std::string& value, std::ifstream* f = nullptr);
     void rename_groups(long id, const std::vector<NameGroup>& groups, const std::string& op);
     void cmd_repscan(long id, const std::vector<std::string>& a);
     void cmd_prep(long id, const std::vector<std::string>& a);
@@ -1805,6 +1826,7 @@ void Database::rebuild_view() {
     const int mv1 = to_int(get("moves1")), mv2 = to_int(get("moves2"));
     if (mv1 || mv2) count_plies();
     std::string eco1 = get("eco1"), eco2 = get("eco2");
+    const int eco_from = eco_code(eco1), eco_to = eco_code(eco2);
     const int medal = get("medal").empty() ? -1 : medal_index(get("medal"));
     const bool any_medal = get("medal") == "any";
     const uint8_t speeds = parse_speeds(get("tc"));
@@ -1859,8 +1881,8 @@ void Database::rebuild_view() {
             if (!g.year || (y1 && g.year < y1) || (y2 && g.year > y2)) continue;
         }
         if (!eco1.empty() || !eco2.empty()) {
-            const std::string& e = pool_.str[g.eco];
-            if (e.size() != 3 || (!eco1.empty() && e < eco1) || (!eco2.empty() && e > eco2)) continue;
+            const int e = eco_code(pool_.str[g.eco]);
+            if (e < 0 || (!eco1.empty() && e < eco_from) || (!eco2.empty() && e > eco_to)) continue;
         }
         if (!q.empty() && !(mq[g.white] || mq[g.black] || mq[g.event] || mq[g.site] || mq[g.eco])) continue;
         view_.push_back(gi);
@@ -3237,6 +3259,43 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
     end_ok(id, (hits.empty() ? std::string() : clean_field(pool_.str[hits[0].pool])) + "\t" + std::to_string(first) + "\t" + std::to_string(last) + "\t" + std::to_string(elo));
 }
 
+void Database::cmd_openings(long id, const std::vector<std::string>& a) {
+    const std::string sort = a.empty() ? "n" : a[0];
+    const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1]), 1, 20000) : 3000);
+    struct O { uint32_t n = 0, res[4] = {}, rated = 0; uint64_t elo = 0; int first = 0, last = 0; std::string code; };
+    std::vector<O> found(500);
+    std::vector<int> code_of(pool_.str.size(), -2);   // text of an ECO tag -> 0 for A00 to 499 for E99, -1 for none
+    uint64_t without = 0;
+    for (uint32_t gi : view_) {
+        const Game& g = games_[gi];
+        int& code = code_of[g.eco];
+        if (code == -2) code = eco_code(pool_.str[g.eco]);
+        if (code < 0) { ++without; continue; }
+        O& o = found[size_t(code)];
+        ++o.n;
+        ++o.res[g.result & 3];
+        for (const uint16_t e : {g.welo, g.belo}) if (e) { o.elo += e; ++o.rated; }
+        if (g.year) { o.first = o.first ? std::min<int>(o.first, g.year) : g.year; o.last = std::max<int>(o.last, g.year); }
+    }
+    for (int i = 0; i < 500; ++i) found[size_t(i)].code = std::string(1, char('A' + i / 100)) + char('0' + i / 10 % 10) + char('0' + i % 10);
+    std::erase_if(found, [](const O& o) { return !o.n; });
+    const auto value = [&](const O& o) -> double {
+        const double known = std::max(1u, o.n - o.res[R_NONE]);
+        if (sort == "w") return o.res[R_WHITE] / known;
+        if (sort == "d") return o.res[R_DRAW] / known;
+        if (sort == "b") return o.res[R_BLACK] / known;
+        if (sort == "elo") return o.rated ? double(o.elo) / o.rated : 0;
+        return sort == "eco" ? 0 : o.n;
+    };
+    std::stable_sort(found.begin(), found.end(), [&](const O& x, const O& y) { return value(x) > value(y); });
+    for (size_t i = 0; i < std::min(limit, found.size()); ++i) {
+        const O& o = found[i];
+        reply(id, "op", {o.code, std::to_string(o.n), std::to_string(o.res[R_WHITE]), std::to_string(o.res[R_DRAW]), std::to_string(o.res[R_BLACK]),
+            std::to_string(o.rated ? (o.elo + o.rated / 2) / o.rated : 0), std::to_string(o.first), std::to_string(o.last)});
+    }
+    end_ok(id, std::to_string(found.size()) + '\t' + std::to_string(without));
+}
+
 void Database::cmd_events(long id, const std::vector<std::string>& a) {
     const std::string sort = a.size() > 0 ? a[0] : "last";
     const size_t limit = size_t(a.size() > 1 ? std::clamp(to_int(a[1]), 1, 20000) : 3000);
@@ -3517,14 +3576,10 @@ void Database::cmd_filecount(long id, const std::vector<std::string>& a) {
     end_ok(id, std::to_string(games));
 }
 
-// Sets a game's medals. The [Medals] tag in its text is replaced, added after the last tag, or removed when the list
-// is empty. The new text becomes the game's overlay, so "save" writes it.
-void Database::cmd_medals(long id, const std::vector<std::string>& a) {
-    const int gi = a.empty() ? -1 : to_int(a[0], -1);
-    if (gi < 0 || size_t(gi) >= games_.size()) { end_err(id, "no such game"); return; }
-    const uint16_t bits = parse_medals(a.size() > 1 ? a[1] : "");
-    Game& g = games_[size_t(gi)];
-    const std::string text = game_text(g);
+// Writes a tag after the last one of a game, in place of the one with this name. The new text becomes the game's
+// overlay, so "save" writes it. An empty value takes the tag out.
+void Database::set_tag(Game& g, const char* name, const std::string& value, std::ifstream* f) {
+    const std::string text = game_text(g, f);
     std::string head, rest;
     bool in_tags = true;
     size_t i = 0;
@@ -3534,7 +3589,7 @@ void Database::cmd_medals(long id, const std::vector<std::string>& a) {
         std::string_view line(text.data() + i, e - i);
         if (in_tags && is_tag_line(line)) {
             std::string key, val;
-            if (!(parse_tag(line, key, val) && key == "Medals")) { head.append(line); head += '\n'; }
+            if (!(parse_tag(line, key, val) && key == name)) { head.append(line); head += '\n'; }
         } else {
             in_tags = false;
             rest.append(line); rest += '\n';
@@ -3543,13 +3598,25 @@ void Database::cmd_medals(long id, const std::vector<std::string>& a) {
     }
     // A game with ChessBase medals in its comments keeps an empty tag when the list is emptied; without the tag
     // those medals would count again.
-    if (bits || rest.find("[%mdl") != std::string::npos) head += "[Medals \"" + medal_names(bits, ' ') + "\"]\n";
+    if (!value.empty() || (std::string_view(name) == "Medals" && rest.find("[%mdl") != std::string::npos)) {
+        head += std::string("[") + name + " \"" + value + "\"]" + (head.size() > 1 && head[head.size() - 2] == '\r' ? "\r\n" : "\n");
+        if (!rest.empty() && rest[0] != '\n' && rest[0] != '\r') head += '\n';
+    }
     std::string out = head + rest;
     while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
     out += '\n';
     if (g.overlay >= 0) overlays_[size_t(g.overlay)] = out;
     else { overlays_.push_back(out); g.overlay = int32_t(overlays_.size() - 1); }
     index_headers(g, out);
+}
+
+// Sets a game's medals, kept in its [Medals] tag
+void Database::cmd_medals(long id, const std::vector<std::string>& a) {
+    const int gi = a.empty() ? -1 : to_int(a[0], -1);
+    if (gi < 0 || size_t(gi) >= games_.size()) { end_err(id, "no such game"); return; }
+    const uint16_t bits = parse_medals(a.size() > 1 ? a[1] : "");
+    Game& g = games_[size_t(gi)];
+    set_tag(g, "Medals", medal_names(bits, ' '));
     rebuild_view();
     note_change(1, "medals " + std::to_string(gi) + (a.size() > 1 && !a[1].empty() ? ' ' + pct_encode(a[1]) : std::string()));
     end_ok(id, medal_names(g.medals, ','));
@@ -3666,6 +3733,60 @@ void Database::rename_groups(long id, const std::vector<NameGroup>& groups, cons
     }
     if (changed) { rebuild_view(); start_tree(); }
     if (changed) note_change(uint64_t(changed), op);
+    end_ok(id, std::to_string(changed));
+}
+
+void Database::cmd_ecofill(long id) {
+    constexpr size_t MAX_PLY = 40;    // as in the app, which names the opening on the board
+    std::string text;
+    text.swap(chunk_);
+    struct Line { std::string code; size_t plies; };
+    std::unordered_map<Key, Line> table;
+    Position pos;
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) {
+        std::istringstream words(line);
+        std::string code, san;
+        if (!(words >> code) || eco_code(code) < 0 || !pos.set_fen(Position::START_FEN)) continue;
+        size_t n = 0;
+        while (words >> san) {
+            const Move m = read_san(pos, san);
+            if (m == MOVE_NONE) { n = 0; break; }
+            pos.do_move_internal(m);
+            ++n;
+        }
+        if (!n) continue;
+        Line& l = table.try_emplace(pos.key(), Line{code, 0}).first->second;
+        if (l.plies < n) l = {code, n};
+    }
+    if (table.empty()) { end_err(id, "no openings"); return; }
+    const std::shared_ptr<const MoveCache> cache = moves(games_.size());
+    std::ifstream f;
+    if (!path_.empty()) f.open(upath(path_), std::ios::binary);
+    size_t changed = 0;
+    auto last = Clock::now();
+    for (size_t gi = 0; gi < games_.size(); ++gi) {
+        if (gi % 256 == 0 && Clock::now() - last > std::chrono::milliseconds(250)) {
+            last = Clock::now();
+            emit("0\tprogress\tecofill\t" + std::to_string(gi) + '\t' + std::to_string(games_.size()));
+        }
+        Game& g = games_[gi];
+        const std::string& now = pool_.str[g.eco];
+        if (g.deleted || !(now.empty() || now == "?" || now == "-")) continue;
+        if (g.fen ? !set_normalized(pos, pool_.str[g.fen]) : !pos.set_fen(Position::START_FEN)) continue;
+        bool cut = false;
+        const std::vector<uint16_t> own = cache ? std::vector<uint16_t>{} : read_line(g, cut);
+        const size_t n = std::min<size_t>(cache ? cache->len[gi] : own.size(), MAX_PLY);
+        const Line* found = nullptr;
+        for (size_t k = 0; k < n; ++k) {
+            pos.do_move_internal(Move(cache ? cache->mv[cache->off[gi] + k] : own[k]));
+            if (const auto it = table.find(pos.key()); it != table.end()) found = &it->second;
+        }
+        if (!found) continue;
+        set_tag(g, "ECO", found->code, path_.empty() ? nullptr : &f);
+        ++changed;
+    }
+    if (changed) { rebuild_view(); start_tree(); note_change(uint64_t(changed), "ecofill " + pct_encode(text)); }
     end_ok(id, std::to_string(changed));
 }
 
@@ -4659,6 +4780,7 @@ void Database::cmd_recover(long id, const std::vector<std::string>& a) {
             else if (cmd == "medals") cmd_medals(0, args);
             else if (cmd == "rename") cmd_rename(0, args);
             else if (cmd == "renameall" && args.size() == 1) { chunk_ = args[0]; cmd_renameall(0); }
+            else if (cmd == "ecofill" && args.size() == 1) { chunk_ = args[0]; cmd_ecofill(0); }
         } catch (const std::exception&) {}
     }
     mute_ = false;
@@ -4674,6 +4796,59 @@ void Database::cmd_recover(long id, const std::vector<std::string>& a) {
     emit("0\tchanges\t" + std::to_string(changes_));
     const auto left = std::count_if(games_.begin(), games_.end(), [](const Game& g) { return !g.deleted; });
     end_ok(id, std::to_string(lines.size()) + '\t' + std::to_string(left));
+}
+
+// Writes a book next to the old one and puts it in its place; "" or what went wrong
+static std::string write_book(const std::string& path, const std::vector<Book::PolyglotEntry>& entries) {
+    const std::string tmp = path + ".tmp";
+    std::error_code ec;
+    std::string why;
+    if (!Book::PolyglotBook::save(upath(tmp), entries) || !sync_file(upath(tmp))) why = "Could not write the book";
+    else if (replace_file(upath(tmp), upath(path), why)) return "";
+    else why = "Could not write the book: " + why;
+    std::filesystem::remove(upath(tmp), ec);
+    return why;
+}
+
+void Database::cmd_mkbook(long id, const std::vector<std::string>& a) {
+    if (a.size() < 3) { end_err(id, "usage: mkbook <path> <plies> <games> [white|black]"); return; }
+    Data::BookBuilderConfig cfg;
+    cfg.max_ply = std::clamp(to_int(a[1], 24), 1, 200);
+    cfg.min_games = uint32_t(std::max(1, to_int(a[2], 1)));
+    cfg.min_score = 0;   // a move that scores badly gets a low weight, but it was played
+    cfg.max_entries = 8'000'000;
+    const int side = a.size() < 4 ? -1 : a[3] == "white" ? WHITE : a[3] == "black" ? BLACK : -1;
+    Data::BookBuilder book(cfg);
+    const std::shared_ptr<const MoveCache> cache = moves(view_.size());
+    Position pos;
+    uint64_t games = 0;
+    auto last = Clock::now();
+    for (size_t i = 0; i < view_.size(); ++i) {
+        if (stop_) throw Cancelled{};
+        if (i % 256 == 0 && Clock::now() - last > std::chrono::milliseconds(250)) {
+            last = Clock::now();
+            emit("0\tprogress\tmkbook\t" + std::to_string(i) + '\t' + std::to_string(view_.size()));
+        }
+        const uint32_t gi = view_[i];
+        const Game& g = games_[gi];
+        if (g.fen ? !set_normalized(pos, pool_.str[g.fen]) : !pos.set_fen(Position::START_FEN)) continue;
+        bool cut = false;
+        const std::vector<uint16_t> own = cache ? std::vector<uint16_t>{} : read_line(g, cut);
+        const size_t n = std::min<size_t>(cache ? cache->len[gi] : own.size(), size_t(cfg.max_ply));
+        const int result = g.result == R_WHITE ? 1 : g.result == R_BLACK ? -1 : 0;
+        for (size_t k = 0; k < n; ++k) {
+            const Move m = Move(cache ? cache->mv[cache->off[gi] + k] : own[k]);
+            if (side < 0 || pos.side_to_move() == side) book.add_move(pos, m, result);
+            pos.do_move_internal(m);
+        }
+        games += n > 0;
+    }
+    const std::vector<Book::PolyglotEntry> entries = book.build_entries();
+    if (entries.empty()) { end_err(id, "No move was played often enough for a book"); return; }
+    size_t positions = 1;
+    for (size_t i = 1; i < entries.size(); ++i) positions += entries[i].key != entries[i - 1].key;
+    if (const std::string why = write_book(a[0], entries); !why.empty()) { end_err(id, why); return; }
+    end_ok(id, std::to_string(entries.size()) + '\t' + std::to_string(positions) + '\t' + std::to_string(games));
 }
 
 // The opening book viewer and editor (Polyglot .bin). The whole book is read into memory. Nothing is written before
@@ -4723,11 +4898,7 @@ void Database::cmd_book(long id, const std::string& cmd, const std::vector<std::
     if (cmd == "booknew") { book_.clear(); end_ok(id, info()); return; }
     if (cmd == "booksave") {
         if (a.empty()) { end_err(id, "usage: booksave <path>"); return; }
-        const std::string tmp = a[0] + ".tmp";
-        std::error_code ec;
-        std::string why;
-        if (!Book::PolyglotBook::save(upath(tmp), book_.entries()) || !sync_file(upath(tmp))) { std::filesystem::remove(upath(tmp), ec); end_err(id, "Could not write the book"); return; }
-        if (!replace_file(upath(tmp), upath(a[0]), why)) { std::filesystem::remove(upath(tmp), ec); end_err(id, "Could not write the book: " + why); return; }
+        if (const std::string why = write_book(a[0], book_.entries()); !why.empty()) { end_err(id, why); return; }
         end_ok(id, info());
         return;
     }
@@ -5922,8 +6093,8 @@ void Database::handle(const std::string& raw) {
     if (id <= 0) return;
     {
         std::lock_guard<std::mutex> lk(queue_mx_);
-        static const std::unordered_set<std::string> reading{"open", "filter", "sort", "rows", "players", "events", "event", "dups", "names", "report",
-            "openrep", "similar", "style", "repscan", "prep", "theory", "waittree", "cbimport"};
+        static const std::unordered_set<std::string> reading{"open", "filter", "sort", "rows", "players", "events", "openings", "event", "dups", "names", "report",
+            "openrep", "similar", "style", "mkbook", "repscan", "prep", "theory", "waittree", "cbimport"};
         // what changes the games is not cut short: the change journal must get the whole change
         can_stop_ = reading.count(cmd) && !(cmd == "dups" && line.find(" remove") != std::string::npos);
         if (id != current_) stop_ = false;
@@ -5936,9 +6107,9 @@ void Database::handle(const std::string& raw) {
         // These read games from the file by the places found when it was opened, or change games by their numbers.
         // Both are wrong once another program has written to the file.
         static const std::unordered_set<std::string> of_file{"filter", "sort", "rows", "game", "tree", "theory", "players", "report", "openrep",
-            "similar", "style", "events", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall",
+            "similar", "style", "mkbook", "events", "openings", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall", "ecofill",
             "repscan", "prep", "dump", "save", "export", "recover"};
-        static const std::unordered_set<std::string> by_number{"game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall"};
+        static const std::unordered_set<std::string> by_number{"game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall", "ecofill"};
         if (by_number.count(cmd) && from_old_list(args)) { chunk_.clear(); end_err(id, OTHER_LIST); return; }
         if (of_file.count(cmd) && changed_outside()) { chunk_.clear(); end_err(id, CHANGED_OUTSIDE); return; }
         if (cmd == "open") cmd_open(id, args);
@@ -5954,6 +6125,7 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "similar") cmd_similar(id, args);
         else if (cmd == "style") cmd_style(id, args);
         else if (cmd == "events") cmd_events(id, args);
+        else if (cmd == "openings") cmd_openings(id, args);
         else if (cmd == "event") cmd_event(id, args);
         else if (cmd == "dups") cmd_dups(id, args);
         else if (cmd == "putchunk") { if (!args.empty() && chunk_.size() < (64u << 20)) chunk_ += args[0]; end_ok(id); }
@@ -5966,6 +6138,7 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "names") cmd_names(id, args);
         else if (cmd == "rename") cmd_rename(id, args);
         else if (cmd == "renameall") cmd_renameall(id);
+        else if (cmd == "ecofill") cmd_ecofill(id);
         else if (cmd == "repscan") cmd_repscan(id, args);
         else if (cmd == "prep") cmd_prep(id, args);
         else if (cmd == "opentext") cmd_opentext(id);
@@ -5987,6 +6160,7 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "tdstate") cmd_tdstate(id, args);
         else if (cmd == "tdupdate") cmd_tdupdate(id, args);
         else if (cmd == "tdcount") cmd_tdcount(id, args);
+        else if (cmd == "mkbook") cmd_mkbook(id, args);
         else if (cmd.rfind("book", 0) == 0) cmd_book(id, cmd, args);
         else if (cmd.rfind("pz", 0) == 0 || cmd.rfind("tb", 0) == 0) cmd_puzzles(id, cmd, args);
         else if (cmd == "waittree") {
@@ -6006,7 +6180,7 @@ void Database::handle(const std::string& raw) {
         end_err(id, std::string("internal error: ") + e.what());
     }
     // a command that was cancelled before it took its text leaves none for the next one
-    static const std::unordered_set<std::string> with_text{"putend", "opentext", "renameall", "repscan", "prep"};
+    static const std::unordered_set<std::string> with_text{"putend", "opentext", "renameall", "ecofill", "repscan", "prep"};
     if (with_text.count(cmd)) chunk_.clear();
 }
 

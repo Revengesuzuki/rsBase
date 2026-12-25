@@ -2856,5 +2856,18 @@
  "Engine test": "Prueba del motor",
  "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "El motor recibe la posición inicial de cada partida y debe encontrar la primera jugada o, si las hay, una de las marcadas con !. Una jugada marcada con ? es errónea.",
  "{n} game without a move to find was skipped.": ["Se omitió {n} partida sin jugada que encontrar.", "Se omitieron {n} partidas sin jugada que encontrar."],
- "No game of the list has a first move to find": "Ninguna partida de la lista tiene una primera jugada que encontrar"
+ "No game of the list has a first move to find": "Ninguna partida de la lista tiene una primera jugada que encontrar",
+ "Average Elo": "Elo medio",
+ "Opening index (Ctrl+E)": "Índice de aperturas (Ctrl+E)",
+ "Opening index": "Índice de aperturas",
+ "Ctrl+E (in the list)": "Ctrl+E (en la lista)",
+ "List the games with this opening": "Listar las partidas con esta apertura",
+ "The games have no ECO codes.": "Las partidas no tienen códigos ECO.",
+ "Opening book from these games…": "Libro de aperturas con estas partidas…",
+ "Played at least": "Jugada al menos",
+ "The first moves of the games in the list become an opening book in the Polyglot format, which rsengine and most other engines read. A win counts two points for a move, a draw one.": "Las primeras jugadas de las partidas de la lista forman un libro de aperturas en formato Polyglot, que leen rsengine y casi todos los demás motores. Una victoria suma dos puntos a la jugada y unas tablas, uno.",
+ "No move was played often enough for a book": "Ninguna jugada se jugó lo bastante para un libro",
+ "{n} time": ["{n} vez", "{n} veces"],
+ "Book saved: {n} position": ["Libro guardado: {n} posición", "Libro guardado: {n} posiciones"],
+ "Add missing ECO codes": "Añadir los códigos ECO que faltan"
 }

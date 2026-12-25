@@ -81,7 +81,7 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(PutGame), OpenText(String, bool, Instant), Job(JobReq), CbImport(String), Query(String) }
+enum Req { MkBook(String), Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Openings, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(PutGame), OpenText(String, bool, Instant), Job(JobReq), CbImport(String), Query(String) }
 
 /// A game on its way into the database: whether it is a new one there, its text, and the game that was on the board
 /// (DbState::board_no). Another one can be there when the answer comes.
@@ -192,8 +192,10 @@ pub struct DbState {
     pub index: Option<&'static str>,
     player_sort: &'static str,
     event_sort: &'static str,
+    opening_sort: &'static str,
     players: Vec<PRow>,
     events: Vec<ERow>,
+    openings: Vec<ORow>,
     index_total: usize,
     /// the core has answered for `index`; until then the list is not empty, it is not here yet
     index_ready: bool,
@@ -268,6 +270,9 @@ fn is_report(r: &Req) -> bool { matches!(r, Req::Similar(..) | Req::OpenRep(..) 
 struct PRow { name: String, n: u64, w: u64, b: u64, score: f64, known: u64, elo: u64, first: u64, last: u64 }
 #[derive(Clone, Debug)]
 struct ERow { name: String, site: String, first: u64, last: u64, n: u64, players: u64 }
+/// An ECO code of the opening index; `res` counts the games won by White, drawn and won by Black
+#[derive(Clone, Debug)]
+struct ORow { eco: String, name: String, n: u64, res: [u64; 3], elo: u64, first: u64, last: u64 }
 const INDEX_LIMIT: usize = 3000;
 
 
@@ -432,12 +437,20 @@ impl RsApp {
     pub(super) fn db_rename_request(&mut self, lines: &str) -> bool {
         super::repscan::send_chunks(&mut self.db.be, lines) && self.db_request("renameall", &[], Req::Rename)
     }
+    /// Tags the games that have no ECO code. The table of openings goes along, without the names.
+    pub(super) fn db_ecofill_request(&mut self) -> bool {
+        let table: String = crate::eco::table_lines().map(|(code, moves)| format!("{code}\t{moves}\n")).collect();
+        super::repscan::send_chunks(&mut self.db.be, &table) && self.db_request("ecofill", &[], Req::Rename)
+    }
     pub(super) fn db_repscan_request(&mut self, c: crate::chess::position::Color, source: String) -> bool {
         self.db_request("repscan", &super::repscan::scan_args(c), Req::RepScan(c, source))
     }
     pub(super) fn db_event_request(&mut self, ev: String, date: String) { self.db_request("event", &[ev], Req::Event(date)); }
     /// Writes the first `n` games of the list to a file for the puzzle search (training.rs).
     pub(super) fn db_export_for_mine(&mut self, path: &str, n: usize) -> bool { self.db_request("export", &[path.to_string(), n.to_string()], Req::MineExport) }
+    /// Writes an opening book of the games in the list. A long list takes seconds, and the line under the list counts.
+    pub(super) fn db_mkbook(&mut self, path: &str, plies: u32, times: u32, side: &str) { self.db_request("mkbook", &[path.into(), plies.to_string(), times.to_string(), side.into()], Req::MkBook(path.into())); }
+
     pub(super) fn db_export_request(&mut self, path: String) { self.db_request("export", &[path], Req::Export); }
     pub(super) fn db_report_request(&mut self, name: String) { if !self.db_request("report", &[name.clone()], Req::Report(name)) { self.show_toast(&t("The database core closed; reopen the database"), true); } }
     pub(super) fn db_prep_request(&mut self, args: [String; 3], years: u32, empty_rep: bool) -> bool {
@@ -590,7 +603,7 @@ impl RsApp {
     }
 
     /// The name that "Save as…" offers
-    fn db_file_name(&self) -> String {
+    pub(super) fn db_file_name(&self) -> String {
         if self.db.kind == "user" { base_name(&self.db.path) } else if self.db.title.to_lowercase().ends_with(".pgn") { self.db.title.clone() } else { format!("{}.pgn", self.db.title) }
     }
 
@@ -747,7 +760,7 @@ impl RsApp {
         let tok = self.db.token;
         let args = self.filter_args();
         self.db.last_search = self.db.search.clone();
-        self.db_cancel(|r| matches!(r, Req::Filter(_) | Req::Rows(..) | Req::Players | Req::Events));
+        self.db_cancel(|r| matches!(r, Req::Filter(_) | Req::Rows(..) | Req::Players | Req::Events | Req::Openings));
         if !self.db_request("filter", &args, Req::Filter(tok)) { self.show_toast(&t("The database core closed; reopen the database"), true); }
         if self.db.index.is_some() { self.db_request_index(); }
     }
@@ -771,8 +784,9 @@ impl RsApp {
 
     /// Asks the core for the players or tournaments of the filtered list ("players" / "events").
     fn db_request_index(&mut self) {
-        self.db_cancel(|r| matches!(r, Req::Players | Req::Events));
+        self.db_cancel(|r| matches!(r, Req::Players | Req::Events | Req::Openings));
         match self.db.index {
+            Some("openings") => { let k = self.db.opening_sort.to_string(); self.db_request("openings", &[if k.is_empty() { "n".into() } else { k }], Req::Openings); }
             Some("players") => { let k = self.db.player_sort.to_string(); self.db_request("players", &[if k.is_empty() { "n".into() } else { k }, INDEX_LIMIT.to_string()], Req::Players); }
             Some(_) => { let k = self.db.event_sort.to_string(); self.db_request("events", &[if k.is_empty() { "last".into() } else { k }, INDEX_LIMIT.to_string()], Req::Events); }
             None => {}
@@ -782,7 +796,7 @@ impl RsApp {
     fn db_toggle_index(&mut self, mode: &'static str) {
         if self.db.total == 0 { return; }
         self.db.index = if self.db.index == Some(mode) { None } else { Some(mode) };
-        self.db.players.clear(); self.db.events.clear();
+        self.db.players.clear(); self.db.events.clear(); self.db.openings.clear();
         self.db.index_ready = false;
         self.db_request_index();
     }
@@ -939,6 +953,7 @@ impl RsApp {
                 Some("clip") => { self.db.selected = Some(0); self.db.marked = [0, 1, 2].into_iter().collect(); self.pick_start("clip"); }
                 Some("simask") => self.open_similar(),
                 Some("batchask") => self.open_batch_ask(),
+                Some("bookask") => self.open_book_ask(),
                 Some("testask") => self.open_test_ask(),
                 Some("confask") => { self.db.selected = Some(0); self.open_conf_ask(); }
                 Some("online") => self.open_online(),
@@ -1018,7 +1033,7 @@ impl RsApp {
             match ev {
                 DbEvent::Progress(what, done, total) if what == "cbimport" || what == "cbunpack" => self.cb_progress(what == "cbunpack", done, total),
                 DbEvent::Progress(what, done, total) => {
-                    let w = match what.as_str() { "index" => t("Indexing"), "tree" => t("Building the opening tree"), "save" => t("Saving the changes…").trim_end_matches('…').to_string(), "export" => t("Export PGN"), _ => t("Searching") };
+                    let w = match what.as_str() { "index" => t("Indexing"), "tree" => t("Building the opening tree"), "save" => t("Saving the changes…").trim_end_matches('…').to_string(), "export" => t("Export PGN"), "mkbook" => t("Opening book"), "ecofill" => t("Add missing ECO codes"), _ => t("Searching") };
                     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).round() as i64 } else { 0 };
                     self.db.status = format!("{w}: {}", crate::i18n::pct(pct));
                     self.db.status_busy = !matches!(what.as_str(), "index" | "tree");
@@ -1145,6 +1160,11 @@ impl RsApp {
                     self.db.index_total = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(self.db.events.len());
                     self.db.index_ready = true;
                 }
+                (Req::Openings, Ok(r)) => {
+                    let n = |f: &Vec<String>, k: usize| f.get(k).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
+                    self.db.openings = r.rows.iter().filter(|f| f.len() >= 9).map(|f| ORow { eco: f[1].clone(), name: crate::eco::name_of(&f[1]).unwrap_or_default(), n: n(f, 2), res: [n(f, 3), n(f, 4), n(f, 5)], elo: n(f, 6), first: n(f, 7), last: n(f, 8) }).collect();
+                    self.db.index_ready = true;
+                }
                 (Req::Pick(tok), r) => { if tok == self.db.token || self.db.job.as_ref().is_some_and(|j| !j.gids.is_empty()) { self.pick_answer(r); } else { self.db.job = None; } }
                 (Req::Undelete, Ok(r)) => { let n = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0); self.undelete_answer(n); }
                 (Req::Undelete, Err(e)) => { self.undelete_answer(0); self.show_toast(&e, true); }
@@ -1157,6 +1177,11 @@ impl RsApp {
                 (Req::Names, r) => self.names_answer(r),
                 (Req::Rename, r) => self.rename_answer(r),
                 (Req::RepScan(c, source), r) => self.repscan_answer(super::repscan::From::Open, c, source, r),
+                (Req::MkBook(path), Ok(r)) => {
+                    let n = r.info.get(1).and_then(|x| x.parse().ok()).unwrap_or(0);
+                    self.show_book(path, crate::chess::position::Position::start(), tn("Book saved: {n} position", "Book saved: {n} positions", n, &[]));
+                }
+                (Req::MkBook(_), Err(e)) => self.show_toast(&crate::i18n::t_err(&e), true),
                 (Req::Export, Ok(r)) => { let n: i64 = r.info.first().and_then(|x| x.parse().ok()).unwrap_or(0); self.show_toast(&tn("{n} game saved", "{n} games saved", n, &[]), false); }
                 (Req::MineExport, r) => self.mine_games_ready(r.map(|_| ())),
                 (Req::Export, Err(e)) => self.show_toast(&tv("Could not save: {message}", &[("message", &e)]), true),
@@ -1574,6 +1599,7 @@ impl RsApp {
             ("search", btn_w(&t("Search"), true), 0.0, 0.0),
             ("players", btn_w(&t("Players"), false), 0.0, 0.0),
             ("events", btn_w(&t("Tournaments"), false), 0.0, 0.0),
+            ("openings", btn_w(&t("Openings"), false), 0.0, 0.0),
             ("tools", btn_w(&t("Tools"), false), 0.0, 0.0),
         ];
         let has_mask = self.mask_any();
@@ -1643,7 +1669,7 @@ impl RsApp {
                     }
                     "spacer" => {}
                     k => {
-                        let (label, icon) = match k { "search" => (t("Search"), Some("search")), "players" => (t("Players"), None), "events" => (t("Tournaments"), None), "tools" => (t("Tools"), None),
+                        let (label, icon) = match k { "search" => (t("Search"), Some("search")), "players" => (t("Players"), None), "events" => (t("Tournaments"), None), "openings" => (t("Openings"), None), "tools" => (t("Tools"), None),
                             "clear" => (t("Clear filter"), None), "openpgn" => (t("Open PGN"), Some("open")), "online" => (t("Online"), Some("download")), _ => (save_label.clone(), Some("save")) };
                         let br = Rect::from_min_size(Pos2::new(r.left(), r.center().y - 15.0), Vec2::new(r.width(), 30.0));
                         let resp = kit.hit(br, ("db-tb", k), true);
@@ -1653,7 +1679,7 @@ impl RsApp {
                         gfx::box_rect(&p, br, 6.0, bg, border);
                         let mut x = br.left() + 11.0;
                         if let Some(ic) = icon { kit.icon(ic, Pos2::new(x + 9.0, br.center().y), 18.0, pal.muted); x += 18.0 + 6.0; }
-                        let tip = match k { "players" => t("Player index (Ctrl+P)"), "events" => t("Tournament index (Ctrl+T)"), _ => String::new() };
+                        let tip = match k { "players" => t("Player index (Ctrl+P)"), "events" => t("Tournament index (Ctrl+T)"), "openings" => t("Opening index (Ctrl+E)"), _ => String::new() };
                         if !tip.is_empty() && resp.hovered() { resp.clone().on_hover_text(tip); }
                         gfx::text_in_line(&p, x, br.top(), 30.0, &label, if on { gfx::font(13.0, 600) } else { bf.clone() }, pal.text);
                         if resp.clicked() { act = Some(k); }
@@ -1825,6 +1851,7 @@ impl RsApp {
             }
             Some("players") => self.db_toggle_index("players"),
             Some("events") => self.db_toggle_index("events"),
+            Some("openings") => self.db_toggle_index("openings"),
             Some("clear") => self.mask_clear(),
             Some("search") => self.open_mask(),
             Some("tools") => { if let Some((_, r)) = rects.iter().find(|x| x.0 == "tools") { self.open_tools_menu(*r); } }
@@ -1874,6 +1901,7 @@ impl RsApp {
                     Key::Z if m.ctrl || m.command => self.undelete_last(),
                     Key::Delete => self.pick_start("delete"),
                     Key::T if m.ctrl || m.command => self.db_toggle_index("events"),
+                    Key::E if m.ctrl || m.command => self.db_toggle_index("openings"),
                     _ => {}
                 }
             }
@@ -1895,7 +1923,7 @@ impl RsApp {
         let pal = self.pal;
         let p = ui.painter().clone();
         gfx::box_rect(&p, r, 6.0, pal.panel, pal.line_soft);
-        let players = self.db.index == Some("players");
+        let (players, openings) = (self.db.index == Some("players"), self.db.index == Some("openings"));
         let inner = Rect::from_min_max(Pos2::new(r.left() + 1.0 + 8.0, r.top() + 1.0), Pos2::new(r.right() - 1.0 - 8.0, r.bottom() - 1.0 - 8.0));
         let cw = inner.width() - 16.0;
         // The column widths, with gaps of 12. Players: name (at least 150), then 80 110 70 110 110. Tournaments: name
@@ -1903,6 +1931,9 @@ impl RsApp {
         let cols: Vec<(f32, bool)> = if players {
             let fixed = 80.0 + 110.0 + 70.0 + 110.0 + 110.0 + 5.0 * 12.0;
             vec![((cw - fixed).max(150.0), false), (80.0, true), (110.0, true), (70.0, true), (110.0, true), (110.0, true)]
+        } else if openings {
+            let fixed = 80.0 + 3.0 * 70.0 + 80.0 + 110.0 + 6.0 * 12.0;
+            vec![((cw - fixed).max(150.0), false), (80.0, true), (70.0, true), (70.0, true), (70.0, true), (80.0, true), (110.0, true)]
         } else {
             let fixed = 100.0 + 70.0 + 70.0 + 110.0 + 5.0 * 12.0;
             let fr = ((cw - fixed) / 3.0).max(60.0);
@@ -1912,10 +1943,12 @@ impl RsApp {
         for (w, _) in &cols { let x = *xs.last().unwrap() + w + 12.0; xs.push(x); }
         let heads: Vec<(String, Option<&'static str>)> = if players {
             vec![(t("Player"), Some("name")), (t("Games"), Some("n")), (t("White / Black"), None), (t("Score"), Some("score")), (t("Peak Elo"), Some("elo")), (t("Years"), None)]
+        } else if openings {
+            vec![(t("Opening"), Some("eco")), (t("Games"), Some("n")), ("1-0".into(), Some("w")), ("½-½".into(), Some("d")), ("0-1".into(), Some("b")), (t("Average Elo"), Some("elo")), (t("Years"), None)]
         } else {
             vec![(t("Tournament"), Some("name")), (t("Place"), None), (t("Year"), Some("last")), (t("Games"), Some("n")), (t("Players"), None), (t("Crosstable"), None)]
         };
-        let cur_sort = if players { if self.db.player_sort.is_empty() { "n" } else { self.db.player_sort } } else if self.db.event_sort.is_empty() { "last" } else { self.db.event_sort };
+        let cur_sort = if openings { if self.db.opening_sort.is_empty() { "n" } else { self.db.opening_sort } } else if players { if self.db.player_sort.is_empty() { "n" } else { self.db.player_sort } } else if self.db.event_sort.is_empty() { "last" } else { self.db.event_sort };
         let mut sort_click: Option<&'static str> = None;
         let mut pick: Option<String> = None;
         let mut table_click: Option<String> = None;
@@ -1926,26 +1959,40 @@ impl RsApp {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
         child.set_clip_rect(inner);
         let head_h = 9.0 + 15.6 + 9.0 + 1.0;
-        egui::ScrollArea::vertical().id_salt(("db-index", players)).auto_shrink([false, false]).show(&mut child, |ui| {
+        egui::ScrollArea::vertical().id_salt(("db-index", self.db.index)).auto_shrink([false, false]).show(&mut child, |ui| {
             let p = ui.painter().clone();
             let top = ui.cursor().min.y;
             let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
             let mut y = top + head_h;
             let lines = |p: &egui::Painter, s: &str, w: f32| gfx::galley_lines(p, s, gfx::font(13.0, 400), pal.text, w, 18.85).rows.len().max(1);
-            if players {
+            // one line of text cells; the whole row can be clicked
+            let row = |kit: &mut Kit, y: f32, i: usize, cells: &[String]| {
+                let rr = Rect::from_min_size(Pos2::new(inner.left(), y), Vec2::new(inner.width(), 32.8));
+                let resp = kit.hit(rr, ("prow", i), true);
+                if resp.hovered() { gfx::fill_rect(&p, rr, 6.0, pal.panel2); }
+                for (c, txt) in cells.iter().enumerate() {
+                    let (w, num) = cols[c];
+                    let s = gfx::ellipsize(&p, txt, &f, w);
+                    let x = if num { xs[c] + w - gfx::text_width(&p, &s, f.clone()) } else { xs[c] };
+                    gfx::text_in_line(&p, x, y + 7.0, 18.85, &s, f.clone(), pal.text);
+                }
+                resp
+            };
+            if openings {
+                for (i, o) in self.db.openings.iter().enumerate() {
+                    let known = o.res.iter().sum::<u64>();
+                    let pct = |k: usize| if known > 0 { crate::i18n::pct((o.res[k] as f64 * 100.0 / known as f64).round() as i64) } else { String::new() };
+                    let resp = row(&mut kit, y, i, &[format!("{}  {}", o.eco, o.name), format_int(o.n as i64), pct(0), pct(1), pct(2), if o.elo > 0 { o.elo.to_string() } else { String::new() }, years(o.first, o.last)]);
+                    if resp.hovered() { resp.clone().on_hover_text(t("List the games with this opening")); }
+                    if resp.clicked() { pick = Some(o.eco.clone()); }
+                    y += 32.8;
+                }
+                if self.db.openings.is_empty() && self.db.index_ready { gfx::text_in_line(&p, inner.left() + 8.0, y + 12.0, 20.0, &t("The games have no ECO codes."), gfx::font(13.0, 400), pal.muted); y += 44.0; }
+            } else if players {
                 for (i, pl) in self.db.players.iter().take(INDEX_LIMIT).enumerate() {
-                    let rr = Rect::from_min_size(Pos2::new(inner.left(), y), Vec2::new(inner.width(), 32.8));
-                    let resp = kit.hit(rr, ("prow", i), true);
-                    if resp.hovered() { gfx::fill_rect(&p, rr, 6.0, pal.panel2); }
-                    let cells = [pl.name.clone(), format_int(pl.n as i64), format!("{} / {}", pl.w, pl.b),
+                    let resp = row(&mut kit, y, i, &[pl.name.clone(), format_int(pl.n as i64), format!("{} / {}", pl.w, pl.b),
                         if pl.known > 0 { crate::i18n::pct((pl.score / pl.known as f64 * 100.0).round() as i64) } else { String::new() },
-                        if pl.elo > 0 { pl.elo.to_string() } else { String::new() }, years(pl.first, pl.last)];
-                    for (c, txt) in cells.iter().enumerate() {
-                        let (w, num) = cols[c];
-                        let s = gfx::ellipsize(&p, txt, &f, w);
-                        let x = if num { xs[c] + w - gfx::text_width(&p, &s, f.clone()) } else { xs[c] };
-                        gfx::text_in_line(&p, x, y + 7.0, 18.85, &s, f.clone(), pal.text);
-                    }
+                        if pl.elo > 0 { pl.elo.to_string() } else { String::new() }, years(pl.first, pl.last)]);
                     if resp.hovered() { resp.clone().on_hover_text(tv("List {name}’s games (right-click: player dossier)", &[("name", &pl.name)])); }
                     if resp.clicked() { pick = Some(pl.name.clone()); }
                     y += 32.8;
@@ -2013,10 +2060,10 @@ impl RsApp {
             kit.ui.allocate_rect(Rect::from_min_max(Pos2::new(inner.left(), top), Pos2::new(inner.right(), y)), egui::Sense::hover());
         });
         self.svg = svg;
-        if let Some(k) = sort_click { if players { self.db.player_sort = k; } else { self.db.event_sort = k; } self.db_request_index(); }
+        if let Some(k) = sort_click { if openings { self.db.opening_sort = k; } else if players { self.db.player_sort = k; } else { self.db.event_sort = k; } self.db_request_index(); }
         if let Some(name) = table_click { self.db_event_request(name, String::new()); }
         if let Some(name) = pick {
-            if players { self.mask_pick_player(name); } else { self.mask_pick_event(name); }
+            if openings { self.mask_pick_eco(name); } else if players { self.mask_pick_player(name); } else { self.mask_pick_event(name); }
             self.db.index = None;
             self.db_apply_filter();
         }

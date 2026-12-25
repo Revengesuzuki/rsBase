@@ -32,7 +32,7 @@ const STOPS: &[&str] = &[
     "endgamehint-go_keep-act_train+hint-wait_800", "dashdlg-act_training-act_train+set+history-wait_300", "sheetdlg-act_training-act_train+sheet+set-wait_300",
         "live-go_live", "broadcasts-go_live-go_sample",
     "repempty-repertoire", "repfilled-repadd-gm_rep+addw-repertoire-wait_500", "repmenu-go_repmenu", "replist-repertoire-go_replist", "repnew-repertoire-go_repnew", "repdelete-repertoire-go_repdelete", "repreview-repertoire-go_repreview", "repnote-repertoire-go_repnote", "replines-gm_rep+linesw-wait_800", "repclear-repertoire-go_repclear", "repprint-repertoire-go_repprint", "repdrill-gm_rep+drillw-wait_800",
-    "dbhome-database-dbhome-wait_400", "dblist-database-dbgm-wait_4000", "dbplayers-database-players-wait_1500", "dbevents-database-events-wait_1500", "dbgames-database-go_list-wait_300",
+    "dbhome-database-dbhome-wait_400", "dblist-database-dbgm-wait_4000", "dbplayers-database-players-wait_1500", "dbevents-database-events-wait_1500", "dbopenings-database-openings-wait_1500", "dbgames-database-go_list-wait_300",
     "allsearch-database-go_allfound", "maskgame-database-masktab0-maskfill", "maskmaterial-database-masktab1-maskfill", "maskpawns-database-masktab2-maskfill", "maskpieces-database-masktab3-maskfill", "maskmoves-database-masktab4-maskfill",
     "cbreportdlg-database-dbhome-cbreport-wait_200", "rowmenu-database-rowmenu-wait_200", "medalsdlg-database-rowmedals-wait_200", "toolsmenu-database-tools-wait_200", "duplicates-database-dups-wait_4000", "nameslist-database-names-wait_3000",
     "copydlg-database-copyto-wait_300", "dossierdlg-database-dosask-wait_200", "dossier-database-dossier-wait_3000", "prepdlg-database-prepask-wait_200", "prep-database-prep-wait_2500", "similardlg-database-simask-wait_200", "similarlist-database-ply_20-similar-wait_5000",
@@ -42,7 +42,7 @@ const STOPS: &[&str] = &[
     "setlang-settings-go_drop", "shortcutsdlg-f1", "errorlog-settings-errlog", "recording-settings-setsec7-recording",
     "analyzed-analyze-wait_500", "gamereport-go_keep-report-wait_800",
     // dialogs that open only while a job runs or after it: shown with made-up numbers and long names
-    "importdlg-go_import", "engine2dlg-go_engine2", "tourtable-go_table", "poresults-ply_20-go_poresults", "confreport-database-go_confreport", "testdlg-database-testask-wait_200", "testreport-database-go_testreport",
+    "importdlg-go_import", "engine2dlg-go_engine2", "tourtable-go_table", "poresults-ply_20-go_poresults", "confreport-database-go_confreport", "testdlg-database-testask-wait_200", "mkbook-database-bookask-wait_200", "testreport-database-go_testreport",
     "errorreport-database-go_errreport", "engineopts-settings-go_engopts", "matchdone-go_matchdone", "batchtoast-database-go_batchtoast",
     // three jobs caught while they run on the first three games of the list, at 0.1 s per position
     "batchjob-database-dbgm-batchrun-wait_4000", "confjob-database-dbgm-confrun-wait_4000", "mistakesjob-database-dbgm-mistakesrun-wait_4000",
@@ -105,7 +105,7 @@ impl RsApp {
         (d.prep_ask, d.prep, d.all) = (None, None, None);
         (d.dossier_ask, d.dossier, d.similar_ask, d.similar, d.openrep, d.index) = (None, None, None, None, None, None);
         (self.jobs.online, self.jobs.batch_ask, self.jobs.conf_ask, self.jobs.conf_report) = (None, None, None, None);
-        self.jobs.test_report = None;
+        (self.jobs.test_report, self.jobs.book_ask) = (None, None);
         let s = &mut self.set_ui;
         (s.opts, s.confirm, s.recording, s.errlog, s.f1) = (None, None, None, false, false);
         self.set_ui.close_drop();

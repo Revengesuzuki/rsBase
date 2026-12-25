@@ -85,9 +85,13 @@ impl RsApp {
         let path = if !self.s.book_file.is_empty() { self.s.book_file.clone() } else { super::shipped_book(&self.engine.path) };
         // for tests: the book to show, as "Open…" would pick it
         let path = std::env::var("RSBASE_BOOK").unwrap_or(path);
+        self.show_book(path, *self.game.pos(), String::new());
+    }
+
+    pub(super) fn show_book(&mut self, path: String, pos: Position, note: String) {
         let want = if path.is_empty() { Some(BookReq::New) } else { Some(BookReq::Open) };
-        self.book_view = Some(BookView { path, before: String::new(), from: String::new(), line: vec![(*self.game.pos(), String::new())], rows: vec![], entries: 0, positions: 0, add: String::new(),
-            note: String::new(), err: false, dirty: false, closing: false, want, opening: false, lost: false, serial: SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed), scroll: 0.0 });
+        self.book_view = Some(BookView { path, before: String::new(), from: String::new(), line: vec![(pos, String::new())], rows: vec![], entries: 0, positions: 0, add: String::new(),
+            note, err: false, dirty: false, closing: false, want, opening: false, lost: false, serial: SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed), scroll: 0.0 });
         self.ensure_core();
     }
 
@@ -203,7 +207,7 @@ impl RsApp {
             let back = t("Back");
             let bw = form::btn_width(&p, &back, BtnKind::Normal, None);
             if form::btn(&mut kit, &p, Pos2::new(x + iw - bw, y), 30.0, "book-back", &back, BtnKind::Normal, b.line.len() > 1, None).0.clicked() { act = Some(("back".into(), String::new())); }
-            let head = if line.is_empty() { t("The position on the board") } else { line };
+            let head = if !line.is_empty() { line } else if b.line[0].0 == Position::start() { t("Starting position") } else { t("The position on the board") };
             gfx::text_in_line(&p, x, y + 5.0, 20.0, &gfx::ellipsize(&p, &head, &gfx::font(14.0, 600), iw - bw - 12.0), gfx::font(14.0, 600), pal.text);
             y += 30.0 + 10.0;
             let area = Rect::from_min_size(Pos2::new(x, y), Vec2::new(iw, shown as f32 * ROW_H));

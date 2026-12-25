@@ -2648,5 +2648,19 @@
  "Engine test": "Pagsubok ng engine",
  "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Ibinibigay sa engine ang panimulang posisyon ng bawat laro at kailangan nitong hanapin ang unang tira, o isa sa mga tirang may markang ! kung mayroon. Mali ang tirang may markang ?.",
  "{n} game without a move to find was skipped.": ["{n} larong walang tirang hahanapin ang nilaktawan."],
- "No game of the list has a first move to find": "Walang laro sa listahan na may unang tirang hahanapin"
+ "No game of the list has a first move to find": "Walang laro sa listahan na may unang tirang hahanapin",
+ "Average Elo": "Average na Elo",
+ "Opening index (Ctrl+E)": "Index ng opening (Ctrl+E)",
+ "Opening index": "Index ng opening",
+ "Ctrl+E (in the list)": "Ctrl+E (sa listahan)",
+ "List the games with this opening": "Ilista ang mga laro na may opening na ito",
+ "The games have no ECO codes.": "Walang ECO code ang mga laro.",
+ "Opening book from these games…": "Opening book mula sa mga larong ito…",
+ "Played at least": "Nilaro nang hindi bababa sa",
+ "The first moves of the games in the list become an opening book in the Polyglot format, which rsengine and most other engines read. A win counts two points for a move, a draw one.": "Ang mga unang tira ng mga laro sa listahan ay nagiging opening book sa format na Polyglot, na nababasa ng rsengine at ng karamihan sa ibang engine. Dalawang puntos sa tira ang panalo, isa ang tabla.",
+ "No move was played often enough for a book": "Walang tirang sapat ang dalas para sa isang book",
+ "{n} time": ["{n} beses"],
+ "Book saved: {n} position": ["Na-save ang book: {n} posisyon"],
+ "Side": "Panig",
+ "Add missing ECO codes": "Idagdag ang mga kulang na ECO code"
 }
