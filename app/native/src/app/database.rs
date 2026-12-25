@@ -453,14 +453,14 @@ impl RsApp {
         self.db_pump(ctx);
     }
 
-    /// The file dialog for a PGN file or a ChessBase database
+    /// The file dialog for a PGN file or a database of ChessBase or Scid
     pub(super) fn db_pick_database(&mut self, ctx: &egui::Context) { self.db_pick_file(ctx); }
 
     fn db_pick_file(&mut self, ctx: &egui::Context) {
-        let all = ["pgn", "PGN", "cbh", "CBH", "2cbh", "2CBH", "cbv", "CBV", "cbz", "CBZ"];
-        if let Some(p) = rfd::FileDialog::new().add_filter(t("Chess databases"), &all).add_filter("PGN", &all[..2]).add_filter("ChessBase", &all[2..]).pick_file() {
+        let all: Vec<String> = ["pgn"].iter().chain(&super::cbimport::FOREIGN).flat_map(|x| [x.to_string(), x.to_uppercase()]).collect();
+        if let Some(p) = rfd::FileDialog::new().add_filter(t("Chess databases"), &all).add_filter("PGN", &all[..10]).add_filter("ChessBase", &all[10..18]).add_filter("Scid", &all[18..]).pick_file() {
             let s = p.to_string_lossy().to_string();
-            if super::cbimport::is_chessbase(&s) { self.cb_import(ctx, &s); } else { self.db_open(ctx, &s, "user"); }
+            if super::cbimport::is_foreign(&s) { self.cb_import(ctx, &s); } else { self.db_open(ctx, &s, "user"); }
         }
     }
 
@@ -1430,7 +1430,7 @@ impl RsApp {
             }
             y += 20.0;
             // 2. your databases
-            let (add, down, new) = (t("Import PGN or ChessBase file"), t("Download games"), if syncing { t("Downloading…") } else { t("Get new games") });
+            let (add, down, new) = (t("Import PGN, ChessBase or Scid"), t("Download games"), if syncing { t("Downloading…") } else { t("Get new games") });
             let mut heads: Vec<(&'static str, &str, &'static str)> = vec![("plus", &add, "import"), ("download", &down, "online")];
             if accounts.iter().any(|a| lib.contains(&a.0)) { heads.push(("refresh", &new, "sync")); }
             group_head(&mut kit, &mut y, &t("Your databases"), &heads, &mut act);
@@ -1448,7 +1448,7 @@ impl RsApp {
             }
             if memory && lib.is_empty() {
             } else if lib.is_empty() && clip_n == 0 {
-                none_line(&mut kit, &mut y, "open", &[(t("No databases yet."), None), (t("Add a PGN or ChessBase file"), Some("import")), (t("or"), None), (t("download games from Lichess or Chess.com"), Some("online"))], &mut act);
+                none_line(&mut kit, &mut y, "open", &[(t("No databases yet."), None), (t("Add a PGN, ChessBase or Scid file"), Some("import")), (t("or"), None), (t("download games from Lichess or Chess.com"), Some("online"))], &mut act);
             } else {
                 for (i, pth) in lib.iter().enumerate() {
                     if i > 0 { gfx::hline(&kit.painter(), inner_l, inner_r, y, pal.line_soft); }

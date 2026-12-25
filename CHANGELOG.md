@@ -9,6 +9,14 @@
   played, and series of moves such as a queen given up and a check that follows. `flipcolor` finds the same with the
   colors exchanged, `shift` anywhere on the board. A mistake is shown while you type, with its place. Six examples are
   in the tab, and all words are in [Position queries](engine/docs/QUERY.md).
+- Scid databases open directly: Database → Import, or drop the `.si4`, `.si5` or `.si3` file on the window. Moves,
+  variations, symbols, comments, arrows, colored squares, tags and flags come across, Chess960 too, and a dialog lists
+  what was read. Scid's own files are only read.
+- Packed PGN files open as they were downloaded: `.zip` (as from The Week in Chess), `.gz`, `.bz2` and `.zst`. The games
+  become a PGN file in rsBase's own folder. Importing a newer download under the same name adds only its new games. A
+  `.zip` with a ChessBase or Scid database in it works too, and a damaged or half-loaded file is refused.
+- A second import of the same ChessBase database adds only its new games to the first one again. Since 1.0 the app did
+  not recognise its earlier import and wrote all games into a second file, "name (2).pgn".
 - PGN files that are not UTF-8: rsBase finds out in which Windows code page they were written, from the names and
   comments in them. Turkish, Russian, Polish, Czech, Hungarian, Serbian, Croatian and Romanian letters were shown as
   other signs ("Yýlmaz" for "Yılmaz"), and a search for the right name found nothing. Quotation marks and dashes of old

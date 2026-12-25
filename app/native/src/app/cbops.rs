@@ -36,7 +36,7 @@ impl RsApp {
     pub(super) fn cb_shot_tick(&mut self, ctx: &Context) {
         for k in std::mem::take(&mut self.cb.shot) {
             match k.as_str() {
-                "-opendb" => if let Ok(p) = std::env::var("RSBASE_DBFILE") { if super::cbimport::is_chessbase(&p) { self.cb_import(ctx, &p); } else { self.db_open(ctx, &p, "user"); } },
+                "-opendb" => if let Ok(p) = std::env::var("RSBASE_DBFILE") { if super::cbimport::is_foreign(&p) { self.cb_import(ctx, &p); } else { self.db_open(ctx, &p, "user"); } },
                 "-threat" => self.show_threat(ctx),
                 "-novelty" => self.find_novelty(),
                 "-classify" => self.classify_game(),

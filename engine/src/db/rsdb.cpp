@@ -125,7 +125,7 @@
 //                              and recover: the number of changes in memory that "save" would write
 //   export <path> [max]        write only the filtered games (at most max of them, in the order of the list)
 //   ping                       end ok rsdb 1
-// ChessBase import (cbimport.hpp). Independent of the open database:
+// Import from ChessBase and Scid (cbimport.hpp). Independent of the open database:
 //   tdstate <database>         up to where the titled players' database goes (titled.hpp): rows "td\tmonth\t2026-11",
 //                              "td\tupdated\t<day>", "td\tgames\t<n>" and "tour\t<id>\t<last day>" for every
 //                              tournament an update took by itself; end ok <month>
@@ -137,8 +137,9 @@
 //                              (read, kept, untitled, noresult, variant, engine, online, unreadable, short, known,
 //                              total, newest); end ok <games added>
 //   utf8 <src> <dst>           write the text file <src> as UTF-8 (charset.hpp); end ok <code page it was in, or utf-8>
-//   cbimport <src> <dst> [code page] [update|new] [password]   write the ChessBase database <src> (.cbh, .2cbh, .cbv
-//                              or the password-protected .cbz, which needs the fifth argument) as the new
+//   cbimport <src> <dst> [code page] [update|new] [password]   write the database <src> of ChessBase (.cbh, .2cbh, .cbv
+//                              or the password-protected .cbz, which needs the fifth argument), Scid (.si4, .si5, .si3)
+//                              or a packed PGN file (.zip, .gz, .bz2, .zst) as the new
 //                              PGN file <dst>. The code page is auto, 1252, 1250, 1251 or 1254 and only matters for text
 //                              that is not UTF-8. With "update", <dst> is the PGN of an earlier import of the same
 //                              database and only the games that import did not write are added to it.
@@ -147,7 +148,7 @@
 //                              Rows "cb\t<counter>\t<value>" (format, encoding, update, records, games, known,
 //                              deleted, texts, damaged, unreadable, moves, variations, comments, symbols, shapes,
 //                              medals, evals, times, training, setups, chess960), "lost\t<what>\t<count>" for what
-//                              the PGN could not take and "example\t<what>\t<ChessBase game numbers>" with the
+//                              the PGN could not take and "example\t<what>\t<numbers in the source>" with the
 //                              first games behind each "lost" row and behind damaged and unreadable; end ok <games>
 // Puzzle set (Training; see puzzles.hpp). Independent of the open database:
 //   pzimport <src> <dst> <max> turn the Lichess puzzle file (.csv, or .csv.zst with libzstd) into <dst> (.rspz);

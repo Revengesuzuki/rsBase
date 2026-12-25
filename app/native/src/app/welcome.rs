@@ -41,7 +41,7 @@ impl RsApp {
             y += 30.0 + 18.0;
             let rows = [
                 ("online", "download", t("Import my games"), t("Your finished games from Lichess or Chess.com, by user name")),
-                ("chessbase", "open", t("Bring my ChessBase databases"), t("Open a .cbh, .2cbh or .cbv file; your ChessBase files are only read")),
+                ("chessbase", "open", t("Bring my ChessBase or Scid databases"), t("Open a .cbh, .2cbh, .cbv, .si4 or .si5 file; your files are only read")),
                 ("gm", "trophy", t("Look through the titled players' games"), t("Over-the-board games from 2020 on, with the opening tree")),
                 ("train", "target", t("Solve puzzles"), if self.puzzles_here { t("The puzzle set is already on your computer") } else { t("Rated puzzles from Lichess, after one download") }),
                 ("live", "live", t("Follow a tournament"), t("Broadcasts on Lichess, with analysis as the moves come in")),

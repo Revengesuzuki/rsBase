@@ -63,7 +63,12 @@ set(RS_LIB_SOURCES
     src/data/pipeline.cpp
     src/uci/uci.cpp
     src/db/rsdb.cpp
+    src/db/posquery.cpp
+    src/db/charset.cpp
     src/db/cbimport.cpp
+    src/db/scidimport.cpp
+    src/db/pgnpack.cpp
+    src/db/unpack.cpp
     src/db/des.cpp
     src/db/safefile.cpp
     src/db/titled.cpp

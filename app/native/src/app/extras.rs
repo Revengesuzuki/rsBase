@@ -93,9 +93,9 @@ impl RsApp {
     pub(super) fn open_path(&mut self, ctx: &egui::Context, path: &std::path::Path) {
         self.welcome = false;
         let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        if super::cbimport::is_chessbase(&name) { let p = path.to_string_lossy().to_string(); self.cb_import(ctx, &p); return; }
+        if super::cbimport::is_foreign(&name) { let p = path.to_string_lossy().to_string(); self.cb_import(ctx, &p); return; }
         if let Some(why) = crate::i18n::why_unreadable(path) { self.show_toast(&tv("Could not open: {message}", &[("message", &why)]), true); return; }
-        if !(name.ends_with(".pgn") || name.ends_with(".txt") || name.ends_with(".fen")) { self.show_toast(&t("Drop a .pgn, .cbh or .cbv file (or a text file with a FEN)"), true); return; }
+        if !(name.ends_with(".pgn") || name.ends_with(".txt") || name.ends_with(".fen")) { self.show_toast(&t("Drop a PGN file, a ChessBase or Scid database, or a text file with a FEN"), true); return; }
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let p = path.to_string_lossy().to_string();
         if size > 64 * 1024 * 1024 { self.view = super::View::Database; self.db_open(ctx, &p, "user"); return; }

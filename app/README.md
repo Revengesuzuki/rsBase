@@ -171,7 +171,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 </details>
 
 <details>
-<summary><b>Databases</b> &nbsp;PGN and ChessBase databases, searched by player, position, structure and more.</summary>
+<summary><b>Databases</b> &nbsp;PGN, ChessBase and Scid databases, searched by player, position, structure and more.</summary>
 <br>
 
 - **Databases in three groups** (Database start page): **My analysed games** (every game analysed with "Analyze game"
@@ -193,10 +193,14 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   Right-click a game: **Medals…** (best game, novelty, model opening, strategy, tactics, attack, sacrifice, defence,
   endgame, blunder, my mark; saved in the PGN as a `[Medals]` tag, searchable in the search mask) and **Delete game**
   (Del; Ctrl+Z brings it back until you leave the database).
-- **ChessBase databases:** Database → Import PGN or ChessBase file (or drop the file on the window) reads `.cbh`,
+- **ChessBase databases:** Database → Import PGN, ChessBase or Scid (or drop the file on the window) reads `.cbh`,
   `.2cbh`, `.cbv` and, after asking for the password, `.cbz`, and opens the games as a PGN database in rsBase's data folder; a dialog lists what came across and
   what did not, and the same report is added to `<name>.import.txt` beside the PGN. Importing the same database again
   adds only the new games to that PGN. The ChessBase files are only read.
+- **Packed PGN files** (`.zip`, `.gz`, `.bz2`, `.zst`) need no unpacking: open or drop the download, and its games become a
+  PGN file in rsBase's data folder. A `.zip` may also hold a ChessBase or Scid database.
+- **Scid databases** are opened the same way: pick the `.si4`, `.si5` or `.si3` file, with its other two files in the same
+  folder. Moves, variations, symbols, comments, arrows, tags and flags come across; games marked as deleted do not.
 - **PGN from ChessBase:** `[%evp]` gives the main-line moves their evaluations, `[%mdl]` becomes the `[Medals]` tag,
   `[%tqu]` becomes a training question; unknown `[%...]` commands are kept.
 - **Online games:** downloads public games by Lichess or Chess.com user name (last 50–5000 games, by speed class:

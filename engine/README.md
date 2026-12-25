@@ -195,7 +195,7 @@ The board may stand either way round. `open auto` tries only USB serial ports. O
 | Page | What is in it |
 |---|---|
 | [docs/COMMENTARY.md](docs/COMMENTARY.md) | `explain`, `describe` and `complexity`: how the sentences are made and checked |
-| [docs/DATABASE.md](docs/DATABASE.md) | `rsdb`, the database core: search, trees, reports, saving, ChessBase import, puzzles |
+| [docs/DATABASE.md](docs/DATABASE.md) | `rsdb`, the database core: search, trees, reports, saving, import from ChessBase and Scid, puzzles |
 | [docs/QUERY.md](docs/QUERY.md) | Position queries, a search of the database written as text |
 | [docs/NNUE.md](docs/NNUE.md) | Training the network, its data and options, match tests |
 | [TRAINING.md](TRAINING.md) | The steps of training a new net, in order |
@@ -206,7 +206,7 @@ The board may stand either way round. `open auto` tries only USB serial ports. O
 ## Tests
 
 Each program in `tests/` builds against the engine's objects; `.github/workflows/ci.yml` runs them on Windows,
-macOS and Linux, and the readers of PGN, ChessBase, puzzle and book files also under AddressSanitizer and UBSan. For the
+macOS and Linux, and the readers of PGN, ChessBase, Scid, puzzle and book files also under AddressSanitizer and UBSan. For the
 commentary:
 
 ```
