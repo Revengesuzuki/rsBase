@@ -46,7 +46,6 @@ kaggle.json
 .env
 *.pem
 *.key
-.claude/settings.local.json
 
 # Backups rsBase keeps beside a database when it is saved
 rsBase backups/
@@ -56,5 +55,5 @@ DEVLOG.md
 _arsiv/
 _to_delete/
 github_hazirla.bat
-Claude outputs/
-.claude/
+* outputs/
+.cl*/

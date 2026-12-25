@@ -144,6 +144,18 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | tune_2 | the averages of the second tuning run (16 values: margins, LmrBase, LmrDiv, AspDelta), against 0ce33dc | 12000 | +10.4 +/- 4.6 | gain; defaults since 23 Dec, bench 37636 -> 29357, bench 13 1398601 -> 968667. The commentary and `UCI_LimitStrength` keep the old values | 2026-12-23 |
 | ldprune + lmrchecks | LdPrune=1 LmrChecks=1 at 10+0.1 | 1600 | +27.2 +/- 11.0 | the gain holds at the longer time control, no loss on time | 2026-12-23 |
 | low_ply_2 | LowPlyHist=1 at 3+0.03, against c5affd2 (2.8.1) | 6400 | -2.9 +/- 6.0 | no gain, LLR -2.94; stays off | 2026-12-24 |
+| lmr_fine | LmrFine=1, against 2.9.1 | 12000 | +7.7 +/- 4.6 | gain at 1+0.01, but not at 3+0.03 (next lines) | 2026-12-25 |
+| sing_neg | SingNeg=2, against 2.9.1 | 12000 | +8.2 +/- 4.6 | gain at 1+0.01, but not at 3+0.03 (next lines) | 2026-12-25 |
+| lmr_fine + sing_neg | LmrFine=1 SingNeg=2 together at 3+0.03, against 2.9.1 | 6400 | +0.4 +/- 5.9 | no gain at the longer time control | 2026-12-25 |
+| lmr_fine + sing_neg | the same at 10+0.1 | 3200 | -1.5 +/- 8.0 | no gain | 2026-12-25 |
+| lmr_fine | LmrFine=1 at 3+0.03, against 2.9.1 | 12000 | -4.2 +/- 4.3 | no gain, LLR -6.92; taken out of the code | 2026-12-25 |
+| sing_neg | SingNeg=2 at 3+0.03, against 2.9.1 | 12000 | -2.3 +/- 4.3 | no gain, LLR -4.94; taken out of the code | 2026-12-25 |
+| tm_change | more time for a move while the best root move keeps changing (TmChange=100 TmChangeBase=92) at 3+0.03, against 2.9.1 | 6400 | -3.4 +/- 6.1 | no gain; taken out of the code | 2026-12-25 |
+
+The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
+the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail
+high, TmChange gave a move more time while the best root move kept changing. The code is in commit b8a2cc4. A gain of
+about 8 Elo at 1+0.01 was gone at 3+0.03, so a candidate for the search now has to win at 3+0.03 as well.
 
 Both new defaults together: bench 37315 -> 36710, bench 13 2249814 -> 1852651. The commentary and `UCI_LimitStrength`
 search without them, as with FailLowTt and CutFirst.

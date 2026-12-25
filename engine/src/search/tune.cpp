@@ -72,8 +72,6 @@ int PvHist = 0;                                   // no clear gain in 12000 game
 int OppWorse = 0, IirTt = 0, KillClear = 0;       // not clear in 12000 games each (+2.3, +0.7 and +3.0 Elo).
                                                   // PvHist, OppWorse and KillClear together at 3+0.03: +4.3 +/- 5.7
 int HistAge = 100, TtAge = 0;                     // 75 lost 5.7 Elo; TtAge gained nothing (+0.8)
-int LmrFine = 0, SingNeg = 1;                     // being measured against 2.9.1
-int TmChange = 0, TmChangeBase = 92;              // the same; 100 with 92 uses as much time on average as without it
 
 Margins margins(bool independent) {
     if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120, 16, 64};
@@ -158,9 +156,7 @@ const std::vector<Param>& params() {
         {"QsCount", &QsCount, 0, 0, 16},          {"OppWorse", &OppWorse, 0, 0, 200},
         {"IirTt", &IirTt, 0, 0, 16},              {"LmrCont", &LmrCont, 1, 0, 1},
         {"KillClear", &KillClear, 0, 0, 1},       {"PvHist", &PvHist, 0, 0, 1},
-        {"TtAge", &TtAge, 0, 0, 1},               {"LmrFine", &LmrFine, 0, 0, 1},
-        {"SingNeg", &SingNeg, 1, 0, 3},
-        {"TmChange", &TmChange, 0, 0, 300},       {"TmChangeBase", &TmChangeBase, 92, 30, 150},
+        {"TtAge", &TtAge, 0, 0, 1},
     };
     return list;
 }
