@@ -511,7 +511,7 @@ fn move_label(game: &Game, n: NodeId) -> Option<String> {
     let p = game.node(node.parent?);
     if node.san.is_empty() { return None; }
     let white = p.pos.turn == Side::W;
-    Some(format!("{}{}{}", p.pos.fullmove, if white { "." } else { "..." }, node.san))
+    Some(format!("{}{}{}", p.pos.fullmove, if white { "." } else { "..." }, crate::i18n::local_san(&node.san)))
 }
 
 // ---------------------------------------------------------------------- following the plans

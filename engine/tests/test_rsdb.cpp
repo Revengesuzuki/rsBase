@@ -107,6 +107,52 @@ int main() {
     for (auto& r : reply_of(o1, 11).rows) if (r.size() > 2 && r[2].find("[%clk") != std::string::npos) has_comment = true;
     CHECK(has_comment, "[%clk inside a multi-line comment did not split the game");
 
+    // Cyrillic capitals are folded as well: Карпов, карпов and КАРПОВ find the same games
+    {
+        const fs::path ru = dir / "ru.pgn";
+        std::ofstream(ru, std::ios::binary) << "[Event \"Матч\"]\n[White \"Карпов, Анатолий\"]\n[Black \"Ёлкин, Иван\"]\n[Result \"1-0\"]\n\n"
+                                               "1. e4 {Хороший ход} e5 1-0\n";
+        std::stringstream in, out;
+        in << "1 open " << ru.string() << "\n2 filter q=карпов\n3 filter q=КАРПОВ\n4 filter black=ёлкин\n5 filter text=хороший\n6 filter q=каспаров\nquit\n";
+        rs::db::run(in, out);
+        for (int k : {2, 3, 4, 5}) CHECK(reply_of(out.str(), k).end[3] == "1", "Cyrillic search " + std::to_string(k));
+        CHECK(reply_of(out.str(), 6).end[3] == "0", "another Cyrillic name");
+    }
+
+    // Games are not copied to the end of a UTF-16 file: their UTF-8 text would be unreadable there
+    {
+        const fs::path wide = dir / "wide.pgn";
+        const std::string before("\xFF\xFE[\0E\0", 6);
+        std::ofstream(wide, std::ios::binary) << before;
+        std::stringstream in, out;
+        in << "1 open " << (dir / "ru.pgn").string() << "\n2 append " << wide.string() << " 0\nquit\n";
+        rs::db::run(in, out);
+        CHECK(reply_of(out.str(), 2).end[2] == "err", "a UTF-16 file takes no games");
+        std::ifstream f(wide, std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(f), {}) == before, "and is not changed");
+    }
+
+    // Preparation finds a weak spot that the games reach after different numbers of moves
+    {
+        const fs::path roads = dir / "roads.pgn";
+        {
+            std::ofstream f(roads, std::ios::binary);
+            auto game = [&](const std::string& moves, const char* result) {
+                f << "[White \"Me\"]\n[Black \"Opp\"]\n[Result \"" << result << "\"]\n\n" << moves << ' ' << result << "\n\n";
+            };
+            for (int i = 0; i < 5; ++i) game("1. Nf3 Nf6 2. g3", "0-1");
+            for (const char* w : {"Nc3", "Na3"}) for (const char* b : {"Nc6", "Na6"})
+                game(std::string("1. ") + w + " Nf6 2. Nb1 " + b + " 3. Nf3 Nb8 4. a4", "1-0");
+            game("1. Nf3 Nc6 2. Nc3 Nf6 3. Nb1 Nb8 4. a4", "1-0");
+        }
+        std::stringstream in, out;
+        in << "1 open " << roads.string() << "\n2 prep w Opp\nquit\n";
+        rs::db::run(in, out);
+        const std::string o = out.str();
+        const size_t at = o.find("\tweak\t");
+        CHECK(at != std::string::npos && o.find("\tg1f3 g8f6 a2a4\t5\t0\t0\t5\t", at) != std::string::npos, "weak spot over several move orders");
+    }
+
     // Round 2: adding a game and saving
     std::stringstream in2, out2;
     in2 << "1 open " << enc << "\n";

@@ -135,10 +135,16 @@ impl RsApp {
         d.style = Some(r.map(|r| style::parse(&r.rows, &r.info)));
     }
 
-    pub(super) fn dossier_filter(&mut self, m: Mask) {
+    /// Lists games that a dossier, a crosstable or a preparation counted: those of the mask in the whole database, so
+    /// nothing else that was searched for stays
+    pub(super) fn dossier_filter(&mut self, m: Mask, fen: Option<String>) {
         self.db.dossier = None;
-        self.terms_drop();
         self.db.mask = Some(m);
+        self.db.pos_filter = fen;
+        self.db.pattern = None;
+        self.db.mq = None;
+        self.db.search.clear();
+        self.db.result = 0;
         self.db.index = None;
         self.db_apply_filter();
     }
@@ -155,34 +161,13 @@ impl RsApp {
         let body_h = 55.0 + quick_h + 14.0 + g.rows.len() as f32 * pl;
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "dossier-ask", &t("Player dossier"), w, body_h, &[t("Cancel"), t("Show dossier")]);
         let p = ui.painter().clone().with_layer_id(layer);
-        let mut enter = false;
+        let enter;
         let mut svg = std::mem::take(&mut self.svg);
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
-            gfx::text_in_line(&p, body.left(), body.top(), 18.0, &t("Player"), gfx::font(12.5, 500), pal.muted);
-            let r = Rect::from_min_size(Pos2::new(body.left(), body.top() + 23.0), Vec2::new(body.width(), 32.0));
-            let eid = egui::Id::new("dossier-name");
-            let focused = kit.ui.ctx().memory(|m| m.has_focus(eid));
-            if focused { p.rect_stroke(r.expand(1.5), 7.5, egui::Stroke::new(3.0, theme::with_alpha(pal.accent, 0.22)), egui::StrokeKind::Middle); }
-            gfx::box_rect(&p, r, 6.0, pal.well, if focused { pal.accent } else { pal.line_soft });
-            let er = Rect::from_min_max(Pos2::new(r.left() + 11.0, r.top() + 6.0), Pos2::new(r.right() - 11.0, r.bottom() - 6.0));
-            let mut iui = kit.ui.new_child(egui::UiBuilder::new().max_rect(er));
-            let resp = iui.add_sized(er.size(), egui::TextEdit::singleline(&mut d.name).id(eid).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(gfx::font(14.0, 400))
-                .text_color(pal.text).hint_text(egui::RichText::new(t("Player name, e.g. Carlsen")).color(pal.faint)).desired_width(er.width()).char_limit(80));
-            if d.focus { resp.request_focus(); d.focus = false; }
-            if resp.lost_focus() && iui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) { enter = true; }
-            let mut y = body.top() + 55.0;
-            if !d.quick.is_empty() {
-                y += 10.0;
-                let mut x = body.left();
-                for (i, nm) in d.quick.clone().iter().enumerate() {
-                    let (rsp, br) = kit.button(Pos2::new(x, y), 28.0, ("dossier-q", i), None, nm, None, true, "");
-                    if rsp.clicked() { d.name = nm.clone(); }
-                    x = br.right() + 8.0;
-                }
-                y += 28.0;
-            }
+            let y;
+            (enter, y) = player_field(&mut kit, &p, body, &t("Player"), "dossier-name", &mut d.name, &d.quick, &mut d.focus);
             gfx::paint_lines(&p, body.left(), y + 14.0, pl, 12.5, g, pal.muted);
         }
         self.svg = svg;
@@ -221,13 +206,13 @@ impl RsApp {
         let style_text = d.style.as_ref().and_then(|s| s.as_ref().ok()).map(style::text);
         self.db.dossier = Some(d);
         match act {
-            Act::All => self.dossier_filter(Mask { white: name, any_color: true, exact: true, ..Default::default() }),
+            Act::All => self.dossier_filter(Mask { white: name, any_color: true, exact: true, ..Default::default() }, None),
             Act::Prep => { self.db.dossier = None; self.open_prep_dialog(Some(name), None); }
             // the same tournament in another year has a row of its own
-            Act::Event(ev, year) => { let y = year.max(0) as u32; self.dossier_filter(Mask { white: name, any_color: true, exact: true, event: ev, event_exact: true, year_from: y, year_to: y, ..Default::default() }); }
+            Act::Event(ev, year) => { let y = year.max(0) as u32; self.dossier_filter(Mask { white: name, any_color: true, exact: true, event: ev, event_exact: true, year_from: y, year_to: y, ..Default::default() }, None); }
             Act::Name(n) => self.dossier_show(&n),
             Act::Eco(c, eco) => {
-                self.dossier_filter(Mask { white: if c == 'w' { name.clone() } else { String::new() }, black: if c == 'b' { name } else { String::new() }, any_color: false, exact: true, eco_from: eco.clone(), eco_to: eco, ..Default::default() });
+                self.dossier_filter(Mask { white: if c == 'w' { name.clone() } else { String::new() }, black: if c == 'b' { name } else { String::new() }, any_color: false, exact: true, eco_from: eco.clone(), eco_to: eco, ..Default::default() }, None);
             }
             Act::Game(gid, ply) => { self.db.dossier = None; self.db_open_gid(gid, ply); }
             Act::Copy => { if let Some(s) = style_text { ui.ctx().copy_text(s); self.show_toast(&t("Style report copied"), false); } }
@@ -235,6 +220,25 @@ impl RsApp {
         }
         if close || clicked == Some(0) { self.db.dossier = None; }
     }
+}
+
+/// The field for a player's name, with the players of the selected game as buttons below it. Returns whether Enter was
+/// pressed and where the next line starts.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn player_field(kit: &mut Kit, p: &egui::Painter, body: Rect, title: &str, id: &'static str, name: &mut String, quick: &[String], focus: &mut bool) -> (bool, f32) {
+    gfx::text_in_line(p, body.left(), body.top(), 18.0, title, gfx::font(12.5, 500), kit.pal.muted);
+    let r = Rect::from_min_size(Pos2::new(body.left(), body.top() + 23.0), Vec2::new(body.width(), 32.0));
+    let enter = super::form::text_field(kit, p, r, id, name, &t("Player name, e.g. Carlsen"), 80, std::mem::take(focus));
+    if quick.is_empty() { return (enter, r.bottom()); }
+    let at = r.bottom() + 10.0;
+    let mut x = body.left();
+    for (i, nm) in quick.iter().enumerate() {
+        let label = gfx::ellipsize(p, nm, &gfx::font(12.5, 500), body.width() / 2.0 - 30.0);
+        let (rsp, br) = kit.button(Pos2::new(x, at), 28.0, (id, i), None, &label, None, true, "");
+        if rsp.clicked() { *name = nm.clone(); }
+        x = br.right() + 8.0;
+    }
+    (enter, at + 28.0)
 }
 
 fn h3(p: &egui::Painter, pal: &Palette, x: f32, y: f32, text: &str) { gfx::text_in_line(p, x, y, 15.0 * 1.45, text, gfx::font(15.0, 600), pal.text); }
@@ -345,7 +349,7 @@ fn dossier_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32
     y += 15.0 * 1.45 + 6.0;
     y += style_section(kit, p, pal, x0, y, w, d.style.as_ref(), act);
     y += 10.0;
-    let g = gfx::galley_lines(p, &t("Click an opening or a tournament to list those games. “Weak spot”: 40% or less over at least 3 games. Performance: average opponent + 400 · log10(score / (1 − score)), at most ±800."), gfx::font(12.5, 400), pal.muted, w, 12.5 * 1.45);
+    let g = gfx::galley_lines(p, &t("Click an opening or a tournament to list those games. “Weak spot”: 40% or less over at least 5 games. Performance: average opponent + 400 · log10(score / (1 − score)), at most ±800."), gfx::font(12.5, 400), pal.muted, w, 12.5 * 1.45);
     let n = g.rows.len() as f32;
     gfx::paint_lines(p, x0, y, 12.5 * 1.45, 12.5, g, pal.muted);
     y += n * 12.5 * 1.45;
@@ -603,5 +607,17 @@ mod tests {
         assert_eq!(fmt_score(8.5), "8½");
         assert_eq!(fmt_score(0.5), "½");
         assert_eq!(number_line("e4 c5 Nf3 d6"), "1.e4 c5 2.Nf3 d6");
+    }
+
+    #[test]
+    fn the_games_of_a_dossier_are_listed_without_the_search_before() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.db.pos_filter = Some(crate::chess::position::START_FEN.into());
+        a.db.search = "olympiad".into();
+        a.db.result = 1;
+        a.dossier_filter(Mask { white: "Carlsen, Magnus".into(), any_color: true, exact: true, ..Default::default() }, None);
+        assert!(a.db.pos_filter.is_none() && a.db.search.is_empty() && a.db.result == 0);
+        assert_eq!(a.mask_player(), "Carlsen, Magnus");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

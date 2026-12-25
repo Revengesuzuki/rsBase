@@ -206,7 +206,7 @@ impl RsApp {
         gfx::paint_lines(&p, body.left(), wrap.bottom() + 12.0, 17.4, 12.0, ng, pal.muted);
         if let Some(name) = show {
             self.xt = None;
-            self.dossier_filter(crate::pattern::Mask { white: name, any_color: true, exact: true, event: all.event.clone(), event_exact: true, year_from: xt.years.0, year_to: xt.years.1, ..Default::default() });
+            self.dossier_filter(crate::pattern::Mask { white: name, any_color: true, exact: true, event: all.event.clone(), event_exact: true, year_from: xt.years.0, year_to: xt.years.1, ..Default::default() }, None);
             return;
         }
         match clicked.and_then(|i| go[i].1) {

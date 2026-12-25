@@ -65,10 +65,10 @@ pub fn parse_time_control(text: &str) -> Option<(f64, f64)> {
     Some((hundredths(min * 60.0), hundredths(inc)))
 }
 
-/// A time control for the PGN tag, in seconds ("300+3", "7.5+0.05")
 /// The clock after a move, as it stands in a PGN file: `[%clk 0:04:59]`
 pub fn clk_tag(ms: f64) -> String { let s = (ms.max(0.0) / 1000.0) as u64; format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) }
 
+/// A time control for the PGN tag, in seconds ("300+3", "7.5+0.05")
 pub fn tc_tag(base_ms: f64, inc_ms: f64) -> String { format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0) }
 
 #[derive(Clone)]

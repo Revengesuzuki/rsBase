@@ -1456,7 +1456,7 @@ impl RsApp {
             let gm_open = self.db.total > 0 && self.db.kind == "gm";
             let gm_export = [("save", t("Export as a PGN file"), "export-gm")];
             let (gm_detail, gm_acts) = if gm_games.is_some() { (t("Over-the-board games, both players titled · feeds the opening tree"), &gm_export[..]) } else { (t("The file is missing. Unpack or install rsBase again to get it back."), &[][..]) };
-            item(&mut kit, &mut y, "gm", "trophy", &t("Titled players, 2020–2026"), &gm_detail, gm_games, gm_open, gm_acts, &mut act, "open-gm");
+            item(&mut kit, &mut y, "gm", "trophy", &t("Titled players, since 2020"), &gm_detail, gm_games, gm_open, gm_acts, &mut act, "open-gm");
             y += 20.0;
             // 4. amateur games
             group_head(&mut kit, &mut y, &t("Amateur games"), &[("download", &am_button, "am-dialog")], &mut act);
@@ -1481,7 +1481,7 @@ impl RsApp {
             Some(("export-mine", _)) => { let mp = super::mygames::my_games_path().to_string_lossy().to_string(); self.export_db_file(&mp, &t("My analysed games")); }
             Some(("export-played", _)) => { let pp = super::mygames::played_path().to_string_lossy().to_string(); self.export_db_file(&pp, &t("Games against the engine")); }
             Some(("export-clip", _)) => { let cp = super::rowmenu::clip_path(); self.export_db_file(&cp, &t("Clip database")); }
-            Some(("export-gm", _)) => { match self.gm_db_path() { Some(p) => self.export_db_file(&p, &t("Titled players 2020-2026")), None => self.show_toast(&t("The titled players' games need the rsengine database core"), true) } }
+            Some(("export-gm", _)) => { match self.gm_db_path() { Some(p) => self.export_db_file(&p, &t("Titled players since 2020")), None => self.show_toast(&t("The titled players' games need the rsengine database core"), true) } }
             Some(("open-user", p)) => {
                 if self.db.total > 0 && self.db.kind == "user" && self.db.path == p { self.db.at_home = false; } else { self.db_open(ctx, &p, "user"); }
             }
@@ -1839,10 +1839,10 @@ impl RsApp {
         }
     }
 
-    /// Back to the list of databases. The changes go into the file now.
     /// Is the open list one that has no file?
     fn db_in_memory(&self) -> bool { self.db.total > 0 && self.db.path.is_empty() }
 
+    /// Back to the list of databases. The changes go into the file now.
     fn db_go_home(&mut self) {
         self.db.at_home = true;
         self.db.clip_count = None;
@@ -2372,9 +2372,7 @@ fn col_xs(cols: &[Col], x0: f32, width: f32) -> Vec<f32> {
 
 /// The short forms of medal keys (separated by commas or spaces)
 fn medal_short(v: &str) -> String {
-    const M: [(&str, &str); 14] = [("best", "Best"), ("novelty", "Nov"), ("opening", "Opn"), ("strategy", "Str"), ("tactics", "Tac"), ("attack", "Att"),
-        ("sacrifice", "Sac"), ("defense", "Def"), ("material", "Mat"), ("endgame", "End"), ("swing", "Swi"), ("blunder", "Bln"), ("user", "Usr"), ("pawn", "Pwn")];
-    v.split([',', ' ']).filter(|s| !s.is_empty()).map(|k| M.iter().find(|m| m.0 == k).map(|m| t(m.1)).unwrap_or_else(|| k.to_string())).collect::<Vec<_>>().join(" ")
+    v.split([',', ' ']).filter(|s| !s.is_empty()).map(|k| crate::pattern::MEDALS.iter().find(|m| m.0 == k).map_or_else(|| k.to_string(), |m| t(m.2))).collect::<Vec<_>>().join(" ")
 }
 
 /// Places items (key, basic width, share of free width, maximum) from `left` to `right` and starts a new row of
@@ -2414,6 +2412,9 @@ fn flex_wrap(items: &[(&'static str, f32, f32, f32)], left: f32, right: f32, top
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn every_medal_has_a_short_form() { assert_eq!(medal_short("defence,user best"), "Def Mine Best"); }
+
     /// A list without a file asks before it goes, unless it was saved, was given up, or can be had again.
     #[test]
     fn another_database_waits_for_the_games_that_are_copied() {

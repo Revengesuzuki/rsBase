@@ -18,7 +18,6 @@ use crate::gfx;
 use crate::i18n::{format_int, pct, t, tn, tv};
 use crate::pattern::Mask;
 use crate::printdoc::esc;
-use crate::theme;
 use crate::widgets::Kit;
 
 /// The question: the opponent, and the user's colour
@@ -206,15 +205,8 @@ impl RsApp {
     fn prep_games(&mut self, d: &Prep, fen: Option<String>) {
         let name = d.d.name.clone();
         let (w, b) = if d.white { (String::new(), name) } else { (name, String::new()) };
-        self.db.mask = Some(Mask { white: w, black: b, any_color: false, exact: true, year_from: d.d.since.max(0) as u32, ..Default::default() });
-        self.db.pos_filter = fen;
-        self.db.pattern = None;
-        self.db.mq = None;
-        self.db.search.clear();
-        self.db.result = 0;
-        self.db.index = None;
         self.db.at_home = false;
-        self.db_apply_filter();
+        self.dossier_filter(Mask { white: w, black: b, any_color: false, exact: true, year_from: d.d.since.max(0) as u32, ..Default::default() }, fen);
         self.view = View::Database;
     }
 
@@ -244,36 +236,13 @@ impl RsApp {
         let body_h = 55.0 + quick_h + 16.0 + seg_h + 14.0 + g.rows.len() as f32 * pl;
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "prep-ask", &t("Prepare for an opponent"), w, body_h, &[t("Cancel"), t("Prepare")]);
         let p = ui.painter().clone().with_layer_id(layer);
-        let mut enter = false;
+        let enter;
         let mut svg = std::mem::take(&mut self.svg);
         {
             let mut cui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(body));
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
-            gfx::text_in_line(&p, body.left(), body.top(), 18.0, &t("Opponent"), gfx::font(12.5, 500), pal.muted);
-            let r = Rect::from_min_size(Pos2::new(body.left(), body.top() + 23.0), Vec2::new(body.width(), 32.0));
-            let eid = egui::Id::new("prep-name");
-            let focused = kit.ui.ctx().memory(|m| m.has_focus(eid));
-            if focused { p.rect_stroke(r.expand(1.5), 7.5, egui::Stroke::new(3.0, theme::with_alpha(pal.accent, 0.22)), egui::StrokeKind::Middle); }
-            gfx::box_rect(&p, r, 6.0, pal.well, if focused { pal.accent } else { pal.line_soft });
-            let er = Rect::from_min_max(Pos2::new(r.left() + 11.0, r.top() + 6.0), Pos2::new(r.right() - 11.0, r.bottom() - 6.0));
-            let mut iui = kit.ui.new_child(egui::UiBuilder::new().max_rect(er));
-            let resp = iui.add_sized(er.size(), egui::TextEdit::singleline(&mut d.name).id(eid).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(gfx::font(14.0, 400))
-                .text_color(pal.text).hint_text(egui::RichText::new(t("Player name, e.g. Carlsen")).color(pal.faint)).desired_width(er.width()).char_limit(80));
-            if d.focus { resp.request_focus(); d.focus = false; }
-            if resp.lost_focus() && iui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) { enter = true; }
-            let mut y = body.top() + 55.0;
-            if !d.quick.is_empty() {
-                y += 10.0;
-                let mut x = body.left();
-                for (i, nm) in d.quick.clone().iter().enumerate() {
-                    let label = gfx::ellipsize(&p, nm, &gfx::font(12.5, 500), body.width() / 2.0 - 30.0);
-                    let (rsp, br) = kit.button(Pos2::new(x, y), 28.0, ("prep-q", i), None, &label, None, true, "");
-                    // a player of the selected game: the user takes the other colour
-                    if rsp.clicked() { d.name = nm.clone(); }
-                    x = br.right() + 8.0;
-                }
-                y += 28.0;
-            }
+            let mut y;
+            (enter, y) = super::dossier::player_field(&mut kit, &p, body, &t("Opponent"), "prep-name", &mut d.name, &d.quick, &mut d.focus);
             y += 16.0;
             if let Some(i) = side_control(&mut kit, &p, body, &mut y, d.white, "prep-ask-side") { d.white = i; }
             gfx::paint_lines(&p, body.left(), y - 2.0, pl, 12.5, g, pal.muted);

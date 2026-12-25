@@ -2,6 +2,30 @@
 
 # Changelog
 
+## Unreleased
+
+- Opening report: a line of the report that was clicked during a game against the engine, or during an exercise, was
+  played into that game, with the moves of both sides. It says now that the game has to end first. On the analysis board
+  Ctrl+Z takes such a line back as one step.
+- Player dossier and crosstable: a click that lists games kept an earlier search, such as a position or a word in the
+  search field, so fewer games came up than the dossier had counted. It starts from the whole database now. The note
+  under the dossier says that a weak spot takes at least 5 games; it said 3.
+- Comments on a plan ("3...Nf6 stops the plan White has had since 1...e5") wrote the moves with English piece letters in
+  every language, beside sentences with the letters of the language.
+- Searches in a database take Cyrillic letters without regard to capitals, as they do Latin ones: "карпов" found nothing
+  when the games had "Карпов".
+- A large database that another program changed right after rsBase had opened it could show its former games the next
+  time it was opened, from the quick-open cache.
+- Copying games to the end of a UTF-16 file made them unreadable there. rsBase now refuses, as it does when opening one.
+- The opening lines of a player's dossier no longer count games that begin from another position.
+- The preparation for an opponent left out weak and strong spots that the games had reached after different numbers of
+  moves.
+- rsengine in other chess programs: "go ponder" answers only after "ponderhit" or "stop", also with a node limit and
+  in the MCTS and Hybrid modes, and an empty BookFile option takes the opening book away again.
+- The titled players' database is named "since 2020": with the games of 2027 the name "2020–2026" would be wrong.
+- The medal for a good defence stood as its key "defence" in the list of games, not as the short form of the others.
+- Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
+
 ## 2.9.0
 
 - Updates: rsBase looks for a new version once a day and shows what is new in it. *Update* downloads the package for your

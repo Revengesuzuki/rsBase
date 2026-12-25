@@ -6,6 +6,7 @@
 //   g++ -std=c++20 -O2 -Isrc tests/test_uci.cpp $(ls src/*/*.o | grep -v main) -o test_uci -pthread
 //   ./test_uci
 // It uses the built-in net, so it does not depend on rsengine.rsnnue.
+#include "../src/book/polyglot.hpp"
 #include "../src/core/bitboard.hpp"
 #include "../src/core/io.hpp"
 #include "../src/core/thread.hpp"
@@ -16,6 +17,7 @@
 #include "../src/uci/uci.hpp"
 
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <random>
 #include <sstream>
@@ -100,6 +102,32 @@ int main() {
             check(!wait_for("bestmove", 400), "go infinite ended without stop: " + pos);
             uci.process_line("stop");
             check(has(printed(), "bestmove"), "no bestmove after stop: " + pos);
+        }
+
+        // "go ponder" answers only after "ponderhit" or "stop", in every mode and also when the nodes are used up
+        for (const char* mode : {"MCTS", "AlphaBeta"})
+            for (const char* end : {"ponderhit", "stop"}) {
+                send(uci, {std::string("setoption name SearchMode value ") + mode, "position startpos", "go ponder nodes 50"});
+                check(!wait_for("bestmove", 400), std::string("go ponder ended without ") + end + ": " + mode);
+                uci.process_line(end);
+                check(wait_for("bestmove", 20000), std::string("no bestmove after ") + end + ": " + mode);
+            }
+
+        // an empty BookFile takes the book away again
+        {
+            Position start;
+            start.set_fen(Position::START_FEN);
+            Book::PolyglotBook book;
+            const auto file = std::filesystem::temp_directory_path() / "rsengine_test_uci.bin";
+            check(book.set_move(start, start.parse_uci_move("a2a3"), 1) && Book::PolyglotBook::save(file, book.entries()), "a small book");
+            send(uci, {"setoption name BookFile value " + file.string()});
+            check(Book::global_book().is_loaded(), "BookFile loads the book");
+            for (const char* none : {"setoption name BookFile value <empty>", "setoption name BookFile value"}) {
+                check(Book::global_book().load(file), "loaded again");
+                send(uci, {none});
+                check(!Book::global_book().is_loaded(), none);
+            }
+            std::filesystem::remove(file);
         }
 
         // "bench" uses the memory of a running search, so that search has to end first, with a move of its own position

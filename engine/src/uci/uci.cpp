@@ -50,9 +50,10 @@ void Interface::join_search_thread() {
         search_thread_.join();
 }
 
-// UCI: a search with "infinite" may not end before "stop", even when there is nothing left to search
+// UCI: a search with "infinite" may not end before "stop", even when there is nothing left to search, and one with
+// "ponder" not before "stop" or "ponderhit"
 void Interface::hold_bestmove(const SearchLimits& limits) {
-    while (limits.infinite && !mcts_stop_.load(std::memory_order_relaxed))
+    while ((limits.infinite || (limits.ponder && !ponder_hit_.load(std::memory_order_relaxed))) && !mcts_stop_.load(std::memory_order_relaxed))
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
 }
 
@@ -181,7 +182,9 @@ void Interface::cmd_setoption(std::istringstream& is) {
     } else if (name == "OwnBook") {
         ab_opts_.use_book = (value == "true");
     } else if (name == "BookFile") {
-        if (!value.empty() && value != "<empty>") {
+        if (value.empty() || value == "<empty>") {
+            Book::global_book().clear();
+        } else {
             if (Book::global_book().load(path_arg(value)))
                 rs::out() << "info string Loaded Polyglot book (" << Book::global_book().size() << " entries)" << std::endl;
             else
@@ -258,6 +261,7 @@ void Interface::cmd_go(std::istringstream& is) {
     ab_engine_.arm();
     deep_stop_.store(false);
     mcts_stop_.store(false, std::memory_order_relaxed);
+    ponder_hit_.store(false, std::memory_order_relaxed);
 
     SearchLimits limits;
     limits.move_overhead = move_overhead_;
@@ -366,6 +370,7 @@ void Interface::cmd_stop() {
 }
 
 void Interface::cmd_ponderhit() {
+    ponder_hit_.store(true, std::memory_order_relaxed);
     ab_engine_.ponderhit();
 }
 

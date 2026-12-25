@@ -277,7 +277,7 @@ std::string to_utf8(std::string_view s) {
     return out;
 }
 
-// Case folding for searches: ASCII and Latin capitals to lower case, Turkish I/İ/ı to i
+// Case folding for searches: ASCII, Latin and Cyrillic capitals to lower case, Turkish I/İ/ı to i
 std::string fold(std::string_view s) {
     std::string out;
     out.reserve(s.size());
@@ -294,6 +294,15 @@ std::string fold(std::string_view s) {
             else if (((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14A && cp <= 0x177)) && !(cp & 1)) cp += 1;
             // Ĺ Ł Ń Ź Ž, where the capital is the odd code
             else if (((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E)) && (cp & 1)) cp += 1;
+            out += char(0xC0 | (cp >> 6)); out += char(0x80 | (cp & 0x3F));
+            ++i;
+            continue;
+        }
+        if (i + 1 < s.size() && (c == 0xD0 || c == 0xD2)) {                                     // Cyrillic capitals
+            unsigned cp = ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(s[i + 1]) & 0x3Fu);
+            if (cp >= 0x400 && cp <= 0x40F) cp += 0x50;
+            else if (cp >= 0x410 && cp <= 0x42F) cp += 0x20;
+            else if (cp == 0x490) cp = 0x491;                                                   // Ukrainian Ґ
             out += char(0xC0 | (cp >> 6)); out += char(0x80 | (cp & 0x3F));
             ++i;
             continue;
@@ -580,8 +589,9 @@ void plies_from(const MoveCache& mc, std::vector<Game>& games) {
 }
 constexpr size_t MOVE_CACHE_MAX = size_t(256) << 20;
 // MOVE_CACHE_MAX: 256 M moves (512 MB). Searches in bigger databases read the file instead.
+struct FileStamp { uint64_t size = 0; int64_t mtime = 0; };
 bool save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
-                      const std::vector<std::string>& pool, const MoveCache& mc);
+                      const std::vector<std::string>& pool, const MoveCache& mc, const FileStamp& read);
 
 unsigned worker_count() {
     unsigned hc = std::thread::hardware_concurrency();
@@ -1245,7 +1255,6 @@ struct StyleCount {
 };
 
 // Size and modification time of a file: enough to tell whether it is still the file that was read
-struct FileStamp { uint64_t size = 0; int64_t mtime = 0; };
 
 // Reads the texts of games that follow each other in a file. One read fetches the next 64 KB, where a stream that is
 // moved to every game fetches the same parts again and again. A text is valid until the next call.
@@ -1461,6 +1470,7 @@ private:
         std::unordered_map<uint32_t, std::string> fens;
         std::shared_ptr<MoveCache> cache;   // the main lines, when they are known
         std::string path, save_to;
+        FileStamp read;                     // the file when it was read
         int plies = 0;
     };
     void build_tree(TreeJob& job);
@@ -1520,14 +1530,20 @@ bool Database::index_headers(Game& g, std::string_view text) {
     return medals_tag;
 }
 
+constexpr const char* UTF16_FILE = "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again.";
+
+static bool starts_as_utf16(std::istream& f) {
+    const int b0 = f.get(), b1 = f.get();
+    return (b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF);
+}
+
 // A tag block (lines that start with "[" and a letter) after move text starts a new game. Lines inside a multi-line
 // comment ({ ... }) do not count as tags.
 bool Database::index_file(const std::string& path, std::string& err) {
     std::ifstream f(upath(path), std::ios::binary);
     if (!f) { err = "Could not open the file"; return false; }
     // Every second byte of such a file is zero, so it would show as one game without names.
-    const int b0 = f.get(), b1 = f.get();
-    if ((b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF)) { err = "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again."; return false; }
+    if (starts_as_utf16(f)) { err = UTF16_FILE; return false; }
     f.clear();
     f.seekg(0, std::ios::end);
     const uint64_t total = uint64_t(f.tellg());
@@ -2203,7 +2219,7 @@ void Database::start_tree() {
     TreeJob job;
     job.plies = tree_plies_;
     job.path = path_;
-    if (plain && !index_written_) { job.save_to = cache_file_; job.pool = pool_.str; }
+    if (plain && !index_written_) { job.save_to = cache_file_; job.pool = pool_.str; job.read = opened_; }
     if (!own || !job.save_to.empty()) job.games = games_;
     if (!own) {
         job.overlays = overlays_;
@@ -2315,7 +2331,7 @@ void Database::build_tree(TreeJob& job) {
     if (cache->mv.size() <= MOVE_CACHE_MAX) { std::lock_guard<std::mutex> lk(tree_mx_); cache_ = cache; }
     lines_read_ = true;   // searches need not wait for the tree
     }
-    if (!job.save_to.empty() && save_index_cache(job.save_to, job.path, job.games, job.pool, *cache)) index_written_ = true;
+    if (!job.save_to.empty() && save_index_cache(job.save_to, job.path, job.games, job.pool, *cache, job.read)) index_written_ = true;
     std::vector<Game>().swap(job.games);
     std::vector<std::string>().swap(job.pool);
     std::vector<std::string>().swap(job.overlays);
@@ -2521,9 +2537,10 @@ std::string cache_name(const std::string& dir, const std::string& path) {
 // Written by the tree thread after pass 1, to a temporary file that is renamed when complete, so a crash leaves no
 // half-written cache. A failed write is not an error; the next open reads the PGN again.
 bool save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
-                      const std::vector<std::string>& pool, const MoveCache& mc) {
+                      const std::vector<std::string>& pool, const MoveCache& mc, const FileStamp& read) {
+    // `read`: the file as it was read. When another program has written to it since, these are not its games.
     FileStamp st;
-    if (file.empty() || games.size() < 20000 || !stamp_of(path, st)) return false;
+    if (file.empty() || games.size() < 20000 || !stamp_of(path, st) || st.size != read.size || st.mtime != read.mtime) return false;
     std::error_code ec;
     const fs::path target = upath(file), tmp = upath(file + ".tmp");
     fs::create_directories(target.parent_path(), ec);
@@ -2654,11 +2671,11 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
         new_list();
         throw;
     }
+    opened_ = before;
     rebuild_view();
     start_tree();
     journal_look();
     no_changes();
-    opened_ = before;
     new_list();
     end_ok(id, std::to_string(games_.size()) + '\t' + std::to_string(journal_pending_));
 }
@@ -3130,7 +3147,8 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
         add(tot[side]);
         std::string e = pool_.str[g.eco];
         add(eco[side][e.empty() ? "?" : e.substr(0, 3)]);
-        mainline_sans(game_text(g, &f), sans);
+        if (g.fen) sans.clear();   // the first moves from another start position are no opening
+        else mainline_sans(game_text(g, &f), sans);
         if (sans.size() >= 2) add(line[side][sans[0] + " " + sans[1] + (sans.size() >= 4 ? " " + sans[2] + " " + sans[3] : "")]);
         else if (sans.size() == 1) add(line[side][sans[0]]);
         if (g.year) { first = first ? std::min<int>(first, g.year) : g.year; last = std::max<int>(last, g.year); }
@@ -3374,6 +3392,7 @@ void Database::cmd_append(long id, const std::vector<std::string>& a) {
         i = j + 1;
     }
     if (pick.empty()) { end_ok(id, "0"); return; }
+    if (std::ifstream in(tp, std::ios::binary); in && starts_as_utf16(in)) { end_err(id, UTF16_FILE); return; }
     // From here on a note beside the file says how long it was. If the program dies during the append, the next
     // open cuts the file back to that length, so no half game stays at its end.
     if (!append_begin(tp)) { end_err(id, "Could not write the file"); return; }
@@ -3856,7 +3875,13 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
         }
         for (Spot& x : v) {
             Key k = x.key;
-            for (int i = x.s->ply; i > 0; --i) { const Stat& s = stats[k]; x.path.push_back(s.by); k = s.from; }
+            // not counted by plies: games can come to the same position after more or fewer moves
+            while (k != start.key()) {
+                const Stat& s = stats[k];
+                if (!s.from) break;
+                x.path.push_back(s.by);
+                k = s.from;
+            }
             std::reverse(x.path.begin(), x.path.end());
             if (k != start.key()) x.path.clear();   // from another start position
         }
@@ -4199,11 +4224,11 @@ bool Database::reopen_after_write(const std::string& target, std::string& err, b
     filter_ = keep_filter;
     pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear();
     for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "man", "sac"}) filter_.erase(k);
+    opened_ = before;
     rebuild_view();
     start_tree();
     journal_look();
     no_changes();
-    opened_ = before;
     return true;
 }
 
