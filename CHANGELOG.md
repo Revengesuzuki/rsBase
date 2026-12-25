@@ -68,6 +68,7 @@
   board, in the opening tree and in searches.
 - Player dossier and preparation: a part of a name counts as a whole word in every alphabet. "Иванов" could show the games
   of "Иванова", and "Ko" those of "Košťál", when they had more games.
+- Windows: the puzzle file of an import stored a wrong number for how often a puzzle was played.
 
 ## 2.9.0
 

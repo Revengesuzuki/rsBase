@@ -111,12 +111,12 @@ std::vector<std::string_view> split(std::string_view s, char sep) {
     }
 }
 
-bool to_num(std::string_view s, long& v) {
+bool to_num(std::string_view s, int64_t& v) {
     if (s.empty() || s.size() > 10) return false;
     bool neg = s[0] == '-';
     size_t i = neg ? 1 : 0;
     if (i == s.size()) return false;
-    long r = 0;
+    int64_t r = 0;
     for (; i < s.size(); ++i) {
         if (s[i] < '0' || s[i] > '9') return false;
         r = r * 10 + (s[i] - '0');
@@ -229,12 +229,12 @@ bool parse_line(const std::string& line, PuzzleRecord& r, ImportTables& tab, boo
     auto f = split(line, ',');
     if (f.size() < 8) return false;
     std::string_view id = f[0], fen = f[1], moves = f[2];
-    long rating, dev, pop, plays;
+    int64_t rating, dev, pop, plays;
     if (id.empty() || id.size() > 6) return false;
     for (char c : id) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
     if (!to_num(f[3], rating) || !to_num(f[4], dev) || !to_num(f[5], pop) || !to_num(f[6], plays)) return false;
     if (rating < 100 || rating > 4000 || pop < -100 || pop > 100 || plays < 0) return false;
-    if (pop < MIN_POPULARITY || plays < long(MIN_PLAYS) || dev > MAX_DEVIATION) { rejected_by_quality = true; return false; }
+    if (pop < MIN_POPULARITY || plays < int64_t(MIN_PLAYS) || dev > MAX_DEVIATION) { rejected_by_quality = true; return false; }
 
     std::memset(&r, 0, sizeof r);
     Position pos;
@@ -252,7 +252,7 @@ bool parse_line(const std::string& line, PuzzleRecord& r, ImportTables& tab, boo
     if (ff.size() < 4) return false;
     for (char c : ff[2]) r.castling |= c == 'K' ? 1 : c == 'Q' ? 2 : c == 'k' ? 4 : c == 'q' ? 8 : 0;
     r.ep = pos.ep_square() == SQ_NONE ? 0xFF : uint8_t(pos.ep_square());
-    long full = 1;
+    int64_t full = 1;
     if (ff.size() >= 6 && to_num(ff[5], full) && full >= 1 && full <= 9999) r.fullmove = uint16_t(full);
     else r.fullmove = 1;
 
@@ -269,7 +269,7 @@ bool parse_line(const std::string& line, PuzzleRecord& r, ImportTables& tab, boo
     r.nmoves = uint8_t(mv.size());
     r.rating = uint16_t(rating);
     r.popularity = int8_t(pop);
-    r.plays = uint32_t(std::min<long>(plays, 0xFFFFFFFFL));
+    r.plays = uint32_t(std::min<int64_t>(plays, UINT32_MAX));
     std::memcpy(r.id, id.data(), id.size());
 
     for (auto t : split(f[7], ' ')) {
