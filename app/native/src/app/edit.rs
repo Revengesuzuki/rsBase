@@ -538,15 +538,10 @@ impl RsApp {
         }
         self.snapshot();
         let mut n = at;
-        let mut first = None;
-        for u in top.pv.iter().take(12) { match self.game.play_uci(u, n) { Some(c) => { if first.is_none() { first = Some(c); } n = c; } None => break } }
-        if let Some(f) = first {
-            if self.game.node(f).comment.is_empty() {
-                let mut last = f;
-                while let Some(&c) = self.game.node(last).children.first() { if top.pv.contains(&self.game.node(c).uci) { last = c; } else { break; } }
-                self.game.node_mut(last).comment = format!("{}/{}", crate::engine::format_score(top.cp, top.mate), top.depth.unwrap_or(0));
-            }
-        }
+        for u in top.pv.iter().take(12) { match self.game.play_uci(u, n) { Some(c) => n = c, None => break } }
+        // the line can run along the game for a while, and a comment there stays
+        let nd = self.game.node_mut(n);
+        if n != at && nd.comment.is_empty() { nd.comment = format!("{}/{}", crate::engine::format_score(top.cp, top.mate), top.depth.unwrap_or(0)); }
         self.game.go_to(at);
         self.changed(true);
         self.show_toast(&t("Engine line added"), false);
@@ -747,6 +742,25 @@ mod tests {
     }
 
     /// Every annotation is a step of its own, comes back with redo, and is still there after the game was written and read.
+    /// The evaluation of an engine line was written over a comment of the user where the line left the game.
+    #[test]
+    fn an_engine_line_keeps_the_comments_of_the_game() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.load_pgn_text("1. e4 e5 {mine} 2. Nf3 Nc6 *");
+        let r = a.game.root;
+        a.game.go_to(r);
+        a.engine_on = true;
+        let mut l = crate::engine::Info { cp: Some(30), depth: Some(20), ..Default::default() };
+        l.pv = ["e2e4", "e7e5", "f1c4", "g8f6"].map(String::from).to_vec();
+        a.lines = vec![Some(l)];
+        a.insert_best(true);
+        let pgn = crate::chess::pgn::write_pgn(&a.game, true, true).replace('\n', " ");
+        assert!(pgn.contains("{mine}") && pgn.contains("Nf6 {+0.30/20}"), "{pgn}");
+        a.engine_on = false;
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn annotations_are_undone_one_by_one_and_survive_the_file() {
         let (mut a, dir, _one) = crate::app::tabs::tests::app();

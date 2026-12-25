@@ -46,6 +46,8 @@
 - Medals of a game without player names: the title of the dialog had the English word "game" in every language.
 - Search by pieces: the line above the list said "vs" and "empty" in English in every language. In German, sacrifices,
   themes and "Weiß" lost their capital letters there and in the opening report.
+- Adding the engine's line to a game (Ctrl+Space) could write the evaluation over a comment, where the line ran along the
+  game first and then left it. A comment that is there stays.
 
 ## 2.9.0
 
