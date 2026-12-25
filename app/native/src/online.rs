@@ -38,7 +38,8 @@ pub fn link(text: &str) -> Option<Link<'_>> {
         let id = r.strip_prefix("embed/").unwrap_or(r).split(['/', '.']).next()?;
         return valid_lichess_id(id).then_some(Link::Study(id));
     }
-    let rest = rest.strip_prefix("embed/game/").unwrap_or(rest).trim_end_matches('/');
+    let rest = rest.strip_prefix("embed/").unwrap_or(rest);
+    let rest = rest.strip_prefix("game/").unwrap_or(rest).trim_end_matches('/');
     let id = rest.strip_suffix("/white").or_else(|| rest.strip_suffix("/black")).unwrap_or(rest);
     let page = matches!(id, "analysis" | "training" | "practice" | "streamer" | "features");
     (!page && matches!(id.len(), 8 | 12) && id.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| Link::Game(&id[..8]))
@@ -428,7 +429,7 @@ mod tests {
         for l in ["", "aB3dEf9h", "https://lichess.org/study/by/someone", "https://lichess.org/study/topic/x", "https://lichess.org/study/aB3dEf9", "https://lichess.org/training", "https://lichess.org/training/aB3dE", "https://lichess.org/analysis", "https://lichess.org/aB3dEf9", "https://lichess.org/@/aB3dEf9h", "https://www.chess.com/game/live/12345678", "https://example.org/lichess.org/study/aB3dEf9h", "https://lichess.org/study/aB3d%2f9h"] {
             assert_eq!(link(l), None, "{l}");
         }
-        for l in ["https://lichess.org/aB3dEf9h", "lichess.org/aB3dEf9h/black#31", "https://lichess.org/aB3dEf9hXyZ1", "https://lichess.org/embed/game/aB3dEf9h?theme=auto", "https://lichess.org/aB3dEf9h/white/"] {
+        for l in ["https://lichess.org/aB3dEf9h", "lichess.org/aB3dEf9h/black#31", "https://lichess.org/aB3dEf9hXyZ1", "https://lichess.org/embed/game/aB3dEf9h?theme=auto", "https://lichess.org/aB3dEf9h/white/", "https://lichess.org/game/aB3dEf9h", "https://lichess.org/game/aB3dEf9h/black#31"] {
             assert_eq!(link(l), Some(Link::Game("aB3dEf9h")), "{l}");
         }
         assert!(allowed_url("https://lichess.org/game/export/aB3dEf9h?clocks=true") && !allowed_url("https://lichess.org/game/export/_ids?x") && !allowed_url("https://lichess.org/game/export/aB3dEf9h"));

@@ -14,6 +14,11 @@
   replies and against that opponent, says how often the opponent finds a good reply, and names the likely mistakes with
   what they cost. The replies come from rsengine's own playing level at that Elo, so this is an estimate and not a
   statistic about people. A click plays the move.
+- Fixed: Lichess has started to write the address of a game as `lichess.org/game/…`. "Get new games" did not recognize
+  games it already had by that address and added them a second time, and games played online could get into the titled
+  players' database. Both forms are read now, also when you paste a link.
+- The logo, the sounds and the pictures of the README no longer carry an embedded origin note. The pictures and the
+  sounds themselves are the same, bit by bit.
 
 ## 2.10.0
 

@@ -152,11 +152,15 @@ fn lichess_pages() {
     assert_eq!(t["category"].as_str(), Some("draw"));
 }
 
-/// The study that the documentation of the Lichess API uses as its example
+/// The newest public study of the person who started Lichess. A fixed one can become private at any time.
 #[test]
 #[ignore]
 fn lichess_study() {
-    let pgn = patient("study", || online::study("lXnKRxIP"));
+    let list = std::process::Command::new("curl").args(["-sSfL", "-m", "30", "https://lichess.org/api/study/by/thibault"]).output().unwrap();
+    let list = String::from_utf8_lossy(&list.stdout).to_string();
+    let ids: Vec<String> = list.lines().filter_map(|l| Some(serde_json::from_str::<serde_json::Value>(l).ok()?["id"].as_str()?.to_string())).collect();
+    println!("{} studies", ids.len());
+    let pgn = patient("study", || online::study(&ids[0]));
     let games = split_games(&pgn);
     println!("study: {} chapters, the first:\n{}", games.len(), games[0]);
     assert!(games.iter().all(|g| header(g, "Event").is_some()));
