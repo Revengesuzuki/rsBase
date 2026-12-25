@@ -48,6 +48,9 @@
   themes and "Weiß" lost their capital letters there and in the opening report.
 - Adding the engine's line to a game (Ctrl+Space) could write the evaluation over a comment, where the line ran along the
   game first and then left it. A comment that is there stays.
+- Merging games lost a training question on a move that both games have.
+- A match or tournament that could not start because an engine's file is missing gave the reason in English in every
+  language.
 
 ## 2.9.0
 
