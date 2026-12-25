@@ -2711,5 +2711,19 @@
  "Engine test": "इंजन परीक्षण",
  "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "इंजन को हर बाज़ी की शुरुआती स्थिति मिलती है और उसे पहली चाल खोजनी होती है, या ! से चिह्नित चालें हों तो उनमें से एक। ? से चिह्नित चाल ग़लत है।",
  "{n} game without a move to find was skipped.": ["खोजने लायक चाल के बिना {n} बाज़ी छोड़ी गई।", "खोजने लायक चाल के बिना {n} बाज़ियाँ छोड़ी गईं।"],
- "No game of the list has a first move to find": "सूची की किसी बाज़ी में खोजने लायक पहली चाल नहीं है"
+ "No game of the list has a first move to find": "सूची की किसी बाज़ी में खोजने लायक पहली चाल नहीं है",
+ "Average Elo": "औसत Elo",
+ "Opening index (Ctrl+E)": "ओपनिंग सूची (Ctrl+E)",
+ "Opening index": "ओपनिंग सूची",
+ "Ctrl+E (in the list)": "Ctrl+E (सूची में)",
+ "List the games with this opening": "इस ओपनिंग की बाज़ियाँ दिखाएँ",
+ "The games have no ECO codes.": "बाज़ियों में ECO कोड नहीं हैं।",
+ "Opening book from these games…": "इन बाज़ियों से ओपनिंग बुक…",
+ "Played at least": "कम से कम खेली गई",
+ "The first moves of the games in the list become an opening book in the Polyglot format, which rsengine and most other engines read. A win counts two points for a move, a draw one.": "सूची की बाज़ियों की पहली चालों से Polyglot प्रारूप में एक ओपनिंग बुक बनती है, जिसे rsengine और ज़्यादातर दूसरे इंजन पढ़ते हैं। जीत पर चाल को दो अंक मिलते हैं, ड्रॉ पर एक।",
+ "No move was played often enough for a book": "कोई चाल बुक के लिए पर्याप्त बार नहीं खेली गई",
+ "{n} time": ["{n} बार", "{n} बार"],
+ "Book saved: {n} position": ["बुक सहेजी गई: {n} स्थिति", "बुक सहेजी गई: {n} स्थितियाँ"],
+ "Side": "पक्ष",
+ "Add missing ECO codes": "छूटे हुए ECO कोड जोड़ें"
 }

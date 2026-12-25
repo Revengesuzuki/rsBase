@@ -2920,5 +2920,18 @@
  "Engine test": "Тест движка",
  "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Движок получает начальную позицию каждой партии и должен найти первый ход, а если есть ходы со знаком !, то один из них. Ход со знаком ? считается ошибкой.",
  "{n} game without a move to find was skipped.": ["Пропущена {n} партия без хода, который нужно найти.", "Пропущены {n} партии без хода, который нужно найти.", "Пропущено {n} партий без хода, который нужно найти."],
- "No game of the list has a first move to find": "Ни в одной партии списка нет первого хода, который нужно найти"
+ "No game of the list has a first move to find": "Ни в одной партии списка нет первого хода, который нужно найти",
+ "Average Elo": "Средний Эло",
+ "Opening index (Ctrl+E)": "Указатель дебютов (Ctrl+E)",
+ "Opening index": "Указатель дебютов",
+ "Ctrl+E (in the list)": "Ctrl+E (в списке)",
+ "List the games with this opening": "Показать партии с этим дебютом",
+ "The games have no ECO codes.": "В партиях нет кодов ECO.",
+ "Opening book from these games…": "Дебютная книга из этих партий…",
+ "Played at least": "Сыгран не менее",
+ "The first moves of the games in the list become an opening book in the Polyglot format, which rsengine and most other engines read. A win counts two points for a move, a draw one.": "Первые ходы партий из списка становятся дебютной книгой в формате Polyglot, который читают rsengine и большинство других движков. Победа даёт ходу два очка, ничья одно.",
+ "No move was played often enough for a book": "Ни один ход не сыгран достаточно часто для книги",
+ "{n} time": ["{n} раз", "{n} раза", "{n} раз"],
+ "Book saved: {n} position": ["Книга сохранена: {n} позиция", "Книга сохранена: {n} позиции", "Книга сохранена: {n} позиций"],
+ "Add missing ECO codes": "Добавить недостающие коды ECO"
 }

@@ -1879,6 +1879,90 @@ int main() {
         CHECK(n3(run(true, q), 57) == "4", "the older index cache is written again");
     }
 
+    // ----- the index of the openings: ECO codes as other programs write them, and games without one --------------------
+    {
+        const std::string p = (dir / "eco.pgn").string();
+        {
+            std::ofstream o(p, std::ios::binary);
+            const char* const games[][4] = {{"B90", "1-0", "2020.01.01", "2600"}, {"b90j", "1/2-1/2", "2024.05.01", "2500"}, {"B90/08", "*", "????.??.??", ""}, {"C65", "0-1", "2019.01.01", "2400"},
+                                            {"B901", "1-0", "2020.01.01", ""}, {"?", "1-0", "2020.01.01", ""}, {"F10", "1-0", "2020.01.01", ""}, {"E99", "0-1", "2021.01.01", "2700"}};
+            for (const auto& g : games) o << "[White \"A\"]\n[Black \"B\"]\n[ECO \"" << g[0] << "\"]\n[Result \"" << g[1] << "\"]\n[Date \"" << g[2] << "\"]\n[WhiteElo \"" << g[3] << "\"]\n\n1. e4 " << g[1] << "\n\n";
+        }
+        std::string path;
+        for (unsigned char c : p) { char b[4]; std::snprintf(b, 4, "%%%02X", c); path += b; }
+        std::stringstream in, out;
+        in << "1 open " << path << "\n2 openings n\n3 openings eco 1\n4 openings elo\n5 filter eco1=B90 eco2=B90\n6 openings\n7 filter eco1=C00\n8 openings b\nquit\n";
+        rs::db::run(in, out);
+        const auto line = [](const std::vector<std::string>& f) { std::string s; for (size_t i = 2; i < f.size(); ++i) s += (i > 2 ? " " : "") + f[i]; return s; };
+        const auto all = [&](int id) { std::string s; for (const auto& f : reply_of(out.str(), id).rows) s += line(f) + "|"; return s; };
+        CHECK(all(2) == "B90 3 1 1 0 2550 2020 2024|C65 1 0 0 1 2400 2019 2019|E99 1 0 0 1 2700 2021 2021|", "openings by games [" + all(2) + "]");
+        CHECK(line(reply_of(out.str(), 2).end) == "ok 3 3", "three codes, three games without one");
+        CHECK(reply_of(out.str(), 3).rows.size() == 1 && all(4).rfind("E99", 0) == 0, "a limit, and the order by Elo");
+        CHECK(reply_of(out.str(), 5).end[3] == "3" && all(6).rfind("B90 3 ", 0) == 0, "the filter finds the games that the index counts");
+        CHECK(reply_of(out.str(), 7).end[3] == "2" && reply_of(out.str(), 8).rows.size() == 2, "the index follows the filter");
+    }
+
+    // ----- ECO codes for the games without one ---------------------------------------------------------------------
+    {
+        const std::string p = (dir / "fill.pgn").string(), to = (dir / "filled.pgn").string();
+        {
+            std::ofstream o(p, std::ios::binary);
+            o << "[White \"A\"]\r\n[Result \"1-0\"]\r\n\r\n1. Nf3 d5 2. d4 a6 3. a3 1-0\r\n\r\n"
+              << "[White \"B\"]\n[ECO \"?\"]\n[Black \"C\"]\n\n{[ECO \"X\"]} 1. e4 e5 *\n\n"
+              << "[White \"D\"]\n[ECO \"A01\"]\n\n1. e4 e5 *\n\n"
+              << "[White \"E\"]\n\n1. h4 *\n\n"
+              << "[White \"F\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1\"]\n\n1... e5 2. Nf3 *\n";
+        }
+        const auto pe = [](const std::string& s) { std::string r; for (unsigned char c : s) { char b[4]; std::snprintf(b, 4, "%%%02X", c); r += b; } return r; };
+        std::stringstream in, out;
+        in << "1 open " << pe(p) << "\n2 ecofill\n3 putchunk " << pe("D00\td4 d5\nD02\td4 d5 Nf3\nB00\te4\nC20\te4 e5\nZ99\te4 e5 Nf3\nC40\te4 e5 Nf3 Ke7 Ke3\n")
+           << "\n4 ecofill\n5 openings n\n6 save " << pe(to) << "\n7 opentext\n8 putchunk " << pe("1. e4 *") << "\n9 opentext\n10 putchunk " << pe("B00\te4\n") << "\n11 ecofill\n12 game 0\nquit\n";
+        rs::db::run(in, out);
+        const std::string o = out.str();
+        {   // the change journal: a crash (no "quit") after the change, then the same file again
+            const std::string open = "9 cachedir " + pe((dir / "fill cache").string()) + "\n1 open " + pe(p) + "\n";
+            std::stringstream a(open + "2 putchunk " + pe("C20\te4 e5\n") + "\n3 ecofill\n"), b(open + "2 recover apply\n3 filter eco1=C20\nquit\n"), oa, ob;
+            rs::db::run(a, oa);
+            rs::db::run(b, ob);
+            CHECK(reply_of(oa.str(), 3).end[3] == "2" && reply_of(ob.str(), 3).end[3] == "2", "codes that were not saved come back after a crash");
+        }
+        CHECK(reply_of(o, 2).end[2] == "err" && reply_of(o, 4).end[3] == "3", "three games get a code, a game with one and an unknown opening do not");
+        std::ifstream f(to, std::ios::binary);
+        const std::string s((std::istreambuf_iterator<char>(f)), {});
+        CHECK(s.find("[Result \"1-0\"]\r\n[ECO \"D02\"]\r\n\r\n1. Nf3 d5 2. d4") != std::string::npos, "the deepest position counts, in any move order, and the line ends stay");
+        CHECK(s.find("[White \"B\"]\n[Black \"C\"]\n[ECO \"C20\"]\n\n{[ECO \"X\"]} 1. e4") != std::string::npos, "a ? makes room for the code, and a comment stays");
+        CHECK(s.find("[White \"D\"]\n[ECO \"A01\"]\n\n1. e4") != std::string::npos && s.find("[White \"E\"]\n\n1. h4") != std::string::npos, "the others are as they were");
+        CHECK(s.find("KQkq - 0 1\"]\n[ECO \"C20\"]\n\n1... e5") != std::string::npos, "a game that starts later has its opening too");
+        CHECK(o.find("%5BECO%20%22B00%22%5D%0A%0A1.") != std::string::npos || o.find("[ECO \"B00\"]") != std::string::npos, "a game without tags gets a blank line after the tag");
+    }
+
+    // ----- an opening book of the games in the list --------------------------------------------------------------------
+    {
+        const std::string p = (dir / "mk.pgn").string(), book = (dir / "mk \xC5\x9F.bin").string();
+        const std::string fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", e4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        {
+            std::ofstream o(p, std::ios::binary);
+            const char* const games[][2] = {{"1. e4 e5 2. Nf3", "1-0"}, {"1. e4 (1. c4) c5 2. Nf3", "1/2-1/2"}, {"1. d4 d5", "0-1"}, {"1. e4 e5 2. Nc3", "0-1"}};
+            for (const auto& g : games) o << "[White \"A\"]\n[Black \"B\"]\n[Result \"" << g[1] << "\"]\n\n" << g[0] << " " << g[1] << "\n\n";
+            o << "[White \"C\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n[FEN \"" << fen << "\"]\n\n1. e4 Kd7 1-0\n\n";
+        }
+        const auto pe = [](const std::string& s) { std::string r; for (unsigned char c : s) { char b[4]; std::snprintf(b, 4, "%%%02X", c); r += b; } return r; };
+        std::stringstream in, out;
+        in << "1 open " << pe(p) << "\n2 mkbook " << pe(book) << " 3 1\n3 bookopen " << pe(book) << "\n4 bookmoves " << pe(start) << "\n5 bookmoves " << pe(e4) << "\n6 bookmoves " << pe(fen)
+           << "\n7 mkbook " << pe(book) << " 2 2 black\n8 bookopen " << pe(book) << "\n9 bookmoves " << pe(start) << "\n10 bookmoves " << pe(e4)
+           << "\n11 mkbook " << pe(book) << " 3 9\n12 mkbook " << pe((dir / "none" / "x.bin").string()) << " 3 1\n13 filter white=C\n14 mkbook " << pe(book) << " 1 1\n15 mkbook " << pe(book) << "\nquit\n";
+        rs::db::run(in, out);
+        const auto moves = [&](int id) { std::string s; for (const auto& f : reply_of(out.str(), id).rows) s += f[2] + "=" + f[3] + " "; return s; };
+        const auto end = [&](int id) { const auto f = reply_of(out.str(), id).end; std::string s; for (size_t i = 2; i < f.size(); ++i) s += (i > 2 ? " " : "") + f[i]; return s; };
+        // start e4 d4, after e4 e5 c5, after d4 d5, after e5 Nf3 Nc3, after c5 Nf3, the position of the last game e4, then Kd7
+        CHECK(end(2) == "ok 10 7 5" && end(3) == "ok 10 7", "all moves of all games [" + end(2) + "]");
+        CHECK(moves(4) == "e2e4=3 d2d4=1 ", "a win counts two, a draw one, and a move that only lost stays [" + moves(4) + "]");
+        CHECK(moves(5) == "e7e5=2 c7c5=1 " && moves(6) == "e2e4=2 ", "the side to move counts the points, and a game starts from its own position [" + moves(5) + "]");
+        CHECK(end(7) == "ok 1 1 5" && moves(9).empty() && moves(10) == "e7e5=2 ", "only Black's moves that were played twice");
+        CHECK(end(11) == "err No move was played often enough for a book" && end(12) == "err Could not write the book" && end(15).rfind("err usage", 0) == 0, "what went wrong is said");
+        CHECK(end(14) == "ok 1 1 1", "the book follows the filter");
+    }
+
     std::error_code ec;
     fs::remove_all(dir, ec);
     std::cout << "rsdb tests: " << g_passed << " passed, " << g_failed << " failed\n";

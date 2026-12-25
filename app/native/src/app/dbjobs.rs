@@ -47,12 +47,13 @@ pub struct Jobs {
     pub run: Option<JobRun>,
     pub conf_report: Option<ConfReport>,
     pub test_report: Option<TestReport>,
+    pub book_ask: Option<super::mkbook::BookAsk>,
     pub report_scroll: f32,
 }
 
 impl Jobs {
     /// is a dialog of these jobs open? The keys of the board are then off.
-    pub fn any(&self) -> bool { self.online.is_some() || self.batch_ask.is_some() || self.conf_ask.is_some() || self.run.is_some() || self.conf_report.is_some() || self.test_report.is_some() }
+    pub fn any(&self) -> bool { self.online.is_some() || self.batch_ask.is_some() || self.conf_ask.is_some() || self.run.is_some() || self.conf_report.is_some() || self.test_report.is_some() || self.book_ask.is_some() }
 }
 
 #[derive(Clone, Debug)]

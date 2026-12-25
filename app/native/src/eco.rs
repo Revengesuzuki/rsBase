@@ -23,10 +23,16 @@ struct Data { lines: Vec<(String, String, Vec<String>)>, table: HashMap<String, 
 
 static DATA: OnceLock<Data> = OnceLock::new();
 
+const TABLE: &str = include_str!("../assets/data/openings.tsv");
+
+/// ECO code and moves of every line of the table
+pub fn table_lines() -> impl Iterator<Item = (&'static str, &'static str)> {
+    TABLE.lines().filter(|l| !l.starts_with('#')).filter_map(|l| Some((l.split_once('|')?.0, l.rsplit_once('|')?.1)))
+}
+
 fn data() -> &'static Data {
     DATA.get_or_init(|| {
-        let txt = include_str!("../assets/data/openings.tsv");
-        let lines: Vec<(String, String, Vec<String>)> = txt.lines().filter(|l| !l.starts_with('#') && !l.is_empty())
+        let lines: Vec<(String, String, Vec<String>)> = TABLE.lines().filter(|l| !l.starts_with('#') && !l.is_empty())
             .filter_map(|l| { let mut it = l.splitn(3, '|'); Some((it.next()?.to_string(), it.next()?.to_string(), it.next()?.split(' ').map(String::from).collect())) }).collect();
         let mut table: HashMap<String, Opening> = HashMap::new();
         let mut book: HashMap<String, Vec<BookEntry>> = HashMap::new();
@@ -127,15 +133,24 @@ pub fn book_plies(game: &Game, nodes: &[NodeId]) -> usize {
     n
 }
 
-/// The shortest opening name with a given ECO code
+/// The name of an ECO code: that of its shortest line, B90 is the Najdorf. With several equally short lines it is what
+/// their names have in common, and "…" stands for the others when that is nothing, as in A00.
 pub fn name_of(code: &str) -> Option<String> {
     static NAMES: OnceLock<HashMap<String, String>> = OnceLock::new();
     let m = NAMES.get_or_init(|| {
-        let mut m: HashMap<String, String> = HashMap::new();
-        for (eco, name, _) in &data().lines {
-            match m.get(eco) { Some(prev) if prev.chars().count() <= name.chars().count() => {}, _ => { m.insert(eco.clone(), name.clone()); } }
+        let mut m: HashMap<String, (usize, String)> = HashMap::new();
+        for (eco, name, moves) in &data().lines {
+            match m.get_mut(eco) {
+                Some((n, prev)) if *n < moves.len() || prev.ends_with('…') && *n == moves.len() => {}
+                Some((n, prev)) if *n == moves.len() => {
+                    // whole parts of the name: "Sicilian Defense: Dragon Variation, Accelerated Dragon"
+                    let same = prev.split_inclusive([':', ',']).zip(name.split_inclusive([':', ','])).take_while(|(a, b)| a.trim_end_matches([':', ',']) == b.trim_end_matches([':', ','])).map(|x| x.0).collect::<String>();
+                    *prev = if same.is_empty() { prev.clone() + "…" } else { same.trim_end_matches([':', ',']).to_string() };
+                }
+                _ => { m.insert(eco.clone(), (moves.len(), name.clone())); }
+            }
         }
-        m
+        m.into_iter().map(|(k, v)| (k, v.1)).collect()
     });
     m.get(code).cloned()
 }
@@ -148,6 +163,14 @@ pub fn lines_min(min_plies: usize) -> Vec<(String, String, Vec<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_code_has_the_name_of_its_shortest_line() {
+        for (code, name) in [("B90", "Sicilian Defense: Najdorf Variation"), ("B40", "Sicilian Defense: French Variation"), ("A45", "Indian Defense"), ("C77", "Ruy Lopez: Morphy Defense"), ("B54", "Sicilian Defense"), ("A00", "Amar Opening…")] {
+            assert_eq!(name_of(code).as_deref(), Some(name));
+        }
+        assert!(name_of("F00").is_none());
+    }
 
     #[test]
     fn a_trap_in_the_book_is_not_theory() {

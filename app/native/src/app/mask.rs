@@ -933,6 +933,12 @@ impl RsApp {
         m.event = name; m.event_exact = true;
     }
 
+    pub(super) fn mask_pick_eco(&mut self, code: String) {
+        self.terms_to_mask();
+        let m = self.db.mask.get_or_insert_with(Mask::default);
+        m.eco_from = code.clone(); m.eco_to = code;
+    }
+
     pub(super) fn mask_any(&self) -> bool { self.db.typed.has_terms() || self.db.term_err.is_some() || self.db.mask.is_some() || self.db.pattern.is_some() || self.db.mq.is_some() || self.db.pos_filter.is_some() }
 }
 

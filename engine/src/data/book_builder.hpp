@@ -27,6 +27,8 @@ public:
     // Adds the opening moves of one game.
     void add_game(const StreamedGame& game);
     void add_game(const Position& start_pos, const std::vector<Move>& moves, int result_white);
+    // One move that was played in a position; the result is 1, 0 or -1 as White sees it.
+    void add_move(const Position& pos, Move m, int result_white);
 
     // Filters the moves, scales the weights and returns the sorted Polyglot entries.
     std::vector<Book::PolyglotEntry> build_entries() const;

@@ -52,6 +52,7 @@ impl RsApp {
         let mut items: Vec<Option<(String, String, &'static str)>> = vec![
             Some((t("Find and delete duplicate games"), String::new(), "tool-dups")),
             Some((t("Player name spellings…"), String::new(), if self.db.total > 0 { "tool-names" } else { "" })),
+            Some((t("Add missing ECO codes"), String::new(), if self.db.total > 0 { "tool-ecofill" } else { "" })),
             Some((match &ev { Some(e) => tv("Crosstable: {ev}", &[("ev", e)]), None => t("Crosstable (select a game in the list first)") }, String::new(), if ev.is_some() { "tool-xt" } else { "" })),
             Some((t("Save filtered games as a separate PGN"), String::new(), if self.db.view < self.db.total { "tool-filtered" } else { "" })),
             Some((t("Backups of this database…"), String::new(), if self.db_can_save() { "tool-backups" } else { "" })),
@@ -66,6 +67,7 @@ impl RsApp {
         items.push(Some((pl, String::new(), if has { "tool-print" } else { "" })));
         items.push(Some((t("Similar positions to the board…"), String::new(), if has { "tool-similar" } else { "" })));
         items.push(Some((t("Opening report for the board position…"), String::new(), if has { "tool-openrep" } else { "" })));
+        items.push(Some((t("Opening book from these games…"), String::new(), if has { "tool-mkbook" } else { "" })));
         items.push(Some((t("Most interesting games first"), String::new(), if has { "tool-interest" } else { "" })));
         items.push(Some((t("Player dossier…"), String::new(), if self.db.total > 0 { "tool-dossier" } else { "" })));
         items.push(Some((t("Prepare for an opponent…"), String::new(), if self.db.total > 0 { "tool-prep" } else { "" })));
@@ -81,6 +83,7 @@ impl RsApp {
     pub(super) fn db_tool_action(&mut self, key: &str) {
         match key {
             "tool-names" => { if !self.db_names_request() { self.show_toast(&t("The database core closed; reopen the database"), true); } }
+            "tool-ecofill" => { if !self.db_ecofill_request() { self.show_toast(&t("The database core closed; reopen the database"), true); } }
             "tool-dups" => { if !self.db_dups_request(false) { self.show_toast(&t("The database core closed; reopen the database"), true); } }
             "tool-xt" => {
                 if let Some(ev) = self.db.selected.and_then(|i| self.db.rows.get(&i)).map(|r| (r.event().to_string(), r.date().to_string())) { self.db_event_request(ev.0, ev.1); }
@@ -93,6 +96,7 @@ impl RsApp {
             "tool-similar" => self.open_similar(),
             "tool-print" => self.print_db_start(),
             "tool-openrep" => self.open_opening_report(None, super::database::Src::Db),
+            "tool-mkbook" => self.open_book_ask(),
             "tool-batch" => self.open_batch_ask(),
             "tool-test" => self.open_test_ask(),
             "tool-conf" => self.open_conf_ask(),

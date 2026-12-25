@@ -19,6 +19,14 @@
   Each position becomes a game that starts from it. Best moves, moves to avoid, lines, notes and evaluations come along.
 - Engine test (Database → Tools): rsengine or any engine of your list gets the start position of each game and has to
   find the best move. The result shows how many it solved, and a click opens a position on the board.
+- Opening index (Database → Openings, or Ctrl+E): the ECO codes of the list with their names, games, results in percent,
+  average Elo and years. It follows the filter, so it also shows what one player plays. A click lists the games.
+- Add missing ECO codes (Database → Tools): games without a code get the one of their opening, also when they came to it
+  by another move order. Codes that are there stay. As with every change, "Save" writes it to the file.
+- ECO codes with something behind them, as in `B90j` or `B90/08`, are found by a search for the code. The name shown for
+  a code is that of its main position: B40 was called "Pin Variation" after one of its side lines.
+- Opening book from these games (Database → Tools): the games in the list become a Polyglot book, for example the White
+  repertoire of one player. You choose the depth and how often a move must have been played.
 - A second import of the same ChessBase database adds only its new games to the first one again. Since 1.0 the app did
   not recognise its earlier import and wrote all games into a second file, "name (2).pgn".
 - A long import can be stopped. It then leaves no file behind, and the games of an earlier import stay as they were. The same

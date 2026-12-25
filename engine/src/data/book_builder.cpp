@@ -22,23 +22,17 @@ void BookBuilder::add_game(const Position& start_pos, const std::vector<Move>& m
     int limit = std::min<int>(static_cast<int>(moves.size()), cfg_.max_ply);
 
     for (int ply = 0; ply < limit; ++ply) {
-        Move m = moves[ply];
-        uint64_t key = Book::PolyglotBook::polyglot_key(pos);
-        uint16_t pg  = Book::PolyglotBook::encode_polyglot_move(pos, m);
-
-        auto& st = table_[MoveKey{key, pg}];
-        Color stm = pos.side_to_move();
-        if (result_white == 0) {
-            st.draws++;
-        } else if ((result_white == 1 && stm == WHITE) || (result_white == -1 && stm == BLACK)) {
-            st.wins++;
-        } else {
-            st.losses++;
-        }
-
-        pos.do_move_internal(m);
+        add_move(pos, moves[ply], result_white);
+        pos.do_move_internal(moves[ply]);
     }
     games_added_++;
+}
+
+void BookBuilder::add_move(const Position& pos, Move m, int result_white) {
+    auto& st = table_[MoveKey{Book::PolyglotBook::polyglot_key(pos), Book::PolyglotBook::encode_polyglot_move(pos, m)}];
+    if (result_white == 0) st.draws++;
+    else if ((result_white == 1) == (pos.side_to_move() == WHITE)) st.wins++;
+    else st.losses++;
 }
 
 std::vector<Book::PolyglotEntry> BookBuilder::build_entries() const {

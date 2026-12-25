@@ -185,11 +185,13 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   background; the button then shows how far it is. Tournaments where titled players hold fewer than half of the seats
   are left to the monthly file, because Lichess sends single tournaments at only about ten games a second.
   A Polyglot book built by rsengine is used when you play the engine. The opening book dialog (Analysis ⋯ →
-  Opening book…) also opens ChessBase books (`.ctg`) and saves them as Polyglot books.
+  Opening book…) also opens ChessBase books (`.ctg`) and saves them as Polyglot books. Database → Tools → Opening book
+  from these games makes a book of your own: choose how many moves deep it goes, how often a move must have been played
+  and whether it holds the moves of both sides or one. It takes the games in the list, so filter first.
 - **Database (C++ core):** large PGN files are indexed by rsengine's `rsdb` mode. ChessBase-style search mask
   (players, either color, event, Elo, years, ECO range, board position), sorting, virtual scrolling, player index (Ctrl+P),
-  tournament index (Ctrl+T), crosstables with Sonneborn-Berger, duplicate removal, player name spellings (Tools → "Player name spellings…": pick the spelling to keep per player,
-  possible typing errors start switched off), export of filtered games.
+  tournament index (Ctrl+T), opening index (Ctrl+E: every ECO code with games, results, average Elo and years), crosstables with Sonneborn-Berger, duplicate removal, player name spellings (Tools → "Player name spellings…": pick the spelling to keep per player,
+  possible typing errors start switched off), missing ECO codes added from the moves (Tools → "Add missing ECO codes"), export of filtered games.
   Right-click a game: **Medals…** (best game, novelty, model opening, strategy, tactics, attack, sacrifice, defence,
   endgame, blunder, my mark; saved in the PGN as a `[Medals]` tag, searchable in the search mask) and **Delete game**
   (Del; Ctrl+Z brings it back until you leave the database).
