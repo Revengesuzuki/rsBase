@@ -21,10 +21,13 @@ pub fn played_path() -> std::path::PathBuf { crate::settings::data_dir().join(PL
 /// The file of a list: "mine" (analysed) or "played" (against the engine, not analysed yet)
 fn path_of(list: &str) -> std::path::PathBuf { if list == "played" { played_path() } else { my_games_path() } }
 
-/// The text of a file: UTF-8, or Latin-1 as in many older PGN files
+/// The text of a file. The database core turns old Windows code pages into UTF-8; without it they are read as Latin-1.
 pub(crate) fn decode(b: Vec<u8>) -> String {
     let b = if b.starts_with(&[0xEF, 0xBB, 0xBF]) { b[3..].to_vec() } else { b };
-    match String::from_utf8(b) { Ok(s) => s, Err(e) => e.into_bytes().iter().map(|&c| c as char).collect() }
+    String::from_utf8(b).unwrap_or_else(|e| {
+        let b = e.into_bytes();
+        crate::rsdb::to_utf8(&b).unwrap_or_else(|| b.iter().map(|&c| c as char).collect())
+    })
 }
 
 pub fn valid_game_id(id: &str) -> bool { (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
@@ -132,6 +135,12 @@ impl RsApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn text_of_old_files_is_read() {
+        assert_eq!(decode("\u{feff}Şanal".into()), "Şanal");
+        assert_eq!(decode(b"[White \"H\xFCbner\"]\n".to_vec()), "[White \"Hübner\"]\n");
+    }
+
     #[test]
     fn replace_by_id() {
         let a = "[Event \"a\"]\n[rsBaseId \"x1\"]\n\n1. e4 *\n\n[Event \"b\"]\n\n1. d4 *\n";

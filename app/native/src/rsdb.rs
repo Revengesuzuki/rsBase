@@ -72,6 +72,29 @@ pub fn dec(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+/// Text in an old code page as UTF-8, by a core of its own ("utf8" in rsdb.cpp). None without a core that can do it.
+pub fn to_utf8(text: &[u8]) -> Option<String> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let engine = crate::engine::default_engine_path()?;
+    let file = std::env::temp_dir().join(format!("rsbase-text-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let new = file.with_extension("utf8");
+    std::fs::write(&file, text).ok()?;
+    let mut core = Rsdb::new();
+    core.start(&engine, || {});
+    let (began, mut asked) = (Instant::now(), None);
+    while matches!(core.state, State::Starting | State::Ready) && began.elapsed() < Duration::from_secs(20) {
+        core.poll();
+        if core.ready() && asked.is_none() { asked = core.request("utf8", &[&file.to_string_lossy(), &new.to_string_lossy()]); }
+        if asked.is_some_and(|id| core.done.contains_key(&id)) { break; }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let ok = asked.and_then(|id| core.take(id)).is_some_and(|r| r.is_ok());
+    core.stop();
+    let out = ok.then(|| std::fs::read_to_string(&new).ok()).flatten();
+    let _ = (std::fs::remove_file(&file), std::fs::remove_file(&new));
+    out
+}
+
 impl Rsdb {
     pub fn new() -> Rsdb { Rsdb { proc: None, state: State::Off, started: None, next: 0, list: 0, pending: HashMap::new(), done: HashMap::new(), events: vec![], failed_path: None } }
 
@@ -207,6 +230,14 @@ fn num(s: Option<&&str>) -> u64 { s.and_then(|x| x.parse().ok()).unwrap_or(0) }
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Needs a built engine; without one the text is read as Latin-1, which mygames.rs tests.
+    #[test]
+    fn old_code_pages_become_utf8() {
+        if crate::engine::default_engine_path().is_none() { return; }
+        assert_eq!(to_utf8(b"[White \"Y\xFDlmaz, Bar\xFD\xFE\"]\n").as_deref(), Some("[White \"Yılmaz, Barış\"]\n"));
+        assert_eq!(to_utf8(b"[White \"\xCA\xE0\xF0\xEF\xEE\xE2\"]\n").as_deref(), Some("[White \"Карпов\"]\n"));
+    }
+
     #[test]
     fn encoding_matches_encode_uri_component() {
         assert_eq!(enc("a b/c"), "a%20b%2Fc");

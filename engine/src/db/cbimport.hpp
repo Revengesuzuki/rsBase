@@ -23,7 +23,7 @@
 namespace rs::db {
 
 struct CbOptions {
-    // Code page of names and comments that are not UTF-8: "auto", "1252" (Western), "1251" (Cyrillic) or
+    // Code page of names and comments that are not UTF-8: "auto", "1252" (Western), "1251" (Cyrillic), "1254" (Turkish) or
     // "1250" (Central European). ChessBase does not store which one a database uses; "auto" looks at the player names.
     std::string encoding = "auto";
     bool keep_deleted = false;   // also write the games that are marked as deleted

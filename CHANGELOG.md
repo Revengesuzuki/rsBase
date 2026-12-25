@@ -2,6 +2,15 @@
 
 # Changelog
 
+## Unreleased
+
+- PGN files that are not UTF-8: rsBase finds out in which Windows code page they were written, from the names and
+  comments in them. Turkish, Russian, Polish, Czech, Hungarian, Serbian, Croatian and Romanian letters were shown as
+  other signs ("Yýlmaz" for "Yılmaz"), and a search for the right name found nothing. Quotation marks and dashes of old
+  Windows programs were lost in every language. Imports of old ChessBase databases find the code page the same way; until
+  now they told only Russian from the rest.
+- Search for a manoeuvre: castling counts as a move of the king and of the rook, so *Ke1-g1* and *Rh1-f1-e1* are found.
+
 ## 2.9.1
 
 - Opening report: a line of the report that was clicked during a game against the engine, or during an exercise, was
