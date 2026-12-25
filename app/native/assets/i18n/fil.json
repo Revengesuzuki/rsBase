@@ -2670,5 +2670,9 @@
  "Field": "Field",
  "New text": "Bagong teksto",
  "Leave the field empty to remove what is there.": "Iwanang walang laman ang field para alisin ang nakasulat.",
- "{n} game gets this text.": ["{n} laro ang magkakaroon ng tekstong ito."]
+ "{n} game gets this text.": ["{n} laro ang magkakaroon ng tekstong ito."],
+ "Endgame index": "Index ng endgame",
+ "List the games with this endgame": "Ilista ang mga laro na may endgame na ito",
+ "No game came to an endgame.": "Walang larong umabot sa endgame.",
+ "Ctrl+Shift+E (in the list)": "Ctrl+Shift+E (sa listahan)"
 }

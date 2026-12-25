@@ -2941,5 +2941,9 @@
  "Field": "Поле",
  "New text": "Новый текст",
  "Leave the field empty to remove what is there.": "Оставьте поле пустым, чтобы удалить его содержимое.",
- "{n} game gets this text.": ["{n} партия получит этот текст.", "{n} партии получат этот текст.", "{n} партий получат этот текст."]
+ "{n} game gets this text.": ["{n} партия получит этот текст.", "{n} партии получат этот текст.", "{n} партий получат этот текст."],
+ "Endgame index": "Указатель эндшпилей",
+ "List the games with this endgame": "Показать партии с этим эндшпилем",
+ "No game came to an endgame.": "Ни одна партия не дошла до эндшпиля.",
+ "Ctrl+Shift+E (in the list)": "Ctrl+Shift+E (в списке)"
 }

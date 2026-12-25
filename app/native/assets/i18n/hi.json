@@ -2733,5 +2733,9 @@
  "Field": "फ़ील्ड",
  "New text": "नया पाठ",
  "Leave the field empty to remove what is there.": "मौजूदा पाठ हटाने के लिए फ़ील्ड खाली छोड़ें।",
- "{n} game gets this text.": ["{n} बाज़ी में यह पाठ लिखा जाएगा।", "{n} बाज़ियों में यह पाठ लिखा जाएगा।"]
+ "{n} game gets this text.": ["{n} बाज़ी में यह पाठ लिखा जाएगा।", "{n} बाज़ियों में यह पाठ लिखा जाएगा।"],
+ "Endgame index": "एंडगेम सूची",
+ "List the games with this endgame": "इस एंडगेम वाली बाज़ियाँ दिखाएँ",
+ "No game came to an endgame.": "कोई बाज़ी एंडगेम तक नहीं पहुँची।",
+ "Ctrl+Shift+E (in the list)": "Ctrl+Shift+E (सूची में)"
 }

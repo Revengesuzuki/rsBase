@@ -22,7 +22,7 @@ rsdb
 | `filter` | Every search of the app's search mask, see below |
 | `tree` | The moves played in a position, with results, average rating and games. Transpositions count |
 | `theory` | Where a game leaves the games of the database, and what was played there instead. The game's own copy is not counted |
-| `players`, `events`, `openings` | The player, tournament and opening indexes over the filtered list |
+| `players`, `events`, `openings`, `endings` | The player, tournament, opening and endgame indexes over the filtered list |
 | `settag` | One tag of the picked games gets a new text |
 | `ecofill` | An ECO tag for every game that has none, from a table of openings the caller sends |
 | `mkbook` | A Polyglot opening book of the first moves of the games in the list |

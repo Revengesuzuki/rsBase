@@ -269,6 +269,17 @@ pub fn describe_pieces(spec: &str) -> String {
     s
 }
 
+/// "Rook + Bishop – Rook" from the material the endgame index gives, the exact numbers of Q R B N of both sides
+pub fn ending_name(mat: &str) -> String {
+    let n: Vec<usize> = mat.split(',').map(|v| v.parse().unwrap_or(0)).collect();
+    if n.iter().all(|&v| v == 0) { return t("Pawn endgame"); }
+    let side = |s: &[usize]| {
+        let v: Vec<String> = s.iter().zip(["Queen", "Rook", "Bishop", "Knight"]).flat_map(|(&k, name)| std::iter::repeat_n(t(name), k)).collect();
+        if v.is_empty() { t("King") } else { v.join(" + ") }
+    };
+    n.chunks(5).map(side).collect::<Vec<_>>().join(" – ")
+}
+
 pub fn describe_pattern(p: &Pattern) -> String {
     let mut parts = vec![];
     if !p.mat.is_empty() {
@@ -462,6 +473,8 @@ mod tests {
         assert_eq!(chips(Some(&Mask { elo_max: 2399, elo_both: true, ..Default::default() }), false, None, None), ["Elo ≤ 2399 (both)"]);
         let m = Mask { white: "Carlsen".into(), exact: true, ..Default::default() };
         let q = MoveQuery { nags: vec![1, 3], theme: "oppcastle".into(), tside: "w".into(), ..Default::default() };
+        assert_eq!(ending_name("0,1,1,0,,0,2,0,0,"), "Rook + Bishop – Rook + Rook");
+        assert_eq!([ending_name("0,0,0,0,,1,0,0,0,"), ending_name("0,0,0,0,,0,0,0,0,")], ["King – Queen", "Pawn endgame"]);
         let p = Pattern { mat: "0,,,,,0,,,,".into(), rev: true, hold: 3, ..Default::default() };
         assert_eq!(filter_args(Some(&m), Some("8/8/8/8/8/8/8/8 w - - 0 1"), Some(&p), Some(&q)),
             vec!["white=Carlsen", "any=1", "exact=1", "pos=8/8/8/8/8/8/8/8 w - - 0 1", "mat=0,,,,,0,,,,", "rev=1", "hold=3", "nag=1,3", "theme=oppcastle"]);

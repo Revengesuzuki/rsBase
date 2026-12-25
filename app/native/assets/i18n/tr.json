@@ -2813,5 +2813,9 @@
  "Field": "Alan",
  "New text": "Yeni metin",
  "Leave the field empty to remove what is there.": "İçindekini silmek için alanı boş bırakın.",
- "{n} game gets this text.": ["{n} oyuna bu metin yazılır."]
+ "{n} game gets this text.": ["{n} oyuna bu metin yazılır."],
+ "Endgame index": "Oyunsonu dizini",
+ "List the games with this endgame": "Bu oyunsonunun oyunlarını listele",
+ "No game came to an endgame.": "Hiçbir oyun oyunsonuna varmamış.",
+ "Ctrl+Shift+E (in the list)": "Ctrl+Shift+E (listede)"
 }

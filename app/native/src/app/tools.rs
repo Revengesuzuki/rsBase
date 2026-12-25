@@ -52,6 +52,7 @@ impl RsApp {
         let mut items: Vec<Option<(String, String, &'static str)>> = vec![
             Some((t("Find and delete duplicate games"), String::new(), "tool-dups")),
             Some((t("Player name spellings…"), String::new(), if self.db.total > 0 { "tool-names" } else { "" })),
+            Some((t("Endgame index"), "Ctrl+Shift+E".into(), if self.db.total > 0 { "tool-endings" } else { "" })),
             Some((t("Add missing ECO codes"), String::new(), if self.db.total > 0 { "tool-ecofill" } else { "" })),
             Some((match &ev { Some(e) => tv("Crosstable: {ev}", &[("ev", e)]), None => t("Crosstable (select a game in the list first)") }, String::new(), if ev.is_some() { "tool-xt" } else { "" })),
             Some((t("Save filtered games as a separate PGN"), String::new(), if self.db.view < self.db.total { "tool-filtered" } else { "" })),
@@ -83,6 +84,7 @@ impl RsApp {
     pub(super) fn db_tool_action(&mut self, key: &str) {
         match key {
             "tool-names" => { if !self.db_names_request() { self.show_toast(&t("The database core closed; reopen the database"), true); } }
+            "tool-endings" => self.db_toggle_index("endings"),
             "tool-ecofill" => { if !self.db_ecofill_request() { self.show_toast(&t("The database core closed; reopen the database"), true); } }
             "tool-dups" => { if !self.db_dups_request(false) { self.show_toast(&t("The database core closed; reopen the database"), true); } }
             "tool-xt" => {

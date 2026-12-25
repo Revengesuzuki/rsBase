@@ -1902,6 +1902,34 @@ int main() {
         CHECK(reply_of(out.str(), 7).end[3] == "2" && reply_of(out.str(), 8).rows.size() == 2, "the index follows the filter");
     }
 
+    // ----- the endgame index ------------------------------------------------------------------------------------------
+    {
+        const std::string p = (dir / "endings.pgn").string();
+        {
+            std::ofstream o(p, std::ios::binary);
+            const auto game = [&](const char* fen, const char* year, const char* result, const char* moves) {
+                o << "[Event \"E\"]\n[Date \"" << year << "\"]\n[Result \"" << result << "\"]\n[WhiteElo \"2000\"]\n[SetUp \"1\"]\n[FEN \"" << fen << "\"]\n\n" << moves << ' ' << result << "\n\n";
+            };
+            const char* rooks = "4k3/r6p/8/8/8/8/R6P/4K3 w - - 0 1";
+            game(rooks, "2020", "1-0", "1. Rb2 Rc7 2. Rb3 Rc6 3. Rb4 Rc5 4. Rb5");                       // 8 positions: enough
+            game(rooks, "2021", "1/2-1/2", "1. Rb2 Rc7 2. Rb3 Rc6 3. Rb4 Rc5");                          // 7 are not
+            game(rooks, "2022", "0-1", "1. Rxa7 Kd8 2. Ke2 Ke8 3. Ke3 Kd8 4. Ke4 Ke8 5. Rxh7 Kd8 6. Kd4 Ke8 7. Rh8+ Kd7 8. Rh7+ Kd8 9. Ke4 Ke8 10. Ke5");   // counts once
+            game("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "2023", "1-0", "1. Kd2 Kd7 2. Kd3 Kd6 3. Kd4 Kd7 4. a8=Q Kd6 5. Qb7 Ke6 6. Ke4 Kd6 7. Qc8 Ke7 8. Qc7+");  // the pawn ending has 7
+            o << "[Event \"E\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O *\n";
+        }
+        std::string f[3] = {"0,1,0,0,,0,1,0,0,", "0,1,0,0,,0,0,0,0,", "1,0,0,0,,0,0,0,0,"};
+        const auto pe = [](std::string s) { for (size_t i; (i = s.find(',')) != std::string::npos;) s.replace(i, 1, "%2C"); return s; };
+        std::stringstream in, out;
+        in << "1 open " << p << "\n2 endings eco\n3 endings n 1\n4 filter hold%3D8 mat%3D" << pe(f[0]) << "\n5 filter hold%3D8 mat%3D" << pe(f[1]) << "\n6 filter hold%3D8 mat%3D" << pe(f[2]) << "\n7 endings\nquit\n";
+        rs::db::run(in, out);
+        const auto all = [&](int id) { std::string s; for (const auto& r : reply_of(out.str(), id).rows) { for (size_t i = 2; i < r.size(); ++i) s += r[i] + ' '; s += '|'; } return s; };
+        CHECK(all(2) == f[1] + " 1 0 0 1 2000 2022 2022 |" + f[0] + " 1 1 0 0 2000 2020 2020 |" + f[2] + " 1 1 0 0 2000 2023 2023 |", "endgames of 8 plies [" + all(2) + "]");
+        CHECK(reply_of(out.str(), 2).end[3] == "3" && reply_of(out.str(), 2).end[4] == "2", "three endgames, two games without one");
+        CHECK(reply_of(out.str(), 3).rows.size() == 1, "endings takes a limit");
+        for (int id : {4, 5, 6}) CHECK(reply_of(out.str(), id).end[3] == "1", "the filter finds the games that the endgame index counts");
+        CHECK(all(7).rfind(f[2], 0) == 0 && reply_of(out.str(), 7).rows.size() == 1, "the endgame index follows the filter");
+    }
+
     // ----- ECO codes for the games without one ---------------------------------------------------------------------
     {
         const std::string p = (dir / "fill.pgn").string(), to = (dir / "filled.pgn").string();
