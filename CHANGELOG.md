@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 2.9.1
 
 - Opening report: a line of the report that was clicked during a game against the engine, or during an exercise, was
   played into that game, with the moves of both sides. It says now that the game has to end first. On the analysis board
