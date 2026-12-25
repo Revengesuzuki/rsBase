@@ -22,11 +22,15 @@
 - Opening index (Database → Openings, or Ctrl+E): the ECO codes of the list with their names, games, results in percent,
   average Elo and years. It follows the filter, so it also shows what one player plays. A click lists the games.
 - Add missing ECO codes (Database → Tools): games without a code get the one of their opening, also when they came to it
-  by another move order. Codes that are there stay. As with every change, "Save" writes it to the file.
+  by another move order. Codes that are there stay.
 - ECO codes with something behind them, as in `B90j` or `B90/08`, are found by a search for the code. The name shown for
   a code is that of its main position: B40 was called "Pin Variation" after one of its side lines.
 - Opening book from these games (Database → Tools): the games in the list become a Polyglot book, for example the White
   repertoire of one player. You choose the depth and how often a move must have been played.
+- Change the game data (right click in a game list): the tournament, place, date, round, a player, a rating, the ECO
+  code, the time control or the annotator of all picked games at once.
+- The game as an animated GIF, for chats and web pages: the picture button under the board. It shows the line you are in,
+  a second for each move, in the colors and with the pieces of your board.
 - A second import of the same ChessBase database adds only its new games to the first one again. Since 1.0 the app did
   not recognise its earlier import and wrote all games into a second file, "name (2).pgn".
 - A long import can be stopped. It then leaves no file behind, and the games of an earlier import stay as they were. The same

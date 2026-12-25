@@ -24,6 +24,7 @@ mod engines;
 mod eco;
 mod engine;
 mod gfx;
+mod gif;
 mod i18n;
 mod online;
 mod onewindow;

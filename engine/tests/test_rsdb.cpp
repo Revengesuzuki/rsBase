@@ -1930,10 +1930,32 @@ int main() {
         std::ifstream f(to, std::ios::binary);
         const std::string s((std::istreambuf_iterator<char>(f)), {});
         CHECK(s.find("[Result \"1-0\"]\r\n[ECO \"D02\"]\r\n\r\n1. Nf3 d5 2. d4") != std::string::npos, "the deepest position counts, in any move order, and the line ends stay");
-        CHECK(s.find("[White \"B\"]\n[Black \"C\"]\n[ECO \"C20\"]\n\n{[ECO \"X\"]} 1. e4") != std::string::npos, "a ? makes room for the code, and a comment stays");
+        CHECK(s.find("[White \"B\"]\n[ECO \"C20\"]\n[Black \"C\"]\n\n{[ECO \"X\"]} 1. e4") != std::string::npos, "a ? makes room for the code, and a comment stays");
         CHECK(s.find("[White \"D\"]\n[ECO \"A01\"]\n\n1. e4") != std::string::npos && s.find("[White \"E\"]\n\n1. h4") != std::string::npos, "the others are as they were");
         CHECK(s.find("KQkq - 0 1\"]\n[ECO \"C20\"]\n\n1... e5") != std::string::npos, "a game that starts later has its opening too");
         CHECK(o.find("%5BECO%20%22B00%22%5D%0A%0A1.") != std::string::npos || o.find("[ECO \"B00\"]") != std::string::npos, "a game without tags gets a blank line after the tag");
+    }
+
+    // ----- the same text in a tag of many games ----------------------------------------------------------------------
+    {
+        const std::string p = (dir / "tags.pgn").string(), to = (dir / "tags2.pgn").string();
+        { std::ofstream o(p, std::ios::binary); o << "[White \"A\"]\r\n[Site \"X\"]\r\n\r\n{[Site \"in a comment\"]} 1. e4 *\r\n\r\n[Event \"Old\"]\n[Annotator \"Me\"]\n\n1. d4 *\n\n[Event \"Third\"]\n\n1. c4 *\n"; }
+        const auto pe = [](const std::string& s) { std::string r; for (unsigned char c : s) { char b[4]; std::snprintf(b, 4, "%%%02X", c); r += b; } return r; };
+        std::stringstream in, out, in2, out2;
+        in << "9 cachedir " << pe((dir / "tags cache").string()) << "\n1 open " << pe(p) << "\n2 settag 0,1,77 Event " << pe("\xC5\x9Eile \"Open\" \\ 1\n") << "\n3 settag 0,1 Site " << pe("Y") << "\n4 settag 1 Annotator\n5 settag 1 White\n6 settag 0 FEN x\n7 settag 0 Result 1-0\n";
+        rs::db::run(in, out);
+        const auto end = [&](int id) { return reply_of(out.str(), id).end; };
+        CHECK(end(2)[3] == "2" && end(3)[3] == "2" && end(4)[3] == "1" && end(6)[2] == "err" && end(7)[2] == "err", "settag counts its games and leaves the start position and the result alone");
+        // no "quit", as after a crash: the journal brings the changes back
+        in2 << "9 cachedir " << pe((dir / "tags cache").string()) << "\n1 open " << pe(p) << "\n2 recover apply\n3 filter event=" << pe("open") << "\n4 save " << pe(to) << "\nquit\n";
+        rs::db::run(in2, out2);
+        CHECK(reply_of(out2.str(), 3).end[3] == "2", "the change comes back after a crash");
+        std::ifstream f(to, std::ios::binary);
+        const std::string s((std::istreambuf_iterator<char>(f)), {});
+        const std::string ev = "[Event \"\xC5\x9Eile \\\"Open\\\" \\\\ 1\"]";
+        CHECK(s.find(ev + "\r\n[White \"A\"]\r\n[Site \"Y\"]\r\n\r\n{[Site \"in a comment\"]} 1. e4") != std::string::npos, "a new Event comes first, another tag keeps its place, a comment is no tag");
+        CHECK(s.find(ev + "\n[Site \"Y\"]\n[White \"?\"]\n\n1. d4") != std::string::npos, "an empty text takes a tag out, a needed one becomes ?");
+        CHECK(s.find("[Event \"Third\"]\n\n1. c4") != std::string::npos, "a game that was not picked stays as it was");
     }
 
     // ----- an opening book of the games in the list --------------------------------------------------------------------

@@ -26,7 +26,8 @@ pub const CLIP_FILE: &str = "Clip database.pgn";
 /// A job over the selected rows: "copy", "clip" or "delete"
 #[derive(Clone, Debug)]
 pub struct PickJob { pub kind: &'static str, pub idx: Vec<usize>, pub gids: Vec<u32>, pub texts: Vec<String>, pub done: usize, pub chunks: usize, pub busy: bool,
-    /// for "copyto": the file that receives the games, and its name in the message
+    /// for "copyto": the file that receives the games, and its name in the message. For "settag": the tag and
+    /// its new text
     pub target: String, pub label: String }
 
 impl PickJob {
@@ -43,7 +44,7 @@ pub struct MedalsDlg { pub row: usize, pub gid: u32, pub who: String, pub on: Ve
 pub fn clip_path() -> String { crate::settings::data_dir().join(CLIP_FILE).to_string_lossy().to_string() }
 
 impl RsApp {
-    fn picked(&self) -> Vec<usize> {
+    pub(super) fn picked(&self) -> Vec<usize> {
         if !self.db.marked.is_empty() { self.db.marked.iter().copied().collect() } else { self.db.selected.into_iter().collect() }
     }
 
@@ -66,6 +67,7 @@ impl RsApp {
         items.push(Some((tv("Copy {x} as PGN", &[("x", &what)]), "Ctrl+C".into(), "db-copy")));
         if self.db.kind != "clip" { items.push(Some((tv("Add {x} to the clip database", &[("x", &what)]), String::new(), "db-clip"))); }
         items.push(Some((tv("Copy {x} to another database…", &[("x", &what)]), String::new(), "db-copyto")));
+        items.push(Some((t("Change the game data…"), String::new(), "db-settag")));
         items.push(None);
         items.push(Some((if many { tv("Delete the {games}", &[("games", &games)]) } else { t("Delete game") }, "Del".into(), "db-delete")));
         self.db.menu_row = Some(i);
@@ -82,6 +84,7 @@ impl RsApp {
             "db-copy" => self.pick_start("copy"),
             "db-clip" => self.pick_start("clip"),
             "db-delete" => self.pick_start("delete"),
+            "db-settag" => self.open_tag_ask(),
             "db-copyto" => self.open_copy_to(),
             "db-merge-new" => self.pick_start("merge-new"),
             "db-merge-into" => self.pick_start("merge-into"),
@@ -107,11 +110,13 @@ impl RsApp {
     }
 
     /// Copies the selected games to the end of another PGN file.
-    pub(super) fn pick_start_to(&mut self, target: String, label: String) {
+    pub(super) fn pick_start_to(&mut self, target: String, label: String) { self.pick_start_with("copyto", target, label); }
+
+    pub(super) fn pick_start_with(&mut self, kind: &'static str, target: String, label: String) {
         if self.db.job.is_some() { return; }
         let idx = self.picked();
         if idx.is_empty() { return; }
-        self.db.job = Some(PickJob { kind: "copyto", idx, gids: vec![], texts: vec![], done: 0, chunks: 0, busy: false, target, label });
+        self.db.job = Some(PickJob { kind, idx, gids: vec![], texts: vec![], done: 0, chunks: 0, busy: false, target, label });
         self.pick_step();
     }
 
@@ -156,8 +161,8 @@ impl RsApp {
                 if start < j.gids.len() {
                     let part = j.gids[start..(start + CHUNK).min(j.gids.len())].iter().map(|g| g.to_string()).collect::<Vec<_>>().join(",");
                     j.busy = true;
-                    let args = match j.kind { "clip" => vec![clip_path(), part], "copyto" => vec![j.target.clone(), part], _ => vec![part] };
-                    let cmd = if j.kind == "delete" { "delete" } else { "append" };
+                    let args = match j.kind { "clip" => vec![clip_path(), part], "copyto" => vec![j.target.clone(), part], "settag" => vec![part, j.target.clone(), j.label.clone()], _ => vec![part] };
+                    let cmd = match j.kind { "delete" | "settag" => j.kind, _ => "append" };
                     self.db.job = Some(j);
                     if !self.db_pick_request(cmd, &args, tok) { self.db.job = None; }
                     return;
@@ -167,6 +172,10 @@ impl RsApp {
                     if j.kind == "clip" { self.show_toast(&tv("{count} added to the clip database", &[("count", &count)]), false); }
                     else { self.show_toast(&tv("{count} copied to {x}", &[("count", &count), ("x", &j.label)]), false); }
                     if j.kind == "clip" || j.target == clip_path() { self.db.clip_count = None; }
+                } else if j.kind == "settag" {
+                    self.db.tree_ready = false;
+                    self.db_apply_filter();
+                    self.show_toast(&tn("{n} game changed.", "{n} games changed.", j.done as i64, &[]), false);
                 } else {
                     let first = j.idx.iter().copied().min().unwrap_or(0);
                     let one_n = if j.gids.len() == 1 && j.done == 1 { self.db.rows.values().find(|r| r.gid() == j.gids[0]).map(|r| r.n()) } else { None };

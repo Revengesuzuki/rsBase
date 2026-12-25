@@ -2933,5 +2933,13 @@
  "No move was played often enough for a book": "Ни один ход не сыгран достаточно часто для книги",
  "{n} time": ["{n} раз", "{n} раза", "{n} раз"],
  "Book saved: {n} position": ["Книга сохранена: {n} позиция", "Книга сохранена: {n} позиции", "Книга сохранена: {n} позиций"],
- "Add missing ECO codes": "Добавить недостающие коды ECO"
+ "Add missing ECO codes": "Добавить недостающие коды ECO",
+ "Save the game as an animated GIF…": "Сохранить партию как анимированный GIF…",
+ "Animation saved": "Анимация сохранена",
+ "Change the game data…": "Изменить данные партии…",
+ "Change the game data": "Изменить данные партии",
+ "Field": "Поле",
+ "New text": "Новый текст",
+ "Leave the field empty to remove what is there.": "Оставьте поле пустым, чтобы удалить его содержимое.",
+ "{n} game gets this text.": ["{n} партия получит этот текст.", "{n} партии получат этот текст.", "{n} партий получат этот текст."]
 }

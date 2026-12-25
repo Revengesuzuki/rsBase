@@ -55,7 +55,7 @@
 //   opentext                   open the text sent with putchunk as an in-memory database (no file)
 //   dump                       every game as a row (%, tab, CR, LF percent-encoded), to save an in-memory database
 //   list <n> (event)           the list <n> is open from here on. The commands that go by the numbers of games (game,
-//                              putend, delete, undelete, medals, dups, rename, renameall, ecofill) take "@<n>" as their first
+//                              putend, delete, undelete, medals, dups, rename, renameall, ecofill, settag) take "@<n>" as their first
 //                              argument and are refused when that list is no longer the open one
 //   delete <game,...>          mark games as deleted (they leave the list, and "save" leaves them out of the file)
 //   undelete <game,...>        bring deleted games back (until the database is saved)
@@ -76,6 +76,8 @@
 //                              database. Rows "nm\t<group>\t<kind>\t<name>\t<games>\t<first year>\t<last year>", the
 //                              suggested spelling first in each group. kind is a bit mask: 1 same words, 2 shorter form,
 //                              4 typing error. end ok <groups>
+//   settag <game,game,...> <tag> <text>
+//                              the same text in a tag of many games, an empty one takes the tag out; end ok <games>
 //   rename <to> <from>...      write the White and Black tags of every game played by one of the <from> names as <to>
 //                              (exact names; the changed games become overlays, written to disk with "save"); end ok <games>
 //   renameall                  the same for many players in one pass over the games. The groups were sent with putchunk as
@@ -1421,6 +1423,7 @@ private:
     void cmd_rename(long id, const std::vector<std::string>& a);
     void cmd_renameall(long id);
     void cmd_ecofill(long id);
+    void cmd_settag(long id, const std::vector<std::string>& a);
     void set_tag(Game& g, const char* key, const std::string& value, std::ifstream* f = nullptr);
     void rename_groups(long id, const std::vector<NameGroup>& groups, const std::string& op);
     void cmd_repscan(long id, const std::vector<std::string>& a);
@@ -3576,12 +3579,15 @@ void Database::cmd_filecount(long id, const std::vector<std::string>& a) {
     end_ok(id, std::to_string(games));
 }
 
-// Writes a tag after the last one of a game, in place of the one with this name. The new text becomes the game's
-// overlay, so "save" writes it. An empty value takes the tag out.
+// Sets a tag of a game: in place of the one with this name, otherwise after the last one (Event: before the first,
+// where many programs expect it). The new text becomes the game's overlay, so "save" writes it. An empty value takes
+// the tag out.
 void Database::set_tag(Game& g, const char* name, const std::string& value, std::ifstream* f) {
     const std::string text = game_text(g, f);
-    std::string head, rest;
-    bool in_tags = true;
+    std::string head, rest, esc;
+    for (char c : value) { if (c == '"' || c == '\\') esc += '\\'; esc += c; }
+    const std::string tag = std::string("[") + name + " \"" + esc + "\"]" + (text.find("]\r\n") != std::string::npos ? "\r\n" : "\n");
+    bool in_tags = true, done = value.empty();
     size_t i = 0;
     while (i < text.size()) {
         size_t e = text.find('\n', i);
@@ -3590,6 +3596,7 @@ void Database::set_tag(Game& g, const char* name, const std::string& value, std:
         if (in_tags && is_tag_line(line)) {
             std::string key, val;
             if (!(parse_tag(line, key, val) && key == name)) { head.append(line); head += '\n'; }
+            else if (!done) { head += tag; done = true; }
         } else {
             in_tags = false;
             rest.append(line); rest += '\n';
@@ -3598,10 +3605,9 @@ void Database::set_tag(Game& g, const char* name, const std::string& value, std:
     }
     // A game with ChessBase medals in its comments keeps an empty tag when the list is emptied; without the tag
     // those medals would count again.
-    if (!value.empty() || (std::string_view(name) == "Medals" && rest.find("[%mdl") != std::string::npos)) {
-        head += std::string("[") + name + " \"" + value + "\"]" + (head.size() > 1 && head[head.size() - 2] == '\r' ? "\r\n" : "\n");
-        if (!rest.empty() && rest[0] != '\n' && rest[0] != '\r') head += '\n';
-    }
+    const std::string_view key = name;
+    if (!done || (value.empty() && key == "Medals" && rest.find("[%mdl") != std::string::npos)) head.insert(key == "Event" ? 0 : head.size(), tag);
+    if (!head.empty() && !rest.empty() && rest[0] != '\n' && rest[0] != '\r') head += '\n';
     std::string out = head + rest;
     while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
     out += '\n';
@@ -3733,6 +3739,27 @@ void Database::rename_groups(long id, const std::vector<NameGroup>& groups, cons
     }
     if (changed) { rebuild_view(); start_tree(); }
     if (changed) note_change(uint64_t(changed), op);
+    end_ok(id, std::to_string(changed));
+}
+
+void Database::cmd_settag(long id, const std::vector<std::string>& a) {
+    static const std::unordered_set<std::string> plain{"Event", "Site", "Date", "Round", "White", "Black", "WhiteElo", "BlackElo", "ECO", "TimeControl", "Annotator"};
+    if (a.size() < 2 || !plain.count(a[1])) { end_err(id, "usage: settag <games> <tag> <text>"); return; }
+    std::string value = a.size() > 2 ? to_utf8(a[2], Charset::Western) : std::string();
+    std::erase_if(value, [](unsigned char c) { return c < 32 || c == 127; });
+    // these seven are in every game of a PGN file, with a question mark for what is not known
+    if (value.empty()) value = a[1] == "Date" ? "????.??.??" : a[1] == "Event" || a[1] == "Site" || a[1] == "Round" || a[1] == "White" || a[1] == "Black" ? "?" : "";
+    std::ifstream f;
+    if (!path_.empty()) f.open(upath(path_), std::ios::binary);
+    size_t changed = 0;
+    std::istringstream list(a[0]);
+    for (std::string n; std::getline(list, n, ',');) {
+        const int gi = to_int(n, -1);
+        if (gi < 0 || size_t(gi) >= games_.size() || games_[size_t(gi)].deleted) continue;
+        set_tag(games_[size_t(gi)], a[1].c_str(), value, path_.empty() ? nullptr : &f);
+        ++changed;
+    }
+    if (changed) { rebuild_view(); start_tree(); note_change(uint64_t(changed), "settag " + pct_encode(a[0]) + ' ' + a[1] + (value.empty() ? "" : ' ' + pct_encode(value))); }
     end_ok(id, std::to_string(changed));
 }
 
@@ -4780,6 +4807,7 @@ void Database::cmd_recover(long id, const std::vector<std::string>& a) {
             else if (cmd == "medals") cmd_medals(0, args);
             else if (cmd == "rename") cmd_rename(0, args);
             else if (cmd == "renameall" && args.size() == 1) { chunk_ = args[0]; cmd_renameall(0); }
+            else if (cmd == "settag") cmd_settag(0, args);
             else if (cmd == "ecofill" && args.size() == 1) { chunk_ = args[0]; cmd_ecofill(0); }
         } catch (const std::exception&) {}
     }
@@ -6107,9 +6135,9 @@ void Database::handle(const std::string& raw) {
         // These read games from the file by the places found when it was opened, or change games by their numbers.
         // Both are wrong once another program has written to the file.
         static const std::unordered_set<std::string> of_file{"filter", "sort", "rows", "game", "tree", "theory", "players", "report", "openrep",
-            "similar", "style", "mkbook", "events", "openings", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall", "ecofill",
+            "similar", "style", "mkbook", "events", "openings", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall", "ecofill", "settag",
             "repscan", "prep", "dump", "save", "export", "recover"};
-        static const std::unordered_set<std::string> by_number{"game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall", "ecofill"};
+        static const std::unordered_set<std::string> by_number{"game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall", "ecofill", "settag"};
         if (by_number.count(cmd) && from_old_list(args)) { chunk_.clear(); end_err(id, OTHER_LIST); return; }
         if (of_file.count(cmd) && changed_outside()) { chunk_.clear(); end_err(id, CHANGED_OUTSIDE); return; }
         if (cmd == "open") cmd_open(id, args);
@@ -6139,6 +6167,7 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "rename") cmd_rename(id, args);
         else if (cmd == "renameall") cmd_renameall(id);
         else if (cmd == "ecofill") cmd_ecofill(id);
+        else if (cmd == "settag") cmd_settag(id, args);
         else if (cmd == "repscan") cmd_repscan(id, args);
         else if (cmd == "prep") cmd_prep(id, args);
         else if (cmd == "opentext") cmd_opentext(id);

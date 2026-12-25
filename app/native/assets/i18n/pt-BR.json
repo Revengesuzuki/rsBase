@@ -2869,5 +2869,13 @@
  "No move was played often enough for a book": "Nenhum lance foi jogado vezes suficientes para um livro",
  "{n} time": ["{n} vez", "{n} vezes"],
  "Book saved: {n} position": ["Livro salvo: {n} posição", "Livro salvo: {n} posições"],
- "Add missing ECO codes": "Adicionar os códigos ECO que faltam"
+ "Add missing ECO codes": "Adicionar os códigos ECO que faltam",
+ "Save the game as an animated GIF…": "Salvar a partida como GIF animado…",
+ "Animation saved": "Animação salva",
+ "Change the game data…": "Alterar os dados da partida…",
+ "Change the game data": "Alterar os dados da partida",
+ "Field": "Campo",
+ "New text": "Novo texto",
+ "Leave the field empty to remove what is there.": "Deixe o campo vazio para apagar o conteúdo.",
+ "{n} game gets this text.": ["{n} partida recebe este texto.", "{n} partidas recebem este texto."]
 }

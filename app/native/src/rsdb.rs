@@ -180,7 +180,7 @@ impl Rsdb {
         self.next += 1;
         let id = self.next;
         let mut line = format!("{id} {cmd}");
-        if self.list > 0 && ["game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall", "ecofill"].contains(&cmd) { line.push_str(&format!(" @{}", self.list)); }
+        if self.list > 0 && ["game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall", "ecofill", "settag"].contains(&cmd) { line.push_str(&format!(" @{}", self.list)); }
         for a in args { line.push(' '); line.push_str(&enc(a)); }
         if line.len() > 4000 { return None; }
         let ok = self.proc.as_mut().map(|p| p.send(&line).is_ok()).unwrap_or(false);

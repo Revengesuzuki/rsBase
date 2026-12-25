@@ -2869,5 +2869,13 @@
  "No move was played often enough for a book": "Kein Zug wurde oft genug für ein Buch gespielt",
  "{n} time": ["{n}-mal", "{n}-mal"],
  "Book saved: {n} position": ["Buch gespeichert: {n} Stellung", "Buch gespeichert: {n} Stellungen"],
- "Add missing ECO codes": "Fehlende ECO-Codes ergänzen"
+ "Add missing ECO codes": "Fehlende ECO-Codes ergänzen",
+ "Save the game as an animated GIF…": "Partie als animiertes GIF speichern…",
+ "Animation saved": "Animation gespeichert",
+ "Change the game data…": "Partiedaten ändern…",
+ "Change the game data": "Partiedaten ändern",
+ "Field": "Feld",
+ "New text": "Neuer Text",
+ "Leave the field empty to remove what is there.": "Lassen Sie das Feld leer, um den Inhalt zu löschen.",
+ "{n} game gets this text.": ["{n} Partie erhält diesen Text.", "{n} Partien erhalten diesen Text."]
 }
