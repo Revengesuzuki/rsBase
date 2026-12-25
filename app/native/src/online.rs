@@ -161,26 +161,15 @@ impl Fetch {
     }
 }
 
-/// Splits a PGN text into games, at the lines that start with "[Event ".
+/// Splits a PGN text into games. A game starts with its first tag, or with "[Event " when the one before has no moves.
 pub fn split_games(pgn: &str) -> Vec<&str> {
-    let mut starts: Vec<usize> = Vec::new();
-    if pgn.starts_with("[Event ") {
-        starts.push(0);
+    let tag = |l: &str| l.strip_prefix('[').and_then(|x| x.split_once(" \"")).is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+    let (mut starts, mut at, mut in_tags, mut gap) = (vec![], 0, false, false);
+    for l in pgn.split_inclusive('\n') {
+        if tag(l) { if !in_tags || (gap && l.starts_with("[Event ")) { starts.push(at); } (in_tags, gap) = (true, false); } else if l.trim().is_empty() { gap = true; } else { in_tags = false; }
+        at += l.len();
     }
-    let mut from = 0;
-    while let Some(i) = pgn[from..].find("\n[Event ") {
-        starts.push(from + i + 1);
-        from += i + 1;
-    }
-    let mut games = Vec::with_capacity(starts.len());
-    for (k, &s) in starts.iter().enumerate() {
-        let e = starts.get(k + 1).copied().unwrap_or(pgn.len());
-        let g = pgn[s..e].trim();
-        if !g.is_empty() {
-            games.push(g);
-        }
-    }
-    games
+    starts.iter().enumerate().map(|(k, &s)| pgn[s..starts.get(k + 1).copied().unwrap_or(at)].trim()).collect()
 }
 
 pub fn header<'a>(game: &'a str, tag: &str) -> Option<&'a str> {

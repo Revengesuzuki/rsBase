@@ -205,7 +205,7 @@ enum SetStatus { Unknown, Loading, Missing, Ready, Error(String), /** the file i
 #[derive(Clone, Debug)]
 /// PzPick says how far the rating window was opened (0..=2 = tl::WINDOWS, 3 = any rating). Glicko has the id of the
 /// puzzle, the weight of the theme, and the attempt that goes into the history when the new rating is known.
-pub(super) enum CoreReq { Book(super::bookview::BookReq), PzOpen, PzInfo, PzPick(usize), PzSpecial(bool), Glicko(String, f64, tl::Attempt), TbInit, Probe(EgWait), EgTry(NodeId, usize), Import, Mine,
+pub(super) enum CoreReq { Book(super::bookview::BookReq, u64), PzOpen, PzInfo, PzPick(usize), PzSpecial(bool), Glicko(String, f64, tl::Attempt), TbInit, Probe(EgWait), EgTry(NodeId, usize), Import, Mine,
     /// a worksheet: number of puzzles, print or save, and how far the rating window was opened
     PzSheet(usize, bool, usize) }
 
@@ -1169,6 +1169,7 @@ impl RsApp {
                         self.drop_temp_csv();
                     }
                     self.core_gone();
+                    self.book_lost();
                 }
                 _ => {}
             }
@@ -1294,7 +1295,7 @@ impl RsApp {
                     let waiting = matches!(&self.md.mode, Mode::Train(tr) if tr.idle && tr.busy);
                     if waiting { self.next_set_puzzle(); }
                 }
-                CoreReq::Book(r) => self.book_answer(r, rep),
+                CoreReq::Book(r, serial) => self.book_answer(r, serial, rep),
                 CoreReq::TbInit => { self.md.tr.tb_max = match &rep { Ok(r) => r.info.get(1).and_then(|x| x.parse().ok()).unwrap_or(0), Err(_) => 0 }; }
                 CoreReq::Probe(w) => { let p = rep.ok().and_then(|r| tl::parse_probe(&r.info)); self.eg_probe_answer(w, p); }
                 CoreReq::EgTry(node, i) => { let p = rep.ok().and_then(|r| tl::parse_probe(&r.info)); self.eg_try_answer(node, i, p); }

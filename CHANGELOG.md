@@ -78,6 +78,10 @@
   saved into the database got them as extra lines in front of its tags.
 - When rsengine ended while the puzzle file was being downloaded, the dialog went away, and the download went on unseen
   without an import at the end.
+- Opening book viewer: Save, pressed while a ChessBase book was still being read, wrote the Polyglot book over the `.ctg`
+  file. After the database core had closed and started again, Save could write an empty book over the open one. The
+  buttons wait now until the book is read, and a dialog whose core has closed saves nothing.
+- A game copied into My analysed games could disappear when another game was analysed, if its first tag was not `Event`.
 
 ## 2.8.2
 

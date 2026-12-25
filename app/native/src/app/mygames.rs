@@ -8,6 +8,7 @@
 use super::RsApp;
 use crate::chess::pgn;
 use crate::i18n::{t, tv};
+use crate::online::split_games;
 
 pub const MY_GAMES_FILE: &str = "My analysed games.pgn";
 pub const PLAYED_FILE: &str = "Games against the engine.pgn";
@@ -24,20 +25,6 @@ fn path_of(list: &str) -> std::path::PathBuf { if list == "played" { played_path
 pub(crate) fn decode(b: Vec<u8>) -> String {
     let b = if b.starts_with(&[0xEF, 0xBB, 0xBF]) { b[3..].to_vec() } else { b };
     match String::from_utf8(b) { Ok(s) => s, Err(e) => e.into_bytes().iter().map(|&c| c as char).collect() }
-}
-
-pub fn split_games(pgn: &str) -> Vec<&str> {
-    let mut starts = vec![];
-    if pgn.starts_with("[Event ") { starts.push(0); }
-    let mut from = 0;
-    while let Some(i) = pgn[from..].find("\n[Event ") { starts.push(from + i + 1); from += i + 1; }
-    let mut out = vec![];
-    for (k, &s) in starts.iter().enumerate() {
-        let e = starts.get(k + 1).copied().unwrap_or(pgn.len());
-        let g = pgn[s..e].trim();
-        if !g.is_empty() { out.push(g); }
-    }
-    out
 }
 
 pub fn valid_game_id(id: &str) -> bool { (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
@@ -153,6 +140,11 @@ mod tests {
         let r = replace_game(a, "[Event \"a2\"]\n[rsBaseId \"x1\"]\n\n1. c4 *", "x1");
         assert_eq!(split_games(&r).len(), 2);
         assert!(r.contains("c4") && !r.contains("e4"));
+        // games that were copied here from another file, with their tags in another order
+        let b = "[White \"A\"]\n[Event \"c\"]\n\n1. b3 *\n\n".to_string() + a + "\n[White \"B\"]\n[Black \"C\"]\n\n{x\n[%clk 1] y} 1. f4 *\n";
+        let r = replace_game(&b, "[Event \"b2\"]\n[rsBaseId \"x1\"]\n\n1. c4 *", "x1");
+        assert!(split_games(&r).len() == 4 && r.contains("b3") && r.contains("f4"), "{r}");
+        assert_eq!(split_games("[Event \"a\"]\n\n[Event \"b\"]\n\n*\n").len(), 2);
     }
 
     /// A finished game against the engine is kept in a list of its own, once, and moves to My analysed games when it is

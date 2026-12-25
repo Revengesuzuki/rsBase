@@ -165,7 +165,6 @@ def bad_rounds():
         wait("the work folder to go", 60, lambda: not work.exists())
         check(files() == before, "an update that was interrupted is taken back at the next start")
         p.kill(); p.wait()
-
     else:
         mnt = apps / ".rsBase-update" / "mnt"
         mnt.mkdir(parents=True)

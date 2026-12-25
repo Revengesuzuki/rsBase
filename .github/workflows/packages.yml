@@ -1,6 +1,7 @@
 # Opens the packages of a published release the way a user gets them: downloads them from the release page, compares
 # their SHA-256, unpacks them and runs the walk through all screens (app/native/src/app/tour.rs) and an analysis with
-# the engine inside. ci.yml tests the source and app.yml the files it has just built; this tests what is on the page.
+# the engine inside. The small packages also install an update from the page. ci.yml tests the source and app.yml the
+# files it has just built; this tests what is on the page.
 # By hand after a release: Actions > packages > Run workflow. The pictures are attached to the run: "sheets" has the
 # screens of each system on four pages (those of Windows and of the Mac also open in the browser, windows-x64-0.jpg and
 # so on), walk-* holds every picture in full size.
@@ -130,6 +131,25 @@ jobs:
           echo "${{ matrix.name }}, ${{ matrix.size }}: exit $code, $n pictures, bench $(cat out/bench-*.txt)" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$code" = 0 ] || { echo "::error::rsBase ended with $code after $n pictures"; exit 1; }
           [ "$n" -ge 100 ] || { echo "::error::only $n pictures"; exit 1; }
+
+      # A copy that takes itself for an older version asks GitHub, downloads the update from this page and installs it.
+      # That needs the newest release; versions before 2.9.0 have no updater.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+        if: matrix.size == 'small'
+        with: { path: source }
+      - name: An update from the release page
+        if: matrix.size == 'small'
+        env: { PYTHONUTF8: "1", GALLIUM_DRIVER: llvmpipe, RSBASE_TRY_GITHUB: "1" }
+        run: |
+          newest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          case "$TAG" in v[01].*|v2.[0-8].*) echo "$TAG has no updater"; exit 0 ;; esac
+          [ "$TAG" = "$newest" ] || { echo "$TAG is not the newest release ($newest)"; exit 0; }
+          try=source/app/native/packaging/try_update.py
+          case "$RUNNER_OS" in
+            Windows) mkdir -p mesa; cp "$(dirname "$APP")"/{opengl32,libgallium_wgl}.dll mesa/; RSBASE_TRY_BESIDE=mesa python "$try" "$FILE" "${TAG#v}" ;;
+            macOS)   hdiutil detach -force /Volumes/rsBase || true; python3 "$try" "$FILE" "${TAG#v}" ;;
+            Linux)   xvfb-run -a -s "-screen 0 1400x900x24" python3 "$try" "$FILE" "${TAG#v}" ;;
+          esac
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
         if: always()
