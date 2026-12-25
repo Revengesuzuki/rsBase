@@ -552,6 +552,22 @@ int main() {
         CHECK(has(d, "schlägt den Bauern auf d4 zurück") && has(d, "holt sich den Bauern auf d4 zurück"), "German recapture forms: " + d);
         rs::Explain::set_language("en");
     }
+    // A sound sacrifice is marked behind the frames, whatever words the text has for it: the app's label "Brilliant"
+    // hangs on it.
+    {
+        const std::string greek = "fen r1bq1rk1/pppnbppp/4pn2/3p4/2PP4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 ";
+        const std::string scores = " played d3h7 forms 1 before cp 90 after cp 90 best d3h7 g8h7 f3g5 h7g8 reply g8h7 f3g5 h7g8 d1h5";
+        const std::string mark = "\tsacrifice";
+        for (const char* l : {"en", "tr", "es", "de", "fr", "ru", "pt-BR", "hi", "id", "fil"}) {
+            rs::Explain::set_language(l);
+            for (int no = 8; no < 16; ++no) {
+                const std::string a = ex(greek + std::to_string(no) + scores);
+                CHECK(a.size() > mark.size() && a.compare(a.size() - mark.size(), mark.size(), mark) == 0, std::string("sacrifice marked in ") + l + ": " + a);
+            }
+            CHECK(!has(ex(greek + "8 played d3h7 forms 1 before cp 90 after cp -200 best a2a3 a7a6 reply g8h7"), mark), std::string("a blunder is no sacrifice in ") + l);
+        }
+        rs::Explain::set_language("en");
+    }
     // Hindi, Indonesian and Filipino: the code is accepted, the text is in that language, and a clause after the move
     // keeps its word order (Hindi ends with the verb, Filipino joins the move and the clause with "ay")
     {

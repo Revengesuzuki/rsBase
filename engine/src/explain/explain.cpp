@@ -4468,20 +4468,21 @@ static bool hollow_gain(const Position& pos, Color us, const Score& s, int delta
     return delta >= 80 && s.known && !s.mate && ((s.v < 40 && ahead >= 80) || s.v < ahead - 300);
 }
 
-static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms);
+static constexpr int PRIO_SACRIFICE = 85;   // the weight of the sentence about a sound sacrifice
+static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms, bool* sacrifice = nullptr);
 std::string explain_move(const MoveInput& in) { return explain_move_impl(in, nullptr); }
 
 // The comment with every wording of its first clause, the default one first, as (frame, text) pairs. The frame
 // encodes the kind of clause, the phrase family and the wording, so the app can tell when two texts open the same
 // way. A text with only one wording comes back alone with frame "-".
-std::vector<std::pair<std::string, std::string>> explain_move_forms(const MoveInput& in) {
+std::vector<std::pair<std::string, std::string>> explain_move_forms(const MoveInput& in, bool* sacrifice) {
     std::vector<std::pair<std::string, std::string>> f;
-    const std::string t = explain_move_impl(in, &f);
+    const std::string t = explain_move_impl(in, &f, sacrifice);
     if (f.empty()) f.push_back({"-", t});
     return f;
 }
 
-static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms) {
+static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms, bool* sacrifice) {
     Position pos;
     if (!pos.set_fen(in.fen)) return "";
     Move m = parse(pos, in.played);
@@ -4818,7 +4819,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
                         std::string(piece_name(mv)) + (i == 0 ? " मात निकालने के लिए दे दिया जाता है." : " का मात वाले हमले के लिए बलिदान किया जाता है."),
                         capitalize(std::string(piece_name(mv))) + (i == 0 ? " ditawarkan untuk memaksakan mat." : " dikorbankan demi serangan mat."),
                         "Ang " + std::string(piece_name(mv)) + (i == 0 ? " ay inaalok para ipilit ang mate." : " ay isinasakripisyo para sa atakeng mate.")) g_tr ? capitalize(pn(mv)) + (i == 0 ? " mat için feda ediliyor." : " matlı saldırı için feda ediliyor.")
-                                   : std::string("The ") + piece_name(mv) + (i == 0 ? " is offered to force mate." : " is sacrificed for a mating attack.")); P(85); }
+                                   : std::string("The ") + piece_name(mv) + (i == 0 ? " is offered to force mate." : " is sacrificed for a mating attack.")); P(PRIO_SACRIFICE); }
             } else {
                 const int i = int(ph.pick({"0", "1"})[0] - '0');
                 const int j = int(ph.pick({"0", "1"})[0] - '0');
@@ -4834,13 +4835,13 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
                                      (i == 0 ? "Sacrifica " : "Entrega ") + pc + (j == 0 ? ", e segundo o motor isso compensa." : ", e o motor aprova."),
                         "यह चाल " + sq(land) + " पर " + hn(mv, 1) + (i == 0 ? " का बलिदान करती है" : " को दे देती है") + (j == 0 ? ", और इंजन के अनुसार यह फ़ायदेमंद है." : ", और इंजन इसे सही मानता है."),
                         (i == 0 ? "Langkah ini mengorbankan " : "Langkah ini menyerahkan ") + pc + (j == 0 ? ", dan menurut engine itu sepadan." : ", dan engine menyetujuinya."),
-                        (i == 0 ? "Isinasakripisyo ng tirang ito ang " : "Ibinibigay ng tirang ito ang ") + pc + (j == 0 ? ", at ayon sa engine ay sulit ito." : ", at sang-ayon ang engine.")) std::string()); P(85); }
+                        (i == 0 ? "Isinasakripisyo ng tirang ito ang " : "Ibinibigay ng tirang ito ang ") + pc + (j == 0 ? ", at ayon sa engine ay sulit ito." : ", at sang-ayon ang engine.")) std::string()); P(PRIO_SACRIFICE); }
                 } else if (g_tr)
                     { out.push_back("Bu hamle " + sqc(land, LOC) + "ki " + pn(mv, ACC) + (i == 0 ? " feda eder" : " ortaya koyar") +
-                                  (j == 0 ? "; motora göre bu karşılığını veriyor." : "; motor bu fedayı doğru buluyor.")); P(85); }
+                                  (j == 0 ? "; motora göre bu karşılığını veriyor." : "; motor bu fedayı doğru buluyor.")); P(PRIO_SACRIFICE); }
                 else
                     { out.push_back(std::string(i == 0 ? "It sacrifices the " : "It offers the ") + piece_name(mv) + " on " + sq(land) +
-                                  (j == 0 ? ", and the engine says it pays off." : ", and the engine backs it.")); P(85); }
+                                  (j == 0 ? ", and the engine says it pays off." : ", and the engine backs it.")); P(PRIO_SACRIFICE); }
             }
         }
     }
@@ -5305,6 +5306,8 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         if (best.size() >= 2) s += " (" + line_san(pos, fm, best, 4) + ")";
         out.push_back(s + ".");
     }
+    // Before anything is left out, because the length of the sentences depends on the language
+    if (sacrifice) *sacrifice = std::any_of(prio_of.begin(), prio_of.end(), [](const auto& x) { return x.second == PRIO_SACRIFICE; });
     if (out.size() >= 2) {
         std::vector<size_t> idx(out.size());
         for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
@@ -7333,13 +7336,15 @@ std::string handle_command(const std::string& cmd, const std::string& args) {
     if (!parse_move_input(args, in)) return head;
     auto flat = [](std::string x) { for (char& c : x) if (c == '\n' || c == '\r' || c == '\t' || c == '\x1d') c = ' '; return x; };
     if (in.forms) {
-        // "forms 1": every wording of the first clause, U+001D between them, then a tab and their frames
+        // "forms 1": every wording of the first clause, U+001D between them, then a tab and their frames, and a tab
+        // and "sacrifice" when the move gives up a piece and that is sound
         std::string text, fr;
-        for (auto& [f, t] : explain_move_forms(in)) {
+        bool sacrifice = false;
+        for (auto& [f, t] : explain_move_forms(in, &sacrifice)) {
             if (!fr.empty()) { text += '\x1d'; fr += ' '; }
             text += flat(t); fr += f;
         }
-        return head + " " + text + "\t" + fr;
+        return head + " " + text + "\t" + fr + (sacrifice ? "\tsacrifice" : "");
     }
     return head + " " + flat(explain_move(in));
 }

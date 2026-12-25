@@ -192,7 +192,7 @@ impl RsApp {
         if !self.engine_on { if let Some(Some(best)) = self.blunders.get(&n) {
             return Some(("??".into(), "blunder", tv("Blunder check: {bestSan} was better", &[("bestSan", &local_san(best))]), false));
         } }
-        let mt = self.cm.cache.get(&n).map(|c| c.move_text.as_str()).unwrap_or("");
+        let mt = self.cm.cache.get(&n).is_some_and(|c| c.sac);
         let (_, k) = cmt::label_of(&self.game, &self.cm.engine, n, self.is_book(n), mt)?;
         let (sym, class, icon) = match k {
             "Book move" => ("", "book", true), "Brilliant" => ("!!", "brilliant", false), "Great move" => ("!", "great", false), "Best move" => ("★", "best", false),

@@ -754,7 +754,7 @@ impl RsApp {
             let loss = cmt::loss_between(be, ae, cmt::wdl_of(&self.game, &self.cm.engine, p), cmt::wdl_of(&self.game, &self.cm.engine, n), mover);
             let s = side_ix(mover);
             d.moves[s] += 1;
-            let mt = self.cm.cache.get(&n).map(|c| c.move_text.as_str()).unwrap_or("");
+            let mt = self.cm.cache.get(&n).is_some_and(|c| c.sac);
             let lab = cmt::label_of(&self.game, &self.cm.engine, n, self.is_book(n), mt);
             if let Some((_, k)) = lab { let k = if k == "Checkmate" { "Best move" } else { k }; d.kinds[s].entry(k).or_default().push(n); }
             let top = self.cm.engine.get(&p).and_then(|e| e.pv.first()).is_some_and(|u| *u == self.game.node(n).uci);

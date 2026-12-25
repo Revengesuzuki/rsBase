@@ -80,7 +80,7 @@ fn get(url: &str, out: &Path) -> Result<(), String> {
 
 /// What curl's message means here
 fn why(err: &str) -> String {
-    if err.contains("404") { return format!("Download failed: {}", err.trim()); }
+    if crate::online::answered(err, 404) { return format!("Download failed: {}", err.trim()); }
     if err.contains("curl: (18)") || err.contains("curl: (56)") { return "The download stopped before the end; try again".into(); }
     crate::online::curl_error(err)
 }

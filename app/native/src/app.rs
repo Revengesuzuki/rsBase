@@ -2211,7 +2211,7 @@ impl RsApp {
         // what to show: the texts of this node, or a message for engines that cannot write comments
         let cm = self.cm.cache.get(&n).cloned();
         if cm.is_none() && !self.cm.unsupported { return top; }   // nothing to say yet, so keep the panel calm
-        let label = cm.as_ref().and_then(|c| cmt::label_of(&self.game, &self.cm.engine, n, self.is_book(n), &c.move_text));
+        let label = cm.as_ref().and_then(|c| cmt::label_of(&self.game, &self.cm.engine, n, self.is_book(n), c.sac));
         let fill = theme::mix(pal.panel2, pal.panel, 0.45);
         // ---- measure the content
         struct Part { kind: u8, h: f32 }
@@ -2252,7 +2252,7 @@ impl RsApp {
             // the verdict is shown only when something happened (cmt::verdict_line); the number is always on the bar
             // and the label
             let book = |x| self.is_book(x);
-            let lab = |x| cmt::label_of(&self.game, &self.cm.engine, x, self.is_book(x), self.cm.cache.get(&x).map_or("", |c| c.move_text.as_str())).map(|(_, l)| l);
+            let lab = |x| cmt::label_of(&self.game, &self.cm.engine, x, self.is_book(x), self.cm.cache.get(&x).is_some_and(|c| c.sac)).map(|(_, l)| l);
             pos_text = cmt::position_text(&cmt::fresh_pos_text(&self.game, &self.cm.cache, n), cmt::verdict_line(&self.game, &self.cm, n, &book, &lab));
             if !pos_text.is_empty() {
                 let f = gfx::font(14.5, 400);

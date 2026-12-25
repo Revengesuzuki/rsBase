@@ -58,8 +58,10 @@ fn curl(url: &str, accept: &str) -> Result<String, String> {
 
 pub(crate) const REFUSED: &str = "The site refused the request. A firewall or filter in this network may block it.";
 
+/// Did the site answer with this code? The text of a broken download has other numbers in it, such as its bytes.
+pub(crate) fn answered(err: &str, code: u16) -> bool { err.contains(&format!("returned error: {code}")) }
 /// What curl's error text means: the site or a proxy answered 403, or nothing answered at all
-pub(crate) fn refused(err: &str) -> bool { err.contains(" 403") }
+pub(crate) fn refused(err: &str) -> bool { answered(err, 403) || ["response 403", "code 403"].iter().any(|x| err.contains(x)) }
 pub(crate) fn no_connection(err: &str) -> bool {
     ["Could not resolve", "Failed to connect", "Couldn't connect", "Could not connect", "Connection timed out"].iter().any(|x| err.contains(x))
 }
@@ -71,9 +73,9 @@ fn site_error(err: &str) -> bool { err.split("returned error: ").nth(1).is_some_
 
 /// curl's message in the words of rsBase
 pub(crate) fn curl_error(err: &str) -> String {
-    if err.contains("404") {
+    if answered(err, 404) {
         "Not found (check the link or the user name)".into()
-    } else if err.contains("429") {
+    } else if answered(err, 429) {
         "The site received too many requests; try again in a minute".into()
     } else if refused(err) {
         REFUSED.into()
@@ -375,6 +377,12 @@ mod tests {
     fn what_curl_says() {
         assert!(timed_out("curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received") && !timed_out("curl: (28) Connection timed out after 5000 ms"));
         assert!(site_error("curl: (22) The requested URL returned error: 503") && !site_error("curl: (22) The requested URL returned error: 404"));
+        // the bytes of a download that broke off are no answer of the site
+        for n in ["4041234", "4291234", "4031234"] {
+            let e = format!("curl: (28) Operation timed out after 30001 milliseconds with {n} out of 52000000 bytes received");
+            assert!(curl_error(&e) == "The site did not answer in time" && !refused(&e), "{n}");
+        }
+        assert!(curl_error("curl: (22) The requested URL returned error: 404").starts_with("Not found") && refused("curl: (56) CONNECT tunnel failed, response 403"));
     }
 
     #[test]

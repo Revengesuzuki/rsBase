@@ -197,7 +197,7 @@ impl RsApp {
         let rows = rows(g, node, j.before.as_ref(), j.after.as_ref());
         // the label is read from the same two searches as the scores
         let found: HashMap<NodeId, NodeEngine> = [(p, &j.before), (node, &j.after)].into_iter().filter_map(|(n, e)| e.clone().map(|e| (n, e))).collect();
-        let label = cmt::label_of(g, &found, node, false, "");
+        let label = cmt::label_of(g, &found, node, false, false);
         let title = tv("Why not {move}?", &[("move", &line_text(&g.node(p).pos, std::slice::from_ref(&g.node(node).uci)))]);
         let reply = j.after.as_ref().map(|a| a.pv.iter().take(REPLY_MOVES).cloned().collect()).unwrap_or_default();
         let verdict = crate::i18n::stops(verdict(g, node, j.before.as_ref(), j.after.as_ref()));

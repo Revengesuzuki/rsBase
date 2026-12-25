@@ -35,6 +35,10 @@
   rsBase let through.
 - Game against the engine: when another message took the place of the coach's question, the game stood still until it
   was resigned.
+- A download that broke off could be reported as "not found" or "too many requests" when its size in bytes began with
+  such a number, and the update of the titled players' games then left out that month.
+- The label "Brilliant" for a sound sacrifice depended on the words of the comment: in German, French, Russian, Hindi,
+  Indonesian and Filipino it never came, and in the other languages only with some of the wordings.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
 
 ## 2.9.0
