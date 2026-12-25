@@ -60,6 +60,10 @@
 - The number beside the heading *Databases* left out the amateur games and a list that has no file yet.
 - Game analysis and batch analysis: where the move played led to a mate that the search before it had missed, the
   position before the move shows the mate one move further away. It had the same number as the position after it.
+- A move that overwrites the next one (Shift, or "Overwrite" in the question) came behind the variations when the game had
+  some at that place, so the first variation became the main line. The new move is the main line now.
+- PGN: a comment behind a variation with an unreadable first move was moved to the next move, or lost at the end of the
+  game. It stays with the move before the variation.
 
 ## 2.9.0
 

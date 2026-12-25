@@ -475,10 +475,10 @@ fn read_game(tokens: Vec<Tok>) -> Result<Game, String> {
         if skip_depth > 0 {
             match tk {
                 Tok::Open => skip_depth += 1,
-                Tok::Close => { skip_depth -= 1; if skip_depth == 0 { if let Some((p, l)) = stack.pop() { parent = p; last = l; } } }
+                Tok::Close => skip_depth -= 1,
                 _ => {}
             }
-            continue;
+            if skip_depth > 0 { continue; }
         }
         if !marked.is_empty() {
             match tk {
@@ -672,6 +672,12 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_comment_after_an_unreadable_variation_stays_with_its_move() {
+        let g = super::parse_game("1. e4 ({bad} 1. Kd5 (1. d4) c5) {good} 1-0").unwrap();
+        assert_eq!((g.warnings, g.node(g.mainline()[0]).comment.as_str()), (1, "good"));
+    }
+
     #[test]
     fn a_broken_tag_does_not_lose_the_game() {
         for (tag, want) in [("[Event \"Club night", "Club night"), ("[Event \"Club night]", "Club night"), ("[Event \"Club night\"", "Club night"),
