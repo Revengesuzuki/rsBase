@@ -42,7 +42,7 @@ const STOPS: &[&str] = &[
     "setlang-settings-go_drop", "shortcutsdlg-f1", "errorlog-settings-errlog", "recording-settings-setsec7-recording",
     "analyzed-analyze-wait_500", "gamereport-go_keep-report-wait_800",
     // dialogs that open only while a job runs or after it: shown with made-up numbers and long names
-    "importdlg-go_import", "engine2dlg-go_engine2", "tourtable-go_table", "poresults-ply_20-go_poresults", "confreport-database-go_confreport",
+    "importdlg-go_import", "engine2dlg-go_engine2", "tourtable-go_table", "poresults-ply_20-go_poresults", "confreport-database-go_confreport", "testdlg-database-testask-wait_200", "testreport-database-go_testreport",
     "errorreport-database-go_errreport", "engineopts-settings-go_engopts", "matchdone-go_matchdone", "batchtoast-database-go_batchtoast",
     // three jobs caught while they run on the first three games of the list, at 0.1 s per position
     "batchjob-database-dbgm-batchrun-wait_4000", "confjob-database-dbgm-confrun-wait_4000", "mistakesjob-database-dbgm-mistakesrun-wait_4000",
@@ -105,6 +105,7 @@ impl RsApp {
         (d.prep_ask, d.prep, d.all) = (None, None, None);
         (d.dossier_ask, d.dossier, d.similar_ask, d.similar, d.openrep, d.index) = (None, None, None, None, None, None);
         (self.jobs.online, self.jobs.batch_ask, self.jobs.conf_ask, self.jobs.conf_report) = (None, None, None, None);
+        self.jobs.test_report = None;
         let s = &mut self.set_ui;
         (s.opts, s.confirm, s.recording, s.errlog, s.f1) = (None, None, None, false, false);
         self.set_ui.close_drop();
@@ -149,6 +150,7 @@ impl RsApp {
             "engine2" => self.e2.choose = Some(String::new()),
             "table" => self.md.table = Some(super::matches::TourTable::sample()),
             "poresults" => self.tour_playout_results(),
+            "testreport" => self.tour_test_report(),
             "confreport" => self.tour_conf_report(),
             "errreport" => self.tour_error_report(),
             "engopts" => self.tour_engine_opts(),

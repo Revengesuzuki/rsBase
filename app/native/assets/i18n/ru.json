@@ -2914,5 +2914,11 @@
  "Query: {q}": "Запрос: {q}",
  "Search all databases": "Искать во всех базах",
  "New search": "Новый поиск",
- "not searched": "поиск не проводился"
+ "not searched": "поиск не проводился",
+ "Lines that hold no position": "Строки без позиции",
+ "Engine test: find the best moves…": "Тест движка: найти лучшие ходы…",
+ "Engine test": "Тест движка",
+ "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Движок получает начальную позицию каждой партии и должен найти первый ход, а если есть ходы со знаком !, то один из них. Ход со знаком ? считается ошибкой.",
+ "{n} game without a move to find was skipped.": ["Пропущена {n} партия без хода, который нужно найти.", "Пропущены {n} партии без хода, который нужно найти.", "Пропущено {n} партий без хода, который нужно найти."],
+ "No game of the list has a first move to find": "Ни в одной партии списка нет первого хода, который нужно найти"
 }

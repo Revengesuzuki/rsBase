@@ -2850,5 +2850,11 @@
  "Query: {q}": "Consulta: {q}",
  "Search all databases": "Buscar en todas las bases de datos",
  "New search": "Nueva búsqueda",
- "not searched": "sin buscar"
+ "not searched": "sin buscar",
+ "Lines that hold no position": "Líneas sin posición",
+ "Engine test: find the best moves…": "Prueba del motor: encontrar las mejores jugadas…",
+ "Engine test": "Prueba del motor",
+ "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "El motor recibe la posición inicial de cada partida y debe encontrar la primera jugada o, si las hay, una de las marcadas con !. Una jugada marcada con ? es errónea.",
+ "{n} game without a move to find was skipped.": ["Se omitió {n} partida sin jugada que encontrar.", "Se omitieron {n} partidas sin jugada que encontrar."],
+ "No game of the list has a first move to find": "Ninguna partida de la lista tiene una primera jugada que encontrar"
 }

@@ -2850,5 +2850,11 @@
  "Query: {q}": "Abfrage: {q}",
  "Search all databases": "Alle Datenbanken durchsuchen",
  "New search": "Neue Suche",
- "not searched": "nicht durchsucht"
+ "not searched": "nicht durchsucht",
+ "Lines that hold no position": "Zeilen ohne Stellung",
+ "Engine test: find the best moves…": "Engine-Test: die besten Züge finden…",
+ "Engine test": "Engine-Test",
+ "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Die Engine bekommt die Anfangsstellung jeder Partie und muss den ersten Zug finden oder, falls es sie gibt, einen der mit ! markierten Züge. Ein mit ? markierter Zug ist falsch.",
+ "{n} game without a move to find was skipped.": ["{n} Partie ohne gesuchten Zug wurde übersprungen.", "{n} Partien ohne gesuchten Zug wurden übersprungen."],
+ "No game of the list has a first move to find": "Keine Partie der Liste hat einen ersten Zug, der zu finden wäre"
 }

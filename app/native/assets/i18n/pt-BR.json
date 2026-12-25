@@ -2850,5 +2850,11 @@
  "Query: {q}": "Consulta: {q}",
  "Search all databases": "Buscar em todos os bancos de dados",
  "New search": "Nova busca",
- "not searched": "não pesquisado"
+ "not searched": "não pesquisado",
+ "Lines that hold no position": "Linhas sem posição",
+ "Engine test: find the best moves…": "Teste do motor: encontrar os melhores lances…",
+ "Engine test": "Teste do motor",
+ "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "O motor recebe a posição inicial de cada partida e precisa encontrar o primeiro lance ou, se houver, um dos lances marcados com !. Um lance marcado com ? está errado.",
+ "{n} game without a move to find was skipped.": ["{n} partida sem lance a encontrar foi ignorada.", "{n} partidas sem lance a encontrar foram ignoradas."],
+ "No game of the list has a first move to find": "Nenhuma partida da lista tem um primeiro lance a encontrar"
 }

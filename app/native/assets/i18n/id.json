@@ -2642,5 +2642,11 @@
  "Query: {q}": "Kueri: {q}",
  "Search all databases": "Cari di semua database",
  "New search": "Pencarian baru",
- "not searched": "tidak dicari"
+ "not searched": "tidak dicari",
+ "Lines that hold no position": "Baris tanpa posisi",
+ "Engine test: find the best moves…": "Uji engine: temukan langkah terbaik…",
+ "Engine test": "Uji engine",
+ "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Engine mendapat posisi awal setiap partai dan harus menemukan langkah pertama, atau salah satu langkah bertanda ! jika ada. Langkah bertanda ? dianggap salah.",
+ "{n} game without a move to find was skipped.": ["{n} partai tanpa langkah yang harus ditemukan dilewati."],
+ "No game of the list has a first move to find": "Tidak ada partai dalam daftar yang punya langkah pertama untuk ditemukan"
 }

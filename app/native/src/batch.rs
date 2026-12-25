@@ -24,6 +24,25 @@ pub struct Found { pub ev: Ev, pub pv: Vec<String>, pub wdl: Option<[u32; 3]> }
 
 pub fn to_eval(e: Ev) -> Eval { match e.mate { Some(m) => Eval::Mate(m), None => Eval::Cp(e.cp.unwrap_or(0)) } }
 
+// ====================================================================== engine test
+
+/// The moves that a test position asks for, and those that count as wrong: the first moves of the game and of its
+/// variations with !, !! or !?, and those with ?, ?? or ?!. Without such a sign the first move of the game is asked for.
+/// None when there is nothing to find.
+pub fn test_moves(g: &Game) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
+    let first = &g.node(g.root).children;
+    let with = |signs: [u8; 3]| first.iter().copied().filter(|&n| g.node(n).nags.iter().any(|x| signs.contains(x))).collect::<Vec<_>>();
+    let (mut good, bad) = (with([1, 3, 5]), with([2, 4, 6]));
+    if good.is_empty() && bad.is_empty() { good.push(*first.first()?); }
+    Some((good, bad))
+}
+
+/// Did the engine find it? With only moves to avoid, every other move is right.
+pub fn test_solved(g: &Game, moves: &(Vec<NodeId>, Vec<NodeId>), played: &str) -> bool {
+    let among = |v: &[NodeId]| v.iter().any(|&n| g.node(n).uci == played);
+    if moves.0.is_empty() { !played.is_empty() && !among(&moves.1) } else { among(&moves.0) }
+}
+
 // ====================================================================== batch analysis
 
 /// A game counts as analysed when an engine annotated it and at least 80% of its moves have evaluations.
@@ -236,6 +255,17 @@ mod tests {
         assert!(already_analysed(&g));
         let g2 = parse_game("[Event \"x\"]\n[Annotator \"rsengine\"]\n\n1. e4 e5 2. Nf3 { [%eval 0.2] } *").unwrap();
         assert!(!already_analysed(&g2));
+    }
+
+    #[test]
+    fn test_positions_ask_for_the_marked_moves() {
+        let g = |s: &str| parse_game(&format!("[Event \"x\"]\n\n{s} *")).unwrap();
+        let ok = |s: &str, uci: &str| { let g = g(s); test_solved(&g, &test_moves(&g).unwrap(), uci) };
+        assert!(ok("1. e4 e5", "e2e4") && !ok("1. e4 e5", "d2d4"));
+        assert!(ok("1. e4 $1 (1. d4 $1) (1. c4)", "d2d4") && !ok("1. e4 $1 (1. d4 $1) (1. c4)", "c2c4"));
+        assert!(ok("1. e4 (1. d4 $1)", "d2d4") && !ok("1. e4 (1. d4 $1)", "e2e4"), "the sign counts, not the main line");
+        assert!(ok("1. f3 $2", "e2e4") && !ok("1. f3 $2", "f2f3") && !ok("1. f3 $2", ""));
+        assert!(test_moves(&g("")).is_none());
     }
 
     #[test]

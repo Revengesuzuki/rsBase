@@ -68,6 +68,7 @@ set(RS_LIB_SOURCES
     src/db/cbimport.cpp
     src/db/scidimport.cpp
     src/db/pgnpack.cpp
+    src/db/epdimport.cpp
     src/db/unpack.cpp
     src/db/des.cpp
     src/db/safefile.cpp

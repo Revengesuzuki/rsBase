@@ -70,6 +70,7 @@ impl RsApp {
         items.push(Some((t("Player dossier…"), String::new(), if self.db.total > 0 { "tool-dossier" } else { "" })));
         items.push(Some((t("Prepare for an opponent…"), String::new(), if self.db.total > 0 { "tool-prep" } else { "" })));
         items.push(Some((t("Analyze games (evaluations and annotations)…"), String::new(), if has { "tool-batch" } else { "" })));
+        items.push(Some((t("Engine test: find the best moves…"), String::new(), if has { "tool-test" } else { "" })));
         items.push(Some((t("Engine conformity of a player…"), String::new(), if has { "tool-conf" } else { "" })));
         items.push(Some((t("Error report…"), String::new(), if self.db.view > 0 { "tool-errors" } else { "" })));
         items.push(Some((t("Find my mistakes for training…"), String::new(), if self.db.view > 0 { "tool-mistakes" } else { "" })));
@@ -93,6 +94,7 @@ impl RsApp {
             "tool-print" => self.print_db_start(),
             "tool-openrep" => self.open_opening_report(None, super::database::Src::Db),
             "tool-batch" => self.open_batch_ask(),
+            "tool-test" => self.open_test_ask(),
             "tool-conf" => self.open_conf_ask(),
             "tool-errors" => self.open_mistakes_ask(true),
             "tool-mistakes" => self.open_mistakes_ask(false),

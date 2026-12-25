@@ -2642,5 +2642,11 @@
  "Query: {q}": "Query: {q}",
  "Search all databases": "Maghanap sa lahat ng database",
  "New search": "Bagong paghahanap",
- "not searched": "hindi hinanap"
+ "not searched": "hindi hinanap",
+ "Lines that hold no position": "Mga linyang walang posisyon",
+ "Engine test: find the best moves…": "Pagsubok ng engine: hanapin ang pinakamagandang tira…",
+ "Engine test": "Pagsubok ng engine",
+ "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Ibinibigay sa engine ang panimulang posisyon ng bawat laro at kailangan nitong hanapin ang unang tira, o isa sa mga tirang may markang ! kung mayroon. Mali ang tirang may markang ?.",
+ "{n} game without a move to find was skipped.": ["{n} larong walang tirang hahanapin ang nilaktawan."],
+ "No game of the list has a first move to find": "Walang laro sa listahan na may unang tirang hahanapin"
 }
