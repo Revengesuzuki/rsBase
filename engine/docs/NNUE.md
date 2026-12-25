@@ -152,7 +152,8 @@ crash or restart skips those games and continues the count.
 and writes the results to `tools/sprt_results.md`. On by default after their tests: `UpcomingRep` (cuckoo tables),
 `CheckExt` = 2 with `CheckExtMax` = 4 (at most 4 check extensions on one line), `CapLmr` and `QuietSee`. Off, because they
 gained nothing: `DrawJitter`, `CorrMinor` / `CorrNonPawn` / `CorrCont` (extra correction histories) and `HistPrune`.
-`SmpVote` is on and has no match of its own yet. The values of `TmEffort*` were tuned for 2.8.0.
+`SmpVote` (several threads choose the move by a vote) is on; a match showed no difference, -1.2 ± 5.8 in 6000 games
+with 4 threads at 3+0.03. The values of `TmEffort*` were tuned for 2.8.0.
 On since 8 December: `EvalHist` (the opponent's last quiet move gets a history bonus or malus from the change in
 static eval), `RfpBlend` (reverse futility returns (eval + beta) / 2), `Improving4` (compare with 4 plies back when
 2 plies back was in check). Off: `LmrDeeper` (no gain), `Cont4` (+5.0 ± 7.4 in 5000 games, +2.5 ± 4.6 in another 12000).

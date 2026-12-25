@@ -5,6 +5,6 @@
 // app/native/Cargo.toml; the app test the_engine_has_the_version_of_the_app compares them. version.rc includes this
 // file too, so it holds only #defines.
 #ifndef RS_VERSION
-#define RS_VERSION "2.9.1"
-#define RS_VERSION_NUMBERS 2,9,1,0
+#define RS_VERSION "2.10.0"
+#define RS_VERSION_NUMBERS 2,10,0,0
 #endif
