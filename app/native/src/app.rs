@@ -504,8 +504,9 @@ impl RsApp {
     }
 
     /// Another game came to the board: what the engines still send belongs to the old one, whose node numbers mean
-    /// nothing here.
+    /// nothing here. Dialogs about a move of the old game close.
     fn forget_searches(&mut self) {
+        (self.dialog, self.ed.comment, self.md.quiz_edit) = (None, None, None);
         self.search_node = None;
         self.lines.clear();
         self.hint_job = None;

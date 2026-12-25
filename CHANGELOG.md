@@ -82,6 +82,11 @@
   first change after that was lost if rsBase crashed again before it was saved.
 - Update of the titled players' games: when a comment in that database lacked its closing brace, the games behind it were
   not recognised and could be added a second time.
+- An engine that ended just when it was sent the next position left its search waiting for ever. rsBase now says that the
+  engine closed.
+- Live tab: a Deep Analysis of the newest position took the next live move out of the game when its own lines had shown
+  that move already, and the moves after it did not come any more.
+- Live tab: rsBase crashed when the broadcast took back a move whose comment was just being written.
 
 ## 2.9.0
 

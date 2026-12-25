@@ -448,7 +448,8 @@ impl Engine {
         if line.chars().any(char::is_control) { return; }
         self.log.push(format!("> {line}"));
         if self.log.len() > 400 { self.log.drain(0..100); }
-        if let Some(p) = &mut self.proc { if p.send(line).is_err() { self.quit(); } }
+        // It reads no more. Its output ends with the process, and then `poll` gives up its searches.
+        if let Some(p) = &mut self.proc { if p.send(line).is_err() { let _ = p.child.kill(); } }
     }
 
     pub fn set_option(&mut self, name: &str, value: &str) {
@@ -748,6 +749,16 @@ mod tests {
         let evs = until(&mut e, |x| matches!(x, Event::Closed(_)));
         for t in [8, 9] { assert!(evs.iter().any(|x| matches!(x, Event::Cancelled { tag } if *tag == t))); }
         assert!(!e.running() && e.state == State::Off);
+        let _ = std::fs::remove_file(p);
+        // the engine answers "stop" and ends, and the next search is waiting already
+        let p = script("stop", "go*) ;; stop) echo bestmove e2e4; exit;;");
+        e.start(p.to_str().unwrap(), vec![], || ()).unwrap();
+        until(&mut e, |x| matches!(x, Event::Ready));
+        e.search(job(10), &mut ev);
+        e.search(job(11), &mut ev);
+        std::thread::sleep(Duration::from_millis(500));
+        let evs = until(&mut e, |x| matches!(x, Event::Closed(_)));
+        assert!(evs.iter().any(|x| matches!(x, Event::Cancelled { tag: 11 })) && e.state == State::Off);
         let _ = std::fs::remove_file(p);
         // the engine ends before it is ready
         let p = script("end", "");

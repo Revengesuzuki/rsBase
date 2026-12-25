@@ -327,6 +327,7 @@ impl RsApp {
             let sibs = &mut self.game.node_mut(at).children;
             if sibs.first() != Some(&n) { sibs.retain(|&c| c != n); sibs.insert(0, n); }
             self.game.node_mut(n).clock = clk.clone();
+            self.deep_release(n);
             at = n;
         }
         self.md.live.last_node = Some(at);
@@ -578,6 +579,39 @@ mod tests {
         assert_ne!(a.live_line(), games);
         assert!(a.md.live.games.len() == 2 && a.md.live.src.is_some());
         drop(a);
+    }
+
+    #[test]
+    fn a_live_move_that_deep_analysis_shows_already_stays() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        let round = |moves: &str| format!("[Event \"x\"]\n[White \"A\"]\n[Black \"B\"]\n\n{moves} *\n");
+        a.md.live.src = Some(Link::Round("53776lFR".into(), None));
+        a.md.live.first = true;
+        a.live_round(round("1. e4"));
+        a.deep_for_test();
+        let report = |a: &mut RsApp, eval: i32| for l in ["begin depth 9 size 2".to_string(), "node 0 -1 - 9 score cp 20".into(), format!("node 1 0 e7e5 8 score cp {eval}"), "end".into()] { a.deep_line(&format!("deep {l}")); };
+        report(&mut a, 20);
+        a.live_round(round("1. e4 e5"));
+        for eval in [30, 40] { report(&mut a, eval); }
+        let main = |a: &RsApp| a.game.mainline().iter().map(|&n| a.game.node(n).uci.clone()).collect::<Vec<_>>();
+        a.live_round(round("1. e4 e5 2. Nf3"));
+        assert_eq!(main(&a), ["e2e4", "e7e5", "g1f3"]);
+        assert!(a.game.mainline().iter().all(|&n| a.game.node(n).comment.is_empty()));
+    }
+
+    #[test]
+    fn a_live_move_taken_back_closes_the_comment_on_it() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        let round = |moves: &str| format!("[Event \"x\"]\n[White \"A\"]\n\n{moves} *\n");
+        a.md.live.src = Some(Link::Round("53776lFR".into(), None));
+        a.md.live.first = true;
+        a.live_round(round("1. e4 e5 2. Nf3"));
+        let n = a.game.current;
+        a.edit_comment(n, false);
+        a.live_round(round("1. e4 c5"));
+        assert_eq!(a.game.mainline().len(), 2);
+        crate::app::tabs::tests::draw(vec![], (1000.0, 700.0), |ui| { let r = ui.max_rect(); a.comment_modal(ui, r) });
+        assert!(!a.ed.busy());
     }
 
     #[test]
