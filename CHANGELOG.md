@@ -69,6 +69,8 @@
 - Player dossier and preparation: a part of a name counts as a whole word in every alphabet. "Иванов" could show the games
   of "Иванова", and "Ko" those of "Košťál", when they had more games.
 - Windows: the puzzle file of an import stored a wrong number for how often a puzzle was played.
+- Move comments: a capture was called a win of the piece, and a check with it a fork, when a rook, bishop or queen behind
+  the capturing piece could take back.
 
 ## 2.9.0
 

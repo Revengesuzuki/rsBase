@@ -3196,7 +3196,9 @@ Effects raw_effects(const Position& pos, Move m, const Position& after, Phrases&
                         sq(vs) + " का " + piece_name(victim),
                         std::string(piece_name(victim)) + " di " + sq(vs),
                         std::string(piece_name(victim)) + " sa " + sq(vs)) g_tr ? sqc(vs, LOC) + "ki " + pn(victim, ACC) : std::string(piece_name(victim)) + " on " + sq(vs);
-        bool free_piece = !(pos.attackers_to(to) & pos.pieces(them)) || VAL[victim] > VAL[pt] + 50;   // a knight for a guarded bishop is a trade
+        // A knight for a guarded bishop is a trade. The guards are counted after the capture, because a rook behind the
+        // capturing piece guards the square too.
+        bool free_piece = !(after.attackers_to(to) & after.pieces(them)) || VAL[victim] > VAL[pt] + 50;
         if (to == recapture_sq) {
             // Name the recaptured piece, and say so when the trade leaves material level: "recaptures the bishop on
             // c5, and material is level again".
@@ -3264,7 +3266,7 @@ Effects raw_effects(const Position& pos, Move m, const Position& after, Phrases&
     }
     bool check = after.in_check();
     // no fork when the forking piece is simply taken: 10.Nxg6 fxg6 is a trade, although g6 attacks f8 and h8
-    if (!check && tg.size() >= 2) {
+    if (tg.size() >= 2) {
         MoveList rl;
         MoveGen::generate_legal(after, rl, true);
         for (Move x : rl) if (x.to_sq() == land && after.see(x) >= -20) { tg.clear(); break; }

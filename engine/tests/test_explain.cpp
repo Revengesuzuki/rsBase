@@ -675,6 +675,10 @@ int main() {
              "recaptures the pawn on e4", "wins a pawn", "8.Nxe4: the pawn was taken back, then the knights are traded"},
             {"explain", "fen 1nN1n1k1/p4rb1/2p3pp/2P1pp2/1P6/Pb2PN2/3R1PPP/2B1R1K1 b - - 2 22 played f7c7 prev d1e1 prevscore cp -415 before cp -397 after cp -455 best b8d7 c8d6 e8d6 d2d6 b3d5 c1b2 g6g5 b4b5 g7f8 b5c6 reply d2d8 g8f7 e3e4 f5e4 c1h6 e4f3 h6g7 e8g7 c8d6 f7e6",
              "22...Rc7", "Black wins", "22...Rc7: at -4.55 no piece is won, 28.Rxb8 follows"},
+            {"explain", "fen 3r2k1/5ppp/8/8/3R4/8/3r1PPP/6K1 w - - 0 1 played d4d8",
+             "takes the rook on d8 and gives check", "forks", "1.Rxd8+: the rook on d2, behind the capturing one, takes back"},
+            {"explain", "fen 4k3/8/8/4n3/4R3/8/K7/4r3 w - - 0 1 played e4e5",
+             "takes the knight on e5", "collects", "1.Rxe5+: the rook on e1 takes back"},
         };
         for (const Real& r : kReal) {
             const std::string a = rs::Explain::handle_command(r.cmd, r.args);
