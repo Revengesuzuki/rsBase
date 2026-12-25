@@ -132,8 +132,8 @@ jobs:
           [ "$code" = 0 ] || { echo "::error::rsBase ended with $code after $n pictures"; exit 1; }
           [ "$n" -ge 100 ] || { echo "::error::only $n pictures"; exit 1; }
 
-      # A copy that takes itself for an older version asks GitHub, downloads the update from this page and installs it.
-      # That needs the newest release; versions before 2.9.0 have no updater.
+      # The release before this one asks GitHub, downloads the update from this page and installs it. That needs the newest
+      # release; versions before 2.9.0 have no updater, so after one of those a copy takes itself for an older version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
         if: matrix.size == 'small'
         with: { path: source }
@@ -149,7 +149,13 @@ jobs:
             macOS)   hdiutil detach -force /Volumes/rsBase || true; run=(python3) ;;
             Linux)   run=(xvfb-run -a -s "-screen 0 1400x900x24" python3) ;;
           esac
-          try() { "${run[@]}" source/app/native/packaging/try_update.py "$FILE" "${TAG#v}"; }
+          before=$(gh api "repos/$GH_REPO/releases?per_page=30" --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name]
+            | .[index(env.TAG) + 1] // empty')
+          case "$before" in ''|v[01].*|v2.[0-8].*) old=() ;; *)
+            gh release download "$before" -p "$FILE" -D before; old=("before/$FILE") ;;
+          esac
+          echo "${{ matrix.name }}: the update to $TAG starts from ${old[0]:-the same package}" | tee -a "$GITHUB_STEP_SUMMARY"
+          try() { "${run[@]}" source/app/native/packaging/try_update.py "$FILE" "${TAG#v}" "${old[@]}"; }
           code=0; try || code=$?
           # GitHub answers 60 requests an hour per address, and its Linux machines share theirs. The package that was
           # downloaded from the release page above then comes from a server on this machine.
