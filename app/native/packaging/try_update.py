@@ -7,7 +7,8 @@
     python3 try_update.py dist/rsBase-linux-x64-small.tar.gz 2.9.0 [older package]
 
 The package is unpacked, gets files and changes of a user, is told that it is version 0.1.0, and updates itself from a
-server on this computer. The rounds: no server, a server that refuses, a download that breaks off, a damaged file, an
+server on this computer. With an older package that one is installed, under its own version number, and becomes the new
+one. The rounds: no server, a server that refuses, a download that breaks off, a damaged file, an
 update that was interrupted, and a good one. Before the last one the old version has to be as it was; afterwards the new
 files are there, those of the user are untouched, and rsBase runs again.
 
@@ -97,13 +98,17 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def start(port):
-    env = dict(os.environ, HOME=str(home), RSBASE_UPDATE_FROM="github" if GITHUB else f"http://127.0.0.1:{port}", RSBASE_UPDATE_YES="1", RSBASE_UPDATE_OWN="0.1.0")
+    env = dict(os.environ, HOME=str(home), RSBASE_UPDATE_FROM="github" if GITHUB else f"http://127.0.0.1:{port}", RSBASE_UPDATE_YES="1")
+    if older == package: env["RSBASE_UPDATE_OWN"] = "0.1.0"
     env["APPDATA" if WINDOWS else "XDG_DATA_HOME"] = str(home)
     log = open(top / "log.txt", "w+b")
     return subprocess.Popen([program], env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
 
 
 def said(): return (top / "log.txt").read_text(errors="replace")
+
+
+def refused(): return "limited number of requests" in said() or "The site refused the request" in said()   # the second text is that of 2.9.0
 
 
 def wait(what, seconds, test):
@@ -151,7 +156,7 @@ def bad_rounds():
     mode = "refused"
     p = start(server.server_port)
     wait("the answer of a site that refuses", 60, lambda: "update: answer Err" in said())
-    check("limited number of requests" in said() and files() == before, "a refused request: the reason is named, no file changed")
+    check(refused() and files() == before, "a refused request: the reason is named, no file changed")
     p.kill(); p.wait()
 
     for mode, expected in [("cut", "stopped before the end"), ("damaged", "The downloaded file is damaged")]:
@@ -190,7 +195,7 @@ wait("the new version to be ready", 600, lambda: any(x in said() for x in ["upda
 if "update: answer Err" in said():
     print(said())
     p.kill(); p.wait()
-    sys.exit(3 if GITHUB and "limited number of requests" in said() else 1)
+    sys.exit(3 if GITHUB and refused() else 1)
 wait("the old program to end", 120, lambda: p.poll() is not None)
 wait("the new program", 60, lambda: [x for x in running() if x != p.pid])
 time.sleep(12)

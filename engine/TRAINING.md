@@ -34,6 +34,8 @@ data generation took the CPU to 89–96 °C. So:
    ```
    H1 accepted: copy the net to `rsengine.rsnnue` (rename the old one first, never delete it), note the `bench` node
    count, and add a row to `NETS.md`.
+   On GitHub, Actions > net does the three steps on its own machines: self-play, training from the current net, and a
+   match of 6,400 games at 3+0.03.
 4. **Measure.** Now and then, `gauntlet.bat` (or `tools/gauntlet.py`) plays a fixed set of anchor engines and gives
    a rating estimate. Use the same anchors and time control each time, or the numbers cannot be compared.
 

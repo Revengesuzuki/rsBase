@@ -1,0 +1,140 @@
+# Trains the net of rsengine further on games it plays against itself, and matches the result against the net in the
+# repository. Run by hand: Actions > net > Run workflow. The steps are those of engine/TRAINING.md.
+#   data   twelve machines play games with 5000 nodes a move (skipped when data_run names an earlier run)
+#   train  one net for each recipe, starting from engine/rsengine.rsnnue
+#   match  four machines for each net, against engine/rsengine.rsnnue
+# A net that wins is entered in engine/NETS.md. With "heads_only" the summary holds it as text (tools/net_heads.py).
+
+name: net
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:  { description: 'Minutes of self-play on each of the twelve machines (at most 320)', default: '120' }
+      data_run: { description: 'Number of an earlier run whose games are used instead (from its address)', default: '' }
+      recipes:  { description: 'Options of "ingest", one net each', default: '["epochs 4 lr 0.003 heads_only qat", "epochs 4 lr 0.003 heads_only qat buckets"]' }
+      tc:       { description: 'Match: seconds for a game + for each move', default: '3+0.03' }
+      games:    { description: 'Match: games for each of the four machines (an even number)', default: '1600' }
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  data:
+    if: inputs.data_run == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    env:
+      MINUTES: ${{ inputs.minutes }}
+      SEED: ${{ github.run_number }}${{ matrix.part }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - run: make -C engine -j4 datagen ARCH=x86-64-avx2 > /dev/null
+      - name: Play
+        run: |
+          cd engine
+          timeout -s INT "${MINUTES}m" ./datagen "../selfplay_$PART.pgn" positions 200000000 threads 4 seed "$SEED" 2> ../play.log || true
+          tail -c 300 ../play.log
+          test -s "../selfplay_$PART.pgn"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        with: { name: 'selfplay-${{ matrix.part }}', path: 'selfplay_*.pgn' }
+
+  train:
+    needs: data
+    if: ${{ !cancelled() && (needs.data.result != 'skipped' || inputs.data_run != '') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJSON(inputs.recipes) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    env:
+      RECIPE: ${{ matrix.recipe }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - run: make -C engine -j4 ARCH=x86-64-avx2 > /dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with:
+          path: games
+          pattern: selfplay-*
+          run-id: ${{ inputs.data_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Train
+        id: train
+        run: |
+          cat games/*/*.pgn > all.pgn && rm -r games
+          printf 'setoption name EvalFile value %s\ningest file %s max_positions 0 stride 1 nnue %s threads 4 %s\nquit\n' \
+            "$PWD/engine/rsengine.rsnnue" "$PWD/all.pgn" "$PWD/new.rsnnue" "$RECIPE" | engine/rsengine-x86-64-avx2 > train.log
+          grep -E 'Ingestion|NNUE|Saved|rror' train.log
+          test -s new.rsnnue
+          {
+            echo "### $RECIPE"
+            echo '```'
+            grep -E 'Ingestion|NNUE' train.log | cut -c 13-
+            sha256sum new.rsnnue
+            echo '```'
+            if python3 engine/tools/net_heads.py split engine/rsengine.rsnnue new.rsnnue > heads.txt; then
+              echo '<details><summary>The net as text</summary><pre>'; cat heads.txt; echo '</pre></details>'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "name=${RECIPE// /-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        with: { name: 'net-${{ steps.train.outputs.name }}', path: new.rsnnue }
+
+  match:
+    needs: train
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJSON(inputs.recipes) }}
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      RECIPE: ${{ matrix.recipe }}
+      TC: ${{ inputs.tc }}
+      GAMES: ${{ inputs.games }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - run: make -C engine -j4 ARCH=x86-64-avx2 > /dev/null
+      - id: name
+        run: echo "name=${RECIPE// /-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with: { name: 'net-${{ steps.name.outputs.name }}', path: net }
+      - name: Play
+        run: |
+          printf 'setoption name EvalFile value %s\nbench\nquit\n' "$PWD/net/new.rsnnue" | engine/rsengine-x86-64-avx2 | tail -2
+          timeout 19000 python3 engine/tools/match.py --a engine/rsengine-x86-64-avx2 --b engine/rsengine-x86-64-avx2 \
+            --a-opt "EvalFile=$PWD/net/new.rsnnue" --games "$GAMES" --tc "$TC" --concurrency 4 --margin-ms 200 \
+            --seed "$PART" --state games.txt > match.log || true
+          tail -12 match.log
+          test -s games.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        with: { name: 'games-${{ steps.name.outputs.name }}-${{ matrix.part }}', path: games.txt }
+
+  sum:
+    needs: match
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJSON(inputs.recipes) }}
+    runs-on: ubuntu-24.04
+    env:
+      RECIPE: ${{ matrix.recipe }}
+      TC: ${{ inputs.tc }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - id: name
+        run: echo "name=${RECIPE// /-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with: { pattern: 'games-${{ steps.name.outputs.name }}-?', path: games }
+      - run: python3 engine/tools/match_sum.py --name "$RECIPE, $TC" games/*/games.txt | tee -a "$GITHUB_STEP_SUMMARY"
