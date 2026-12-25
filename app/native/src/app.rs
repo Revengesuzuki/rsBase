@@ -706,7 +706,7 @@ impl RsApp {
         if let Some(txt) = pasted {
             let txt = txt.trim().to_string();
             if txt.is_empty() || txt.len() > 20_000_000 {}
-            else if crate::online::study_id(&txt).is_some() { self.view = View::Database; self.open_study_link(&txt); }
+            else if crate::online::link(&txt).is_some() { self.view = View::Database; self.open_link(&txt); }
             else if crate::chess::position::Position::from_fen(&txt, false).is_ok() { if self.open_new_game(&txt) { self.show_toast(&t("FEN loaded"), false); } }
             else {
                 // several games open as a database, a single game on the board

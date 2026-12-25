@@ -160,7 +160,7 @@ impl Doc<'_> {
                 let sp = span("", " ");
                 if sub.ends_with(&sp) { sub.truncate(sub.len() - sp.len()); }
                 sub.push_str(&span("", ") "));
-                out.push_str(&format!("<span class=\"pd-sub d{}\">{sub}</span>", depth.min(3)));
+                out.push_str(&format!("<div class=\"pd-sub d{}\">{sub}</div>", depth.min(3)));
                 force = true;
             }
             n = nd.children.first().copied();
@@ -234,7 +234,7 @@ html, body, .pd-page { background: #fff !important; color: #111 !important; font
 .pd-main .pd-m { font-weight: 600; }
 .pd-var { margin: 0 0 7px 18px; color: #222; font-size: 9.8pt; }
 .pd-var .pd-fig { margin-left: 0; }
-.pd-sub { color: #333; }
+.pd-sub { display: inline; color: #333; }
 .pd-c { font-style: italic; color: #333; }
 .pd-quiz { font-weight: 400; text-decoration: underline; text-decoration-color: #999; text-underline-offset: 2px; }
 .pd-block { margin-bottom: 9px; }

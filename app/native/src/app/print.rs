@@ -4,7 +4,8 @@
 //! Print, PDF and HTML for the game on the board (Ctrl+P, ⋯ menu) and for games of the database (Tools menu). The
 //! document is made in printdoc.rs. The app has no print dialog of its own. "Print or PDF…" therefore opens the
 //! document in the system's browser, whose print dialog appears at once and can also save a PDF ("Save as PDF" /
-//! "Microsoft Print to PDF"). "Save as HTML…" writes the file to a place that the user chooses.
+//! "Microsoft Print to PDF"). "Save as HTML…" and "Save as EPUB…" (epub.rs) write a file to a
+//! place that the user chooses.
 
 use egui::{Pos2, Rect, Vec2};
 
@@ -95,11 +96,15 @@ impl RsApp {
         Opts { variations: d.on[0], comments: d.on[1], diagrams: d.on[2], clocks: d.on[3], flip: d.flip }
     }
 
-    fn print_save_html(&mut self, d: &PrintDlg) {
+    /// Asks for the place and writes the games there as one page (HTML) or as an e-book (EPUB)
+    fn print_save(&mut self, d: &PrintDlg, epub: bool) {
         let o = self.print_opts(d);
-        let Some(p) = rfd::FileDialog::new().add_filter("HTML", &["html", "htm"]).set_file_name(format!("{}.html", d.name)).save_file() else { return };
-        let doc = printdoc::games_doc(&d.games, o, &self.s.piece_style);
-        match crate::settings::write_atomic(&p, printdoc::html_file(&d.name, &doc, crate::i18n::lang(), false)) {
+        let (kind, ext): (&str, &[&str]) = if epub { ("EPUB", &["epub"]) } else { ("HTML", &["html", "htm"]) };
+        let Some(p) = rfd::FileDialog::new().add_filter(kind, ext).set_file_name(format!("{}.{}", d.name, ext[0])).save_file() else { return };
+        let (style, lang) = (&self.s.piece_style, crate::i18n::lang());
+        let data = if epub { crate::epub::book(&d.name, &d.games, o, style, lang, crate::crashlog::now_ms()) }
+            else { Ok(printdoc::html_file(&d.name, &printdoc::games_doc(&d.games, o, style), lang, false).into_bytes()) };
+        match data.and_then(|x| crate::settings::write_atomic(&p, x)) {
             Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &p.to_string_lossy())]), false),
             Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true),
         }
@@ -126,7 +131,7 @@ impl RsApp {
         let p0 = ui.painter().clone();
         let labels = [t("Variations"), t("Comments"), t("Diagrams after the marked moves (right-click a move → Diagram after this move)"), t("Clock times")];
         let flip_label = t("Diagrams from Black’s side");
-        let hint = t("For a PDF choose “Save as PDF” (or “Microsoft Print to PDF”) as the printer. The HTML file opens in any browser and needs nothing else.");
+        let hint = t("For a PDF choose “Save as PDF” (or “Microsoft Print to PDF”) as the printer. The HTML file opens in any browser and needs nothing else.") + " " + &t("An EPUB is for e-book readers; its text has the size that is set there.");
         let lead = if d.games.len() > 1 { tv("{count}, each on a new page.", &[("count", &tn("{n} game", "{n} games", d.games.len() as i64, &[]))]) } else { String::new() };
         let gap = 12.0;
         let line_h = |s: &str, size: f32, lh: f32, width: f32| gfx::galley_lines(&p0, s, gfx::font(size, 400), pal.text, width, lh).rows.len() as f32 * lh;
@@ -136,7 +141,7 @@ impl RsApp {
         rows.push((4, line_h(&flip_label, 13.5, LH, bw - 23.0).max(17.0)));
         rows.push((6, line_h(&hint, 12.0, 17.4, bw)));
         let body_h: f32 = rows.iter().map(|r| r.1).sum::<f32>() + gap * (rows.len() as f32 - 1.0);
-        let buttons = [t("Cancel"), t("Save as HTML…"), t("Print or PDF…")];
+        let buttons = [t("Cancel"), t("Save as EPUB…"), t("Save as HTML…"), t("Print or PDF…")];
         let (body, layer, clicked, close) = self.modal_frame(ui, full, "print", &d.title.clone(), w, body_h, &buttons);
         let p = ui.painter().clone().with_layer_id(layer);
         let mut svg = std::mem::take(&mut self.svg);
@@ -166,8 +171,8 @@ impl RsApp {
         }
         self.svg = svg;
         match clicked {
-            Some(1) => { self.print = None; self.print_save_html(&d); }
-            Some(2) => { self.print = None; self.print_in_browser(&d); }
+            Some(k @ 1..=2) => { self.print = None; self.print_save(&d, k == 1); }
+            Some(3) => { self.print = None; self.print_in_browser(&d); }
             Some(_) => self.print = None,
             None => self.print = if close { None } else { Some(d) },
         }

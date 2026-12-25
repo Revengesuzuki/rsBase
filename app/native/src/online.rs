@@ -23,15 +23,40 @@ pub fn valid_speed(s: &str) -> bool {
     matches!(s, "" | "bullet" | "blitz" | "rapid" | "classical" | "correspondence")
 }
 
-/// The id in a link to a Lichess study. The link may name a chapter ("lichess.org/study/abcdefgh/ijklmnop"), and it
-/// may be the one for embedding.
-pub fn study_id(link: &str) -> Option<&str> {
-    let rest = link.trim();
+/// What a link to Lichess leads to, with its id
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Link<'a> { Study(&'a str), Game(&'a str) }
+
+/// Reads a link to a study or a game. The link of a study may name a chapter ("lichess.org/study/abcdefgh/ijklmnop") or
+/// be the one for embedding; the link of a game may name a side and a move ("lichess.org/abcdefgh/black#12"), and a
+/// player's own link has four letters more.
+pub fn link(text: &str) -> Option<Link<'_>> {
+    let rest = text.trim();
     let rest = rest.strip_prefix("https://").or_else(|| rest.strip_prefix("http://")).unwrap_or(rest);
-    let rest = rest.strip_prefix("lichess.org/study/")?;
-    let id = rest.strip_prefix("embed/").unwrap_or(rest).split(['/', '?', '#', '.']).next()?;
-    valid_lichess_id(id).then_some(id)
+    let rest = rest.strip_prefix("lichess.org/")?.split(['?', '#']).next()?;
+    if let Some(r) = rest.strip_prefix("study/") {
+        let id = r.strip_prefix("embed/").unwrap_or(r).split(['/', '.']).next()?;
+        return valid_lichess_id(id).then_some(Link::Study(id));
+    }
+    let rest = rest.strip_prefix("embed/game/").unwrap_or(rest).trim_end_matches('/');
+    let id = rest.strip_suffix("/white").or_else(|| rest.strip_suffix("/black")).unwrap_or(rest);
+    let page = matches!(id, "analysis" | "training" | "practice" | "streamer" | "features");
+    (!page && matches!(id.len(), 8 | 12) && id.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| Link::Game(&id[..8]))
 }
+
+/// A finished game as PGN. One that is still being played is refused, because the engine would be help from outside.
+pub fn game(id: &str) -> Result<String, String> {
+    if !valid_lichess_id(id) { return Err("Invalid link".into()); }
+    finished(curl(&format!("https://lichess.org/game/export/{id}?clocks=true&evals=false&opening=true&literate=false"), "application/x-chess-pgn")?)
+}
+
+fn finished(pgn: String) -> Result<String, String> {
+    if header(&pgn, "Result").is_none_or(|r| r == "*") { return Err("This game is not over yet. rsBase opens it when it has a result.".into()); }
+    if !playable(&pgn) { return Err("rsBase cannot show this chess variant".into()); }
+    Ok(pgn)
+}
+
+fn playable(game: &str) -> bool { matches!(header(game, "Variant").unwrap_or("Standard"), "Standard" | "From Position" | "Chess960") }
 
 /// The chapters of a study as PGN, without those of other variants
 pub fn study(id: &str) -> Result<String, String> {
@@ -42,8 +67,7 @@ pub fn study(id: &str) -> Result<String, String> {
 }
 
 fn study_games(pgn: &str) -> Result<String, String> {
-    let games: Vec<&str> = split_games(pgn).into_iter()
-        .filter(|g| matches!(header(g, "Variant").unwrap_or("Standard"), "Standard" | "From Position" | "Chess960")).collect();
+    let games: Vec<&str> = split_games(pgn).into_iter().filter(|g| playable(g)).collect();
     if games.is_empty() { return Err("The study has no chapter that rsBase can show".into()); }
     Ok(games.join("\n\n") + "\n")
 }
@@ -53,6 +77,7 @@ fn allowed_url(url: &str) -> bool {
         || url.starts_with("https://lichess.org/api/broadcast/")
         || url.strip_prefix("https://lichess.org/broadcast/").and_then(|r| r.strip_suffix("/players")).is_some_and(valid_lichess_id)
         || url.strip_prefix("https://lichess.org/api/study/").and_then(|r| r.strip_suffix(".pgn")).is_some_and(valid_lichess_id)
+        || url.strip_prefix("https://lichess.org/game/export/").and_then(|r| r.split_once('?')).is_some_and(|r| valid_lichess_id(r.0))
         || url.starts_with("https://api.chess.com/pub/player/")
         || url.starts_with("https://tablebase.lichess.ovh/standard?fen=")
 }
@@ -175,9 +200,12 @@ impl Fetch {
         std::thread::spawn(move || { let _ = tx.send(download(&site, user.trim(), max, &speed)); wake(); });
         Fetch { rx }
     }
-    pub fn study(id: String, wake: impl Fn() + Send + 'static) -> Fetch {
+    pub fn link(text: String, wake: impl Fn() + Send + 'static) -> Fetch {
         let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || { let _ = tx.send(study(&id)); wake(); });
+        std::thread::spawn(move || {
+            let _ = tx.send(match link(&text) { Some(Link::Study(id)) => study(id), Some(Link::Game(id)) => game(id), None => Err("Invalid link".into()) });
+            wake();
+        });
         Fetch { rx }
     }
     #[cfg(test)]
@@ -393,13 +421,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_study_is_known_by_its_link() {
+    fn studies_and_games_are_known_by_their_links() {
         for l in ["https://lichess.org/study/aB3dEf9h", " https://lichess.org/study/aB3dEf9h/ijklmnop#12 ", "lichess.org/study/aB3dEf9h?x=1", "http://lichess.org/study/embed/aB3dEf9h/ijklmnop", "https://lichess.org/study/aB3dEf9h.pgn"] {
-            assert_eq!(study_id(l), Some("aB3dEf9h"), "{l}");
+            assert_eq!(link(l), Some(Link::Study("aB3dEf9h")), "{l}");
         }
-        for l in ["", "aB3dEf9h", "https://lichess.org/study/by/someone", "https://lichess.org/study/topic/x", "https://lichess.org/study/aB3dEf9", "https://lichess.org/aB3dEf9h", "https://example.org/lichess.org/study/aB3dEf9h", "https://lichess.org/study/aB3d%2f9h"] {
-            assert_eq!(study_id(l), None, "{l}");
+        for l in ["", "aB3dEf9h", "https://lichess.org/study/by/someone", "https://lichess.org/study/topic/x", "https://lichess.org/study/aB3dEf9", "https://lichess.org/training", "https://lichess.org/training/aB3dE", "https://lichess.org/analysis", "https://lichess.org/aB3dEf9", "https://lichess.org/@/aB3dEf9h", "https://www.chess.com/game/live/12345678", "https://example.org/lichess.org/study/aB3dEf9h", "https://lichess.org/study/aB3d%2f9h"] {
+            assert_eq!(link(l), None, "{l}");
         }
+        for l in ["https://lichess.org/aB3dEf9h", "lichess.org/aB3dEf9h/black#31", "https://lichess.org/aB3dEf9hXyZ1", "https://lichess.org/embed/game/aB3dEf9h?theme=auto", "https://lichess.org/aB3dEf9h/white/"] {
+            assert_eq!(link(l), Some(Link::Game("aB3dEf9h")), "{l}");
+        }
+        assert!(allowed_url("https://lichess.org/game/export/aB3dEf9h?clocks=true") && !allowed_url("https://lichess.org/game/export/_ids?x") && !allowed_url("https://lichess.org/game/export/aB3dEf9h"));
+        let over = |r: &str, v: &str| finished(format!("[Event \"x\"]\n[Result \"{r}\"]\n[Variant \"{v}\"]\n\n1. e4 {r}"));
+        assert!(over("1-0", "Standard").is_ok() && over("*", "Standard").is_err() && over("0-1", "Horde").is_err() && finished(String::new()).is_err());
         assert!(allowed_url("https://lichess.org/api/study/aB3dEf9h.pgn") && !allowed_url("https://lichess.org/api/study/by/someone/export.pgn") && !allowed_url("https://lichess.org/api/study/../x.pgn"));
         assert!(study("../../x").is_err());
         let game = |v: &str| format!("[Event \"S: {v}\"]\n[Variant \"{v}\"]\n\n1. e4 *");

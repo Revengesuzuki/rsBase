@@ -2964,6 +2964,12 @@
  "Invalid link": "Неверная ссылка",
  "Lichess study": "Студия Lichess",
  "The study has no chapter that rsBase can show": "В студии нет глав, которые rsBase может показать",
- "User name or link to a Lichess study": "Имя пользователя или ссылка на студию Lichess",
+ "User name, or link to a Lichess game or study": "Имя пользователя или ссылка на партию или студию Lichess",
+ "A Lichess game: it opens on the board.": "Партия Lichess: она откроется на доске.",
+ "This game is not over yet. rsBase opens it when it has a result.": "Эта партия ещё не закончена. rsBase откроет её, когда появится результат.",
+ "rsBase cannot show this chess variant": "rsBase не может показать этот вариант шахмат",
+ "Save as EPUB…": "Сохранить как EPUB…",
+ "Table of contents": "Оглавление",
+ "An EPUB is for e-book readers; its text has the size that is set there.": "EPUB предназначен для электронных книг; размер текста задаётся в самой читалке.",
  "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess не отдаёт эту студию. Возможно, она закрыта, или ссылка неверна."
 }

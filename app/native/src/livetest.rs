@@ -163,6 +163,14 @@ fn lichess_study() {
     let (read, _) = crate::chess::pgn::parse_pgn(&pgn);
     assert_eq!(read.len(), games.len());
     assert!(online::study("aaaaaaaa").unwrap_err().contains("this study"));
+    // a finished game that the player's list names, by its link
+    let list = patient("games", || online::download("lichess", "DrNykterstein", 1, ""));
+    let link = header(&list, "Site").unwrap().to_string();
+    let Some(online::Link::Game(id)) = online::link(&link) else { panic!("{link}") };
+    let one = patient("game", || online::game(id));
+    println!("{link}\n{one}");
+    assert_eq!((header(&one, "Site"), header(&one, "White")), (header(&list, "Site"), header(&list, "White")));
+    assert_eq!(crate::chess::pgn::parse_pgn(&one).0.len(), 1);
 }
 
 #[test]

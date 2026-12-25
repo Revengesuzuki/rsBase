@@ -2693,6 +2693,12 @@
  "Invalid link": "Hindi wastong link",
  "Lichess study": "Study sa Lichess",
  "The study has no chapter that rsBase can show": "Walang kabanata sa study na maipapakita ng rsBase",
- "User name or link to a Lichess study": "User name o link sa isang study sa Lichess",
+ "User name, or link to a Lichess game or study": "User name, o link sa isang laro o study sa Lichess",
+ "A Lichess game: it opens on the board.": "Isang laro sa Lichess: bubukas ito sa board.",
+ "This game is not over yet. rsBase opens it when it has a result.": "Hindi pa tapos ang larong ito. Bubuksan ito ng rsBase kapag may resulta na.",
+ "rsBase cannot show this chess variant": "Hindi maipapakita ng rsBase ang uring ito ng chess",
+ "Save as EPUB…": "I-save bilang EPUB…",
+ "Table of contents": "Talaan ng nilalaman",
+ "An EPUB is for e-book readers; its text has the size that is set there.": "Para sa mga e-book reader ang EPUB; susunod ang teksto sa laking nakatakda roon.",
  "Lichess does not give out this study. It may be private, or the link is wrong.": "Hindi ibinibigay ng Lichess ang study na ito. Maaaring pribado ito, o mali ang link."
 }

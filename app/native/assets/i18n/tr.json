@@ -2836,6 +2836,12 @@
  "Invalid link": "Geçersiz bağlantı",
  "Lichess study": "Lichess çalışması",
  "The study has no chapter that rsBase can show": "Çalışmada rsBase’in gösterebileceği bir bölüm yok",
- "User name or link to a Lichess study": "Kullanıcı adı ya da Lichess çalışması bağlantısı",
+ "User name, or link to a Lichess game or study": "Kullanıcı adı ya da Lichess oyunu veya çalışması bağlantısı",
+ "A Lichess game: it opens on the board.": "Bir Lichess oyunu: tahtada açılır.",
+ "This game is not over yet. rsBase opens it when it has a result.": "Bu oyun henüz bitmedi. rsBase onu sonucu belli olunca açar.",
+ "rsBase cannot show this chess variant": "rsBase bu satranç türünü gösteremiyor",
+ "Save as EPUB…": "EPUB olarak kaydet…",
+ "Table of contents": "İçindekiler",
+ "An EPUB is for e-book readers; its text has the size that is set there.": "EPUB, e-kitap okuyucular içindir; yazının boyu orada seçilen boydur.",
  "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess bu çalışmayı vermiyor. Gizli olabilir ya da bağlantı yanlıştır."
 }

@@ -4,8 +4,11 @@
 
 ## Unreleased
 
-- Lichess studies: paste the link of a public study on the board (Ctrl+V) or into Database → Online. Its chapters open as
-  a database with their variations, comments, arrows and colored squares.
+- Lichess links: paste the link of a public study or of a finished game on the board (Ctrl+V) or into Database → Online.
+  The chapters of a study open as a database with their variations, comments, arrows and colored squares, a game opens on
+  the board.
+- Games as an e-book: "Save as EPUB…" in the print dialog (Ctrl+P, or Database → Tools → Print) writes the game, or up to
+  200 games of the list, with diagrams, one chapter each and a table of contents.
 - Practical chances (⋯ menu): of the moves that are about equally good, which one is this opponent most likely to answer
   badly? You choose the Elo of the opponent. rsengine lists its good moves with the points to expect against the best
   replies and against that opponent, says how often the opponent finds a good reply, and names the likely mistakes with

@@ -2900,6 +2900,12 @@
  "Invalid link": "Lien non valide",
  "Lichess study": "Étude Lichess",
  "The study has no chapter that rsBase can show": "L’étude n’a aucun chapitre que rsBase puisse afficher",
- "User name or link to a Lichess study": "Nom d’utilisateur ou lien vers une étude Lichess",
+ "User name, or link to a Lichess game or study": "Nom d’utilisateur, ou lien vers une partie ou une étude Lichess",
+ "A Lichess game: it opens on the board.": "Une partie Lichess : elle s’ouvre sur l’échiquier.",
+ "This game is not over yet. rsBase opens it when it has a result.": "Cette partie n’est pas encore terminée. rsBase l’ouvrira quand elle aura un résultat.",
+ "rsBase cannot show this chess variant": "rsBase ne peut pas afficher cette variante du jeu d’échecs",
+ "Save as EPUB…": "Enregistrer en EPUB…",
+ "Table of contents": "Table des matières",
+ "An EPUB is for e-book readers; its text has the size that is set there.": "Un EPUB est destiné aux liseuses ; son texte a la taille réglée sur l’appareil.",
  "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess ne donne pas accès à cette étude. Elle est peut-être privée, ou le lien est faux."
 }

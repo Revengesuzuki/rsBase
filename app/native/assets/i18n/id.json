@@ -2693,6 +2693,12 @@
  "Invalid link": "Tautan tidak valid",
  "Lichess study": "Studi Lichess",
  "The study has no chapter that rsBase can show": "Studi ini tidak punya bab yang bisa ditampilkan rsBase",
- "User name or link to a Lichess study": "Nama pengguna atau tautan ke studi Lichess",
+ "User name, or link to a Lichess game or study": "Nama pengguna, atau tautan ke partai atau studi Lichess",
+ "A Lichess game: it opens on the board.": "Sebuah partai Lichess: partai ini terbuka di papan.",
+ "This game is not over yet. rsBase opens it when it has a result.": "Partai ini belum selesai. rsBase membukanya setelah ada hasilnya.",
+ "rsBase cannot show this chess variant": "rsBase tidak bisa menampilkan varian catur ini",
+ "Save as EPUB…": "Simpan sebagai EPUB…",
+ "Table of contents": "Daftar isi",
+ "An EPUB is for e-book readers; its text has the size that is set there.": "EPUB untuk pembaca buku elektronik; ukuran teksnya mengikuti setelan di sana.",
  "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess tidak memberikan studi ini. Mungkin studi ini privat, atau tautannya salah."
 }

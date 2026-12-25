@@ -94,12 +94,13 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Chess960:** “⋯” menu in the side panel header (random or numbered start position), full castling rules (king takes rook, or drop the king
   on its castling square), Shredder-FEN, `[Variant "Chess960"]` in PGN; the engine is switched to Chess960 automatically.
 - **Clipboard and files:** drop a PGN or FEN file on the window or open it with rsBase; paste FEN or PGN directly (Ctrl+V); copy FEN/PGN, or the engine lines as text.
-- **Print, PDF and HTML** (Ctrl+P, or ⋯ menu → Print, PDF or HTML…): the game as a printed page: players,
+- **Print, PDF, HTML and e-book** (Ctrl+P, or ⋯ menu → Print, PDF or HTML…): the game as a printed page: players,
   event and opening at the top, the main line in bold, variations indented, comments, and a diagram after every move
   marked for one (light grey squares, so it prints clearly). Variations, comments, diagrams and clock times can each
   be left out; diagrams can be seen from Black's side. "Print or PDF…" opens the system print dialog (pick "Save as
   PDF" or "Microsoft Print to PDF" for a PDF); "Save as HTML…" writes one self-contained `.html` file with the same
-  layout (no scripts, nothing loaded from outside). Database → Tools prints or saves the games of the list (current
+  layout (no scripts, nothing loaded from outside). "Save as EPUB…" writes an e-book with a chapter for each game and a
+  table of contents; the text has the size that is set in the reader. Database → Tools prints or saves the games of the list (current
   filter and sort, up to 200), each from a new page. Repertoire → Print (or Ctrl+P there) prints a repertoire: lines
   grouped by opening, the moves they share once, with a diagram of the position they lead to.
 - **ChessBase keyboard shortcuts:** Space and → go to the next move (ChessBase uses Space for the engine's move; rsBase
@@ -216,9 +217,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   folder. Moves, variations, symbols, comments, arrows, tags and flags come across; games marked as deleted do not.
 - **PGN from ChessBase:** `[%evp]` gives the main-line moves their evaluations, `[%mdl]` becomes the `[Medals]` tag,
   `[%tqu]` becomes a training question; unknown `[%...]` commands are kept.
-- **Lichess studies:** paste the link of a study on the board (Ctrl+V) or into the *Online* dialog, and its chapters open
+- **Lichess links:** paste the link of a study on the board (Ctrl+V) or into the *Online* dialog, and its chapters open
   as a database, with variations, comments, arrows and colored squares. Chapters of other variants are left out. Private
-  studies cannot be read, because rsBase has no login. *Save as…* keeps the games.
+  studies cannot be read, because rsBase has no login. *Save as…* keeps the games. The link of a single game opens it on
+  the board; a game that is still being played is refused.
 - **Online games:** downloads public games by Lichess or Chess.com user name (last 50–5000 games, by speed class:
   bullet/blitz/rapid/classical/correspondence). They open as a new database. No login needed. With "Keep these
   games and update them later" they go to a PGN in rsBase's data folder (`online`), and **Get new games** in the list of
@@ -466,8 +468,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 <br>
 
 - **Live analysis** (top bar): pick a tournament from the list of official Lichess broadcasts, or paste a broadcast link
-  (tournament or round). Broadcasts set up by a Lichess user are not followed. The games of the round are listed, a click opens one on the board with the engine on, and new moves arrive every few seconds while you
-  analyse. Online games in progress (a Lichess game, a player's current game, Lichess TV, Chess.com) are refused, in
+  (tournament or round). Broadcasts set up by a Lichess user are not followed. The games of the round are listed, a click
+  opens one on the board with the engine on, and new moves arrive every few seconds while you analyse. Online games in progress (a Lichess game, a player's current game, Lichess TV, Chess.com) are refused, in
   the UI and in the desktop side, so rsBase cannot be used for engine help during an online game.
 
 </details>

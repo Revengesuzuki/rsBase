@@ -2756,6 +2756,12 @@
  "Invalid link": "अमान्य लिंक",
  "Lichess study": "Lichess स्टडी",
  "The study has no chapter that rsBase can show": "स्टडी में ऐसा कोई अध्याय नहीं है जिसे rsBase दिखा सके",
- "User name or link to a Lichess study": "यूज़र नाम या Lichess स्टडी का लिंक",
+ "User name, or link to a Lichess game or study": "यूज़र नाम, या Lichess बाज़ी या स्टडी का लिंक",
+ "A Lichess game: it opens on the board.": "यह एक Lichess बाज़ी है: यह बोर्ड पर खुलती है।",
+ "This game is not over yet. rsBase opens it when it has a result.": "यह बाज़ी अभी समाप्त नहीं हुई है। परिणाम आने पर rsBase इसे खोलेगा।",
+ "rsBase cannot show this chess variant": "rsBase शतरंज का यह प्रकार नहीं दिखा सकता",
+ "Save as EPUB…": "EPUB में सहेजें…",
+ "Table of contents": "विषय-सूची",
+ "An EPUB is for e-book readers; its text has the size that is set there.": "EPUB ई-बुक रीडर के लिए है; इसका टेक्स्ट वहाँ चुने गए आकार में दिखता है।",
  "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess यह स्टडी नहीं देता। यह निजी हो सकती है, या लिंक ग़लत है।"
 }

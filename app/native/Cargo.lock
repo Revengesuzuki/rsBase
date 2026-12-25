@@ -2695,6 +2695,7 @@ version = "2.10.0"
 dependencies = [
  "eframe",
  "egui",
+ "flate2",
  "png",
  "resvg",
  "rfd",
