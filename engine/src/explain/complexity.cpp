@@ -26,7 +26,7 @@ Value qsearch(Position& pos, Value alpha, Value beta, int depth, int ply) {
         MoveGen::generate_legal(pos, ml);
         if (ml.empty()) return -VALUE_MATE + ply;
     } else {
-        Value stand = Eval::evaluate(pos);
+        Value stand = Eval::shown(Eval::evaluate(pos));
         if (stand >= beta || depth <= 0) return stand;
         alpha = std::max(alpha, stand);
         MoveGen::generate_legal(pos, ml, true);

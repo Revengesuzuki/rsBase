@@ -233,7 +233,7 @@ private:
     std::vector<Syzygy::RootMoveRank> tb_ranks_;
     int rule50_at_root_ = 0;
     int   tb_rank(Move m) const;
-    Value tb_shown_score(Move m, Value searched) const;
+    Value shown_score(Move m, Value searched) const;   // Eval::shown, and the tablebase result where there is one
     bool clear_histories_ = true;   // the workers and their histories are kept between moves
 
     static int lmr_tables_[2][MAX_PLY][MAX_MOVES];   // [1]: for searches with independent_lines

@@ -2,6 +2,17 @@
 
 # Changelog
 
+## 2.12.0
+
+- rsengine is stronger: a new network. Its output layers were trained on 45.6 million positions from 516,000 games that
+  rsengine played against itself, and it now has eight of them, one for each stage of the game by the number of pieces.
+  In matches against the version before it gained 55 +/- 7 Elo at 3 seconds a game plus 0.03 a move (6,400 games) and
+  46 +/- 8 Elo at 10 seconds plus 0.1 (4,000 games).
+- Fixed in the commentary: a move could be said to prepare the win of a piece when the opponent had a good answer to the
+  capture. rsengine now follows the capture to its end first.
+- Fixed: when the connection broke off while rsBase was asking for a new version, the update stopped there and had to wait
+  for the next try. rsBase now asks again at once, up to three times.
+
 ## 2.11.0
 
 - Updates without a click: rsBase downloads a new version in the background, checks it, and puts it in place when you

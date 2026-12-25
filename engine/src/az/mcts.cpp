@@ -87,7 +87,7 @@ WDL MCTS::expand_and_evaluate(MCTSNode* node, const Position& pos, const MCTSCon
     // optionally mix in the regular evaluation, which sees tactics that a young policy net misses
     WDL eval_wdl = out.wdl;
     if (cfg.nnue_blend > 0.0f) {
-        Value nnue_cp = Eval::evaluate(pos);
+        Value nnue_cp = Eval::shown(Eval::evaluate(pos));
         WDL nnue_wdl = Eval::score_to_wdl(nnue_cp, pos.game_ply());
         float a = std::clamp(cfg.nnue_blend, 0.0f, 1.0f);
         eval_wdl.win  = (1.0f - a) * out.wdl.win  + a * nnue_wdl.win;

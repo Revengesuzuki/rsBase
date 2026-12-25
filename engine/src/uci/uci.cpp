@@ -677,7 +677,7 @@ void Interface::process_line_unchecked(const std::string& line) {
         std::getline(is, rest);
         rs::out() << Explain::complexity_command(rest) << std::endl;
     } else if (cmd == "eval") {
-        Value active = Eval::evaluate(pos_);
+        Value active = Eval::shown(Eval::evaluate(pos_));
         Value nnue   = NNUE::global_network().evaluate(pos_);
         WDL wdl = Eval::score_to_wdl(active, pos_);
         auto az = AZ::global_resnet().evaluate(pos_);

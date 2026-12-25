@@ -54,6 +54,9 @@ extern int SmpVote;                         // Lazy SMP: choose the move by a th
 extern int CorrHist, CorrHistMax;          // correction of the static eval by pawn structure (0 = off), and its maximum
                                            // in cp
 // Draws and checks, and more correction histories:
+extern int ShownScale;                      // the scores that leave the search in percent of the scores inside it, when the
+                                            // net is in use: it keeps a net on the centipawns that the WDL model and the
+                                            // commentary were set for. Shrinking the net itself cost 7.9 +/- 5.1 Elo.
 extern int DrawJitter;                      // 1: a repetition scores 0 +- 1 depending on the node count, so that the
                                             // search does not fix on one line of perpetual check ("3-fold blindness")
 extern int CorrMinor, CorrNonPawn, CorrCont;  // further correction histories: by the key of kings, knights and bishops,

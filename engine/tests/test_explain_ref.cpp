@@ -91,7 +91,7 @@ const std::vector<Case> kCases = {
      {"isolated", "outpost on", "attack the", "e2-e4 break"}},   // c2-c4 is the break here, not e2-e4
 
     // ---- pawn structures
-    {"iqp_white", "r1bq1rk1/pp2bppp/2n1pn2/8/3P4/2NB1N2/PP3PPP/R1BQ1RK1 w - - 0 10",
+    {"iqp_white", "r2qr1k1/1b2bppp/p1n1pn2/1p6/3P4/P1N2N2/BP3PPP/R1BQR1K1 w - - 0 13",
      {"White has an isolated queen's pawn", "blockade d5", "d4-d5"},
      // the sentence about the isolated queen's pawn already says it
      {"Black has an isolated queen's pawn", "an isolated pawn on d4"}, "plangate 0"},
@@ -159,7 +159,7 @@ const std::vector<Case> kCases = {
     {"colle_is_not_stonewall", "r1bq1rk1/pp3ppp/2nbpn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 w - - 5 8", {}, {"Stonewall"}},
     {"sicilian_d5_hole", "rnbq1rk1/1p2bppp/p2p1n2/4p3/4P3/1NN5/PPP1BPPP/R1BQ1RK1 w - - 4 9",
      {"In this Sicilian structure Black's pawns on d6 and e5 leave a hole on d5", "Black's freeing break is ...d5", "(Nc3-d5)"},
-     {"...d6-d5 break"}},
+     {"...d6-d5 break"}, "plangate 0"},
     {"scheveningen", "r1bq1rk1/pp2bppp/2nppn2/8/3NPP2/2N5/PPP1B1PP/R1BQ1RK1 w - - 1 9",
      {"This is a Scheveningen structure: Black's pawns on d6 and e6 guard the center", "...d5 or ...e5"}, {"...d6-d5 break"}},
     {"dragon", "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9",
@@ -181,7 +181,7 @@ const std::vector<Case> kCases = {
      // Qxc4), so the route fails the exchange check.
      {"prepare the ...a7-a5 break"}, {"(Nf6-d7-b6-c4)", "outpost on c4"}},
     {"rim_knight", "r2q1rk1/pbp1bppp/1pnp1n2/4p3/2B1P3/2NP3N/PPP2PPP/R1BQ1RK1 w - - 0 9",
-     {"improve the knight on h3, which has only 1 safe square (Nh3-g5-f3)"}, {}, "plangate 0"},
+     {"improve the knight on h3, which has only 1 safe square (Nh3-g5-f3)"}, {}, "plangate 0 pv h3g5 h7h6 g5f3 d8d7"},
     {"no_rim_knight", "r2q1rk1/pbp1bppp/1pnp1n2/4p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 9", {}, {"improve the knight"}},
     // the worst rook: behind its own pawn while no rook has a file yet, with its way to an open or half-open file
     {"rook_to_half_open", "r4rk1/1b2bppp/p2ppn2/1p6/3NP3/1BN2P2/PPP3PP/R4RK1 w - - 0 14",
@@ -190,7 +190,7 @@ const std::vector<Case> kCases = {
      {"bring the rook on a1 to the open c-file (Ra1-c1)"}, {}, "plangate 0"},
     {"rook_already_on_file", "r2q1rk1/1p1bbppp/p1n1pn2/3p4/3P1B2/P1NB1N2/1P3PPP/2RQ1RK1 w - - 0 12",
      {"bring the rook on a8 to the open c-file (Ra8-c8)"}, {"bring the rook on f1", "bring the rook on c1"}},
-    {"rook_not_while_capture", "r4rk1/1b2bppp/p2ppn2/1p6/3NP3/1BN5/PPP2PPP/R4RK1 w - - 0 14", {"Black threatens Nxe4"}, {"bring the rook on a1"}},
+    {"rook_not_while_capture", "r4rk1/1b2bppp/p2ppn2/1p6/3NP3/1BN5/PPP2PPP/R4RK1 w - - 0 14", {"Black threatens Nxe4"}, {"bring the rook on a1"}, "plangate 0"},
     {"rook_castling_pending", "r3k2r/pp1bbppp/2n1pn2/q2p4/3P1B2/2NBPN2/PP3PPP/R2QK2R w KQkq - 0 10", {}, {"bring the rook"}},
     // The worst bishop is mentioned only with an engine line that moves it. The line gives the square and the text
     // gives the reason. The rook on b1 blocks the pawn on b2, so no line pushes it; the lines keep the blockade and
@@ -715,7 +715,7 @@ int main(int argc, char** argv) {
             {"describe", "fen rnbqkbnr/pp1ppppp/8/8/4P3/2N5/PP3PPP/R1BQKBNR b KQkq - 0 4 eval cp -10", {"Beyaz bir piyon eksik ama karşılığı var"}},
             {"explain", "fen rnb1kbnr/pp1p2pp/2p5/4ppq1/8/N1P2P2/PPQPP1PP/R1BK1BNR b kq - 4 7 played e8f7 before cp 30 after cp -40 best g8e7", {"7...Ae7 hamlesi bunu yapmazdı"}},
             {"explain", "fen 3qk3/pp3ppp/8/8/8/8/PPP2PPP/3QK3 w - - 0 1 played d1d8 before cp 120 after cp 130 best d1d8", {"Beyaz bir piyon önde ve taş değişimi genellikle materyal üstünlüğü olan tarafa yarar"}},
-            {"describe", "fen r2q1rk1/pbp1bppp/1pnp1n2/4p3/2B1P3/2NP3N/PPP2PPP/R1BQ1RK1 w - - 0 9 plangate 0", {"yalnızca 1 güvenli karesi olan h3'teki atı oyuna sokmak (Ah3-g5-f3)"}},
+            {"describe", "fen r2q1rk1/pbp1bppp/1pnp1n2/4p3/2B1P3/2NP3N/PPP2PPP/R1BQ1RK1 w - - 0 9 plangate 0 pv h3g5 h7h6 g5f3 d8d7", {"yalnızca 1 güvenli karesi olan h3'teki atı oyuna sokmak (Ah3-g5-f3)"}},
             {"describe", "fen r4rk1/1b2bppp/p2ppn2/1p6/3NP3/1BN2P2/PPP3PP/R4RK1 w - - 0 14 plangate 0", {"a1'deki kaleyi yarı açık d hattına getirmek (Ka1-d1)"}},
             {"describe", "fen 4rr1k/p2b2pp/1ppq4/5p2/3P4/1BP2Q1P/P4PP1/R3R1K1 b - - 0 19 plangate 0 pv h7h6 a1d1 d7e6 h3h4", {"yalnızca 2 güvenli karesi olan d7'deki fili oyuna sokmak (Fd7-e6)"}},
             {"describe", "fen r1bqkb1r/pp1n1ppp/2n1p3/2ppP3/3P4/2PB1N2/PP3PPP/RNBQK2R w KQkq - 0 7", {"Fransız tipi kilitli piyon zincirleri (Beyazın d4-e5, Siyahın e6-d5)"}},
@@ -791,7 +791,7 @@ int main(int argc, char** argv) {
             {"pt", "describe", "fen r1bq1rk1/pp3ppp/2nbpn2/2pp4/3P1P2/2PBPN2/PP4PP/RNBQ1RK1 w - - 4 8", "e4 é uma casa fraca para as peças das pretas"},
             {"es", "explain", "fen rnb1kbnr/pp1p2pp/2p5/4ppq1/8/N1P2P2/PPQPP1PP/R1BK1BNR b kq - 4 7 played e8f7 before cp 30 after cp -40 best g8e7", ", a diferencia de 7...Ce7"},
             {"de", "describe", "fen rnbqkbnr/pp1ppppp/8/8/4P3/2N5/PP3PPP/R1BQKBNR b KQkq - 0 4 eval cp -10", "Weiß hat einen Bauern weniger, aber Kompensation"},
-            {"ru", "describe", "fen r2q1rk1/pbp1bppp/1pnp1n2/4p3/2B1P3/2NP3N/PPP2PPP/R1BQ1RK1 w - - 0 9 plangate 0", "улучшить коня на h3, у которого всего 1 безопасное поле (Кh3-g5-f3)"},
+            {"ru", "describe", "fen r2q1rk1/pbp1bppp/1pnp1n2/4p3/2B1P3/2NP3N/PPP2PPP/R1BQ1RK1 w - - 0 9 plangate 0 pv h3g5 h7h6 g5f3 d8d7", "улучшить коня на h3, у которого всего 1 безопасное поле (Кh3-g5-f3)"},
             {"de", "describe", "fen r1bq1rk1/pppnn1bp/3p2p1/3Pp3/2P1Pp2/2N2N2/PP2BBPP/R2QNRK1 w - - 0 13", "Die Bauernketten sind blockiert (Struktur königsindischen Typs)"},
             {"es", "describe", "fen r2q1rk1/1p1bbppp/p1n1pn2/3p4/3P1B2/P1NB1N2/1P3PPP/R2Q1RK1 w - - 0 12 plangate 0", "llevar la torre de a1 a la columna c abierta (Ta1-c1)"},
             {"de", "describe", "fen r2q1rk1/1p1bbppp/p1n1pn2/3p4/3P1B2/P1NB1N2/1P3PPP/R2Q1RK1 w - - 0 12 plangate 0", "den Turm von a1 auf die offene c-Linie bringen (Ta1-c1)"},

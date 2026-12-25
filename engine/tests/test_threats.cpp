@@ -403,13 +403,15 @@ int main() {
         std::remove(lp.c_str());
     }
 
-    // a v2 net that is saved again stays v2, so older builds can read it
+    // a net that is saved again keeps its file version, so a v2 net stays readable for older builds
     if (have_net) {
-        CHECK(base.save(path), "saved v2 again");
-        FILE* fp = std::fopen(path.c_str(), "rb");
-        uint32_t hdr[2] = {0, 0};
-        if (fp) { if (std::fread(hdr, 4, 2, fp) != 2) hdr[1] = 0; std::fclose(fp); }
-        CHECK(hdr[1] == 2 || hdr[1] == 1, "net without threats keeps its old file version");
+        CHECK(base.save(path), "saved again");
+        const auto version = [](const char* file) {
+            uint32_t hdr[2] = {0, 0};
+            if (FILE* fp = std::fopen(file, "rb")) { if (std::fread(hdr, 4, 2, fp) != 2) hdr[1] = 0; std::fclose(fp); }
+            return hdr[1];
+        };
+        CHECK(version(path.c_str()) != 0 && version(path.c_str()) == version("rsengine.rsnnue"), "the net keeps its file version");
         std::remove(path.c_str());
     }
 

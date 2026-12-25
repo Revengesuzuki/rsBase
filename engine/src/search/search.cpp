@@ -1281,7 +1281,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         // uses them.
         if (id == 0 && (!silent || opts.multi_pv > 1)) {
             auto print_line = [&](int multipv_idx, Value sc, const PVLine& line, Depth line_depth) {
-                if (line.length > 0) sc = engine->tb_shown_score(line.moves[0], sc);
+                sc = engine->shown_score(line.length > 0 ? line.moves[0] : MOVE_NONE, sc);
                 std::lock_guard<std::recursive_mutex> io_line_(io_mutex());   // print the whole line in one piece
                 int64_t elapsed = std::max<int64_t>(1, engine->tm_.elapsed_ms());
                 uint64_t tot_nodes = engine->total_nodes();
@@ -1372,7 +1372,9 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                 const auto by_score = [&](const auto& a, const auto& b) {
                     const Move ma = a.second.moves[0], mb = b.second.moves[0];
                     const int ra = engine->tb_rank(ma), rb = engine->tb_rank(mb);
-                    return ra != rb ? ra > rb : engine->tb_shown_score(ma, a.first) > engine->tb_shown_score(mb, b.first);
+                    const Value sa = engine->shown_score(ma, a.first), sb = engine->shown_score(mb, b.first);
+                    if (ra != rb) return ra > rb;
+                    return sa != sb ? sa > sb : a.first > b.first;   // two scores can become one when shown
                 };
                 std::stable_sort(lines.begin(), lines.end(), by_score);
                 const size_t fresh = lines.size();
@@ -1607,14 +1609,14 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
     SearchResult res;
     res.best_move   = chosen->best_move;
     res.ponder_move = chosen->ponder_move;
-    res.score       = chosen->best_score;
+    res.score       = Eval::shown(chosen->best_score);
     res.depth       = chosen->completed_depth;
     res.nodes       = total_nodes();
     res.tb_hits     = total_tb_hits();
     res.pv          = chosen->root_pv;
     res.lines       = chosen->root_lines;
     res.line_pvs    = chosen->root_line_pvs;
-    for (auto& [sc, m] : res.lines) sc = tb_shown_score(m, sc);
+    for (auto& [sc, m] : res.lines) sc = shown_score(m, sc);
 
     // Tablebase conversion. Unless the search found a forced mate itself, play the winning move with the smallest
     // DTZ, which guarantees progress within the 50-move rule. When losing, play the move that resists longest.
@@ -1631,7 +1633,7 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
             res.pv.moves[0] = pick->move;
         }
         if (pick) {
-            res.score = tb_shown_score(pick->move, res.score);
+            res.score = shown_score(pick->move, chosen->best_score);
             if (!silent)
                 rs::out() << "info string Syzygy: playing " << move_to_uci(pick->move)
                           << " (dtz " << pick->dtz << ")" << std::endl;
@@ -1649,7 +1651,8 @@ int Engine::tb_rank(Move m) const {
 
 // The score to report for a root move: the tablebase result, or a mate that the search has found. A win that the
 // 50-move rule stops counts as a draw, as it does inside the search.
-Value Engine::tb_shown_score(Move m, Value searched) const {
+Value Engine::shown_score(Move m, Value searched) const {
+    searched = Eval::shown(searched);
     for (const auto& r : tb_ranks_) {
         if (r.move != m) continue;
         const int left = std::abs(r.dtz) + rule50_at_root_;

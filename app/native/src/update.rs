@@ -26,6 +26,7 @@ const FILES: &str = "https://github.com/Revengesuzuki/rsBase/releases/download/"
 const SUMS: &str = "SHA256SUMS-app.txt";
 /// api.github.com answers 60 requests an hour from one address without an account, and then refuses like a firewall.
 const LIMIT: &str = "GitHub refused the request. It answers only a limited number of requests an hour from one network, so try again later. A firewall can also be the reason.";
+const STOPPED: &str = "The download stopped before the end; try again";
 const NO_CURL: &str = "curl was not found. It normally ships with Windows 10/11, macOS and Linux.";
 /// The work folder: beside the files on Windows and Linux, beside the app on the Mac
 const WORK: &str = "update.tmp";
@@ -77,17 +78,23 @@ fn curl(url: &str, out: &Path, max: u64) -> Command {
     c
 }
 
-/// A small file from the site
+/// A small file from the site. curl itself does not try again after a connection that broke off.
 fn get(url: &str, out: &Path) -> Result<(), String> {
-    let _ = std::fs::remove_file(out);
-    let r = curl(url, out, 8 << 20).args(["--max-time", "60"]).output().map_err(|_| NO_CURL.to_string())?;
-    if r.status.success() { Ok(()) } else { Err(why(&String::from_utf8_lossy(&r.stderr))) }
+    for left in (0..3).rev() {
+        let _ = std::fs::remove_file(out);
+        let r = curl(url, out, 8 << 20).args(["--max-time", "60"]).output().map_err(|_| NO_CURL.to_string())?;
+        if r.status.success() { break; }
+        let e = why(&String::from_utf8_lossy(&r.stderr));
+        if left == 0 || e != STOPPED { return Err(e); }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    Ok(())
 }
 
 /// What curl's message means here
 fn why(err: &str) -> String {
     if crate::online::answered(err, 404) { return format!("Download failed: {}", err.trim()); }
-    if err.contains("curl: (18)") || err.contains("curl: (56)") { return "The download stopped before the end; try again".into(); }
+    if err.contains("curl: (18)") || err.contains("curl: (56)") { return STOPPED.into(); }
     crate::online::curl_error(err)
 }
 

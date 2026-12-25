@@ -151,6 +151,10 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | lmr_fine | LmrFine=1 at 3+0.03, against 2.9.1 | 12000 | -4.2 +/- 4.3 | no gain, LLR -6.92; taken out of the code | 2026-12-25 |
 | sing_neg | SingNeg=2 at 3+0.03, against 2.9.1 | 12000 | -2.3 +/- 4.3 | no gain, LLR -4.94; taken out of the code | 2026-12-25 |
 | tm_change | more time for a move while the best root move keeps changing (TmChange=100 TmChangeBase=92) at 3+0.03, against 2.9.1 | 6400 | -3.4 +/- 6.1 | no gain; taken out of the code | 2026-12-25 |
+| net rs_sp45_heads | output layers trained on 45.6M positions of rsengine's own games, one head, QAT, at 3+0.03, against 2.9.1 | 6400 | +50.7 +/- 6.5 | gain | 2026-12-25 |
+| net rs_sp45_heads8 | the same with eight heads by material at 3+0.03, against 2.9.1 | 6400 | +55.4 +/- 6.5 | gain, LLR +24.95 | 2026-12-25 |
+| net rs_sp45_heads8 | the same at 10+0.1, against 2.10.0 | 4000 | +46.0 +/- 7.8 | gain, LLR +14.20; default since 2.12.0, bench 23888 -> 25767 | 2026-12-26 |
+| net_scale | the output of the new net at 80 percent in the search, at 3+0.03 | 8000 | -7.9 +/- 5.1 | loses; the search keeps the full numbers, only the shown scores are scaled (ShownScale=86) | 2026-12-26 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail

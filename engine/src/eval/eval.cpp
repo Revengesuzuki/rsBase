@@ -3,6 +3,7 @@
 // Additional terms: see NOTICE
 #include "eval.hpp"
 #include "../core/bitboard.hpp"
+#include "../search/tune.hpp"
 #include <array>
 #include <cmath>
 #include <algorithm>
@@ -1079,12 +1080,18 @@ bool needs_nnue_accumulator() {
     return NNUE::global_network().is_external();
 }
 
+constexpr Value VALUE_KNOWN_WIN = 10000;
+
+Value shown(Value v) {
+    if (!needs_nnue_accumulator() || std::abs(v) >= VALUE_KNOWN_WIN) return v;
+    return static_cast<Value>(v * Tune::ShownScale / 100);
+}
+
 // A lone king against mating material (KQK, KRK, KBNK, two bishops, and the same with extra pieces or pawns). The net
 // has hardly seen such positions and gives an almost flat score, which leaves the search without direction (K+Q vs K
 // could stall at depth 15). A fixed rule is used instead: a known win plus material, plus a bonus for pushing the
 // weak king to the edge (for bishop and knight to the right corner) and for bringing the kings together.
 // Returns false when the position is not of this kind. The value is from the side to move's point of view.
-constexpr Value VALUE_KNOWN_WIN = 10000;
 
 bool lone_king_eval(const Position& pos, Value& out) {
     Color weak;

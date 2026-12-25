@@ -85,12 +85,19 @@ int main() {
     for (int c : per_bucket) std::printf(" %d", c);
     std::printf("\n");
 
-    // 1. enable_buckets() changes nothing
-    check(!net->has_buckets(), "rsengine.rsnnue has one head");
-    net->enable_buckets();
-    int diff = 0;
-    for (size_t i = 0; i < fens.size(); ++i) { Position p; p.set_fen(fens[i]); diff += net->evaluate(p) != before[i]; }
-    check(net->has_buckets() && diff == 0, "copied heads evaluate exactly as the single head");
+    // 1. enable_buckets() changes nothing. The net that ships may have its buckets already, the built-in one has not.
+    {
+        auto one = std::make_unique<NNUE::Network>();
+        if (!net->has_buckets()) one->load("rsengine.rsnnue");
+        check(!one->has_buckets(), "a net with one head");
+        std::vector<Value> single;
+        for (const auto& f : fens) { Position p; p.set_fen(f); single.push_back(one->evaluate(p)); }
+        one->enable_buckets();
+        int diff = 0;
+        for (size_t i = 0; i < fens.size(); ++i) { Position p; p.set_fen(fens[i]); diff += one->evaluate(p) != single[i]; }
+        check(one->has_buckets() && diff == 0, "copied heads evaluate exactly as the single head");
+    }
+    if (!net->has_buckets()) net->enable_buckets();
 
     // 3. trainer round trip
     Data::NNUETrainer tr;

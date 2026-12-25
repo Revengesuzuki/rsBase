@@ -17,13 +17,14 @@ It plays, explains its moves in words and reads the databases. It also runs in a
 | | |
 |---|---|
 | **Search** | Alpha-beta on any number of threads: principal variation search, null-move pruning, late move reductions, singular extensions. A Monte Carlo search with a residual network is there for experiments |
-| **Evaluation** | An efficiently updatable network with HalfKAv2_hm inputs, 512 neurons wide (70%), blended with a classical evaluation (30%) whose terms the commentary talks about |
+| **Evaluation** | An efficiently updatable network with HalfKAv2_hm inputs, 512 neurons wide, with eight output heads chosen by the number of pieces (70%), blended with a classical evaluation (30%) whose terms the commentary talks about |
 | **Endgames** | Syzygy tables, an exact table for king and pawn against king, exact play with bishop and knight against king |
 | **Systems** | Windows, macOS (Intel and Apple Silicon), Linux; AVX2, AVX-512 or NEON |
 
 rsengine plays at about 3410 on the scale of the CCRL Blitz list, give or take 50. That is a measurement of its own, not a
 rating by CCRL: 4,000 games at 10+0.1 on one thread against four engines from the list of 22 December 2026
-([`rating.yml`](../.github/workflows/rating.yml)).
+([`rating.yml`](../.github/workflows/rating.yml)). It was taken before the network of version 2.12.0, which gained about 46
+Elo against the one before it.
 
 | Opponent | Its rating | Won, drawn, lost | Difference | Gives |
 |---|---|---|---|---|

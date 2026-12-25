@@ -90,7 +90,7 @@ def files():
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file() and "update.tmp" not in p.parts}
 
 
-mode, asked, ranges = "", [], []
+mode, asked, ranges, broken = "", [], [], set()
 
 
 class Site(http.server.BaseHTTPRequestHandler):
@@ -118,7 +118,11 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
 
     def answer(self, b):
-        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        # the connection breaks off the first time; rsBase asks again by itself
+        whole = self.path in broken
+        broken.add(self.path)
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b if whole else b[:len(b) // 2])
+        self.close_connection = True
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
