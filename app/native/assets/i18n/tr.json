@@ -2414,6 +2414,7 @@
  "Shorter than 10 moves": "10 hamleden kısa",
  "The database has the tournament games up to {month}.": "Veritabanında {month} sonuna kadarki turnuva oyunları var.",
  "The downloaded file is empty": "İndirilen dosya boş",
+ "GitHub refused the request. It answers only a limited number of requests an hour from one network, so try again later. A firewall can also be the reason.": "GitHub isteği reddetti. Bir ağdan saatte yalnızca sınırlı sayıda isteğe yanıt verir; daha sonra yeniden deneyin. Neden bir güvenlik duvarı da olabilir.",
  "The site refused the request. A firewall or filter in this network may block it.": "Site isteği reddetti. Bu ağdaki bir güvenlik duvarı ya da filtre engelliyor olabilir.",
  "The site received too many requests; try again in a minute": "Site çok fazla istek aldı; bir dakika sonra yeniden deneyin",
  "This connects to database.lichess.org and lichess.org, now and only because you asked. Lichess releases these games under the CC BY-SA 4.0 license.": "Bunun için database.lichess.org ve lichess.org adreslerine bağlanılır; yalnızca şimdi ve siz istediğiniz için. Lichess bu oyunları CC BY-SA 4.0 lisansıyla yayımlıyor.",

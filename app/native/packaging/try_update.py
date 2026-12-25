@@ -7,9 +7,9 @@
     python3 try_update.py dist/rsBase-linux-x64-small.tar.gz 2.9.0 [older package]
 
 The package is unpacked, gets files and changes of a user, is told that it is version 0.1.0, and updates itself from a
-server on this computer. The rounds: no server, a download that breaks off, a damaged file, an update that was
-interrupted, and a good one. Before the last one the old version has to be as it was; afterwards the new files are there,
-those of the user are untouched, and rsBase runs again.
+server on this computer. The rounds: no server, a server that refuses, a download that breaks off, a damaged file, an
+update that was interrupted, and a good one. Before the last one the old version has to be as it was; afterwards the new
+files are there, those of the user are untouched, and rsBase runs again.
 
 RSBASE_TRY_GITHUB=1 plays only the good round, with the newest release on GitHub, which has to be the version given.
 RSBASE_TRY_BESIDE names a folder whose files go beside the program (a graphics driver for a machine without one).
@@ -71,6 +71,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         asked.append(self.path)
         body = package.read_bytes()
         name = f"rsBase-{package.name.split('-', 1)[1]}"
+        if self.path == "/latest" and mode == "refused": return self.send_error(403)
         if self.path == "/latest":
             a = {"name": name, "state": "uploaded", "size": len(body), "digest": "sha256:" + hashlib.sha256(body).hexdigest()}
             return self.answer(json.dumps({"tag_name": "v" + version, "draft": False, "prerelease": False, "body": "New\n\n- a test", "assets": [a]}).encode())
@@ -146,6 +147,12 @@ def bad_rounds():
     check(p.poll() is None and files() == before, "no connection: rsBase goes on, no file changed")
     p.kill(); p.wait()
 
+    mode = "refused"
+    p = start(server.server_port)
+    wait("the answer of a site that refuses", 60, lambda: "update: answer Err" in said())
+    check("limited number of requests" in said() and files() == before, "a refused request: the reason is named, no file changed")
+    p.kill(); p.wait()
+
     for mode, expected in [("cut", "stopped before the end"), ("damaged", "The downloaded file is damaged")]:
         p = start(server.server_port)
         wait(f"the end of the download ({mode})", 180, lambda: "update: Failed" in said())
@@ -178,7 +185,8 @@ def bad_rounds():
 if not GITHUB: bad_rounds()
 mode = "good"
 p = start(server.server_port)
-wait("the new version to be ready", 600, lambda: "update: Ready" in said() or "update: Failed" in said())
+wait("the new version to be ready", 600, lambda: any(x in said() for x in ["update: Ready", "update: Failed", "update: answer Err"]))
+if "update: answer Err" in said(): sys.exit(said())   # GitHub refuses a machine whose address has asked too often
 wait("the old program to end", 120, lambda: p.poll() is not None)
 wait("the new program", 60, lambda: [x for x in running() if x != p.pid])
 time.sleep(12)

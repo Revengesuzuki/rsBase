@@ -24,6 +24,8 @@
   in the MCTS and Hybrid modes, and an empty BookFile option takes the opening book away again.
 - The titled players' database is named "since 2020": with the games of 2027 the name "2020–2026" would be wrong.
 - The medal for a good defence stood as its key "defence" in the list of games, not as the short form of the others.
+- Check for updates: when GitHub refuses because too many requests have come from one network, the message says so. It
+  named only a firewall.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
 
 ## 2.9.0

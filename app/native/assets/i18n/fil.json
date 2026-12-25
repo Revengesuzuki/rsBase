@@ -2231,6 +2231,7 @@
  "Shorter than 10 moves": "Mas maikli sa 10 tira",
  "The database has the tournament games up to {month}.": "Nasa database ang mga laro sa torneo hanggang {month}.",
  "The downloaded file is empty": "Walang laman ang na-download na file",
+ "GitHub refused the request. It answers only a limited number of requests an hour from one network, so try again later. A firewall can also be the reason.": "Tinanggihan ng GitHub ang kahilingan. Limitado ang bilang ng kahilingang sinasagot nito kada oras mula sa isang network; subukan ulit mamaya. Maaaring firewall din ang dahilan.",
  "The site refused the request. A firewall or filter in this network may block it.": "Tinanggihan ng site ang kahilingan. Maaaring hinaharang ito ng firewall o filter sa network na ito.",
  "The site received too many requests; try again in a minute": "Masyadong maraming request ang natanggap ng site; subukan ulit pagkalipas ng isang minuto",
  "This connects to database.lichess.org and lichess.org, now and only because you asked. Lichess releases these games under the CC BY-SA 4.0 license.": "Para dito, kumokonekta ang rsBase sa database.lichess.org at lichess.org, ngayon lang at dahil hiniling mo. Inilalabas ng Lichess ang mga larong ito sa ilalim ng lisensyang CC BY-SA 4.0.",

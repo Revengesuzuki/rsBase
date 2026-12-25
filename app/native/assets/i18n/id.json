@@ -2231,6 +2231,7 @@
  "Shorter than 10 moves": "Kurang dari 10 langkah",
  "The database has the tournament games up to {month}.": "Database berisi partai turnamen sampai {month}.",
  "The downloaded file is empty": "Berkas yang diunduh kosong",
+ "GitHub refused the request. It answers only a limited number of requests an hour from one network, so try again later. A firewall can also be the reason.": "GitHub menolak permintaan ini. GitHub hanya menjawab permintaan dalam jumlah terbatas per jam dari satu jaringan; coba lagi nanti. Penyebabnya bisa juga firewall.",
  "The site refused the request. A firewall or filter in this network may block it.": "Situs menolak permintaan ini. Mungkin firewall atau filter di jaringan ini memblokirnya.",
  "The site received too many requests; try again in a minute": "Situs menerima terlalu banyak permintaan; coba lagi semenit lagi",
  "This connects to database.lichess.org and lichess.org, now and only because you asked. Lichess releases these games under the CC BY-SA 4.0 license.": "Untuk itu rsBase terhubung ke database.lichess.org dan lichess.org, hanya sekarang dan karena Anda memintanya. Lichess merilis partai-partai ini dengan lisensi CC BY-SA 4.0.",

@@ -2472,6 +2472,7 @@
  "Shorter than 10 moves": "Kürzer als 10 Züge",
  "The database has the tournament games up to {month}.": "Die Datenbank enthält die Turnierpartien bis {month}.",
  "The downloaded file is empty": "Die heruntergeladene Datei ist leer",
+ "GitHub refused the request. It answers only a limited number of requests an hour from one network, so try again later. A firewall can also be the reason.": "GitHub hat die Anfrage abgelehnt. Es beantwortet nur eine begrenzte Zahl von Anfragen pro Stunde aus einem Netzwerk; versuchen Sie es später noch einmal. Der Grund kann auch eine Firewall sein.",
  "The site refused the request. A firewall or filter in this network may block it.": "Die Seite hat die Anfrage abgelehnt. Vielleicht sperrt sie eine Firewall oder ein Filter in diesem Netzwerk.",
  "The site received too many requests; try again in a minute": "Die Seite hat zu viele Anfragen erhalten; in einer Minute erneut versuchen",
  "This connects to database.lichess.org and lichess.org, now and only because you asked. Lichess releases these games under the CC BY-SA 4.0 license.": "Dazu wird eine Verbindung zu database.lichess.org und lichess.org hergestellt, nur jetzt und nur auf diesen Klick hin. Lichess veröffentlicht diese Partien unter der Lizenz CC BY-SA 4.0.",

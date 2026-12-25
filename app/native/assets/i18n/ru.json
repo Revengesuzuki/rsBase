@@ -2530,6 +2530,7 @@
  "Shorter than 10 moves": "Короче 10 ходов",
  "The database has the tournament games up to {month}.": "В базе есть турнирные партии по {month}.",
  "The downloaded file is empty": "Загруженный файл пуст",
+ "GitHub refused the request. It answers only a limited number of requests an hour from one network, so try again later. A firewall can also be the reason.": "GitHub отклонил запрос. Он отвечает лишь на ограниченное число запросов в час из одной сети; попробуйте позже. Причиной может быть и брандмауэр.",
  "The site refused the request. A firewall or filter in this network may block it.": "Сайт отклонил запрос. Возможно, его блокирует брандмауэр или фильтр в этой сети.",
  "The site received too many requests; try again in a minute": "Сайт получил слишком много запросов; повторите через минуту",
  "This connects to database.lichess.org and lichess.org, now and only because you asked. Lichess releases these games under the CC BY-SA 4.0 license.": "Для этого rsBase подключается к database.lichess.org и lichess.org — только сейчас и только по вашей просьбе. Lichess публикует эти партии по лицензии CC BY-SA 4.0.",

@@ -2285,6 +2285,7 @@
  "Shorter than 10 moves": "10 चालों से छोटी",
  "The database has the tournament games up to {month}.": "डेटाबेस में {month} तक की टूर्नामेंट बाज़ियाँ हैं।",
  "The downloaded file is empty": "डाउनलोड की गई फ़ाइल खाली है",
+ "GitHub refused the request. It answers only a limited number of requests an hour from one network, so try again later. A firewall can also be the reason.": "GitHub ने अनुरोध ठुकरा दिया। वह एक नेटवर्क से प्रति घंटे सीमित अनुरोधों का ही जवाब देता है; बाद में फिर कोशिश करें। कारण फ़ायरवॉल भी हो सकता है।",
  "The site refused the request. A firewall or filter in this network may block it.": "साइट ने अनुरोध ठुकरा दिया। हो सकता है कि इस नेटवर्क का फ़ायरवॉल या फ़िल्टर इसे रोक रहा हो।",
  "The site received too many requests; try again in a minute": "साइट को बहुत ज़्यादा अनुरोध मिले; एक मिनट बाद फिर कोशिश करें",
  "This connects to database.lichess.org and lichess.org, now and only because you asked. Lichess releases these games under the CC BY-SA 4.0 license.": "इसके लिए database.lichess.org और lichess.org से कनेक्शन बनता है, केवल अभी और केवल आपके कहने पर। Lichess ये बाज़ियाँ CC BY-SA 4.0 लाइसेंस के तहत जारी करता है।",
