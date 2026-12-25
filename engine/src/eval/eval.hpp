@@ -55,6 +55,10 @@ Value evaluate(const Position& pos);
 Value evaluate_nnue(const Position& pos, const NNUE::Accumulator& acc);
 Value evaluate_classical(const Position& pos);
 
+// A score of the search in the centipawns that the user, the WDL model and the commentary get to see (Tune::ShownScale).
+// Known wins, tablebase results and mates stay as they are.
+Value shown(Value v);
+
 // The evaluation term by term, as a struct and as a formatted table
 EvalTrace evaluate_trace(const Position& pos);
 std::string trace_eval(const Position& pos);

@@ -790,9 +790,9 @@ bool pass_meaningful(const Position& passer) {
 // The threat created by the side that just moved: what it could win if it were its turn again
 // A pawn that the exchange count wins may be poisoned (...Qxb2 and the queen is caught) or easily won back (...dxc4 in
 // the Queen's Gambit), so a pawn is called takeable, threatened or saved only when a short search agrees. `p` has the
-// side to move that takes on `s`. With `passed`, the position before the opponent's pass, the capture must gain half
-// a pawn against it, or a whole pawn when it takes a piece; without it, the capture must be about as good as the best
-// move.
+// side to move that takes on `s`. With `passed`, the position before the opponent's pass, the capture must gain about
+// two thirds of a pawn against it, and a threat to a piece must also win more than a pawn in the line that the search
+// expects. Without `passed`, the capture must be about as good as the best move.
 bool capture_holds(const Position& p, Square s, const Position* passed);
 Move material_threat(const Position& after_move, int* gain) {
     if (after_move.in_check() || !pass_meaningful(after_move)) return Move();
@@ -2776,16 +2776,30 @@ bool capture_holds(const Position& p, Square s, const Position* passed) {
     MoveList ml;
     MoveGen::generate_legal(p, ml, true);
     int best = -100000;
+    std::vector<Move> line;   // the best capture on `s` and what the search expects after it
     for (Move x : ml) {
         if (x.to_sq() != s || p.see(x) <= 0) continue;
         Position a = p;
         StateInfo st;
         a.do_move(x, st);
-        best = std::max(best, no_legal_moves(a) ? (a.in_check() ? 3000 : 0) : -gate_search(a, GATE_DEPTH));
+        const bool end = no_legal_moves(a);
+        const int v = end ? (a.in_check() ? 3000 : 0) : -gate_search(a, GATE_DEPTH);
+        if (v <= best) continue;
+        best = v;
+        line = {x};
+        if (end) continue;
+        const Search::SearchResult r = gate_run(a, GATE_DEPTH);
+        line.insert(line.end(), r.pv.moves, r.pv.moves + r.pv.length);
     }
     if (best == -100000) return true;
     if (best > 600) return true;   // winning anyway: the size of the gain means little there
-    return passed ? best + gate_search(*passed, GATE_DEPTH) >= (pawn ? 50 : 100) : best >= gate_search(p, GATE_DEPTH) - (pawn ? 60 : 150);
+    // The score alone also counts tempi. A threat to a piece has to leave more than a pawn on the board: after 10.Qa4,
+    // 11.Nxc6 Qe8 12.Nxe7+ Qxe7 wins no piece.
+    if (passed && !pawn && line.size() > 2) {
+        const LineMaterial lm = line_material(p, line, p.side_to_move(), 6);
+        if (!lm.mate && lm.delta < 150) return false;
+    }
+    return passed ? best + gate_search(*passed, GATE_DEPTH) >= (pawn ? 65 : 50) : best >= gate_search(p, GATE_DEPTH) - (pawn ? 60 : 150);
 }
 
 bool plan_holds(const Position& pos, Color us, const PlanTest& test) {

@@ -111,7 +111,9 @@ otherwise the built-in net). The loaded file shows up as the default of the `Eva
 The rsBase app uses this net too.
 
 If a new net beats the current one in a match, copy it to `rsengine.rsnnue`.
-The current `rsengine.rsnnue` is the 512-wide `rs_lichess_all_512.rsnnue` (the all-data net, default since 4 December 2026).
+The current `rsengine.rsnnue` is `rs_sp45_heads8_qat.rsnnue`: 512 neurons wide, eight output heads chosen by the number of
+pieces, trained further on 45.6 million positions of rsengine's own games (default since 26 December 2026, see
+[NETS.md](../NETS.md)).
 
 To pick another net by hand or go back to the built-in net:
 ```

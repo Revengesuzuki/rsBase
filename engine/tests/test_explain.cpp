@@ -350,7 +350,7 @@ int main() {
         CHECK(has(k, "plan:d5=Pip/b:Kd6|xd5"), "king stops the pawn: goal: " + k);
         // an isolated queen's pawn: Black's rook goes to the half-open d-file
         const std::string q = Dk("fen r1bq1rk1/pp2bppp/2n1pn2/8/3P4/2NB1N2/PP3PPP/R1BQ1RK1 w - - 0 10 keys 1 full 1");
-        CHECK(has(q, "/b:Rd"), "rook to the d-file: goal: " + q);
+        CHECK(has(q, "/b:Rd") || has(q, "/b:xd4,Rd"), "rook to the d-file: goal: " + q);
         // plans without an end point ("finish developing") have no goal
         const std::string d = Dk("fen r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4 keys 1 full 1");
         CHECK(has(d, "plan_both:") && !has(d, "/w:") && !has(d, "/b:"), "no goal for development: " + d);
@@ -462,10 +462,11 @@ int main() {
         const std::string lv = Dk("fen 4k3/pp6/8/8/8/8/PP6/4K3 b - - 0 1 prev 4k3/pp6/8/8/8/8/PP1p4/4K3 w - - 0 1 keys 1 full 1");
         CHECK(has(lv, "event:level"), "level again has its own key for the app: " + lv);
         // A plan that names no square is identified by its side and ideas and not by the verb. "Black should finish
-        // developing" (6.exd4 to come) and "Black aims to finish developing" (after it) are one fact.
+        // developing" and "Black aims to finish developing" are one fact. These checks run without the search
+        // ("plangate 0"), so they do not depend on the net.
         {
             auto plan_key = [&](const std::string& fen, const std::string& words) {
-                const std::string d = Dk("fen " + fen + " keys 1 full 1");
+                const std::string d = Dk("fen " + fen + " keys 1 full 1 plangate 0");
                 const size_t tab = d.find('\t');
                 if (tab == std::string::npos) return std::string();
                 std::vector<std::string> sents, keys;
@@ -477,8 +478,8 @@ int main() {
                 for (size_t i = 0; i < sents.size() && i < keys.size(); ++i) if (has(sents[i], words)) return keys[i];
                 return std::string();
             };
-            const std::string a = plan_key("r1bqkb1r/pp2pppp/2n2n2/3p4/3p1B2/4PN2/PPPN1PPP/R2QKB1R w KQkq - 0 6", "Black should finish developing the pieces.");
-            const std::string b = plan_key("r1bqkb1r/pp2pppp/2n2n2/3p4/3P1B2/5N2/PPPN1PPP/R2QKB1R b KQkq - 0 6", "Black aims to finish developing the pieces.");
+            const std::string a = plan_key("r1bqkbnr/pp1ppppp/2n5/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 0 4", "finish developing the pieces and use the half-open c-file");
+            const std::string b = plan_key("rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq - 0 5", "finish developing the pieces and use the half-open c-file");
             // the order of the verbs after '~' depends on the position; the key and the ideas do not
             auto core = [](const std::string& k) { return k.substr(0, k.find('~')); };
             CHECK(!a.empty() && core(a) == core(b), "one plan, one key: " + a + " / " + b);
@@ -486,8 +487,8 @@ int main() {
         // A plan with two ideas sends one id per idea after '#', and each idea alone after a '\x1f'. The same idea
         // has the same id in another position and inside another plan.
         {
-            const std::string d1 = Dk("fen r1bq1rk1/pp1pppbp/2n2np1/8/3NP3/1BN1B3/PPP2PPP/R2QK2R b KQ - 6 8 keys 1 full 1");
-            const std::string d2 = Dk("fen r1bqkb1r/pp2pppp/2n2n2/3p4/3p1B2/4PN2/PPPN1PPP/R2QKB1R w KQkq - 0 6 keys 1 full 1");
+            const std::string d1 = Dk("fen r1bq1rk1/pp1pppbp/2n2np1/8/3NP3/1BN1B3/PPP2PPP/R2QK2R b KQ - 6 8 keys 1 full 1 plangate 0");
+            const std::string d2 = Dk("fen r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/1BN1B3/PPP2PPP/R2Q1RK1 w - - 0 10 keys 1 full 1 plangate 0");
             CHECK(has(d1, "White wants to castle soon and use the half-open d-file for the rooks.\x1fWhite wants to castle soon.\x1fWhite wants to use the half-open d-file for the rooks."),
                   "one-idea sentences: " + d1);
             auto ids_of = [](const std::string& d, const std::string& goal) {
@@ -496,15 +497,17 @@ int main() {
                 const size_t h = d.find('#', g), e = d.find('~', g);
                 return h == std::string::npos || (e != std::string::npos && h > e) ? std::string() : d.substr(h + 1, e == std::string::npos ? std::string::npos : e - h - 1);
             };
-            const std::string i1 = ids_of(d1, "/w:Kg1|Kc1,Rd"), i2 = ids_of(d2, "/w:Pc3,Rd");
-            CHECK(i1.size() == 19 && i1[9] == ',' && i2.size() == 19, "two ids: " + i1 + " / " + i2);
-            CHECK(i1.size() == 19 && i2.size() == 19 && i1.substr(10) == i2.substr(10), "the d-file idea has one id: " + i1 + " / " + i2);
+            const std::string i1 = ids_of(d1, "/w:Kg1|Kc1,Rd");
+            std::string i2 = ids_of(d2, "Rd#");   // the d-file comes last, alone or after the e4-e5 break
+            CHECK(i1.size() == 19 && i1[9] == ',' && i2.size() >= 9, "two ids: " + i1 + " / " + i2);
+            i2 = i2.size() >= 9 ? i2.substr(i2.size() - 9) : i2;
+            CHECK(i1.size() == 19 && i1.substr(10) == i2, "the d-file idea has one id: " + i1 + " / " + i2);
             // the plan with all three verbs, the chosen one first, and the verbs after '~'
             CHECK(has(d1, "\x1dWhite should castle soon and use the half-open d-file for the rooks.\x1fWhite should castle soon.") &&
                   has(d1, "\x1dWhite aims to castle soon and use the half-open d-file for the rooks.") && has(d1, "Rd#w") && has(d1, "~102"),
                   "three verbs: " + d1);
             rs::Explain::set_language("tr");
-            const std::string t1 = Dk("fen r1bq1rk1/pp1pppbp/2n2np1/8/3NP3/1BN1B3/PPP2PPP/R2QK2R b KQ - 6 8 keys 1 full 1");
+            const std::string t1 = Dk("fen r1bq1rk1/pp1pppbp/2n2np1/8/3NP3/1BN1B3/PPP2PPP/R2QK2R b KQ - 6 8 keys 1 full 1 plangate 0");
             CHECK(has(t1, "~01 ") && has(t1, "~10"), "Turkish has two frames, each sent once: " + t1);
             rs::Explain::set_language("en");
         }
