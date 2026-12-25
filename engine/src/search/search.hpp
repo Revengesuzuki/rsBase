@@ -174,6 +174,7 @@ private:
         std::vector<std::vector<Move>> root_line_pvs;     // and their moves
         Move root_hint = MOVE_NONE;        // MultiPV, lines 2 and up: the root move to try first
         uint64_t root_move_nodes[SQUARE_NB * SQUARE_NB] = {};   // nodes per root move (from*64+to) in this iteration
+        int root_changes = 0;   // new best moves at the root in this iteration
 
         void clear_heuristics();
         void reset_for_search();   // clears only the state of one search and keeps the histories
@@ -239,6 +240,7 @@ private:
     static int lmr_tables_[2][MAX_PLY][MAX_MOVES];   // [1]: for searches with independent_lines
     static void init_tables();
 public:
+    static int lmr_fine_[MAX_PLY][MAX_MOVES];         // the same in 1/1024 of a ply (Tune::LmrFine)
     static void rebuild_lmr_table();   // call after LmrBase or LmrDiv changed
 private:
 };

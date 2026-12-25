@@ -21,10 +21,12 @@
 namespace rs::Search {
 
 int Engine::lmr_tables_[2][MAX_PLY][MAX_MOVES];
+int Engine::lmr_fine_[MAX_PLY][MAX_MOVES];
 
 namespace {
 std::once_flag g_tables_once;
 constexpr int MAX_HISTORY = 16384;
+constexpr int LMR_ONE = 1024;   // one ply in lmr_fine_
 
 constexpr int MVV_LVA[PIECE_TYPE_NB][PIECE_TYPE_NB] = {
     {0, 0, 0, 0, 0, 0, 0},
@@ -58,8 +60,11 @@ void Engine::rebuild_lmr_table() {
         const double base = (t ? Tune::INDEPENDENT_LMR_BASE : Tune::LmrBase) / 100.0;
         const double div = (t ? Tune::INDEPENDENT_LMR_DIV : Tune::LmrDiv) / 100.0;
         for (int d = 0; d < MAX_PLY; ++d)
-            for (int m = 0; m < MAX_MOVES; ++m)
-                lmr_tables_[t][d][m] = d == 0 || m == 0 ? 0 : static_cast<int>(base + std::log(double(d)) * std::log(double(m)) / div);
+            for (int m = 0; m < MAX_MOVES; ++m) {
+                const double red = d == 0 || m == 0 ? 0.0 : base + std::log(double(d)) * std::log(double(m)) / div;
+                lmr_tables_[t][d][m] = static_cast<int>(red);
+                if (t == 0) lmr_fine_[d][m] = static_cast<int>(red * LMR_ONE);
+            }
     }
 }
 
@@ -973,7 +978,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             } else if (Tune::SingExt2) {
                 if (engine->is_stopped()) return VALUE_ZERO;
                 if (singular_beta >= beta) return singular_beta;     // multi-cut
-                if (tt_val >= beta || cut_node) extension = -1;       // negative extension
+                if (tt_val >= beta || cut_node)                       // negative extension
+                    extension = independent ? -1 : -Tune::SingNeg;
             }
         }
         ss[ply + 1].double_exts = st_cur->double_exts + (extension >= 2 ? 1 : 0);
@@ -1022,7 +1028,14 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 int h = hist(~pos.side_to_move(), st_cur->threats, m)
                       + cont.score(pos.piece_on(m.to_sq()), m.to_sq());
                 h += pawn_h;
-                R -= h / mg.LmrHistDiv;
+                if (Tune::LmrFine && !independent) {
+                    // the whole plies from above, plus the parts of a ply that the table and the history lose there
+                    const int d = std::min(depth, MAX_PLY - 1), n = std::min(move_no, MAX_MOVES - 1);
+                    const int fine = (R - lmr_table[d][n]) * LMR_ONE + lmr_fine_[d][n] - h * LMR_ONE / mg.LmrHistDiv;
+                    R = std::max(fine, 0) / LMR_ONE;
+                } else {
+                    R -= h / mg.LmrHistDiv;
+                }
                 R = std::clamp(R, 0, max_red);
             } else if (Tune::CapLmr && depth >= lmr_min && move_no >= 3 && is_cap && !in_chk && !gives_chk && !pv_node) {
                 // late captures (Tune::CapLmr): reduced a little, and less with good history
@@ -1078,6 +1091,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
 
             if (val > alpha) {
                 alpha = val;
+                if (root_node && moves_searched > 1) root_changes++;
                 if (pv_node) pv.update(m, child_pv);
 
                 if (alpha >= beta) {
@@ -1199,6 +1213,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
     Value prev_score = VALUE_ZERO;
     Move  prev_best = MOVE_NONE;
     int   best_move_stability = 0;
+    double change_sum = 0;   // Tune::TmChange: new best moves at the root, those of earlier iterations count half each time
 
     for (Depth depth = 1; depth <= max_depth; ++depth) {
         root_depth = depth;
@@ -1209,6 +1224,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         seldepth = 0;
         std::fill(std::begin(root_move_nodes), std::end(root_move_nodes), uint64_t(0));
         const uint64_t iter_start_nodes = nodes;
+        root_changes = 0;
         Value alpha = -VALUE_INFINITE;
         Value beta  =  VALUE_INFINITE;
         Value delta = mg.AspDelta;
@@ -1427,7 +1443,10 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                 double frac = double(root_move_nodes[best_move.from_sq() * 64 + best_move.to_sq()]) / double(iter_nodes);
                 effort = std::clamp((Tune::TmEffortBase + Tune::TmEffortMult * (1.0 - frac)) / 100.0, 0.6, 1.6);
             }
-            if (engine->tm_.should_stop_soft(stability * falling * effort)) {
+            double unrest = 1.0;
+            change_sum = change_sum / 2 + root_changes;
+            if (Tune::TmChange) unrest = (Tune::TmChangeBase + Tune::TmChange * std::min(change_sum, 4.0)) / 100.0;
+            if (engine->tm_.should_stop_soft(stability * falling * effort * unrest)) {
                 engine->stop_flag_.store(true, std::memory_order_relaxed);
                 break;
             }

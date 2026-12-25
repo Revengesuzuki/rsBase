@@ -11,8 +11,12 @@ Stockfish's output, even though the file itself is Lichess's and public domain. 
 from one of those weights. The self-play nets (B, `rs_sp36_*`) were then trained further on positions scored by
 rsengine's own search.
 
-A clean line, trained from rsengine's own data only (generation 0 labelled by the classical evaluation, then
-self-play), is planned and will be listed here when a net from it exists.
+There is no net trained from rsengine's own data only (generation 0 labelled by the classical evaluation, then
+self-play), and none is in training. Each generation needs 100 million positions or more. A two-core machine labels
+about 180 positions per second and thread, so one generation takes over three days there without a break, and then
+training on a GPU, which the development machine does not have, and matches. Several generations are needed. Development
+of rsBase ends on 4 January 2027, and such a net cannot be ready by then, so the work was not started (decided on
+25 December 2026).
 
 ## Acceptance rule
 

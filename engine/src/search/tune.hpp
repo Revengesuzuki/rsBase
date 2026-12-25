@@ -194,6 +194,12 @@ extern int KillClear;                       // 1: a node forgets the killer move
 extern int PvHist;                          // 1: the histories also learn from a quiet move that raised alpha without a
                                             // cutoff (as in Stockfish)
 extern int TtAge;                           // 1: a deeper TT entry that is kept counts as used by the current search
+extern int LmrFine;                         // 1: the parts of the late move reduction are added up in 1/1024 of a ply and
+                                            // rounded once at the end, instead of each on its own (as in Stockfish)
+extern int SingNeg;                         // plies taken off a TT move that is not singular where the node is expected
+                                            // to fail high anyway (2 and 3 in Stockfish)
+extern int TmChange, TmChangeBase;          // the soft stop is scaled by (TmChangeBase + TmChange * new best moves at the
+                                            // root, those of earlier iterations halved each time) percent, 0 = off
 
 // The margins that the tuning runs 2 to 4 changed (+10.4 +/- 4.6 and +14.2 +/- 4.6 Elo in 12000 games each, and +11.9
 // +/- 5.5 in 6400 games at 3+0.03, see tools/sprt_results.md). The searches of the commentary and of UCI_LimitStrength keep the values from before: their
