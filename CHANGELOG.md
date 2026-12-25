@@ -51,6 +51,11 @@
 - Merging games lost a training question on a move that both games have.
 - A match or tournament that could not start because an engine's file is missing gave the reason in English in every
   language.
+- Repertoire: a line added from the analysis board ends before a null move ("--"), as an imported one does, and *Remove
+  this move from the repertoire* is offered only for a move that is in it. It was offered for any other move in a
+  prepared position too, and then said that the move had been removed.
+- Pasting a PGN that holds only a position (a FEN tag and no moves) opens it. The message said that it was no PGN.
+- The number beside the heading *Databases* left out the amateur games and a list that has no file yet.
 
 ## 2.9.0
 

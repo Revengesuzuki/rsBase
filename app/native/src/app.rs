@@ -705,7 +705,7 @@ impl RsApp {
                     self.view = View::Database;
                     self.db_open_text(ctx, t("Pasted games"), txt);
                     self.show_toast(&crate::i18n::tn("{n} game pasted", "{n} games pasted", n, &[]), false);
-                } else if games.len() == 1 && !games[0].mainline().is_empty() {
+                } else if games.len() == 1 && (!games[0].mainline().is_empty() || games[0].start_fen != START_FEN) {
                     self.open_pgn_text(&txt, &t("PGN loaded"));
                 } else { self.show_toast(&t("The clipboard text is neither FEN nor PGN"), true); }
             }
@@ -2687,6 +2687,22 @@ fn save_png(path: &str, img: &egui::ColorImage) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pasted_position_opens_without_moves() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let fen = "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1";
+        let paste = |a: &mut RsApp, s: &str| {
+            let ctx = Context::default();
+            let input = egui::RawInput { events: vec![egui::Event::Paste(s.into())], ..Default::default() };
+            ctx.run_ui(input, |ui| a.keyboard(ui.ctx())).textures_delta.clear();
+        };
+        paste(&mut a, "neither of them");
+        assert_eq!(a.game.start_fen, START_FEN);
+        paste(&mut a, &format!("[White \"Study\"]\n[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n*\n"));
+        assert_eq!((a.game.start_fen.as_str(), a.game.header("White")), (fen, Some("Study")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn move_annotations_on_other_keyboards() {

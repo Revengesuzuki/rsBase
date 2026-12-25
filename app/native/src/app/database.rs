@@ -1278,7 +1278,9 @@ impl RsApp {
             let clip_n = self.db.clip_count.unwrap_or(0);
             if self.db.mine_count.is_none() { self.db.mine_count = Some((super::mygames::count("mine"), super::mygames::count("played"))); }
             let (mine_n, played_n) = self.db.mine_count.unwrap_or((0, 0));
-            let n_db = lib.len() as i64 + gm_games.is_some() as i64 + (clip_n > 0) as i64 + (mine_n > 0) as i64 + (played_n > 0) as i64;
+            // one for each row below that can be opened
+            let rows = [gm_games.is_some(), am.is_some(), clip_n > 0, mine_n > 0, played_n > 0, self.db_in_memory()];
+            let n_db = (lib.len() + rows.iter().filter(|&&x| x).count()) as i64;
             gfx::text_in_line(&p, hr.right() + 12.0, y + 7.0, 18.125, &tn("{n} database", "{n} databases", n_db, &[]), gfx::font(12.5, 400), pal.faint);
             if let Some(s) = &opening {
                 let bl = t("Cancel");
@@ -2412,6 +2414,27 @@ fn flex_wrap(items: &[(&'static str, f32, f32, f32)], left: f32, right: f32, top
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_start_page_counts_every_database_it_lists() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let count = |a: &mut RsApp| {
+            let ctx = egui::Context::default();
+            crate::gfx::install_fonts(&ctx);
+            let mut texts = vec![];
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(Default::default(), |ui| { let r = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 900.0)); a.db.at_home = true; a.database_view(ui, r); });
+                out.textures_delta.clear();
+                texts = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().to_string()) } else { None }).collect();
+            }
+            texts.iter().find_map(|t| t.strip_suffix(" databases").or(t.strip_suffix(" database")).and_then(|n| n.parse::<i32>().ok())).unwrap()
+        };
+        let before = count(&mut a);
+        // a pasted list has a row of its own
+        (a.db.total, a.db.kind, a.db.title) = (3, "online", "Pasted games".into());
+        assert_eq!(count(&mut a), before + 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn every_medal_has_a_short_form() { assert_eq!(medal_short("defence,user best"), "Def Mine Best"); }
 

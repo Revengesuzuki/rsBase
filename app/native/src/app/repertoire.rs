@@ -283,7 +283,11 @@ impl RsApp {
         let (dw, db) = (self.rep().drill_positions(Side::W).len(), self.rep().drill_positions(Side::B).len());
         let (cw, cb) = (self.rep().size(Side::W), self.rep().size(Side::B));
         let (rw, rb) = (self.rep_review_counts(Side::W), self.rep_review_counts(Side::B));
-        let can_remove = match self.game.node(n).parent { Some(p) => { let fen = self.game.node(p).pos.to_fen(); let u = self.game.node(n).uci.clone(); self.rep().classify(Side::W, &fen, &u).is_some() || self.rep().classify(Side::B, &fen, &u).is_some() } None => false };
+        // only a move that stands there; another move in a prepared position has nothing to remove
+        let can_remove = self.game.node(n).parent.is_some_and(|p| {
+            let (fen, u) = (self.game.node(p).pos.to_fen(), self.game.node(n).uci.clone());
+            [Side::W, Side::B].into_iter().any(|c| self.rep().moves_at(c, &fen).iter().any(|m| m.uci == u))
+        });
         let item = |label: String, key: &'static str, on: bool| Some((label, String::new(), if on { key } else { "" }));
         let mut items = match self.rep_name_if_several() { Some(n) => vec![item(tv("Repertoire: {name}…", &[("name", &n)]), "gm-rep-list", true), None], None => vec![] };
         items.extend([
@@ -311,7 +315,8 @@ impl RsApp {
     }
 
     pub(super) fn add_to_repertoire(&mut self, c: Side) {
-        let steps: Vec<(String, String, String)> = self.game.path(self.game.current).iter().map(|&n| (self.game.node(self.game.node(n).parent.unwrap()).pos.to_fen(), self.game.node(n).uci.clone(), self.game.node(n).san.clone())).collect();
+        // like an imported line, it ends before a null move
+        let steps: Vec<(String, String, String)> = self.game.path(self.game.current).iter().take_while(|&&n| self.game.node(n).uci != NULL_UCI).map(|&n| (self.game.node(self.game.node(n).parent.unwrap()).pos.to_fen(), self.game.node(n).uci.clone(), self.game.node(n).san.clone())).collect();
         let mut left = HashSet::new();
         let n = self.rep().add_line_up_to(c, &steps, MAX_POSITIONS, &mut left);
         if n > 0 { self.rep_save_side(c); }
@@ -1108,6 +1113,25 @@ mod tests {
     }
 
     /// cargo test --release large_repertoire -- --ignored --nocapture, with RSBASE_PGN=<a large file>
+    #[test]
+    fn the_menu_takes_and_removes_only_what_can_be_prepared() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        // a line with a null move ends before it, as in an imported file
+        assert!(a.load_pgn_text("1. e4 -- 2. d4 d5 *"));
+        a.game.go_to(*a.game.mainline().last().unwrap());
+        a.add_to_repertoire(Side::W);
+        assert!(a.rep().w.values().all(|e| e.moves.iter().all(|m| m.uci != NULL_UCI)));
+        assert_eq!(a.rep().size(Side::W), 1);
+        // e4 is prepared; d4 is not, so there is nothing to remove
+        let offers = |a: &mut RsApp| { a.open_rep_menu(Pos2::ZERO); a.menu.take().unwrap().items.iter().flatten().any(|i| i.2 == "gm-rep-remove") };
+        for (m, there) in [("1. d4 *", false), ("1. e4 *", true)] {
+            assert!(a.load_pgn_text(m));
+            a.game.go_to(a.game.mainline()[0]);
+            assert_eq!(offers(&mut a), there, "{m}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     #[ignore]
     fn large_repertoire() {
