@@ -105,7 +105,7 @@ impl RsApp {
         (d.prep_ask, d.prep, d.all) = (None, None, None);
         (d.dossier_ask, d.dossier, d.similar_ask, d.similar, d.openrep, d.index) = (None, None, None, None, None, None);
         (self.jobs.online, self.jobs.batch_ask, self.jobs.conf_ask, self.jobs.conf_report) = (None, None, None, None);
-        (self.jobs.test_report, self.jobs.book_ask) = (None, None);
+        (self.jobs.test_report, self.jobs.book_ask, self.jobs.tag_ask) = (None, None, None);
         let s = &mut self.set_ui;
         (s.opts, s.confirm, s.recording, s.errlog, s.f1) = (None, None, None, false, false);
         self.set_ui.close_drop();

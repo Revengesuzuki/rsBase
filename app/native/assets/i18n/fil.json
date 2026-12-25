@@ -2662,5 +2662,13 @@
  "{n} time": ["{n} beses"],
  "Book saved: {n} position": ["Na-save ang book: {n} posisyon"],
  "Side": "Panig",
- "Add missing ECO codes": "Idagdag ang mga kulang na ECO code"
+ "Add missing ECO codes": "Idagdag ang mga kulang na ECO code",
+ "Save the game as an animated GIF…": "I-save ang laro bilang animated GIF…",
+ "Animation saved": "Na-save ang animation",
+ "Change the game data…": "Baguhin ang datos ng laro…",
+ "Change the game data": "Baguhin ang datos ng laro",
+ "Field": "Field",
+ "New text": "Bagong teksto",
+ "Leave the field empty to remove what is there.": "Iwanang walang laman ang field para alisin ang nakasulat.",
+ "{n} game gets this text.": ["{n} laro ang magkakaroon ng tekstong ito."]
 }

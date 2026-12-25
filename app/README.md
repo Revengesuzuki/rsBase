@@ -215,7 +215,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   are told apart by their address, so none comes twice, deleted ones stay deleted, and edited ones are left alone.
   Nothing is downloaded without a click. Downloaded, pasted and
   dropped games are handed to the C++ core as an in-memory database, so every search and index works on them too.
-- **Saving a database** needs no button. Deleting, removing duplicates, correcting names, medals and replaced games are
+- **Saving a database** needs no button. Deleting, removing duplicates, correcting names, ECO codes, game data, medals and replaced games are
   noted in a journal at once, and the file is written when the user leaves the database: back to the list of
   databases, before another one opens, when the window closes. The C++ core writes a new file beside the old one,
   flushes it to the disk and swaps the two in one step, so a crash leaves one of them whole. After a crash the journal
@@ -228,7 +228,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   **Merge into a new game** or **into the game on the board** (the first game stays the main line, the others become
   variations labelled with their players and year; a transposition joins the existing moves instead of repeating them;
   one undo step), **Copy as PGN** (Ctrl+C), **Add to the clip database**, **Copy to another database** (added at the end
-  of the chosen PGN file by the C++ core, or saved as a new file) and **Delete** (Del).
+  of the chosen PGN file by the C++ core, or saved as a new file), **Change the game data** (one field, such as the tournament, gets the same text in all
+  of them) and **Delete** (Del).
 - **Clip database:** one PGN file next to "My analysed games" for games put aside from any database; it appears under
   "Your databases" once it has games.
 
@@ -495,7 +496,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Settings:** engine file, Threads, Hash, evaluation mode (the app always searches with alpha-beta), NNUE net, Syzygy folder, Polyglot book.
 - The last game is saved on exit and restored on start.
 - **Extras:** recent databases, drag and drop a PGN or FEN file, board diagram (SVG file or image copied to the clipboard),
-  four piece styles, optional Lichess tablebase lookup for endgames up to 7 pieces (off by default; sends the position).
+  the game as an animated GIF, four piece styles, optional Lichess tablebase lookup for endgames up to 7 pieces (off by default; sends the position).
 
 </details>
 

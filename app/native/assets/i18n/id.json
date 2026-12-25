@@ -2662,5 +2662,13 @@
  "{n} time": ["{n} kali"],
  "Book saved: {n} position": ["Buku disimpan: {n} posisi"],
  "Side": "Pihak",
- "Add missing ECO codes": "Tambahkan kode ECO yang belum ada"
+ "Add missing ECO codes": "Tambahkan kode ECO yang belum ada",
+ "Save the game as an animated GIF…": "Simpan partai sebagai GIF animasi…",
+ "Animation saved": "Animasi disimpan",
+ "Change the game data…": "Ubah data partai…",
+ "Change the game data": "Ubah data partai",
+ "Field": "Kolom",
+ "New text": "Teks baru",
+ "Leave the field empty to remove what is there.": "Kosongkan kolom untuk menghapus isinya.",
+ "{n} game gets this text.": ["{n} partai mendapat teks ini."]
 }

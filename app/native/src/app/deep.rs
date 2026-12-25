@@ -427,6 +427,7 @@ impl RsApp {
                 "960r" => { let n = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as u64 ^ d.as_secs()).unwrap_or(518) % 960) as u32; self.new_chess960(n); }
                 "960n" => self.ask_chess960(),
                 "dsvg" => self.diagram_save(),
+                "dgif" => { let c = ui.ctx().clone(); self.gif_save(&c); }
                 "dcopy" => { let c = ui.ctx().clone(); self.diagram_copy(&c); }
                 k if k.starts_with("db-") => self.db_menu_action(k),
                 k if k.starts_with("tool-") => self.db_tool_action(k),

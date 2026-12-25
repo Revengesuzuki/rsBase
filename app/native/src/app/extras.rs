@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Revengesuzuki
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms: see NOTICE
-//! Smaller features: the diagram of the board (save as SVG, copy as an image), and PGN and FEN files dropped on the
-//! window
+//! Smaller features: the diagram of the board (save as SVG, copy as an image), the game as an animated picture, and PGN
+//! and FEN files dropped on the window
 
 use egui::Pos2;
 
@@ -59,8 +59,9 @@ impl RsApp {
 
     /// The menu of the image button under the board, with the two actions for diagrams. It opens above the button.
     pub(super) fn open_diagram_menu(&mut self, at: Pos2) {
-        self.menu = Some(super::deep::Menu { at: Pos2::new(at.x - 20.0, at.y - 110.0), items: vec![
+        self.menu = Some(super::deep::Menu { at: Pos2::new(at.x - 20.0, at.y - 150.0), items: vec![
             Some((t("Save diagram as SVG…"), String::new(), "dsvg")), Some((t("Copy diagram as image"), String::new(), "dcopy")),
+            Some((t("Save the game as an animated GIF…"), String::new(), if self.game.node(self.game.root).children.is_empty() { "" } else { "dgif" })),
         ] });
     }
 
@@ -78,6 +79,40 @@ impl RsApp {
             Some(img) => { ctx.copy_image(img); self.show_toast(&t("Diagram copied; paste it into a document or chat"), false); }
             None => self.show_toast(&t("Could not copy the image here; use “Save diagram as SVG” instead"), true),
         }
+    }
+
+    /// The moves up to the one on the board and on to the end of their line, one second each, seen as the board stands
+    pub(super) fn gif_save(&mut self, ctx: &egui::Context) {
+        const PX: u32 = 480;
+        let name = format!("{}.gif", crate::printdoc::game_file_name(&self.game));
+        // for tests: the file to write, as the system's dialog would give it
+        let to = std::env::var_os("RSBASE_GIF").map(Into::into).or_else(|| rfd::FileDialog::new().add_filter("GIF", &["gif"]).set_file_name(name).save_file());
+        let Some(path) = to else { return };
+        let g = &self.game;
+        let mut line = g.path(g.current);
+        while let Some(&c) = g.node(line.last().copied().unwrap_or(g.root)).children.first() { line.push(c); }
+        let boards: Vec<_> = std::iter::once(g.root).chain(line).map(|n| { let n = g.node(n); (n.pos, n.mv.map(|m| (m.from, m.to))) }).collect();
+        let (light, dark) = crate::theme::board_colors(&self.s.board_theme);
+        let (light, dark, flip, style) = (hex(light), hex(dark), self.flipped, self.s.piece_style.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.gif = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let last = boards.len() - 1;
+            let frames: Option<Vec<_>> = boards.iter().enumerate().map(|(i, (pos, mv))| {
+                let img = crate::gfx::rasterize(&crate::printdoc::board_svg(pos, *mv, flip, &style, (&light, &dark), "#ded250"), PX, PX)?;
+                Some(crate::gif::Frame { rgb: img.pixels().iter().map(|c| [c.r(), c.g(), c.b()]).collect(), ms: if i == last { 4000 } else { 1000 } })
+            }).collect();
+            let bytes = frames.and_then(|f| crate::gif::encode(PX as usize, PX as usize, &f));
+            let _ = tx.send(bytes.ok_or_else(|| std::io::ErrorKind::InvalidData.into()).and_then(|b| crate::settings::write_atomic(&path, b)));
+            ctx.request_repaint();
+        });
+    }
+
+    pub(super) fn gif_pump(&mut self) {
+        let Some(r) = self.gif.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
+        self.gif = None;
+        match r { Ok(_) => self.show_toast(&t("Animation saved"), false), Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true) }
     }
 
     /// Files dropped on the window: a FEN or a single game goes to the board, several games open as a database, and a

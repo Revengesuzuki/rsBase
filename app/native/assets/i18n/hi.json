@@ -2725,5 +2725,13 @@
  "{n} time": ["{n} बार", "{n} बार"],
  "Book saved: {n} position": ["बुक सहेजी गई: {n} स्थिति", "बुक सहेजी गई: {n} स्थितियाँ"],
  "Side": "पक्ष",
- "Add missing ECO codes": "छूटे हुए ECO कोड जोड़ें"
+ "Add missing ECO codes": "छूटे हुए ECO कोड जोड़ें",
+ "Save the game as an animated GIF…": "बाज़ी को एनिमेटेड GIF के रूप में सहेजें…",
+ "Animation saved": "एनिमेशन सहेजा गया",
+ "Change the game data…": "बाज़ी का डेटा बदलें…",
+ "Change the game data": "बाज़ी का डेटा बदलें",
+ "Field": "फ़ील्ड",
+ "New text": "नया पाठ",
+ "Leave the field empty to remove what is there.": "मौजूदा पाठ हटाने के लिए फ़ील्ड खाली छोड़ें।",
+ "{n} game gets this text.": ["{n} बाज़ी में यह पाठ लिखा जाएगा।", "{n} बाज़ियों में यह पाठ लिखा जाएगा।"]
 }

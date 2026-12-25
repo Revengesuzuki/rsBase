@@ -61,7 +61,7 @@ impl Row {
     pub(super) fn date(&self) -> &str { &self.cells[7] }
     pub(super) fn set_medals(&mut self, m: String) { self.cells[8] = m; }
     /// The text of a column
-    fn cell(&self, key: &str) -> String {
+    pub(super) fn cell(&self, key: &str) -> String {
         match key {
             "n" => self.n.to_string(),
             "White" => self.cells[0].clone(), "WhiteElo" => self.cells[1].clone(),
@@ -1259,6 +1259,7 @@ impl RsApp {
         self.ask_for_tree(ctx);
         if self.db.be.state == State::Starting || !self.db.reqs.is_empty() { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         self.gm_pump(ctx);
+        self.gif_pump();
         self.am_pump(ctx);
         self.openrep_pump(ctx);
         self.repscan_pump(ctx);

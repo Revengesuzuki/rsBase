@@ -37,6 +37,7 @@ mod cbops;
 mod cbimport;
 mod tdupdate;
 mod tabs;
+mod tagedit;
 pub mod mygames;
 mod shortcuts;
 mod form;
@@ -165,6 +166,7 @@ pub struct RsApp {
     set_ui: settings_view::SetUi,
     upd: updates::Updates,
     jobs: dbjobs::Jobs,
+    gif: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
     setup: Option<setup::SetupDlg>,
     cb: cbops::CbState,
     tabs: tabs::Tabs,
@@ -233,7 +235,7 @@ impl RsApp {
             engine: Engine::new(), engine_on: false, engine_error: None, lines: vec![], bar_score: None, search_tag: 0, search_node: None, open_lines: HashSet::new(),
             last_sound_node: None, toast: None, scroll_to_current: true, note_page: 0.0, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
             cm: Commentary::default(), explain: None, dialog: None, why_pick: false, why_line: None, why_side: Rect::NOTHING, shot_explain: false,
-            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), upd: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false, puzzles_here: false,
+            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), upd: Default::default(), jobs: Default::default(), gif: None, setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false, puzzles_here: false,
         };
         if std::env::var("RSBASE_SHOTS").is_err() || std::env::var("RSBASE_WELCOME").is_ok() { app.welcome_check(first_run); }
         app.migrate_engines();
@@ -907,6 +909,7 @@ impl eframe::App for RsApp {
             self.conf_report_modal(ui, full);
             self.test_report_modal(ui, full);
             self.book_ask_modal(ui, full);
+            self.tag_ask_modal(ui, full);
             self.settings_modals(ui, full);
             self.update_modal(ui, full);
             self.setup_modal(ui, full);

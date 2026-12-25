@@ -2805,5 +2805,13 @@
  "No move was played often enough for a book": "Hiçbir hamle bir kitaba yetecek kadar sık oynanmamış",
  "{n} time": ["{n} kez"],
  "Book saved: {n} position": ["Kitap kaydedildi: {n} pozisyon"],
- "Add missing ECO codes": "Eksik ECO kodlarını ekle"
+ "Add missing ECO codes": "Eksik ECO kodlarını ekle",
+ "Save the game as an animated GIF…": "Oyunu hareketli GIF olarak kaydet…",
+ "Animation saved": "Animasyon kaydedildi",
+ "Change the game data…": "Oyun bilgilerini değiştir…",
+ "Change the game data": "Oyun bilgilerini değiştir",
+ "Field": "Alan",
+ "New text": "Yeni metin",
+ "Leave the field empty to remove what is there.": "İçindekini silmek için alanı boş bırakın.",
+ "{n} game gets this text.": ["{n} oyuna bu metin yazılır."]
 }
