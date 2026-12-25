@@ -94,7 +94,7 @@ pub struct Pattern { pub mat: String, pub pawns: String, pub pexact: bool, pub p
 /// Annotations and moves
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct MoveQuery { pub text: String, pub nags: Vec<u8>, pub man: String, pub sac: u32, pub theme: String, pub tside: String, pub beauty: u32 }
+pub struct MoveQuery { pub text: String, pub nags: Vec<u8>, pub man: String, pub sac: u32, pub theme: String, pub tside: String, pub beauty: u32, pub query: String }
 
 /// A search of the game list that was saved under a name. `position` = the position on the analysis board, whatever it is
 /// when the search runs.
@@ -107,7 +107,7 @@ impl SavedSearch {
 }
 
 impl MoveQuery {
-    pub fn is_empty(&self) -> bool { self.text.is_empty() && self.nags.is_empty() && self.man.is_empty() && self.sac == 0 && self.theme.is_empty() && self.beauty == 0 }
+    pub fn is_empty(&self) -> bool { self.text.is_empty() && self.nags.is_empty() && self.man.is_empty() && self.sac == 0 && self.theme.is_empty() && self.beauty == 0 && self.query.is_empty() }
 }
 
 /// The filter arguments for the mask, the pattern, the position and the move query
@@ -325,7 +325,34 @@ pub fn move_query_args(q: &MoveQuery) -> Vec<String> {
         if (q.tside == "w" || q.tside == "b") && q.theme != "oppcastle" { a.push(format!("tside={}", q.tside)); }
     }
     if (1..=3).contains(&q.beauty) { a.push(format!("beauty={}", q.beauty)); }
+    if !q.query.is_empty() { a.push(format!("cql={}", q.query)); }
     a
+}
+
+/// Position queries to start from: the name, and the query in the language of engine/docs/QUERY.md
+pub const QUERIES: [(&str, &str); 6] = [
+    ("Isolated queen’s pawn", "flipcolor { isolatedpawns & Pd4  movenumber >= 12 }"),
+    ("Smothered mate", "flipcolor {\n  mate  n attacks K\n  anydirection 1 K in A\n}"),
+    ("Queen sacrifice, then check", "flipcolor {\n  line --> move from Q capture [prbn]\n       --> move capture Q\n       --> move from A\n       --> check\n}"),
+    ("Rook on the seventh, king on the eighth rank", "flipcolor { R7  k8 }"),
+    ("Bishops of opposite colors", "#B == 1  #b == 1\n#(light [Bb]) == 1\n#[QRNqrn] == 0"),
+    ("Underpromotion", "move promote [RBN]"),
+];
+
+/// A sentence for the error "query <what> <character> <word>" of the core, None for any other text
+pub fn query_error(e: &str) -> Option<String> {
+    let mut it = e.strip_prefix("query ")?.splitn(3, ' ');
+    let (what, n, w) = (it.next()?, it.next()?, it.next().unwrap_or(""));
+    let x = [("n", n), ("w", w)];
+    Some(match what {
+        "end" => t("Position query: something is missing at the end"),
+        "unknown" => tv("Position query, character {n}: “{w}” is not a known word", &x),
+        "unsupported" => tv("Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it", &x),
+        "set" => tv("Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here", &x),
+        "number" => tv("Position query, character {n}: “{w}” is not a number, which is needed here", &x),
+        "complex" => t("Position query: too long or too deeply nested"),
+        _ => tv("Position query, character {n}: “{w}” does not fit here", &x),
+    })
 }
 
 pub fn stars(n: u32) -> String { "★".repeat(n.min(3) as usize) }
@@ -354,6 +381,11 @@ pub fn describe_move_query(q: &MoveQuery) -> String {
     }
     if (1..=3).contains(&q.beauty) {
         parts.push(if q.beauty < 3 { tv("Beauty: {stars} or more", &[("stars", &stars(q.beauty))]) } else { tv("Beauty: {stars}", &[("stars", &stars(q.beauty))]) });
+    }
+    if !q.query.is_empty() {
+        let one: String = q.query.split_whitespace().collect::<Vec<_>>().join(" ");
+        let cut: String = one.chars().take(48).collect();
+        parts.push(tv("Query: {q}", &[("q", &if cut.len() < one.len() { cut + "…" } else { one })]));
     }
     parts.join(", ")
 }
@@ -407,6 +439,17 @@ mod tests {
         assert_eq!(manoeuvre_spec('N', 'w', "d2"), None);
         assert_eq!(manoeuvre_spec('N', 'w', "d2 d2"), None);
         assert_eq!(manoeuvre_spec('N', 'w', "d2 zz f1"), None);
+    }
+
+    #[test]
+    fn position_queries() {
+        let q = MoveQuery { query: "K\nQ".into(), ..Default::default() };
+        assert!(!q.is_empty());
+        assert_eq!(move_query_args(&q), ["cql=K\nQ"]);
+        assert_eq!(describe_move_query(&q), "Query: K Q");
+        assert_eq!(query_error("query unknown 5 chek").unwrap(), "Position query, character 5: “chek” is not a known word");
+        assert_eq!(query_error("query end 10 ").unwrap(), "Position query: something is missing at the end");
+        assert_eq!(query_error("Invalid sacrifice size"), None);
     }
 
     #[test]

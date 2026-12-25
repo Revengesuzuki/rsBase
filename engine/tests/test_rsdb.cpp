@@ -508,7 +508,8 @@ int main() {
                         "9 filter nag=3\n10 filter text=clk\n11 filter man=Nd2-f1-g3\n12 rows 0 5\n13 filter man=Nb1-d2-f1-g3\n14 rows 0 5\n"
                         "15 filter man=nd7-f8\n16 filter sac=2\n17 rows 0 5\n18 filter sac=5\n19 filter man=Nd2-f1-g3 text=knight\n20 filter nag=4\n"
                         "21 filter man=Xd2-f1\n22 filter text=wall nag=14\n23 filter man=nf6-d7\n"
-                        "24 filter man=Ke1-g1\n25 filter man=ke8-g8\n26 filter man=Rh1-f1-e1\n27 rows 0 5\n28 filter man=Ke1-c1\n";
+                        "24 filter man=Ke1-g1\n25 filter man=ke8-g8\n26 filter man=Rh1-f1-e1\n27 rows 0 5\n28 filter man=Ke1-c1\n"
+                        "29 filter cql=mate\n31 filter cql=Bh7%20check\n32 rows 0 5\n33 filter cql=Bh7%20chek\n34 query K%20attacks\n35 query K%0AQ\n36 filter cql=player%20%22MAN%22 man=Nd2-f1-g3\n";
         for (int round = 0; round < 2; ++round) {
             std::stringstream in7, out7;
             in7 << "1 open " << ae << "\n" << (round ? "30 waittree 20000\n" : "") << Q << "quit\n";
@@ -526,6 +527,9 @@ int main() {
             CHECK(n7(11) == "1" && ply7(12) == "16@Man", "manoeuvre Nd2-f1-g3" + tag + " [" + ply7(12) + "]");
             CHECK(n7(13) == "1" && ply7(14) == "8@Man", "manoeuvre Nb1-d2-f1-g3 starts at 5.Nbd2" + tag + " [" + ply7(14) + "]");
             CHECK(n7(15) == "0", "black manoeuvre not played" + tag);
+            CHECK(n7(29) == "1" && n7(31) == "1" && ply7(32) == "13@Greek", "a position query, opened at its first position" + tag + " [" + ply7(32) + "]");
+            CHECK(n7(33) == "query unknown 5 chek" && n7(34) == "query end 10 " && reply_of(o7, 35).end[2] == "ok", "a mistake in a query" + tag + " [" + n7(33) + "]");
+            CHECK(n7(36) == "1", "a query together with a manoeuvre" + tag);
             CHECK(n7(16) == "1" && ply7(17) == "12@Greek", "Greek gift found as a sacrifice, not the Scholar's mate" + tag + " [" + ply7(17) + "]");
             CHECK(n7(18) == "0", "no rook-sized sacrifice" + tag);
             CHECK(n7(19) == "0", "both parts must hold" + tag);

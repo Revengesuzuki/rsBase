@@ -2674,5 +2674,22 @@
  "The new version does not run on this computer: {e}": "नया संस्करण इस कंप्यूटर पर नहीं चलता: {e}",
  "rsengine was not found": "rsengine नहीं मिला",
  "This folder has a name that cannot be used here": "इस फ़ोल्डर का नाम यहाँ इस्तेमाल नहीं हो सकता",
- "The downloaded file is damaged": "डाउनलोड की गई फ़ाइल ख़राब है"
+ "The downloaded file is damaged": "डाउनलोड की गई फ़ाइल ख़राब है",
+ "Position query": "स्थिति क्वेरी",
+ "Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.": "वे बाज़ियाँ ढूँढता है जिनकी किसी स्थिति में यहाँ लिखी हर बात सही हो। K Q R B N P सफ़ेद के मोहरे हैं (राजा, वज़ीर, हाथी, ऊँट, घोड़ा, प्यादा), k q r b n p काले के, A और a किसी पक्ष का कोई भी मोहरा और _ खाली खाना; खाने उसके बाद आते हैं, जैसे Pd4 या Ra-c7। यह भाषा CQL (Chess Query Language) का एक हिस्सा है।",
+ "Ctrl+Enter searches": "Ctrl+Enter से खोजें",
+ "All words of the language": "भाषा के सभी शब्द",
+ "Isolated queen’s pawn": "अकेला वज़ीर प्यादा",
+ "Queen sacrifice, then check": "वज़ीर का बलिदान, फिर शह",
+ "Rook on the seventh, king on the eighth rank": "हाथी सातवीं, राजा आठवीं पंक्ति पर",
+ "Bishops of opposite colors": "विपरीत रंग के ऊँट",
+ "Underpromotion": "वज़ीर से कम में पदोन्नति",
+ "Position query: something is missing at the end": "स्थिति क्वेरी: अंत में कुछ छूट गया है",
+ "Position query, character {n}: “{w}” is not a known word": "स्थिति क्वेरी, अक्षर {n}: “{w}” कोई ज्ञात शब्द नहीं है",
+ "Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it": "स्थिति क्वेरी, अक्षर {n}: “{w}” CQL में है, पर rsBase इसे नहीं समझता",
+ "Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here": "स्थिति क्वेरी, अक्षर {n}: यहाँ खाने या मोहरे चाहिए, “{w}” इनमें से नहीं है",
+ "Position query, character {n}: “{w}” is not a number, which is needed here": "स्थिति क्वेरी, अक्षर {n}: यहाँ संख्या चाहिए, “{w}” संख्या नहीं है",
+ "Position query: too long or too deeply nested": "स्थिति क्वेरी: बहुत लंबी या बहुत गहरी",
+ "Position query, character {n}: “{w}” does not fit here": "स्थिति क्वेरी, अक्षर {n}: “{w}” यहाँ ठीक नहीं बैठता",
+ "Query: {q}": "क्वेरी: {q}"
 }

@@ -196,6 +196,7 @@ The board may stand either way round. `open auto` tries only USB serial ports. O
 |---|---|
 | [docs/COMMENTARY.md](docs/COMMENTARY.md) | `explain`, `describe` and `complexity`: how the sentences are made and checked |
 | [docs/DATABASE.md](docs/DATABASE.md) | `rsdb`, the database core: search, trees, reports, saving, ChessBase import, puzzles |
+| [docs/QUERY.md](docs/QUERY.md) | Position queries, a search of the database written as text |
 | [docs/NNUE.md](docs/NNUE.md) | Training the network, its data and options, match tests |
 | [TRAINING.md](TRAINING.md) | The steps of training a new net, in order |
 | [docs/KAGGLE_GPU_TRAINING.md](docs/KAGGLE_GPU_TRAINING.md) | The same on Kaggle's free GPUs |

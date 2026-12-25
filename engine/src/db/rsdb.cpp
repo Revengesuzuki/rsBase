@@ -13,6 +13,7 @@
 // Commands:
 //   cachedir <folder>          where index caches go (see "index cache" below); without it none are written
 //   open <path>                index a PGN file and start building the tree in the background
+//   query <text>               can the position query be read (the key cql= below)? The error is the one of "filter"
 //   filter k=v ...             end ok <games in the list> <games with a medal in the database>. Keys:
 //                              q, res, white, black, any, exact, event, eventExact, y1, y2, eco1, eco2,
 //                              elo, eloMax (one player with an Elo in this range; eloBoth=1: both players),
@@ -185,6 +186,7 @@
 #include "db/names.hpp"
 #include "db/cbimport.hpp"
 #include "db/charset.hpp"
+#include "db/posquery.hpp"
 #include "db/titled.hpp"
 #include "db/timecontrol.hpp"
 #include "db/puzzles.hpp"
@@ -787,8 +789,11 @@ bool parse_pattern(const std::unordered_map<std::string, std::string>& flt, Patt
 //                    3 a piece, 5 a rook; P 1, N/B 3, R 5, Q 9), the opponent takes it at once, the side is still down by
 //                    that much 2 to 4 moves later, and it does not lose the game. This is a rule of thumb without an
 //                    engine, so an exchange lost by oversight in a drawn game counts too.
+//   cql=<query>      a position query in a subset of CQL (posquery.hpp, docs/QUERY.md) that holds in a position of the
+//                    main line. A query with a mistake gives the error "query <what> <character,
+//                    from 1> <word>", with what = unexpected, end, unknown, unsupported, set, number, complex or empty.
 // All given parts must hold. The stored ply, at which the game opens, is where the manoeuvre starts or the sacrifice
-// is played, otherwise where the first comment or annotation was found.
+// is played, otherwise where the first comment or annotation was found or the query holds first.
 
 // Strategic themes (filter keys "theme=<name>" and "tside=w|b"), found in the main line without an engine:
 //   kingside   an attack on a king on the f-h files: the attacker has its queen and at least 3 pieces hitting the
@@ -916,11 +921,12 @@ struct MoveQuery {
     int theme = 0;                  // strategic theme (THEME_NAMES index + 1), 0: none
     int theme_side = -1;            // the side that carries the theme out (WHITE / BLACK), -1: either
     int beauty = 0;                 // at least this many beauty stars (1-3), 0: any game
+    std::shared_ptr<const PosQuery> query;   // a position query, see posquery.hpp
     std::string id;
 
     bool use_text() const { return !words.empty() || !nags.empty(); }
     bool interest = false;          // score every game instead of searching (see interest_of)
-    bool use_moves() const { return interest || use_man || sac > 0 || theme > 0 || beauty > 0; }
+    bool use_moves() const { return interest || use_man || sac > 0 || theme > 0 || beauty > 0 || query; }
     bool active() const { return use_text() || use_moves(); }
 };
 
@@ -998,12 +1004,18 @@ bool parse_move_query(const std::unordered_map<std::string, std::string>& flt, M
         q.beauty = to_int(bt, 0);
         if (q.beauty < 1 || q.beauty > 3) { err = "Invalid beauty mark (1 to 3 stars)"; return false; }
     }
+    const std::string cql = get("cql");
+    if (!cql.empty()) {
+        QueryError e;
+        q.query = PosQuery::parse(cql, e, fold);
+        if (!q.query) { err = e.text(); return false; }
+    }
     std::string nags_txt;
     for (int n : q.nags) nags_txt += std::to_string(n) + ',';
     if (q.active()) {
         std::string w;
         for (const auto& x : q.words) w += x + ' ';
-        q.id = w + '|' + nags_txt + '|' + man + '|' + std::to_string(q.sac) + '|' + std::to_string(q.theme) + '|' + std::to_string(q.theme_side) + '|' + std::to_string(q.beauty);
+        q.id = w + '|' + nags_txt + '|' + man + '|' + std::to_string(q.sac) + '|' + std::to_string(q.theme) + '|' + std::to_string(q.theme_side) + '|' + std::to_string(q.beauty) + '|' + cql;
     }
     return true;
 }
@@ -1436,6 +1448,7 @@ private:
     void find_pattern_cached(const Pattern& pat, const MoveCache& cache);
     void count_plies();
     void find_moves(const MoveQuery& q);
+    int query_game(const PosQuery& q, uint32_t k, const MoveCache* cache, const std::vector<std::string>& sans, QueryGame& line) const;
     int ply_of(uint32_t gi) const;
     static int hit_in(const std::vector<int32_t>& plies, uint32_t gi) { return gi < plies.size() ? plies[gi] : NO_HIT; }
     std::vector<char> match_names(const std::string& folded_query) const;
@@ -2064,6 +2077,8 @@ void Database::find_moves(const MoveQuery& q) {
         std::vector<std::string> sans;
         std::vector<StateInfo> states;
         Position pos;
+        QueryGame line;
+        line.stop = &stop_;
         while (true) {
             const uint32_t gi = next.fetch_add(64);
             if (gi >= N || stop_) break;
@@ -2117,6 +2132,7 @@ void Database::find_moves(const MoveQuery& q) {
                     if (b.stars < q.beauty) continue;
                     if (at < 0) at = b.first_sac;
                 }
+                if (q.query) { const int p = query_game(*q.query, k, cache.get(), sans, line); if (p < 0) continue; if (at < 0) at = p; }
                 hits[t].push_back({k, at});
             }
             done.fetch_add(64);
@@ -2129,6 +2145,21 @@ void Database::find_moves(const MoveQuery& q) {
     move_plies_.assign(N, NO_HIT);
     for (auto& v : hits) for (auto& [g, p] : v) move_plies_[g] = p;
     move_id_ = q.id;
+}
+
+// The ply of the first position of game k in which the query holds, or -1. sans: the moves, needed without the cache
+int Database::query_game(const PosQuery& q, uint32_t k, const MoveCache* cache, const std::vector<std::string>& sans, QueryGame& line) const {
+    const Game& g = games_[k];
+    Position pos;
+    if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) return -1; }
+    else pos.set_fen(Position::START_FEN);
+    line.tags = {fold(pool_.str[g.white]), fold(pool_.str[g.black]), fold(pool_.str[g.event]), fold(pool_.str[g.site]), fold(pool_.str[g.eco]), g.welo, g.belo, g.year, g.result};
+    size_t i = 0;
+    if (cache) {
+        const uint32_t a = cache->off[k], n = cache->end(k) - a;
+        line.begin(pos, [&, a, n](const Position&) { return i < n ? Move(cache->mv[a + i++]) : MOVE_NONE; });
+    } else line.begin(pos, [&](const Position& p) { return i < sans.size() ? read_san(p, sans[i++]) : MOVE_NONE; });
+    return q.find(line);
 }
 
 // The ply at which a game opens: the hit of the position or pattern search, otherwise of the annotation or move
@@ -4238,7 +4269,7 @@ bool Database::reopen_after_write(const std::string& target, std::string& err, b
     cache_file_ = cache_dir_.empty() ? std::string() : cache_name(cache_dir_, target);
     filter_ = keep_filter;
     pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear();
-    for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "man", "sac"}) filter_.erase(k);
+    for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "man", "sac", "theme", "tside", "beauty", "cql"}) filter_.erase(k);
     opened_ = before;
     rebuild_view();
     start_tree();
@@ -5942,6 +5973,10 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "ping") end_ok(id, "rsdb 1");
         else if (cmd == "cachedir") { cache_dir_ = args.empty() ? std::string() : args[0]; end_ok(id); }
         else if (cmd == "utf8") cmd_utf8(id, args);
+        else if (cmd == "query") {
+            QueryError e;
+            if (args.empty() || PosQuery::parse(args[0], e, fold)) end_ok(id); else end_err(id, e.text());
+        }
         else if (cmd == "cbimport") cmd_cbimport(id, args);
         else if (cmd == "tdstate") cmd_tdstate(id, args);
         else if (cmd == "tdupdate") cmd_tdupdate(id, args);

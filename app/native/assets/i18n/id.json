@@ -2611,5 +2611,22 @@
  "The new version does not run on this computer: {e}": "Versi baru tidak berjalan di komputer ini: {e}",
  "rsengine was not found": "rsengine tidak ditemukan",
  "This folder has a name that cannot be used here": "Nama folder ini tidak dapat dipakai di sini",
- "The downloaded file is damaged": "File yang diunduh rusak"
+ "The downloaded file is damaged": "File yang diunduh rusak",
+ "Position query": "Kueri posisi",
+ "Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.": "Mencari partai dengan posisi yang memenuhi semua yang ditulis di sini. K Q R B N P adalah buah putih (raja, menteri, benteng, gajah, kuda, bidak), k q r b n p buah hitam, A dan a buah apa pun dari satu pihak, dan _ petak kosong; petak ditulis sesudahnya, seperti Pd4 atau Ra-c7. Bahasanya adalah bagian dari CQL, Chess Query Language.",
+ "Ctrl+Enter searches": "Ctrl+Enter untuk mencari",
+ "All words of the language": "Semua kata dalam bahasa ini",
+ "Isolated queen’s pawn": "Bidak menteri terisolasi",
+ "Queen sacrifice, then check": "Pengorbanan menteri, lalu skak",
+ "Rook on the seventh, king on the eighth rank": "Benteng di baris ketujuh, raja di baris kedelapan",
+ "Bishops of opposite colors": "Gajah berlainan warna",
+ "Underpromotion": "Promosi selain menteri",
+ "Position query: something is missing at the end": "Kueri posisi: ada yang kurang di akhir",
+ "Position query, character {n}: “{w}” is not a known word": "Kueri posisi, karakter {n}: “{w}” bukan kata yang dikenal",
+ "Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it": "Kueri posisi, karakter {n}: “{w}” ada di CQL, tetapi rsBase tidak mendukungnya",
+ "Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here": "Kueri posisi, karakter {n}: di sini diperlukan petak atau buah, “{w}” bukan keduanya",
+ "Position query, character {n}: “{w}” is not a number, which is needed here": "Kueri posisi, karakter {n}: di sini diperlukan angka, “{w}” bukan angka",
+ "Position query: too long or too deeply nested": "Kueri posisi: terlalu panjang atau terlalu bertingkat",
+ "Position query, character {n}: “{w}” does not fit here": "Kueri posisi, karakter {n}: “{w}” tidak cocok di sini",
+ "Query: {q}": "Kueri: {q}"
 }

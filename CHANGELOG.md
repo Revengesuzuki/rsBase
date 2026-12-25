@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Position query, a new tab in the search mask (Ctrl+F in a database): a search written as text, in a part of CQL, the
+  Chess Query Language. It describes positions ("an isolated pawn on d4 and a rook on the seventh"), the move that is
+  played, and series of moves such as a queen given up and a check that follows. `flipcolor` finds the same with the
+  colors exchanged, `shift` anywhere on the board. A mistake is shown while you type, with its place. Six examples are
+  in the tab, and all words are in [Position queries](engine/docs/QUERY.md).
 - PGN files that are not UTF-8: rsBase finds out in which Windows code page they were written, from the names and
   comments in them. Turkish, Russian, Polish, Czech, Hungarian, Serbian, Croatian and Romanian letters were shown as
   other signs ("Yýlmaz" for "Yılmaz"), and a search for the right name found nothing. Quotation marks and dashes of old

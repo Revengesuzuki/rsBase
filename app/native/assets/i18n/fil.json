@@ -2611,5 +2611,22 @@
  "The new version does not run on this computer: {e}": "Hindi gumagana ang bagong bersyon sa computer na ito: {e}",
  "rsengine was not found": "Hindi nakita ang rsengine",
  "This folder has a name that cannot be used here": "Hindi magagamit dito ang pangalan ng folder na ito",
- "The downloaded file is damaged": "Sira ang na-download na file"
+ "The downloaded file is damaged": "Sira ang na-download na file",
+ "Position query": "Query ng posisyon",
+ "Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.": "Hinahanap ang mga laro na may posisyong tugma sa lahat ng nakasulat dito. K Q R B N P ang mga piyesa ng puti (hari, reyna, tore, obispo, kabayo, pawn), k q r b n p ang sa itim, A at a ang kahit anong piyesa ng isang panig, at _ ang bakanteng parisukat; sumusunod ang mga parisukat, gaya ng Pd4 o Ra-c7. Bahagi ang wikang ito ng CQL, ang Chess Query Language.",
+ "Ctrl+Enter searches": "Ctrl+Enter para maghanap",
+ "All words of the language": "Lahat ng salita ng wika",
+ "Isolated queen’s pawn": "Nakahiwalay na pawn ng reyna",
+ "Queen sacrifice, then check": "Sakripisyo ng reyna, saka check",
+ "Rook on the seventh, king on the eighth rank": "Tore sa ikapito, hari sa ikawalong hanay",
+ "Bishops of opposite colors": "Mga obispong magkaiba ang kulay",
+ "Underpromotion": "Promosyon na hindi reyna",
+ "Position query: something is missing at the end": "Query ng posisyon: may kulang sa dulo",
+ "Position query, character {n}: “{w}” is not a known word": "Query ng posisyon, karakter {n}: hindi kilalang salita ang “{w}”",
+ "Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it": "Query ng posisyon, karakter {n}: nasa CQL ang “{w}”, pero hindi ito suportado ng rsBase",
+ "Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here": "Query ng posisyon, karakter {n}: parisukat o piyesa ang kailangan dito, hindi “{w}”",
+ "Position query, character {n}: “{w}” is not a number, which is needed here": "Query ng posisyon, karakter {n}: numero ang kailangan dito, hindi “{w}”",
+ "Position query: too long or too deeply nested": "Query ng posisyon: masyadong mahaba o masyadong maraming antas",
+ "Position query, character {n}: “{w}” does not fit here": "Query ng posisyon, karakter {n}: hindi akma ang “{w}” dito",
+ "Query: {q}": "Query: {q}"
 }

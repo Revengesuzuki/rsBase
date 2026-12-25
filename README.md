@@ -54,7 +54,7 @@ ten languages.
 |---|---|
 | **Analysis** | Up to five lines from one or two engines, Deep Analysis that grows a tree, a blunder check while you enter moves, any UCI engine |
 | **Game report** | Accuracy, the moments that decided the game, a strip that shows where it was hard, the first new move |
-| **Databases** | PGN and ChessBase files, tested with ten million games. Search by position, material, pawn structure, manoeuvre or theme |
+| **Databases** | PGN and ChessBase files, tested with ten million games. Search by position, material, pawn structure, manoeuvre or theme, or with a [query](engine/docs/QUERY.md) in a part of CQL |
 | **Openings** | Tree and report for any position, from titled players or players of your strength. Several repertoires with spaced repetition, a scan for the moves you have no answer to, preparation for an opponent |
 | **Training** | About four million puzzles by level, theme and opening, endgames against perfect defence, puzzles and a weekly study list from your own mistakes |
 | **Playing** | Games against rsengine from 600 to full strength, engine matches and tournaments, Chess960 |

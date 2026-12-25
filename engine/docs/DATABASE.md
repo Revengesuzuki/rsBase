@@ -44,6 +44,7 @@ rsdb
 | Comment | `text=` | words in the comments |
 | Symbols | `nag=` | moves and positions marked !!, ??, ± and so on |
 | Manoeuvre | `man=` | a piece's route, such as Nd2-f1-g3. Castling moves the king and the rook: Ke1-g1, Rh1-f1-e1 |
+| Position query | `cql=` | a description in a part of CQL, see [Position queries](QUERY.md) |
 | Sacrifice | `sac=` | material given up, in pawns, by a side that did not lose. A rule of thumb, no engine |
 | Beauty | `beauty=1` to `3` | games won with sacrifices: their size, a mate on the board, a short game, a stronger opponent |
 | Medal | `medal=` | games with a medal |

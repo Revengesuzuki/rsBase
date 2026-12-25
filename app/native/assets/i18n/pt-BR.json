@@ -2819,5 +2819,22 @@
  "The new version does not run on this computer: {e}": "A nova versão não funciona neste computador: {e}",
  "rsengine was not found": "O rsengine não foi encontrado",
  "This folder has a name that cannot be used here": "O nome desta pasta não pode ser usado aqui",
- "The downloaded file is damaged": "O arquivo baixado está danificado"
+ "The downloaded file is damaged": "O arquivo baixado está danificado",
+ "Position query": "Consulta de posição",
+ "Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.": "Encontra as partidas com uma posição em que tudo o que está escrito aqui é verdadeiro. K Q R B N P são as peças brancas (rei, dama, torre, bispo, cavalo, peão), k q r b n p as pretas, A e a qualquer peça de um lado e _ uma casa vazia; as casas vêm depois, como em Pd4 ou Ra-c7. A linguagem é uma parte da CQL, a Chess Query Language.",
+ "Ctrl+Enter searches": "Ctrl+Enter pesquisa",
+ "All words of the language": "Todas as palavras da linguagem",
+ "Isolated queen’s pawn": "Peão da dama isolado",
+ "Queen sacrifice, then check": "Sacrifício de dama, depois xeque",
+ "Rook on the seventh, king on the eighth rank": "Torre na sétima, rei na oitava fileira",
+ "Bishops of opposite colors": "Bispos de cores opostas",
+ "Underpromotion": "Subpromoção",
+ "Position query: something is missing at the end": "Consulta de posição: falta algo no final",
+ "Position query, character {n}: “{w}” is not a known word": "Consulta de posição, caractere {n}: “{w}” não é uma palavra conhecida",
+ "Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it": "Consulta de posição, caractere {n}: “{w}” pertence à CQL, mas o rsBase não oferece suporte",
+ "Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here": "Consulta de posição, caractere {n}: aqui são necessárias casas ou peças, e “{w}” não é nenhuma delas",
+ "Position query, character {n}: “{w}” is not a number, which is needed here": "Consulta de posição, caractere {n}: aqui é necessário um número, e “{w}” não é um",
+ "Position query: too long or too deeply nested": "Consulta de posição: longa demais ou com níveis demais",
+ "Position query, character {n}: “{w}” does not fit here": "Consulta de posição, caractere {n}: “{w}” não cabe aqui",
+ "Query: {q}": "Consulta: {q}"
 }

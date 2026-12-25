@@ -2819,5 +2819,22 @@
  "The new version does not run on this computer: {e}": "La nouvelle version ne fonctionne pas sur cet ordinateur : {e}",
  "rsengine was not found": "rsengine est introuvable",
  "This folder has a name that cannot be used here": "Le nom de ce dossier ne peut pas être utilisé ici",
- "The downloaded file is damaged": "Le fichier téléchargé est endommagé"
+ "The downloaded file is damaged": "Le fichier téléchargé est endommagé",
+ "Position query": "Requête de position",
+ "Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.": "Trouve les parties avec une position où tout ce qui est écrit ici est vrai. K Q R B N P sont les pièces blanches (roi, dame, tour, fou, cavalier, pion), k q r b n p les noires, A et a n’importe quelle pièce d’un camp et _ une case vide ; les cases suivent, comme dans Pd4 ou Ra-c7. Le langage est une partie de CQL, le Chess Query Language.",
+ "Ctrl+Enter searches": "Ctrl+Entrée lance la recherche",
+ "All words of the language": "Tous les mots du langage",
+ "Isolated queen’s pawn": "Pion dame isolé",
+ "Queen sacrifice, then check": "Sacrifice de dame, puis échec",
+ "Rook on the seventh, king on the eighth rank": "Tour en septième, roi en huitième rangée",
+ "Bishops of opposite colors": "Fous de couleurs opposées",
+ "Underpromotion": "Sous-promotion",
+ "Position query: something is missing at the end": "Requête de position : il manque quelque chose à la fin",
+ "Position query, character {n}: “{w}” is not a known word": "Requête de position, caractère {n} : « {w} » n’est pas un mot connu",
+ "Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it": "Requête de position, caractère {n} : « {w} » appartient à CQL, mais rsBase ne le prend pas en charge",
+ "Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here": "Requête de position, caractère {n} : il faut ici des cases ou des pièces, ce que « {w} » n’est pas",
+ "Position query, character {n}: “{w}” is not a number, which is needed here": "Requête de position, caractère {n} : il faut ici un nombre, ce que « {w} » n’est pas",
+ "Position query: too long or too deeply nested": "Requête de position : trop longue ou trop imbriquée",
+ "Position query, character {n}: “{w}” does not fit here": "Requête de position, caractère {n} : « {w} » n’a pas sa place ici",
+ "Query: {q}": "Requête : {q}"
 }
