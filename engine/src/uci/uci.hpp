@@ -67,7 +67,7 @@ private:
     SearchThread search_thread_;
     std::atomic<bool> mcts_stop_{false};
     std::atomic<bool> ponder_hit_{false};
-    std::atomic<bool> deep_stop_{false};   // set by "stop" during a deep analysis
+    std::atomic<bool> deep_stop_{false};   // set by "stop" during a deep analysis or a practical report
 
     std::string default_eval_file_;
 };

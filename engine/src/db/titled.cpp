@@ -100,7 +100,7 @@ bool has_word(const std::string& s, const std::string& w) {
 
 // Lichess broadcasts also relay games that were played online, and the data does not say so directly. Three signs are
 // used, each checked against the archive from 2020 to 2026:
-//  1. Site is a single Lichess game ("https://lichess.org/AbCd1234"), so it was played on Lichess. Games relayed from
+//  1. Site is a single Lichess game ("https://lichess.org/AbCd1234" or ".../game/AbCd1234"), so it was played on Lichess. Games relayed from
 //     a real board have the broadcast page or the venue as Site.
 //  2. The event is a known online series or says so ("Online", "Champions Chess Tour", "Chess.com ..."). The finals
 //     of the Champions Chess Tour from 2022 on and the FTX Crypto Cup 2022 were played at a board and stay.
@@ -119,9 +119,11 @@ bool lichess_game_link(const std::string& site) {
     const std::string s = lower(site);
     for (const char* p : {"https://lichess.org/", "http://lichess.org/", "https://lichess.dev/"}) {
         const std::string pre = p;
-        if (s.rfind(pre, 0) != 0 || site.size() != pre.size() + 8) continue;
+        if (s.rfind(pre, 0) != 0) continue;
+        const size_t at = pre.size() + (s.compare(pre.size(), 5, "game/") == 0 ? 5 : 0);
+        if (site.size() != at + 8) continue;
         bool id = true;
-        for (size_t i = pre.size(); i < site.size(); ++i) id = id && alnum(site[i]);
+        for (size_t i = at; i < site.size(); ++i) id = id && alnum(site[i]);
         if (id) return true;
     }
     return false;

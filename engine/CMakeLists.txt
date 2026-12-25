@@ -51,6 +51,7 @@ set(RS_LIB_SOURCES
     src/search/tune.cpp
     src/search/strength.cpp
     src/search/deep.cpp
+    src/search/practical.cpp
     src/az/tensor.cpp
     src/az/resnet.cpp
     src/az/mcts.cpp

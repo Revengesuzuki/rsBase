@@ -12,6 +12,7 @@
 #include "uci.hpp"
 #include "../search/strength.hpp"
 #include "../search/deep.hpp"
+#include "../search/practical.hpp"
 #include "../search/tune.hpp"
 #include "../core/movegen.hpp"
 #include "../core/pgn.hpp"
@@ -267,9 +268,11 @@ void Interface::cmd_go(std::istringstream& is) {
     limits.move_overhead = move_overhead_;
     Search::DeepConfig deep;
     bool deep_mode = false;
+    Search::PracticalConfig practical;
+    bool practical_mode = false;
 
     static constexpr const char* KEYWORDS[] = {"wtime", "btime", "winc", "binc", "movestogo", "depth", "nodes",
-                                               "movetime", "mate", "infinite", "ponder", "deep"};
+                                               "movetime", "mate", "infinite", "ponder", "deep", "practical"};
     std::string token;
     bool have_token = false;   // the token that ended a list of searchmoves is still to be read
     while (have_token || is >> token) {
@@ -278,6 +281,10 @@ void Interface::cmd_go(std::istringstream& is) {
         if (token == "deep")       { deep_mode = true; continue; }
         if (deep_mode && token == "lines") { is >> deep.root_lines; continue; }
         if (deep_mode && token == "size")  { is >> deep.max_size; continue; }
+        // Practical chances: "go practical [elo <n>] [movetime <ms>] [lines <n>]", see search/practical.hpp
+        if (token == "practical")  { practical_mode = true; continue; }
+        if (practical_mode && token == "lines") { is >> practical.lines; continue; }
+        if (practical_mode && token == "elo")   { is >> practical.elo; continue; }
         if (token == "wtime")      { is >> limits.time[WHITE]; limits.time_given = true; }
         else if (token == "btime") { is >> limits.time[BLACK]; limits.time_given = true; }
         else if (token == "winc")  is >> limits.inc[WHITE];
@@ -310,6 +317,21 @@ void Interface::cmd_go(std::istringstream& is) {
             Search::DeepAnalysis da;
             const Move m = da.run(ab_engine_, root_copy, deep, ab_opts_, deep_stop_, [](const std::string& block) {
                 std::lock_guard<std::recursive_mutex> io_block_(io_mutex());   // print the whole tree in one piece
+                rs::out() << block << std::endl;
+            });
+            std::lock_guard<std::recursive_mutex> io_line_(io_mutex());
+            rs::out() << "bestmove " << move_to_uci(m) << std::endl;
+        });
+        return;
+    }
+
+    if (practical_mode) {
+        practical.movetime = limits.movetime;
+        practical.depth = limits.depth;
+        search_thread_ = SearchThread([this, root_copy, practical]() {
+            const auto report = std::make_unique<Search::PracticalReport>();
+            const Move m = report->run(ab_engine_, root_copy, practical, ab_opts_, deep_stop_, [](const std::string& block) {
+                std::lock_guard<std::recursive_mutex> io_block_(io_mutex());
                 rs::out() << block << std::endl;
             });
             std::lock_guard<std::recursive_mutex> io_line_(io_mutex());

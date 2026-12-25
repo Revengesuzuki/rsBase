@@ -39,6 +39,13 @@ fn speeds() -> Vec<(String, String)> {
 }
 fn sites() -> Vec<(String, String)> { vec![("lichess".into(), t("Lichess")), ("chesscom".into(), t("Chess.com"))] }
 fn maxes() -> Vec<(String, String)> { MAXES.iter().map(|n| (n.to_string(), crate::i18n::tv("Last {n} games", &[("n", &n.to_string())]))).collect() }
+/// The name of a study: the tag for it, or what stands before the name of the first chapter in the event
+fn study_name(pgn: &str) -> String {
+    let first = online::split_games(pgn).first().copied().unwrap_or("");
+    let event = online::header(first, "Event").unwrap_or("").split(": ").next().unwrap_or("");
+    let name = online::header(first, "StudyName").unwrap_or(event).trim();
+    if name.is_empty() { t("Lichess study") } else { name.chars().take(60).collect() }
+}
 fn label_of(opts: &[(String, String)], v: &str) -> String { opts.iter().find(|o| o.0 == v).map(|o| o.1.clone()).unwrap_or_default() }
 
 impl RsApp {
@@ -51,10 +58,22 @@ impl RsApp {
         self.jobs.online = Some(OnlineDlg { site, user, max, speed, status: String::new(), keep: last["keep"].as_bool().unwrap_or(true), open: None, fetch: None, focus: true });
     }
 
+    /// The same dialog with a link to a Lichess study or game that was pasted on the board
+    pub(super) fn open_link(&mut self, link: &str) {
+        self.open_online();
+        if let Some(d) = self.jobs.online.as_mut() { d.user = link.trim().to_string(); }
+    }
+
     fn online_start(&mut self, ctx: &egui::Context) {
         let Some(d) = self.jobs.online.as_mut() else { return };
         if d.fetch.is_some() { return; }
         let name = d.user.trim().to_string();
+        if online::link(&name).is_some() {
+            d.status = t("Downloading…");
+            let c = ctx.clone();
+            d.fetch = Some(online::Fetch::link(name, move || c.request_repaint()));
+            return;
+        }
         if !online::valid_user(&name) { d.status = t("The user name must be 2-30 characters (letters, digits, _ and -)."); return; }
         d.status = if d.site == "chesscom" { t("Downloading… Chess.com games are fetched month by month, so this can take a while.") } else { t("Downloading…") };
         let c = ctx.clone();
@@ -70,6 +89,12 @@ impl RsApp {
         d.fetch = None;
         match res {
             Err(e) => d.status = crate::i18n::t_err(&e),
+            Ok(text) if online::link(&d.user).is_some() => {
+                let game = matches!(online::link(&d.user), Some(online::Link::Game(_)));
+                self.jobs.online = None;
+                self.view = if game { super::View::Analysis } else { super::View::Database };
+                if game { self.open_pgn_text(&text, ""); } else { self.db_open_text(ctx, format!("{}.pgn", study_name(&text)), text); }
+            }
             Ok(text) => {
                 let name = d.user.trim().to_string();
                 let v = serde_json::json!({ "site": d.site, "user": name, "max": d.max, "speed": d.speed, "keep": d.keep });
@@ -179,7 +204,9 @@ impl RsApp {
         let iw = w - 42.0;
         let col = ((iw - 14.0) / 2.0).floor();
         let busy = d.fetch.is_some();
-        let note = if d.status.is_empty() { if d.keep { t("Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.") } else { t("Public games are downloaded; no login needed. They open as a new database that you can save as PGN.") } } else { d.status.clone() };
+        let link = online::link(&d.user);
+        let (linked, one_game) = (link.is_some(), matches!(link, Some(online::Link::Game(_))));
+        let note = if one_game && d.status.is_empty() { t("A Lichess game: it opens on the board.") } else if linked && d.status.is_empty() { t("A Lichess study: its chapters open as a database, with their variations, comments and arrows. “Save as…” keeps them on this computer.") } else if d.status.is_empty() { if d.keep { t("Public games are downloaded; no login needed. The database stays in your list, where a click adds the games you have played since.") } else { t("Public games are downloaded; no login needed. They open as a new database that you can save as PGN.") } } else { d.status.clone() };
         let note_h = form::small_para_height(&p0, &pal, iw, &note);
         let keep_text = t("Keep these games and update them later");
         let keep_h = form::check_height(&p0, &pal, &keep_text, iw);
@@ -195,9 +222,11 @@ impl RsApp {
             if d.open.is_some() || busy { cui.disable(); }
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
             let (x, mut y) = (body.left(), body.top());
-            let top = form::label(&p, &pal, x, y, &t("User name"));
+            let top = form::label(&p, &pal, x, y, &t("User name, or link to a Lichess game or study"));
             let r = Rect::from_min_size(Pos2::new(x, top), Vec2::new(iw, 32.0));
-            enter = form::text_field(&mut kit, &p, r, "online-user", &mut d.user, &t("User name"), 30, std::mem::take(&mut d.focus));
+            enter = form::text_field(&mut kit, &p, r, "online-user", &mut d.user, &t("User name"), 120, std::mem::take(&mut d.focus));
+            // the choices below are about the games of a player
+            if linked { kit.ui.disable(); }
             y += form::FIELD_H + 12.0;
             let (c1, r1) = form::select_field(&mut kit, &p, x, y, col, "online-site", &t("Site"), &label_of(&sites(), &d.site), d.open == Some("site"));
             let (c2, r2) = form::select_field(&mut kit, &p, x + col + 14.0, y, col, "online-speed", &t("Speed"), &label_of(&speeds(), &d.speed), d.open == Some("speed"));
@@ -233,6 +262,27 @@ impl RsApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_study_opens_as_a_database_under_its_name() {
+        assert_eq!(study_name("[Event \"My lines: Chapter 1\"]\n\n1. e4 *"), "My lines");
+        assert_eq!(study_name("[Event \"x\"]\n[StudyName \"Endings: rooks\"]\n\n1. e4 *"), "Endings: rooks");
+        assert_eq!(study_name("[Event \"\"]\n\n1. e4 *"), "Lichess study");
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        let link = "https://lichess.org/study/aB3dEf9h/ijklmnop";
+        crate::app::tabs::tests::draw(vec![egui::Event::Paste(link.into())], (900.0, 600.0), |ui| a.keyboard(ui.ctx()));
+        let d = a.jobs.online.as_mut().unwrap();
+        assert_eq!((d.user.as_str(), d.fetch.is_some()), (link, false));   // nothing is fetched before the button
+        d.fetch = Some(online::Fetch::ready("[Event \"S: 1\"]\n\n1. c4 *"));
+        a.online_tick(&egui::Context::default());
+        assert!(a.jobs.online.is_none() && a.jobs.sync.is_none());
+        a.open_link("lichess.org/aB3dEf9h/black");
+        a.jobs.online.as_mut().unwrap().fetch = Some(online::Fetch::ready("[Event \"x\"]\n[White \"Anna\"]\n[Result \"1-0\"]\n\n1. c4 c5 1-0"));
+        a.online_tick(&egui::Context::default());
+        assert!(a.jobs.online.is_none() && a.in_analysis());
+        assert_eq!((a.game.header("White"), a.game.mainline().len()), (Some("Anna"), 2));
+        drop(a);
+    }
 
     /// New games go into the open file only when nothing is left that knows its games by number, and a first download
     /// that ends meanwhile waits for the update.

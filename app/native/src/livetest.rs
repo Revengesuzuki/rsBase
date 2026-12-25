@@ -152,6 +152,31 @@ fn lichess_pages() {
     assert_eq!(t["category"].as_str(), Some("draw"));
 }
 
+/// The newest public study of the person who started Lichess. A fixed one can become private at any time.
+#[test]
+#[ignore]
+fn lichess_study() {
+    let list = std::process::Command::new("curl").args(["-sSfL", "-m", "30", "https://lichess.org/api/study/by/thibault"]).output().unwrap();
+    let list = String::from_utf8_lossy(&list.stdout).to_string();
+    let ids: Vec<String> = list.lines().filter_map(|l| Some(serde_json::from_str::<serde_json::Value>(l).ok()?["id"].as_str()?.to_string())).collect();
+    println!("{} studies", ids.len());
+    let pgn = patient("study", || online::study(&ids[0]));
+    let games = split_games(&pgn);
+    println!("study: {} chapters, the first:\n{}", games.len(), games[0]);
+    assert!(games.iter().all(|g| header(g, "Event").is_some()));
+    let (read, _) = crate::chess::pgn::parse_pgn(&pgn);
+    assert_eq!(read.len(), games.len());
+    assert!(online::study("aaaaaaaa").unwrap_err().contains("this study"));
+    // a finished game that the player's list names, by its link
+    let list = patient("games", || online::download("lichess", "DrNykterstein", 1, ""));
+    let link = header(&list, "Site").unwrap().to_string();
+    let Some(online::Link::Game(id)) = online::link(&link) else { panic!("{link}") };
+    let one = patient("game", || online::game(id));
+    println!("{link}\n{one}");
+    assert_eq!((header(&one, "Site"), header(&one, "White")), (header(&list, "Site"), header(&list, "White")));
+    assert_eq!(crate::chess::pgn::parse_pgn(&one).0.len(), 1);
+}
+
 #[test]
 #[ignore]
 fn puzzle_file() {

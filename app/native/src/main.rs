@@ -23,6 +23,7 @@ mod dgt;
 mod engines;
 mod eco;
 mod engine;
+mod epub;
 mod gfx;
 mod gif;
 mod i18n;

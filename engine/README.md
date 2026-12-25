@@ -143,6 +143,26 @@ position, scores are from the side to move in the node's position. It ends with 
 is up. Other UCI programs never send `go deep`, so normal play is not affected. Test: `tests/test_deep.cpp` (tree shape,
 negamax scores, mate in one, stalemate, stop, time limit).
 
+### Practical chances (go practical)
+
+`go practical [elo <n>] [movetime <ms>] [lines <n>]` looks for the move that is hardest to answer for an opponent of the
+given strength (`src/search/practical.cpp`). A search with `lines` lines (1–6, default 5) takes 30% of the time (default
+10 s) and keeps the moves that give away at most 0.06 points (win 1, draw 0.5, from the WDL model) against the best one.
+For each of them the playing level of that Elo (600–2600, default 1600) searches the position after the move with a hash
+table of its own, and its random choice is drawn 2,000 times: that gives the replies and how often they come. Replies under
+2% are left out. A full search then finds the best replies and what each chosen reply gives away. The report is sent
+after every finished move and at the end:
+```
+info string practical begin elo <n> moves <finished> of <planned>
+info string practical move <move> score cp <x> | mate <y> best <n> against <n> holds <n> good <n> depth <d>
+info string practical reply <move> chance <n> loss <n> score cp <x> | mate <y> pv <moves...>
+info string practical end | done
+```
+Shares and points are in thousandths and scores from the side to move. `best` is the expectation after the best reply,
+`against` adds what this opponent gives away on average, `holds` is how often it finds a reply that gives away at most
+0.04, and `good` is the number of such replies (3 stands for three or more). The moves are sorted by `against`, the best
+reply comes first and the others by chance. `bestmove` is the first move. Test: `tests/test_practical.cpp`.
+
 ### Opening books
 
 `setoption name BookFile value book.bin` and `setoption name OwnBook value true`. The official 781-key Polyglot table

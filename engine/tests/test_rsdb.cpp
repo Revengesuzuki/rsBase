@@ -925,7 +925,7 @@ int main() {
             CHECK(got == c.want && tc.speed == c.speed, std::string("time control ") + c.tag + " [" + got + ", " + std::to_string(tc.speed) + "]");
         }
         CHECK(speed_in_text("Grand Rapids Open 2023") == SPEED_NONE && speed_in_text("World Rapid 2023") == SPEED_RAPID, "speed in text: Grand Rapids is a place");
-        CHECK(is_online_game("https://lichess.org/abcdefgh", "x") && !is_online_game("https://lichess.org/broadcast/x", "x"), "online game or relayed one");
+        CHECK(is_online_game("https://lichess.org/abcdefgh", "x") && is_online_game("https://lichess.org/game/abcdefgh", "x") && !is_online_game("https://lichess.org/broadcast/x", "x"), "online game or relayed one");
     }
 
     // Spellings of names: "names" groups the spellings of one player, "rename" rewrites the tags, "save" keeps them

@@ -2,6 +2,24 @@
 
 # Changelog
 
+## Unreleased
+
+- Lichess links: paste the link of a public study or of a finished game on the board (Ctrl+V) or into Database → Online.
+  The chapters of a study open as a database with their variations, comments, arrows and colored squares, a game opens on
+  the board.
+- Games as an e-book: "Save as EPUB…" in the print dialog (Ctrl+P, or Database → Tools → Print) writes the game, or up to
+  200 games of the list, with diagrams, one chapter each and a table of contents.
+- Practical chances (⋯ menu): of the moves that are about equally good, which one is this opponent most likely to answer
+  badly? You choose the Elo of the opponent. rsengine lists its good moves with the points to expect against the best
+  replies and against that opponent, says how often the opponent finds a good reply, and names the likely mistakes with
+  what they cost. The replies come from rsengine's own playing level at that Elo, so this is an estimate and not a
+  statistic about people. A click plays the move.
+- Fixed: Lichess has started to write the address of a game as `lichess.org/game/…`. "Get new games" did not recognize
+  games it already had by that address and added them a second time, and games played online could get into the titled
+  players' database. Both forms are read now, also when you paste a link.
+- The logo, the sounds and the pictures of the README no longer carry an embedded origin note. The pictures and the
+  sounds themselves are the same, bit by bit.
+
 ## 2.10.0
 
 - Position query, a new tab in the search mask (Ctrl+F in a database): a search written as text, in a part of CQL, the

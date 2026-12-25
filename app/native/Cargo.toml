@@ -16,6 +16,7 @@ serde_json = "1"
 rodio = { version = "0.23", default-features = false, features = ["playback", "wav"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 png = "0.18"
+flate2 = "1.1"
 ruzstd = "0.9.1"
 
 [target.'cfg(windows)'.build-dependencies]

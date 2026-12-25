@@ -43,8 +43,9 @@ pub fn game_id(game: &str) -> Option<String> {
     let ok = |id: &str| (6..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
     let at = |tag: &str, start: &str| header(game, tag).and_then(|x| x.strip_prefix(start)).map(str::to_string);
     // the first eight letters are the game, the rest of a Lichess address says who looks at it: "q7ZvsdUF/black", or four
-    // more letters for a player. "study/..." and "broadcast/..." are no games, and their chapters no copies of one.
-    let lichess = |x: String| x.split(['/', '#', '?']).next().filter(|g| matches!(g.len(), 8 | 12) && g.bytes().all(|b| b.is_ascii_alphanumeric()) && !["analysis", "training"].contains(g)).map(|g| g[..8].to_string());
+    // more letters for a player. Since December 2026 the address can be "game/q7ZvsdUF". "study/..." and "broadcast/..."
+    // are no games, and their chapters no copies of one.
+    let lichess = |x: String| x.strip_prefix("game/").unwrap_or(&x).split(['/', '#', '?']).next().filter(|g| matches!(g.len(), 8 | 12) && g.bytes().all(|b| b.is_ascii_alphanumeric()) && !["analysis", "training"].contains(g)).map(|g| g[..8].to_string());
     at("Site", "https://lichess.org/").and_then(lichess).or_else(|| at("Link", "https://www.chess.com/game/")).filter(|x| ok(x))
 }
 
@@ -123,7 +124,7 @@ mod tests {
         assert_eq!(game_id(&g).as_deref(), Some("q7ZvsdUF"));
         assert_eq!(played(&g), Some(1_797_935_405));
         assert_eq!(month_of(1_797_935_405), "2026/12");
-        for (site, id) in [("q7ZvsdUF/black", Some("q7ZvsdUF")), ("q7ZvsdUFabcd", Some("q7ZvsdUF")), ("q7ZvsdUF#12", Some("q7ZvsdUF")), ("study/AbCdEfGh/IjKlMnOp", None), ("broadcast/x/y/AbCdEfGh", None), ("analysis", None)] {
+        for (site, id) in [("q7ZvsdUF/black", Some("q7ZvsdUF")), ("q7ZvsdUFabcd", Some("q7ZvsdUF")), ("q7ZvsdUF#12", Some("q7ZvsdUF")), ("game/q7ZvsdUF", Some("q7ZvsdUF")), ("game/q7ZvsdUFabcd/white", Some("q7ZvsdUF")), ("game/export/q7ZvsdUF", None), ("study/AbCdEfGh/IjKlMnOp", None), ("broadcast/x/y/AbCdEfGh", None), ("analysis", None)] {
             assert_eq!(game_id(&li(site, "2026.12.22", "10:30:05")).as_deref(), id, "{site}");
         }
         let c = "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2024.01.31\"]\n[UTCDate \"2024.01.31\"]\n[UTCTime \"23:59:00\"]\n[EndDate \"2024.02.01\"]\n[Link \"https://www.chess.com/game/live/123456789\"]\n\n1. d4 *";
