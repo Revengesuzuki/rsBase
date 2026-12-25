@@ -71,6 +71,10 @@
 - Windows: the puzzle file of an import stored a wrong number for how often a puzzle was played.
 - Move comments: a capture was called a win of the piece, and a check with it a fork, when a rook, bishop or queen behind
   the capturing piece could take back.
+- Training from PGN Mentor files: a download that broke off left its first part in the cache, and the next run read that
+  part as the whole file.
+- AlphaZero-style training: a net that was saved and loaded again answered differently, because the running statistics of
+  its normalization were not in the file. Older files can still be read.
 
 ## 2.9.0
 

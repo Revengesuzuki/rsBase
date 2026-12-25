@@ -149,6 +149,7 @@ private:
     Linear val_fc2_;
 
     std::vector<ParamView> params_;
+    std::vector<std::vector<float>*> running_;   // mean and variance of every batch norm, saved with the weights
 };
 
 ResNet& global_resnet();

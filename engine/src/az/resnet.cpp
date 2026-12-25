@@ -15,7 +15,7 @@ namespace rs::AZ {
 namespace {
 
 constexpr uint32_t RSAZ_MAGIC   = 0x5253415A; // "RSAZ"
-constexpr uint32_t RSAZ_VERSION = 1;
+constexpr uint32_t RSAZ_VERSION = 2;   // 1 lacked the running statistics of the batch norms
 
 Tensor relu_forward(const Tensor& x) {
     Tensor y = x;
@@ -361,6 +361,12 @@ ResNet::ResNet(int num_blocks, int channels)
     val_bn_.register_params(params_);
     val_fc1_.register_params(params_);
     val_fc2_.register_params(params_);
+
+    auto keep = [&](BatchNorm2D& bn) { running_.push_back(&bn.running_mean); running_.push_back(&bn.running_var); };
+    keep(stem_bn_);
+    for (auto& b : blocks_) { keep(b.bn1); keep(b.bn2); }
+    keep(pol_bn_);
+    keep(val_bn_);
 }
 
 Tensor ResNet::encode_position(const Position& pos) {
@@ -614,11 +620,13 @@ bool ResNet::save(const std::string& path) const {
     out.write(reinterpret_cast<const char*>(&ver), sizeof(ver));
     out.write(reinterpret_cast<const char*>(&num_blocks_), sizeof(num_blocks_));
     out.write(reinterpret_cast<const char*>(&channels_), sizeof(channels_));
-    for (const auto& pv : params_) {
-        uint64_t sz = pv.weight->size();
+    auto put = [&](const std::vector<float>& v) {
+        const uint64_t sz = v.size();
         out.write(reinterpret_cast<const char*>(&sz), sizeof(sz));
-        out.write(reinterpret_cast<const char*>(pv.weight->data()), sz * sizeof(float));
-    }
+        out.write(reinterpret_cast<const char*>(v.data()), std::streamsize(sz * sizeof(float)));
+    };
+    for (const auto& pv : params_) put(*pv.weight);
+    for (const auto* v : running_) put(*v);
     return out.good();
 }
 
@@ -631,15 +639,23 @@ bool ResNet::load(const std::string& path) {
     in.read(reinterpret_cast<char*>(&ver), sizeof(ver));
     in.read(reinterpret_cast<char*>(&nb), sizeof(nb));
     in.read(reinterpret_cast<char*>(&ch), sizeof(ch));
-    if (magic != RSAZ_MAGIC || ver != RSAZ_VERSION || nb != num_blocks_ || ch != channels_)
+    if (magic != RSAZ_MAGIC || ver < 1 || ver > RSAZ_VERSION || nb != num_blocks_ || ch != channels_)
         return false;
-    for (auto& pv : params_) {
+    // read everything first, so that a damaged or truncated file leaves the current net untouched
+    std::vector<std::vector<float>*> dest;
+    for (auto& pv : params_) dest.push_back(pv.weight);
+    if (ver >= 2) dest.insert(dest.end(), running_.begin(), running_.end());
+    std::vector<std::vector<float>> data;
+    for (const auto* v : dest) {
         uint64_t sz = 0;
         in.read(reinterpret_cast<char*>(&sz), sizeof(sz));
-        if (sz != pv.weight->size()) return false;
-        in.read(reinterpret_cast<char*>(pv.weight->data()), sz * sizeof(float));
+        if (!in || sz != v->size()) return false;
+        data.emplace_back(size_t(sz));
+        in.read(reinterpret_cast<char*>(data.back().data()), std::streamsize(sz * sizeof(float)));
     }
-    return in.good();
+    if (!in) return false;
+    for (size_t i = 0; i < dest.size(); ++i) *dest[i] = std::move(data[i]);
+    return true;
 }
 
 ResNet& global_resnet() {

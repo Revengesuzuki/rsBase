@@ -14,6 +14,7 @@
 #include "../src/data/book_builder.hpp"
 #include "../src/data/nnue_trainer.hpp"
 #include "../src/data/pipeline.hpp"
+#include "../src/az/trainer.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -520,6 +521,33 @@ static void test_adversarial_parsers_and_security() {
     std::filesystem::remove_all(dir);
 }
 
+// A trained ResNet gives the same answers after saving and loading, and a truncated file changes nothing.
+static void test_resnet_save_load() {
+    AZ::ResNet a(1, 16), b(1, 16);
+    AZ::ReplayBuffer buf(32);
+    Position pos;
+    for (int i = 0; i < 16; ++i) {
+        AZ::TrainingSample s;
+        s.state = AZ::ResNet::encode_position(pos);
+        s.policy_target.emplace_back(i, 1.0f);
+        s.wdl_target = {1.0f, 0.0f, 0.0f};
+        buf.push(std::move(s));
+    }
+    AZ::TrainerConfig cfg;
+    cfg.batch_size = 16;
+    AZ::Trainer trainer(a, buf, cfg);
+    for (int i = 0; i < 10; ++i) trainer.train_step();
+    const std::string path = (std::filesystem::temp_directory_path() / "rs_test_resnet.rsaz").string();
+    CHECK(a.save(path) && b.load(path), "ResNet save and load");
+    const float win = a.evaluate(pos).wdl.win;
+    CHECK(std::abs(win - b.evaluate(pos).wdl.win) < 1e-6f, "a loaded ResNet answers like the saved one");
+    std::filesystem::resize_file(path, std::filesystem::file_size(path) - 4);
+    AZ::ResNet c(1, 16);
+    const float fresh = c.evaluate(pos).wdl.win;
+    CHECK(!c.load(path) && c.evaluate(pos).wdl.win == fresh, "a truncated ResNet file is refused");
+    std::filesystem::remove(path);
+}
+
 int main() {
     Bitboards::init();
     Zobrist::init();
@@ -536,6 +564,7 @@ int main() {
     test_nnue_trainer();
     test_zstd_stream_flush_and_multiframe();
     test_adversarial_parsers_and_security();
+    test_resnet_save_load();
 
     std::cout << "Results: " << g_passed << " passed, " << g_failed << " failed.\n";
     return (g_failed == 0) ? 0 : 1;
