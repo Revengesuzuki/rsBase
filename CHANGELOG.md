@@ -78,6 +78,10 @@
 - Match tools: `match.py`, `match_sum.py` and `gauntlet.py` left games lost on time out when they read a file of finished
   games, `match.py` gave a game to the last mover when both engines claimed to be winning, and `spsa.py --status` could
   put the state of a run aside.
+- Unsaved changes to a database that rsBase takes back after a crash: when the crash had cut the last one short, the
+  first change after that was lost if rsBase crashed again before it was saved.
+- Update of the titled players' games: when a comment in that database lacked its closing brace, the games behind it were
+  not recognised and could be added a second time.
 
 ## 2.9.0
 

@@ -1111,7 +1111,6 @@ mod tests {
         assert_eq!((d.added, d.left), (2, 0));
     }
 
-    /// cargo test --release large_repertoire -- --ignored --nocapture, with RSBASE_PGN=<a large file>
     #[test]
     fn the_menu_takes_and_removes_only_what_can_be_prepared() {
         let (mut a, _dir) = crate::app::tabs::tests::app();
@@ -1130,6 +1129,7 @@ mod tests {
         }
     }
 
+    /// cargo test --release large_repertoire -- --ignored --nocapture, with RSBASE_PGN=<a large file>
     #[test]
     #[ignore]
     fn large_repertoire() {

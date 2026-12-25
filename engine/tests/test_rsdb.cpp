@@ -1342,7 +1342,7 @@ int main() {
         // changes are counted in games (2 deleted, 1 back, a medal, a new game, a name), the journal in commands
         CHECK(info(o, 1, 4) == "0" && o.find("0\tchanges\t6\n") != std::string::npos, "six changed games counted, none pending at first");
         // a line cut short by the crash is not carried out
-        { std::ofstream j; for (auto& f : fs::directory_iterator(sdir / "cache")) if (f.path().filename().string().rfind("rsjournal-", 0) == 0) j.open(f.path(), std::ios::app); j << "delete 0"; }
+        { std::ofstream j; for (auto& f : fs::directory_iterator(sdir / "cache")) if (f.path().filename().string().rfind("rsjournal-", 0) == 0) j.open(f.path(), std::ios::app); j << "put 3 %5BEv"; }
         o = session("1 open " + je + "\n2 filter\n3 recover apply\n4 filter\n5 filter medal=best\n6 filter white=Wx\n7 game 4\n8 recover apply\n", false);
         CHECK(info(o, 1) == "4" && info(o, 1, 4) == "5", "open reports the 5 commands of the crashed session [" + info(o, 1, 4) + "]");
         CHECK(info(o, 2) == "4" && info(o, 3) == "5" && info(o, 4) == "4", "recover apply: one game deleted, one added [" + info(o, 4) + "]");
@@ -1351,7 +1351,7 @@ int main() {
         for (auto& r : reply_of(o, 7).rows) if (r.size() > 2 && r[2].find("1. d4 *") != std::string::npos) has_new = true;
         CHECK(has_new, "recover apply: the added game has its moves");
         CHECK(info(o, 8) == "0" && o.find("0\tchanges\t6\n") != std::string::npos, "a second recover does nothing; the 6 changes are unsaved again");
-        // that session ended without quit too: the journal is still whole, and one more change is added to it
+        // that session ended without quit too: the journal is still there, and one more change is added to it, not to the cut line
         o = session("1 open " + je + "\n2 recover apply\n3 delete 0\n", false);
         CHECK(info(o, 1, 4) == "5" && info(o, 2) == "5", "after a second crash the same 5 changes are there");
         o = session("1 open " + je + "\n2 recover apply\n3 filter\n4 save " + je + " backup 1\n");

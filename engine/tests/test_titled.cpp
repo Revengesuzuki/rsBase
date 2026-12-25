@@ -219,6 +219,14 @@ int main(int argc, char** argv) {
         annotated.learn(dir / "db.pgn");
         filter(annotated, pgn(g) + pgn(other));
         CHECK(annotated.learned() == 2 && annotated.stats().dup == 2, "an annotated game is still recognised");
+        // a comment without its end does not take the games behind it along, as in the game list
+        text = read(dir / "db.pgn");
+        text.insert(text.find("3. Bb5"), "{ cut off ");
+        write(dir / "db.pgn", text);
+        TitledGames open_comment;
+        open_comment.learn(dir / "db.pgn");
+        filter(open_comment, pgn(other));
+        CHECK(open_comment.learned() == 2 && open_comment.stats().dup == 1, "a game behind an unclosed comment is recognised");
         TitledGames none;
         CHECK(none.learn(dir / "missing.pgn") && none.learned() == 0, "a database that does not exist yet is empty");
         std::error_code ec;

@@ -740,7 +740,6 @@ mod tests {
         assert_eq!(super::chess960_fen(0), "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1");
     }
 
-    /// Every annotation is a step of its own, comes back with redo, and is still there after the game was written and read.
     /// The evaluation of an engine line was written over a comment of the user where the line left the game.
     #[test]
     fn an_engine_line_keeps_the_comments_of_the_game() {
@@ -759,6 +758,7 @@ mod tests {
         drop(a);
     }
 
+    /// Every annotation is a step of its own, comes back with redo, and is still there after the game was written and read.
     #[test]
     fn annotations_are_undone_one_by_one_and_survive_the_file() {
         let (mut a, _dir) = crate::app::tabs::tests::app();

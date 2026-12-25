@@ -597,6 +597,7 @@ void plies_from(const MoveCache& mc, std::vector<Game>& games) {
 }
 constexpr size_t MOVE_CACHE_MAX = size_t(256) << 20;
 // MOVE_CACHE_MAX: 256 M moves (512 MB). Searches in bigger databases read the file instead.
+// Size and modification time of a file: enough to tell whether it is still the file that was read
 struct FileStamp { uint64_t size = 0; int64_t mtime = 0; };
 bool save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
                       const std::vector<std::string>& pool, const MoveCache& mc, const FileStamp& read);
@@ -1263,7 +1264,6 @@ struct StyleCount {
     double pct(uint32_t x) const { return n ? 100.0 * x / n : 0; }
 };
 
-// Size and modification time of a file: enough to tell whether it is still the file that was read
 
 // Reads the texts of games that follow each other in a file. One read fetches the next 64 KB, where a stream that is
 // moved to every game fetches the same parts again and again. A text is valid until the next call.
@@ -4600,7 +4600,11 @@ void Database::cmd_recover(long id, const std::vector<std::string>& a) {
         } catch (const std::exception&) {}
     }
     mute_ = false;
-    // the journal stays and takes the changes that follow
+    // the journal stays and takes the changes that follow, but not behind a line that the crash cut short
+    uint64_t whole = journal_header(st).size() + 1;
+    for (const std::string& line : lines) whole += line.size() + 3;
+    std::error_code ec;
+    fs::resize_file(upath(journal_file_), whole, ec);
     journal_.open(upath(journal_file_), std::ios::binary | std::ios::app);
     journal_open_ = journal_.is_open() && bool(journal_);
     if (!journal_open_) { journal_.close(); journal_.clear(); journal_file_.clear(); }

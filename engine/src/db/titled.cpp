@@ -278,7 +278,7 @@ bool TitledGames::learn(const fs::path& pgn, const std::function<void(uint64_t)>
     if (!in.is_open()) return false;
     std::string white, black, date, key, value;
     Fnv h;
-    bool in_moves = false, have = false, brace = false;
+    bool in_moves = false, have = false, brace = false, after_blank = true;
     int depth = 0;
     uint64_t lines = 0;
     auto close = [&] {
@@ -289,8 +289,12 @@ bool TitledGames::learn(const fs::path& pgn, const std::function<void(uint64_t)>
     };
     for (std::string line; in.next_line(line); ) {
         if ((++lines & 0xFFFF) == 0 && tick) tick(in.bytes_read());
-        // a line that starts with [ inside a comment belongs to the comment
-        if (!brace && tag_line(line, key, value)) {
+        // A line that starts with [ inside a comment belongs to the comment. Behind an empty line it is a tag all the
+        // same, as in the game list: a comment without its end must not swallow the games that follow.
+        const bool blank = line.empty();
+        const bool tag = (!brace || after_blank) && tag_line(line, key, value);
+        after_blank = blank;
+        if (tag) {
             if (in_moves) close();
             have = true;
             if (key == "White") white = value; else if (key == "Black") black = value; else if (key == "Date") date = value;

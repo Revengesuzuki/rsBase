@@ -61,9 +61,7 @@ fn save(path: &std::path::Path, pgn_text: &str, id: &str) -> Result<(), String> 
 }
 
 fn write(path: &std::path::Path, text: &str) -> Result<(), String> {
-    let tmp = path.with_extension("pgn.tmp");
-    std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("Could not save: {e}"))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("Could not save: {e}"))
+    crate::settings::write_atomic(path, text).map_err(|e| format!("Could not save: {e}"))
 }
 
 /// Takes a game out of the file. True when it was there. A file without games is deleted.
