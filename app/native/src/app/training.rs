@@ -2654,6 +2654,17 @@ impl RsApp {
         }
     }
 
+    /// Sends the request for the import when the core is running.
+    fn send_import(&mut self) {
+        let Some((src, dst)) = self.md.tr.pending_import.clone() else { return };
+        if self.md.tr.core.state == State::Off { self.ensure_core(); }
+        let error = if self.md.tr.core.ready() {
+            match self.md.tr.core.request("pzimport", &[&src, &dst, "500000"]) { Some(id) => { self.md.tr.reqs.insert(id, CoreReq::Import); None } None => Some("The import failed") }
+        } else if self.md.tr.core.state == State::Failed { Some("The import needs rsengine (the engine that ships with rsBase)") } else { return };
+        self.md.tr.pending_import = None;
+        if let Some(e) = error { self.md.tr.import = None; self.drop_temp_csv(); self.show_toast(&t(e), true); }
+    }
+
     /// The dialog for the import of the Lichess puzzle file: progress and Stop
     pub(super) fn import_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         // first the download and the unpacking, when the file is not already a .csv
@@ -2676,14 +2687,7 @@ impl RsApp {
                 Stage::Cancelled => { self.md.tr.fetch = None; self.md.tr.import = None; self.md.tr.set = SetStatus::Unknown; return; }
             }
         }
-        // the request is sent when the core is running
-        if let Some((src, dst)) = self.md.tr.pending_import.clone() {
-            if self.md.tr.core.state == State::Off { self.ensure_core(); }
-            if self.md.tr.core.ready() {
-                self.md.tr.pending_import = None;
-                match self.md.tr.core.request("pzimport", &[&src, &dst, "500000"]) { Some(id) => { self.md.tr.reqs.insert(id, CoreReq::Import); } None => { self.md.tr.import = None; self.show_toast(&t("The import failed"), true); } }
-            } else if self.md.tr.core.state == State::Failed { self.md.tr.pending_import = None; self.md.tr.import = None; self.show_toast(&t("The import needs rsengine (the engine that ships with rsBase)"), true); }
-        }
+        self.send_import();
         let Some((frac, _)) = self.md.tr.import else { return };
         let pal = self.pal;
         let (status, frac, note) = match fetch_status {
@@ -2743,6 +2747,22 @@ mod prompt_tests {
             a.train_global_tick(&Context::default());
             assert_eq!(a.md.tr.import.is_some(), fetching);
         }
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The unpacked puzzle file has about 1 GB. It goes when the core cannot read it.
+    #[test]
+    fn a_failed_import_leaves_no_file() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let csv = dir.join("puzzles.csv");
+        std::fs::write(&csv, "x").unwrap();
+        a.md.tr.import = Some((0.0, false));
+        a.md.tr.temp_csv = Some(csv.clone());
+        a.md.tr.pending_import = Some((csv.to_string_lossy().to_string(), "x".into()));
+        a.md.tr.core.state = State::Failed;
+        a.send_import();
+        assert!(a.md.tr.import.is_none() && a.md.tr.pending_import.is_none() && !csv.exists());
         drop(a);
         let _ = std::fs::remove_dir_all(dir);
     }

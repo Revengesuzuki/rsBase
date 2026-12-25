@@ -26,6 +26,7 @@
 - The medal for a good defence stood as its key "defence" in the list of games, not as the short form of the others.
 - Check for updates: when GitHub refuses because too many requests have come from one network, the message says so. It
   named only a firewall.
+- A puzzle download whose import could not start left the unpacked file of about 1 GB in the data folder.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
 
 ## 2.9.0
