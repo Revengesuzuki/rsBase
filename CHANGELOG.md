@@ -91,6 +91,11 @@
 - Search games: closing the window after "Reset" warned about unsaved changes although nothing had been changed.
 - "Merge into the game on the board" added moves to a running game, match or exercise. It now waits until that is over.
 - Training: a theme with too few puzzles in the set was in use but shown as "All themes".
+- A game with "e.p." or "ep" written against the move ("exd6e.p.") ended there for the database: searches, the opening tree
+  and the length of the game did not see the moves behind it.
+- Puzzles from your own games: a game with the one-character ellipsis against the move ("2…Nc6") was read only up to there.
+- rsengine in other chess programs: with limited strength, "go ponder" answered before "ponderhit" when the position had
+  no legal move.
 
 ## 2.9.0
 

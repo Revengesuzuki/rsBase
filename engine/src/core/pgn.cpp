@@ -280,6 +280,7 @@ static void play_words(PGNGame& game, std::vector<std::string>& words, std::stri
     pos.set_fen(game.start_fen);
     for (std::string& w : words) {
         while (!w.empty() && (w.back() == '!' || w.back() == '?')) w.pop_back();
+        drop_en_passant(w);
         if (w.empty() || between_moves(w)) continue;
         if (german) to_english(w);
         const Move m = read_san(pos, w);
@@ -395,12 +396,8 @@ std::vector<PGNGame> parse_string(const std::string& pgn_text) {
             continue;
         }
 
-        // drop a leading move number such as "1." or "12..."
-        size_t dot = tok.rfind('.');
-        if (dot != std::string::npos) {
-            tok = tok.substr(dot + 1);
-            if (tok.empty()) continue;
-        }
+        movetext::drop_number(tok);
+        if (tok.empty()) continue;
         if (tok.find_first_not_of("0123456789") == std::string::npos) continue;   // just a number
 
         in_moves = true;

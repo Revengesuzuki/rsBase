@@ -6,6 +6,7 @@
 // Build and run (from engine\, after `make`):
 //   g++ -std=c++20 -O2 -Isrc tests/test_pgn.cpp $(ls src/*/*.o | grep -v main) -o test_pgn -pthread
 #include "../src/core/bitboard.hpp"
+#include "../src/core/movetext.hpp"
 #include "../src/core/pgn.hpp"
 #include "../src/core/zobrist.hpp"
 
@@ -60,6 +61,15 @@ int main() {
     check(PGN::parse_string("1. e4 e5 2. Sf3 Sc6 *\n\n[Event \"b\"]\n\n1. Nf3 Nf6 *\n").size() == 2, "a German and an English game");
     one_game("[Event \"a\"]\n\n1. e4 e5 2. Sf3 Nc6 3. d4 *\n", 2, "mixed letters are not guessed");
     one_game("[Event \"a\"]\n\n1. e4 e5 2. Nf6 a6 3. d4 *\n", 2, "the line ends at an impossible move");
+    // en passant written behind the move, with and without a space, and an ellipsis as one character
+    for (const char* ep : {"exd6 e.p.", "exd6e.p.", "exd6ep", "exd6e.p", "exd6 ep", "exd6e.p.!"}) {
+        const std::string text = std::string("1. e4 Nf6 2. e5 d5 3. ") + ep + " exd6 4. d4 Be7\n";
+        one_game("[Event \"a\"]\n\n" + text + "\n", 8, std::string("en passant: ") + ep);
+        int n = 0;
+        movetext::walk_moves<false>(text, [&](char, const std::string& w, uint8_t) { n += w.find('p') == std::string::npos; });
+        check(n == 8, std::string("en passant in the database core: ") + ep);
+    }
+    one_game("[Event \"a\"]\n\n1.e4 e5 2.Nf3 (2.d4) 2\u2026Nc6 3.Bb5 *\n", 5, "2\u2026Nc6");
 
     std::cout << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail != 0;

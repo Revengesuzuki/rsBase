@@ -113,6 +113,13 @@ int main() {
                 check(wait_for("bestmove", 20000), std::string("no bestmove after ") + end + ": " + mode);
             }
 
+        // the same with limited strength, where a position without a move has nothing to search
+        send(uci, {"setoption name UCI_LimitStrength value true", mated, "go ponder wtime 60000 btime 60000"});
+        check(!wait_for("bestmove", 400), "go ponder with limited strength ended without ponderhit");
+        uci.process_line("ponderhit");
+        check(wait_for("bestmove", 20000), "no bestmove after ponderhit with limited strength");
+        send(uci, {"setoption name UCI_LimitStrength value false"});
+
         // an empty BookFile takes the book away again
         {
             Position start;

@@ -725,8 +725,10 @@ mod tests {
         assert_eq!((g.mainline().len(), g.warnings), (14, 0));
         let nags = |k: usize| g.node(g.mainline()[k]).nags.clone();
         assert_eq!((nags(2), nags(4), nags(6), nags(8)), (vec![18], vec![10], vec![146], vec![16]));
-        let g = parse_game("1. e4 a6 2. e5 d5 3. exd6 e.p. cxd6 4. Nf3 *").unwrap();
-        assert_eq!((g.mainline().len(), g.warnings), (7, 0));
+        for ep in [" e.p.", "e.p.", "ep"] {
+            let g = parse_game(&format!("1. e4 a6 2. e5 d5 3. exd6{ep} cxd6 4. Nf3 *")).unwrap();
+            assert_eq!((g.mainline().len(), g.warnings), (7, 0));
+        }
         assert_eq!(parse_game("1. e4 e5 2. Nf3 +- Nc6 3. Ke4 a6 *").unwrap().warnings, 1);
     }
 

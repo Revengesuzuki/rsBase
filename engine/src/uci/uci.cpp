@@ -330,6 +330,7 @@ void Interface::cmd_go(std::istringstream& is) {
         search_thread_ = SearchThread([this, root_copy, limits, opts, plan]() {
             Search::SearchResult res = ab_engine_.search(root_copy, limits, opts, false);
             const Move m = Search::pick_move(res, plan, strength_rng_);
+            hold_bestmove(limits);
             std::lock_guard<std::recursive_mutex> io_line_(io_mutex());
             rs::out() << "bestmove " << move_to_uci(m) << std::endl;
         });

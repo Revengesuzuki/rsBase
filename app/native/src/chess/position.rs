@@ -496,7 +496,7 @@ impl Position {
             let f = if s == "O-O" { Flag::CastleK } else { Flag::CastleQ };
             return legal.into_iter().find(|m| m.flag == f);
         }
-        let s = s.strip_suffix("e.p.").unwrap_or(&s).to_string();
+        let s = ["e.p.", "e.p", "ep"].iter().find_map(|w| s.strip_suffix(w)).unwrap_or(&s).to_string();
         // reads ^([NBRQK])?([a-h])?([1-8])?x?-?([a-h][1-8])=?([NBRQnbrq])?$
         let b = s.as_bytes();
         let mut i = 0;
