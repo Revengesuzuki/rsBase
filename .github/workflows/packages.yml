@@ -144,12 +144,20 @@ jobs:
           newest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
           case "$TAG" in v[01].*|v2.[0-8].*) echo "$TAG has no updater"; exit 0 ;; esac
           [ "$TAG" = "$newest" ] || { echo "$TAG is not the newest release ($newest)"; exit 0; }
-          try=source/app/native/packaging/try_update.py
           case "$RUNNER_OS" in
-            Windows) mkdir -p mesa; cp "$(dirname "$APP")"/{opengl32,libgallium_wgl}.dll mesa/; RSBASE_TRY_BESIDE=mesa python "$try" "$FILE" "${TAG#v}" ;;
-            macOS)   hdiutil detach -force /Volumes/rsBase || true; python3 "$try" "$FILE" "${TAG#v}" ;;
-            Linux)   xvfb-run -a -s "-screen 0 1400x900x24" python3 "$try" "$FILE" "${TAG#v}" ;;
+            Windows) mkdir -p mesa; cp "$(dirname "$APP")"/{opengl32,libgallium_wgl}.dll mesa/; export RSBASE_TRY_BESIDE=mesa; run=(python) ;;
+            macOS)   hdiutil detach -force /Volumes/rsBase || true; run=(python3) ;;
+            Linux)   run=(xvfb-run -a -s "-screen 0 1400x900x24" python3) ;;
           esac
+          try() { "${run[@]}" source/app/native/packaging/try_update.py "$FILE" "${TAG#v}"; }
+          code=0; try || code=$?
+          # GitHub answers 60 requests an hour per address, and its Linux machines share theirs. The package that was
+          # downloaded from the release page above then comes from a server on this machine.
+          if [ "$code" = 3 ]; then
+            echo "::warning::GitHub refused the address of this machine; the update was tried with a server on this machine"
+            code=0; RSBASE_TRY_GITHUB= try || code=$?
+          fi
+          exit "$code"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
         if: always()
@@ -168,7 +176,7 @@ jobs:
           fail=0
           cat all/*/bench-*.txt | sort | uniq -c
           [ "$(cat all/*/bench-*.txt | sort -u | wc -l)" = 1 ] || { echo "::error::the bench differs between the systems"; fail=1; }
-          for d in all/walk-*; do ls "$d/walk" | sort > "$d.list"; done
+          for d in all/walk-*-{small,full}; do ls "$d/walk" | sort > "$d.list"; done
           for l in all/*.list; do cmp "$l" all/walk-linux-x64-full.list || { echo "::error::$l has other pictures"; fail=1; }; done
           exit $fail
       - name: Sheets

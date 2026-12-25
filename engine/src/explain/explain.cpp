@@ -6766,9 +6766,8 @@ pins_done:
     std::vector<std::string> notes_said, structure_said, development_said;
     // structure details that the evaluation terms do not name (a rook on the 7th, a backward pawn, a majority)
     for (auto& n : structure_notes(pos)) {
-        bool dup = false;
-        for (auto& o : out) if (o.find(n.substr(0, 24)) != std::string::npos) dup = true;
-        if (!dup) { out.push_back(capitalize(n) + "."); structure_said.push_back(out.back()); }
+        out.push_back(capitalize(n) + ".");
+        structure_said.push_back(out.back());
     }
     sync(45, 0, "structure");
 

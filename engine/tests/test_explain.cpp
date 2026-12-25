@@ -710,6 +710,19 @@ int main() {
         CHECK(has(de("2q2n2/1r3k1p/1Rp1p1p1/p1PpQp2/P2P3P/6P1/4BP2/6K1 b - - 1 34 eval cp -47"), "White is a pawn down but has compensation: the more exposed black king."), "real compensation");
     }
 
+    // The notes on the structure are given in every language. In Turkish "Siyahın f2'deki kalesi" begins two different
+    // sentences, and the second one was once dropped as a repeat.
+    {
+        auto de = [](const char* f) { return rs::Explain::handle_command("describe", std::string("fen ") + f + " full 1"); };
+        const char* rook = "8/1k6/4p3/3p4/RNbB1P2/2K5/2P2r2/8 w - - 3 51";
+        const char* pawn = "rn1k4/3p4/p1p2p2/4p3/pP2P2B/P3P3/N6R/5K2 w - - 0 34";
+        CHECK(has(de(rook), "is on the seventh rank") && has(de(pawn), "is backward"), "structure notes, English");
+        rs::Explain::set_language("tr");
+        CHECK(has(de(rook), "Siyahın f2'deki kalesi yedinci yatayda."), "rook on the seventh, Turkish: " + de(rook));
+        CHECK(has(de(pawn), "Siyahın f6'daki piyonu geri kalmış"), "backward pawn, Turkish: " + de(pawn));
+        rs::Explain::set_language("en");
+    }
+
     std::cout << "Explain tests: " << g_pass << " passed, " << g_fail << " failed.\n";
     return g_fail ? 1 : 0;
 }

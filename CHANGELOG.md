@@ -27,6 +27,8 @@
 - Check for updates: when GitHub refuses because too many requests have come from one network, the message says so. It
   named only a firewall.
 - A puzzle download whose import could not start left the unpacked file of about 1 GB in the data folder.
+- Comments in Turkish left out that a rook stands on the seventh rank, or that a pawn is backward, when the sentence
+  before it had named the same piece.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
 
 ## 2.9.0
