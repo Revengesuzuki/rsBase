@@ -2002,7 +2002,7 @@ impl RsApp {
                 let ss = self.set_state().clone();
                 let (lo, hi) = tl::rating_window(ss.rating, &ss.level, 0);
                 let opts = tl::theme_options(&self.md.tr.set_themes);
-                let label_of = |k: &str, none: String| if k.is_empty() { none.clone() } else { opts.iter().find(|o| o.0 == k).map(|o| format!("{} ({})", o.2, format_int(o.1 as i64))).unwrap_or(none) };
+                let label_of = |k: &str, none: String| if k.is_empty() { none.clone() } else { opts.iter().find(|o| o.0 == k).map(|o| format!("{} ({})", o.2, format_int(o.1 as i64))).unwrap_or_else(|| tl::theme_label(k)) };
                 let theme_label = label_of(&ss.theme, t("All themes"));
                 let theme2_label = label_of(&ss.theme2, t("No second theme"));
                 let level_label = tl::LEVELS.iter().find(|l| l.0 == ss.level).map(|l| t(l.1)).unwrap_or_default();
@@ -2732,6 +2732,18 @@ mod prompt_tests {
         a.train_global_tick(&ctx);
         assert!(matches!(a.md.mode, Mode::Analysis));
         assert_eq!(a.game.mainline().len(), 3);
+        drop(a);
+    }
+
+    /// Another puzzle set may have too few puzzles of the chosen theme for the menu, but only they are asked for.
+    #[test]
+    fn the_theme_in_use_is_named() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        a.md.tr.set = SetStatus::Ready;
+        a.md.tr.set_themes = vec![("fork".into(), 5)];
+        a.set_state().theme = "fork".into();
+        let shown = a.set_section().iter().any(|i| matches!(i, PItem::Selects(v) if v.iter().any(|x| x.0 == "ps-theme" && x.2 == t("Fork"))));
+        assert!(shown);
         drop(a);
     }
 

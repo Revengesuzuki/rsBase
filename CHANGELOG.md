@@ -87,6 +87,10 @@
 - Live tab: a Deep Analysis of the newest position took the next live move out of the game when its own lines had shown
   that move already, and the moves after it did not come any more.
 - Live tab: rsBase crashed when the broadcast took back a move whose comment was just being written.
+- Set up a position: a pasted game lost its moves when the FEN field was only clicked, for example to copy the FEN.
+- Search games: closing the window after "Reset" warned about unsaved changes although nothing had been changed.
+- "Merge into the game on the board" added moves to a running game, match or exercise. It now waits until that is over.
+- Training: a theme with too few puzzles in the set was in use but shown as "All themes".
 
 ## 2.9.0
 
