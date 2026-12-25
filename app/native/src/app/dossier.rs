@@ -611,13 +611,12 @@ mod tests {
 
     #[test]
     fn the_games_of_a_dossier_are_listed_without_the_search_before() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.db.pos_filter = Some(crate::chess::position::START_FEN.into());
         a.db.search = "olympiad".into();
         a.db.result = 1;
         a.dossier_filter(Mask { white: "Carlsen, Magnus".into(), any_color: true, exact: true, ..Default::default() }, None);
         assert!(a.db.pos_filter.is_none() && a.db.search.is_empty() && a.db.result == 0);
         assert_eq!(a.mask_player(), "Carlsen, Magnus");
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

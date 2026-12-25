@@ -1493,7 +1493,7 @@ mod tests {
 
     #[test]
     fn castling_on_the_dgt_board_with_the_rook_first_leaves_one_move() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.game = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 *").unwrap();
         let end = *a.game.mainline().last().unwrap();
         a.game.go_to(end);
@@ -1509,6 +1509,5 @@ mod tests {
         a.dgt_events(vec![DgtEvent::Takeback, mv("d2d3")]);
         assert_eq!(line(&a).0[0], "e1g1");
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

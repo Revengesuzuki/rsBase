@@ -962,7 +962,7 @@ mod tests {
     /// first one is not the list of the second.
     #[test]
     fn answers_for_a_stopped_job_do_not_reach_the_next() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let run = || JobRun { kind: Kind::Conf { name: "A".into(), total: Default::default(), opp: Default::default(), rows: vec![], not_in: 0, failed: 0 }, ms: 100,
             gids: vec![None; 2], pages: 1, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: None, found: Default::default(),
             choices: Default::default(), side: Side::W, tag: 0, own: None, eng_name: String::new(), t0: Instant::now(), was_on: false, status: String::new(),
@@ -982,6 +982,5 @@ mod tests {
         a.db_pump(&egui::Context::default());
         assert!(a.jobs.run.is_none() && a.db.last_deleted.is_empty() && a.toast.as_ref().is_some_and(|x| x.0.starts_with("Another database")), "{:?}", a.toast);
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -568,7 +568,7 @@ mod tests {
 
     #[test]
     fn a_refused_link_is_said_while_a_round_is_followed() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.md.live.src = Some(Link::Round("53776lFR".into(), None));
         a.live_round("[Event \"x\"]\n[White \"A\"]\n\n1. e4 *\n\n[Event \"x\"]\n[White \"B\"]\n\n1. d4 *\n".into());
         let games = a.live_line();
@@ -578,7 +578,6 @@ mod tests {
         assert_ne!(a.live_line(), games);
         assert!(a.md.live.games.len() == 2 && a.md.live.src.is_some());
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

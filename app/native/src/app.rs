@@ -2690,18 +2690,15 @@ mod tests {
 
     #[test]
     fn a_pasted_position_opens_without_moves() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let fen = "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1";
         let paste = |a: &mut RsApp, s: &str| {
-            let ctx = Context::default();
-            let input = egui::RawInput { events: vec![egui::Event::Paste(s.into())], ..Default::default() };
-            ctx.run_ui(input, |ui| a.keyboard(ui.ctx())).textures_delta.clear();
+            crate::app::tabs::tests::draw(vec![egui::Event::Paste(s.into())], (900.0, 600.0), |ui| a.keyboard(ui.ctx()));
         };
         paste(&mut a, "neither of them");
         assert_eq!(a.game.start_fen, START_FEN);
         paste(&mut a, &format!("[White \"Study\"]\n[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n*\n"));
         assert_eq!((a.game.start_fen.as_str(), a.game.header("White")), (fen, Some("Study")));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

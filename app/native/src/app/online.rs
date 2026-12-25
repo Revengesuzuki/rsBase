@@ -238,7 +238,7 @@ mod tests {
     /// that ends meanwhile waits for the update.
     #[test]
     fn an_update_waits_for_the_open_list() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let ctx = egui::Context::default();
         let file = dir.join("a.pgn").to_string_lossy().to_string();
         std::fs::write(&file, "[Event \"old\"]\n\n1. e4 *\n").unwrap();
@@ -262,6 +262,5 @@ mod tests {
         for _ in 0..4 { a.sync_tick(&ctx); }
         assert!(a.jobs.sync.is_none() && a.toast.as_ref().is_some_and(|x| x.2));
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

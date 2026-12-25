@@ -972,7 +972,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_line_of_the_report_is_played_on_the_analysis_board_only() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let line: Vec<String> = ["e2e4", "e7e5", "g1f3"].iter().map(|s| s.to_string()).collect();
         a.reset_board();
         let start = a.game.pos().to_fen();
@@ -984,6 +984,5 @@ mod tests {
         a.start_play(&egui::Context::default(), crate::chess::position::Color::W, 60000.0, 0.0, 0, 0, (start.clone(), vec![]), false, crate::engines::BUILTIN, None);
         assert!(!a.in_analysis() && a.game.pos().to_fen() == start);
         assert!(!a.openrep_play(&start, &line) && a.game.mainline().is_empty());
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn a_piece_in_the_hand_leaves_the_engine_to_a_longer_job() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let exe = dir.join("rsengine");
         std::fs::write(&exe, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo id name rsengine 1; echo option name MultiPV type spin default 1 min 1 max 9; echo uciok;; isready) echo readyok;; stop) echo bestmove e2e4;; quit) exit;; esac; done\n").unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -282,6 +282,5 @@ mod tests {
         assert!(a.hint_job.is_some() && a.engine.state == engine::State::Stopping);
         a.engine.quit();
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

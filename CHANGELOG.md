@@ -55,7 +55,11 @@
   this move from the repertoire* is offered only for a move that is in it. It was offered for any other move in a
   prepared position too, and then said that the move had been removed.
 - Pasting a PGN that holds only a position (a FEN tag and no moves) opens it. The message said that it was no PGN.
+- While the player or tournament index is open, Enter, Delete, Ctrl+A and Ctrl+C no longer act on the games of the list
+  behind it. Delete deleted the game that was picked there.
 - The number beside the heading *Databases* left out the amateur games and a list that has no file yet.
+- Game analysis and batch analysis: where the move played led to a mate that the search before it had missed, the
+  position before the move shows the mate one move further away. It had the same number as the position after it.
 
 ## 2.9.0
 

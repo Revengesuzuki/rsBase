@@ -456,6 +456,7 @@ impl RsApp {
             let mut pv = vec![self.game.node(n).uci.clone()];
             pv.extend(npv);
             pv.truncate(24);
+            let ne = crate::batch::one_move_earlier(ne, self.game.node(p).pos.turn);
             self.set_node_eval(p, ne, pv, depth, nwdl);
         }
     }
@@ -1729,12 +1730,11 @@ mod tests {
 
     #[test]
     fn a_mate_on_the_board_is_a_result() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let mut end = |pgn: &str| { a.game = crate::chess::pgn::parse_game(pgn).unwrap(); a.game_end() };
         assert_eq!(end("1. f3 e5 2. g4 Qh4# *"), ("0-1".into(), "checkmate".into()));
         assert_eq!(end("1. f3 e5 *"), ("*".into(), "".into()));
         assert_eq!(end("[Termination \"Time forfeit\"]\n\n1. f3 e5 1-0"), ("1-0".into(), "time forfeit".into()));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

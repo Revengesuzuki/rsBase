@@ -962,7 +962,7 @@ mod tests {
 
     #[test]
     fn a_removed_move_comes_back_with_undo() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let g = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 *").unwrap();
         for c in [Side::W, Side::B] { a.rep().add_game(c, &g); }
         a.rep_save();
@@ -974,7 +974,6 @@ mod tests {
         a.rep_undo();
         assert_eq!(*a.rep(), before);
         assert_eq!(Repertoire::load(a.store.get(&data_key(0))), before);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1115,7 +1114,7 @@ mod tests {
     /// cargo test --release large_repertoire -- --ignored --nocapture, with RSBASE_PGN=<a large file>
     #[test]
     fn the_menu_takes_and_removes_only_what_can_be_prepared() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         // a line with a null move ends before it, as in an imported file
         assert!(a.load_pgn_text("1. e4 -- 2. d4 d5 *"));
         a.game.go_to(*a.game.mainline().last().unwrap());
@@ -1129,7 +1128,6 @@ mod tests {
             a.game.go_to(a.game.mainline()[0]);
             assert_eq!(offers(&mut a), there, "{m}");
         }
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

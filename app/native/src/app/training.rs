@@ -2720,7 +2720,7 @@ mod prompt_tests {
     /// game on the board.
     #[test]
     fn an_endgame_that_comes_too_late_leaves_the_board_alone() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         a.set_mode_game(crate::chess::pgn::parse_game("1. d4 d5 2. c4 *").unwrap());
         a.open_training_menu(&ctx);
@@ -2733,13 +2733,12 @@ mod prompt_tests {
         assert!(matches!(a.md.mode, Mode::Analysis));
         assert_eq!(a.game.mainline().len(), 3);
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The core can end while the puzzle file is still coming. The download stays in its dialog and is imported afterwards.
     #[test]
     fn a_puzzle_download_outlives_the_core() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         for fetching in [true, false] {
             a.md.tr.import = Some((0.0, false));
             a.md.tr.fetch = fetching.then(|| crate::pzfetch::PzFetch::unpack_file(dir.join("none.zst"), dir.clone(), || {}));
@@ -2749,13 +2748,12 @@ mod prompt_tests {
             assert_eq!(a.md.tr.import.is_some(), fetching);
         }
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The unpacked puzzle file has about 1 GB. It goes when the core cannot read it.
     #[test]
     fn a_failed_import_leaves_no_file() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let csv = dir.join("puzzles.csv");
         std::fs::write(&csv, "x").unwrap();
         a.md.tr.import = Some((0.0, false));
@@ -2765,13 +2763,12 @@ mod prompt_tests {
         a.send_import();
         assert!(a.md.tr.import.is_none() && a.md.tr.pending_import.is_none() && !csv.exists());
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The first endgame asks for the tables and for the position at once, and both answers can come in one frame.
     #[test]
     fn answers_are_read_in_the_order_of_the_questions() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         for k in 0..12 {
             a.md.tr.tb_max = 0;
             a.md.tr.eg_start = Some(("kqk".into(), "Q".into(), "8/8/8/4k3/8/8/8/3QK3 w - - 0 1".into()));
@@ -2784,13 +2781,12 @@ mod prompt_tests {
             a.end_training();
         }
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// "Start again" while a move is still being checked: the answer is about the old run and must not count in the new one.
     #[test]
     fn an_answer_about_a_move_of_the_last_run_does_not_count_in_the_next() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         let reply = |r: &str| Ok(crate::rsdb::Reply { rows: vec![], info: [r, "d1d4", "11", "d1d4"].map(String::from).to_vec() });
         a.md.tr.tb_max = 5;
@@ -2811,14 +2807,13 @@ mod prompt_tests {
         assert_eq!(tr.eg.as_ref().unwrap().mistakes, 0);
         assert!(tr.timer.is_none());
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// "Daily puzzle" is chosen while the set is still loading, then a new cycle: the one puzzle that comes for the first
     /// must not become the set of the second.
     #[test]
     fn an_answer_for_the_run_before_is_dropped() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.md.tr.reqs.insert(9001, CoreReq::PzSpecial(true));
         a.start_cycle(true);
         let row = "item\tXUEDS\tr1b1kb1r/1p1p2pp/p3pqn1/7Q/7P/2NB4/PP3PP1/R1B2RK1 b kq - 0 15\tf6h4 d3g6\t1477\tfork\t82\t";
@@ -2827,19 +2822,17 @@ mod prompt_tests {
         assert!(a.store.get(CYCLE_KEY).is_none(), "a set of one puzzle was stored");
         assert!(a.md.tr.puzset.as_ref().is_none_or(|p| p.queue.is_empty()));
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The panel calls the running streak the best one, so leaving it must not lose that.
     #[test]
     fn a_streak_that_is_left_counts() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.start_streak();
         for _ in 0..3 { a.special_finish(true); }
         a.end_training();
         assert_eq!(a.streak_best(), 3);
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The core ends while it is asked: the attempt is still written down, and the wait for the next puzzle ends.
@@ -2847,7 +2840,7 @@ mod prompt_tests {
     #[test]
     fn a_core_that_ends_leaves_nobody_waiting() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         let file = dir.join("core.sh");
         std::fs::write(&file, "#!/bin/sh\nread x\necho rsdb ready 1\nwhile read x; do case \"$x\" in *pzpick*) exit;; esac; done\n").unwrap();
@@ -2885,7 +2878,6 @@ mod prompt_tests {
         a.train_global_tick(&ctx);
         assert!(a.md.tr.reqs.values().any(|r| matches!(r, CoreReq::PzPick(_))), "never asked");
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2899,7 +2891,7 @@ mod prompt_tests {
     /// A puzzle that is left after a wrong move counts as missed; one that is left untouched does not.
     #[test]
     fn a_skip_after_a_wrong_move_counts_as_a_miss() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         let p = |id: &str| Puzzle { id: id.into(), fen: crate::chess::position::START_FEN.into(), line: vec!["e2e4".into()], side: "w".into(), bx: 2, ..Default::default() };
         a.md.tr.puzzles = Some(PuzzleStore { items: vec![p("one"), p("two")] });
@@ -2912,12 +2904,11 @@ mod prompt_tests {
         a.train_act(&ctx, "skip");
         assert!(a.puzzles().items.iter().find(|x| x.id == id).unwrap().bx < 2);
         a.end_training();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_skip_says_when_no_other_puzzle_is_due() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         let p = |id: &str, due: f64| Puzzle { id: id.into(), fen: crate::chess::position::START_FEN.into(), line: vec!["e2e4".into()], side: "w".into(), bx: 2, due, ..Default::default() };
         a.md.tr.puzzles = Some(PuzzleStore { items: vec![p("one", 0.0), p("later", f64::MAX)] });
@@ -2930,14 +2921,13 @@ mod prompt_tests {
         a.train_act(&ctx, "skip");
         assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id == "later"));
         a.end_training();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Practising the repertoire while another puzzle is on the board starts the repertoire, and the user's game comes
     /// back at the end.
     #[test]
     fn a_repertoire_practice_replaces_a_puzzle() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         assert!(a.load_pgn_text("[White \"Mine\"]\n\n1. d4 d5 *"));
         a.md.tr.puzzles = Some(PuzzleStore { items: vec![Puzzle { id: "own".into(), fen: crate::chess::position::START_FEN.into(), line: vec!["e2e4".into()], side: "w".into(), ..Default::default() }] });
@@ -2951,6 +2941,5 @@ mod prompt_tests {
         assert!(matches!(&a.md.mode, Mode::Train(tr) if tr.p.id.starts_with("rep|")));
         a.end_training();
         assert_eq!((a.game.header("White"), a.game.mainline().len()), (Some("Mine"), 2));
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

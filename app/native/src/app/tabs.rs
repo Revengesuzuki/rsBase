@@ -361,9 +361,14 @@ pub(super) mod tests {
         }
     }
 
+    /// The data folder of a test; it goes at the end of the test
+    pub struct Home(std::path::PathBuf, #[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+    impl Drop for Home { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+    impl std::ops::Deref for Home { type Target = std::path::PathBuf; fn deref(&self) -> &Self::Target { &self.0 } }
+
     /// The app without a window, with an empty data folder
     /// The tests that use it run one after another: the folder comes from the environment, which they share.
-    pub fn app() -> (RsApp, std::path::PathBuf, std::sync::MutexGuard<'static, ()>) {
+    pub fn app() -> (RsApp, Home) {
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rsbase-tabs-test-{}", std::process::id()));
@@ -374,7 +379,17 @@ pub(super) mod tests {
         crate::settings::Store::flush();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(crate::settings::Store::load().keys(), Vec::<String>::new());
-        (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), dir, one)
+        (RsApp::new(&eframe::CreationContext::_new_kittest(Default::default())), Home(dir, one))
+    }
+
+    /// Draws one frame and returns the texts on it
+    pub fn draw(events: Vec<egui::Event>, size: (f32, f32), f: impl FnMut(&mut egui::Ui)) -> Vec<String> {
+        let ctx = egui::Context::default();
+        crate::gfx::install_fonts(&ctx);
+        let rect = egui::Rect::from_min_size(Default::default(), size.into());
+        let mut out = ctx.run_ui(egui::RawInput { events, screen_rect: Some(rect), ..Default::default() }, f);
+        out.textures_delta.clear();
+        out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().into()) } else { None }).collect()
     }
 
     fn play(a: &mut RsApp, san: &str) { let at = a.game.current; let n = a.game.play_san(san, at).unwrap(); a.game.go_to(n); a.changed(true); }
@@ -385,7 +400,7 @@ pub(super) mod tests {
     #[test]
     fn late_engine_lines_belong_to_the_game_before() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut a, dir, _one) = app();
+        let (mut a, dir) = app();
         let file = dir.join("engine.sh");
         std::fs::write(&file, "#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; go*) echo 'info depth 9 multipv 1 score cp 77 pv d2d4';; quit) exit;; esac; done\n").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -409,7 +424,6 @@ pub(super) mod tests {
             assert!(a.cm.engine.is_empty() && a.lines.is_empty(), "{next}");
             a.engine.quit();
         }
-        std::fs::remove_dir_all(dir).ok();
     }
 
     /// rsengine still writes about a move of one game when another one comes to the board, or when Ctrl+Z takes the moves
@@ -418,7 +432,7 @@ pub(super) mod tests {
     #[test]
     fn a_late_text_belongs_to_the_game_before() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut a, dir, _one) = app();
+        let (mut a, dir) = app();
         let file = dir.join("engine.sh");
         std::fs::write(&file, "#!/bin/sh\nn=0\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; explain*) n=$((n+1)); sleep 0.2; echo \"explanation $n.\";; quit) exit;; esac; done\n").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -446,7 +460,6 @@ pub(super) mod tests {
         for _ in 0..80 { a.poll_engine(); std::thread::sleep(std::time::Duration::from_millis(5)); }
         assert!(!a.comments_running());
         a.engine.quit();
-        std::fs::remove_dir_all(dir).ok();
     }
 
     /// A change of a setting restarts rsengine, also while it writes. The questions that it had not answered were never
@@ -455,7 +468,7 @@ pub(super) mod tests {
     #[test]
     fn a_restarted_engine_is_asked_again() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut a, dir, _one) = app();
+        let (mut a, dir) = app();
         let engine = |name: &str, answer: &str| {
             let file = dir.join(name);
             std::fs::write(&file, format!("#!/bin/sh\nwhile read x; do case \"$x\" in uci) echo uciok;; isready) echo readyok;; explain*|describe*|complexity*|go*) {answer};; quit) exit;; esac; done\n")).unwrap();
@@ -508,13 +521,12 @@ pub(super) mod tests {
             else { assert!(a.cm.engine.values().all(|e| e.depth == 9), "a half search counts"); a.abort_run(); }
         }
         a.engine.quit();
-        std::fs::remove_dir_all(dir).ok();
     }
 
     /// The marks of a move go when it is taken back: the next move gets its number.
     #[test]
     fn a_new_move_has_no_marks_of_the_one_that_was_taken_back() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         a.reset_board();
         a.snapshot();
         play(&mut a, "e4");
@@ -531,14 +543,13 @@ pub(super) mod tests {
         a.gm_book.insert(n);
         a.load_pgn_text("1. a3 *");
         assert!(!a.gm_book.contains(&n));
-        std::fs::remove_dir_all(dir).ok();
     }
 
     /// A file that cannot be read, or that holds no game, leaves the board and the list of databases as they are and
     /// says why.
     #[test]
     fn a_file_without_a_game_changes_nothing() {
-        let (mut a, dir, _one) = app();
+        let (mut a, dir) = app();
         while a.tabs.list.len() > 1 { a.close_tab(0, true); }
         a.reset_board();
         assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 e5 *"));
@@ -566,7 +577,7 @@ pub(super) mod tests {
     #[cfg(unix)]
     #[test]
     fn a_running_game_is_not_replaced() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         while a.tabs.list.len() > 1 { a.close_tab(0, true); }
         a.reset_board();
         assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 e5 *"));
@@ -582,13 +593,12 @@ pub(super) mod tests {
         a.md.mode = Default::default();
         a.switch_tab(0);
         assert_eq!(a.game.header("White"), Some("A"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A game written back with Ctrl+R has to land on the game it came from.
     #[test]
     fn a_game_keeps_its_own_place_in_the_database() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 *"));
         a.db.cur = Some((0, 7));
         a.mark_clean();
@@ -641,13 +651,12 @@ pub(super) mod tests {
         assert_eq!((a.game.mainline().len(), a.db.cur), (1, None));
         a.switch_tab(0);
         assert_eq!(a.db.cur, None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Opening the same file again after a restart must not add a second tab with the same game.
     #[test]
     fn a_saved_game_is_still_saved_after_a_restart() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         while a.tabs.list.len() > 1 { a.close_tab(0, true); }
         let text = "[White \"A\"]\n[Black \"B\"]\n\n1. e4 {good} (1. d4 d5) 1... e5 2. Nf3 *";
         let restart = |a: &mut RsApp| {
@@ -669,13 +678,12 @@ pub(super) mod tests {
         restart(&mut a);
         assert!(a.open_pgn_text(text, ""));
         assert_eq!(a.tabs.list.len(), 2);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Every open game comes back at the move that was on the board, also in a variation.
     #[test]
     fn a_restart_keeps_the_move_on_the_board() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         while a.tabs.list.len() > 1 { a.close_tab(0, true); }
         assert!(a.load_pgn_text("[White \"A\"]\n\n1. e4 e5 (1... c5 2. Nf3 d6) 2. Nf3 *"));
         let first = a.game.node(a.game.root).children[0];
@@ -697,13 +705,12 @@ pub(super) mod tests {
         // a place that the game does not have ends at the last move they share
         super::go_to_place(&mut a.game, Some("e2e4 e7e6 d2d4"));
         assert_eq!(on(&a).1, "e4");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A backup carries the puzzle history and the saved searches to an empty installation.
     #[test]
     fn a_backup_holds_the_training_files() {
-        let (mut a, dir, _one) = app();
+        let (mut a, dir) = app();
         let ctx = egui::Context::default();
         let file = dir.join("backup.json");
         std::env::set_var("RSBASE_BACKUP", &file);
@@ -730,26 +737,24 @@ pub(super) mod tests {
         assert!(!a.store.keys().iter().any(|k| super::super::DATA_FILES.iter().any(|f| f.0 == k)));
         std::env::remove_var("RSBASE_BACKUP");
         a.engine.quit();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A saved search gets another name and keeps its place in the list and what it searches for.
     #[test]
     fn a_saved_search_can_be_renamed() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         a.s.searches = ["Ivory", "Tal"].map(|n| crate::pattern::SavedSearch { name: n.into(), position: true, ..Default::default() }).to_vec();
         a.rename_search("Ivory", " Zugzwang  now ");
         assert_eq!(a.s.searches.iter().map(|x| (x.name.as_str(), x.position)).collect::<Vec<_>>(), [("Tal", true), ("Zugzwang now", true)]);
         // a name that is taken is refused
         a.rename_search("Tal", "zugzwang now");
         assert_eq!(a.s.searches[0].name, "Tal");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A saved search is replaced only after a question.
     #[test]
     fn a_saved_search_is_replaced_after_a_question() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         let names = |a: &RsApp| a.s.searches.iter().map(|x| (x.name.clone(), x.mask.as_ref().unwrap().white.clone())).collect::<Vec<_>>();
         a.save_search("Tal", "Tal");
         assert!(a.db.confirm.is_none());
@@ -760,13 +765,12 @@ pub(super) mod tests {
             assert_eq!(names(&a)[0].1, white);
         }
         assert_eq!(names(&a).len(), 1);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// T goes one move back, and the next move becomes a variation without the question.
     #[test]
     fn after_t_the_next_move_is_a_variation() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         assert!(a.load_pgn_text("1. e4 e5 *"));
         a.game.to_end();
         a.s.new_move_dialog = true;
@@ -779,12 +783,11 @@ pub(super) mod tests {
         a.more_key(egui::Key::Backspace, egui::Modifiers::NONE);
         go(&mut a, "e7e6");
         assert!(a.ed.new_move.take().is_some());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_restored_backup_brings_its_games_back() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         while a.tabs.list.len() > 1 { a.close_tab(0, true); }
         a.reset_board();
         play(&mut a, "e4");
@@ -803,13 +806,12 @@ pub(super) mod tests {
         assert!(crate::chess::pgn::write_pgn(&a.game, true, true).contains("1. d4"));
         assert!(crate::chess::pgn::write_pgn(a.game_of(0), true, true).contains("1. e4"));
         assert!(a.store.get("rs.current").unwrap().contains("1. d4") && a.store.get("rs.tabs").unwrap().contains("1. e4"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A puzzle or an exercise on the board must not take the place of the user's game, in the tabs or in the store.
     #[test]
     fn an_exercise_keeps_the_games_of_the_tabs() {
-        let (mut a, dir, _one) = app();
+        let (mut a, _dir) = app();
         let ctx = egui::Context::default();
         while a.tabs.list.len() > 1 { a.close_tab(0, true); } // from another test, when the folder was chosen before
         let whites = |a: &mut RsApp| (0..a.tabs.list.len()).map(|k| { a.switch_tab(k); a.game.header("White").unwrap_or("").to_string() }).collect::<Vec<_>>();
@@ -834,7 +836,6 @@ pub(super) mod tests {
         assert_eq!((a.tabs.list.len(), a.game.mainline().len()), (3, 1));
         a.switch_tab(1);
         assert_eq!((a.game.header("White"), a.game.mainline().len()), (Some("B"), 4));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

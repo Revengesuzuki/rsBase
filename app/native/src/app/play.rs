@@ -773,7 +773,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_opponent_waits_for_the_coach() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
         let ctx = Context::default();
         a.reset_board();
@@ -797,14 +797,13 @@ mod tests {
         assert!(!p.coaching() && p.thinking == 0 && p.clock[0] <= 60000.0);
         assert_eq!(a.game.mainline().len(), 2);
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Every way a game ends reaches the panel and the tags of the game.
     #[cfg(unix)]
     #[test]
     fn games_end_as_the_rules_say() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.s.engine_path = "/bin/cat".into();
         let ctx = Context::default();
         let shuffle = ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8"];
@@ -835,7 +834,6 @@ mod tests {
             assert_eq!(a.game.header("Result"), Some(result));
         }
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -850,7 +848,7 @@ mod tests {
     #[test]
     fn an_engine_without_a_legal_move_loses() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         for (answer, reason) in [("a1a8", "illegal move a1a8"), ("(none)", "engine returned no move")] {
             let file = dir.join("engine.sh");
@@ -867,14 +865,13 @@ mod tests {
             assert_eq!((a.game.header("Result"), a.game.header("Termination")), (Some("1-0"), Some(reason)));
             a.leave_modes();
         }
-        std::fs::remove_dir_all(dir).ok();
     }
 
     /// The draw offer, the question before a running game is left, and the result that stays in the game
     #[cfg(unix)]
     #[test]
     fn a_running_game_is_not_left_by_accident() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.s.engine_path = "/bin/cat".into();
         let ctx = Context::default();
         a.ctx = Some(ctx.clone());
@@ -898,14 +895,13 @@ mod tests {
         a.play_act(&ctx, "back");
         assert!(a.md.mode.is_analysis());
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A game that was running when the program ended goes on with its moves, clocks and opponent, in its own tab.
     #[cfg(unix)]
     #[test]
     fn a_running_game_can_be_continued_after_a_restart() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         let restart = |a: &mut RsApp| {
             a.quit_mode_engines();
@@ -978,7 +974,6 @@ mod tests {
         // a stored text that cannot be used offers nothing
         for bad in ["", "{", "{}", &text.replace("1. d4", "1. d5")] { assert!(SavedPlay::read(Some(bad)).is_none(), "{bad}"); }
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -709,7 +709,7 @@ mod tests {
     /// Every new move is an undo step of its own, so undoing does not take the moves after an edit with it.
     #[test]
     fn undo_takes_back_one_thing_at_a_time() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.reset_board();
         let mv = |a: &mut crate::app::RsApp, san: &str| { let m = a.game.pos().move_from_san(san).unwrap(); a.play_move(m, false); };
         mv(&mut a, "e4");
@@ -732,7 +732,6 @@ mod tests {
         a.undo();
         assert_eq!(a.game.node(e4).comment, "mine");
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -745,7 +744,7 @@ mod tests {
     /// The evaluation of an engine line was written over a comment of the user where the line left the game.
     #[test]
     fn an_engine_line_keeps_the_comments_of_the_game() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.load_pgn_text("1. e4 e5 {mine} 2. Nf3 Nc6 *");
         let r = a.game.root;
         a.game.go_to(r);
@@ -758,12 +757,11 @@ mod tests {
         assert!(pgn.contains("{mine}") && pgn.contains("Nf6 {+0.30/20}"), "{pgn}");
         a.engine_on = false;
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn annotations_are_undone_one_by_one_and_survive_the_file() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         use crate::chess::game::{MOVE_NAGS, POS_NAGS};
         a.reset_board();
         a.ed.undo.clear();
@@ -798,6 +796,5 @@ mod tests {
         assert_eq!(a.game.node(e4).nags, [3]);
         a.redo();
         assert!(a.game.mainline().is_empty());
-        let _ = std::fs::remove_dir_all(dir);
     }
 }
