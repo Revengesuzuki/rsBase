@@ -2843,5 +2843,10 @@
  "Save as EPUB…": "EPUB olarak kaydet…",
  "Table of contents": "İçindekiler",
  "An EPUB is for e-book readers; its text has the size that is set there.": "EPUB, e-kitap okuyucular içindir; yazının boyu orada seçilen boydur.",
- "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess bu çalışmayı vermiyor. Gizli olabilir ya da bağlantı yanlıştır."
+ "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess bu çalışmayı vermiyor. Gizli olabilir ya da bağlantı yanlıştır.",
+ "Download it in the background and install it when rsBase closes": "Arka planda indir ve rsBase kapanınca kur",
+ "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase, en yeni sürümü GitHub’a sorar ve hakkınızda hiçbir şey göndermez.",
+ "rsBase {version} is being downloaded in the background.": "rsBase {version} arka planda indiriliyor.",
+ "Your databases, settings and games are as they were.": "Veritabanlarınız, ayarlarınız ve oyunlarınız olduğu gibi duruyor.",
+ "The new version did not open its window": "Yeni sürüm penceresini açamadı"
 }

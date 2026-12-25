@@ -7,6 +7,7 @@
 #include "../src/update/update.hpp"
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -168,6 +169,9 @@ static void test_install(const fs::path& dir) {
     CHECK(after.size() == before.size() + 3, "nothing else came or went");
     CHECK(get(work / "old/rsbase") == "program 1" && get(work / "old/engine/rsengine-a") == "engine 1", "the old files are kept");
     CHECK(undo(work, root, err) && tree(root) == after, "a finished install is not taken back");
+    CHECK(undo(work, root, err, true) && tree(root) == before, "unless the new version does not open: " + err);
+    CHECK(undo(work, root, err, true) && tree(root) == before, "and only once");
+    CHECK(install(work, root, "rsbase", err) && tree(root) == after, "installed again: " + err);
 
     // Stopped after every single rename: the journal is rebuilt and the first k steps are made by hand, as a power cut
     // would leave them.
@@ -231,6 +235,38 @@ static void test_install(const fs::path& dir) {
     CHECK(run("install x").rfind("error", 0) == 0 && run("").rfind("error", 0) == 0, "a command without its arguments");
 }
 
+// A version that waits in the work folder for the next start
+static void test_seal(const fs::path& dir) {
+    const fs::path root = dir / "waiting", work = root / "update.tmp";
+    std::string err;
+    set_up(root);
+    CHECK(sealed(work, "2.10.0", err).empty() && !err.empty(), "nothing was sealed");
+    CHECK(!seal(work, "2.11", err) && !fs::exists(work / "ready"), "a version that is none");
+    CHECK(seal(work, "2.11.0", err) && sealed(work, "2.10.0", err) == "2.11.0", "sealed: " + err);
+    CHECK(sealed(work, "2.11.0-rc.1", err) == "2.11.0" && sealed(work, "2.11.0", err).empty() && sealed(work, "2.12.0", err).empty(), "only when it is newer than this program");
+    // what a power cut, a virus scanner or a careless hand can do to it
+    const auto broken = [&](const char* what, const std::function<void()>& harm) {
+        set_up(root);
+        CHECK(seal(work, "2.11.0", err), err);
+        harm();
+        err.clear();
+        CHECK(sealed(work, "2.10.0", err).empty() && err == "The downloaded file is damaged", what);
+    };
+    broken("a file is gone", [&] { fs::remove(work / "new/engine/rsengine-a"); });
+    broken("a file is empty", [&] { std::ofstream(work / "new/rsbase", std::ios::trunc); });
+    broken("one letter differs", [&] { put(work / "new/rsbase", "program 3"); });
+    broken("a file too many", [&] { put(work / "new/extra", "x"); });
+    broken("the list ends too early", [&] { fs::resize_file(work / "ready", fs::file_size(work / "ready") / 2); });
+    broken("the list is empty", [&] { fs::resize_file(work / "ready", 0); });
+    broken("the new files are gone", [&] { fs::remove_all(work / "new"); });
+    set_up(root);
+    const std::string w = "update.tmp";
+    const fs::path was = fs::current_path();
+    fs::current_path(root);
+    CHECK(run("seal " + w + " 2.11.0") == "sealed 2.11.0" && run("sealed " + w + " 2.10.0") == "sealed 2.11.0" && run("sealed " + w + " 3.0.0").rfind("error", 0) == 0, "the commands");
+    fs::current_path(was);
+}
+
 int main() {
     const fs::path dir = fs::temp_directory_path() / ("rsupdate-" + std::to_string(std::hash<std::string>{}(std::to_string(reinterpret_cast<uintptr_t>(&g_passed)))));
     std::error_code ec;
@@ -242,6 +278,7 @@ int main() {
     test_notes();
     test_verify(dir);
     test_install(dir);
+    test_seal(dir);
     fs::remove_all(dir, ec);
     std::cout << "update tests: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed ? 1 : 0;

@@ -8,11 +8,13 @@
 
 The package is unpacked, gets files and changes of a user, is told that it is version 0.1.0, and updates itself from a
 server on this computer. With an older package that one is installed, under its own version number, and becomes the new
-one. The rounds: no server, a server that refuses, a download that breaks off, a damaged file, an
-update that was interrupted, and a good one. Before the last one the old version has to be as it was; afterwards the new
-files are there, those of the user are untouched, and rsBase runs again.
+one. First what goes wrong: no server, a server that refuses, a download that breaks off, a damaged file, an update that
+was interrupted. After each of them the old version has to be as it was. Then the update without a question: rsBase is
+stopped in the middle of the download and again while the new version waits, a waiting file is damaged, the new version is
+put in place at the next start or when the window closes, and one that does not open its window is taken back. At last
+the update by the dialog. After an update the new files are there, those of the user are untouched, and rsBase runs.
 
-RSBASE_TRY_GITHUB=1 plays only the good round, with the newest release on GitHub, which has to be the version given.
+RSBASE_TRY_GITHUB=1 plays only one good round, with the newest release on GitHub, which has to be the version given.
 The exit code is 3 when GitHub refuses, which it does to a machine whose address has asked too often.
 RSBASE_TRY_BESIDE names a folder whose files go beside the program (a graphics driver for a machine without one).
 """
@@ -59,11 +61,36 @@ GAME = '[White "Unsaved Player"]\n[Black "Other"]\n[Result "*"]\n\n1. e4 e5 2. N
 (data / "settings.json").write_text(json.dumps({"lang": "en", "hash": 33}))
 
 
+work = apps / ".rsBase-update" if MAC else root / "update.tmp"
+first = top / "first"
+
+
+def copy(a, b):
+    if MAC: subprocess.run(["ditto", a, b], check=True)
+    else: shutil.copytree(a, b, symlinks=True)
+
+
+def install_old():
+    """Puts the old version with the user's changes back, for another round"""
+    for n in range(20):   # Windows keeps the files of a program for a moment after its end
+        try:
+            shutil.rmtree(apps)
+            break
+        except OSError: time.sleep(1)
+    copy(first, apps)
+    shutil.rmtree(data / "update", ignore_errors=True)
+    s = json.loads((data / "store.json").read_text(encoding="utf-8"))
+    (data / "store.json").write_text(json.dumps({k: v for k, v in s.items() if not k.startswith("update.")}))
+
+
+copy(apps, first)
+
+
 def files():
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file() and "update.tmp" not in p.parts}
 
 
-mode, asked = "", []
+mode, asked, ranges = "", [], []
 
 
 class Site(http.server.BaseHTTPRequestHandler):
@@ -81,6 +108,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         if self.path != f"/v{version}/{name}": return self.send_error(404)
         if mode == "damaged": body = body[:-20] + bytes(20)
         first = int(self.headers.get("Range", "bytes=0-")[6:].split("-")[0])
+        ranges.append(first)
         self.send_response(206 if first else 200)
         if first: self.send_header("Content-Range", f"bytes {first}-{len(body) - 1}/{len(body)}")
         self.send_header("Content-Length", str(len(body) - first))
@@ -97,8 +125,8 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
-def start(port):
-    env = dict(os.environ, HOME=str(home), RSBASE_UPDATE_FROM="github" if GITHUB else f"http://127.0.0.1:{port}", RSBASE_UPDATE_YES="1")
+def start(port, answer="1"):
+    env = dict(os.environ, HOME=str(home), RSBASE_UPDATE_FROM="github" if GITHUB else f"http://127.0.0.1:{port}", RSBASE_UPDATE_YES=answer)
     if older == package: env["RSBASE_UPDATE_OWN"] = "0.1.0"
     env["APPDATA" if WINDOWS else "XDG_DATA_HOME"] = str(home)
     log = open(top / "log.txt", "w+b")
@@ -168,7 +196,6 @@ def bad_rounds():
         p.kill(); p.wait()
 
     if not MAC:   # there the whole app is one step, and without it nothing starts
-        work = root / "update.tmp"
         (work / "old").mkdir(parents=True)
         shutil.move(root / "README.md", work / "old" / "README.md")
         (root / "README.md").write_text("half an update")
@@ -179,7 +206,7 @@ def bad_rounds():
         check(files() == before, "an update that was interrupted is taken back at the next start")
         p.kill(); p.wait()
     else:
-        mnt = apps / ".rsBase-update" / "mnt"
+        mnt = work / "mnt"
         mnt.mkdir(parents=True)
         subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mnt, package], check=True)
         p = start(1)
@@ -188,30 +215,114 @@ def bad_rounds():
         p.kill(); p.wait()
 
 
+def stop(p):
+    p.kill(); p.wait()
+
+
+def ready(p):
+    wait("the new version to be ready", 600, lambda: any(x in said() for x in ["update: Ready", "update: Failed", "update: answer Err"]))
+    if "update: Ready" in said(): return
+    print(said())
+    stop(p)
+    sys.exit(3 if GITHUB and refused() else 1)
+
+
+def updated(p, how):
+    """p was the last process of the old version. Another one has to be running now, and everything in its place."""
+    print(f"-- {how}")
+    wait("the new program", 60, lambda: [x for x in running() if x != p.pid])
+    wait("the work folder to go", 60, lambda: not work.exists())
+    time.sleep(5)
+    new = [x for x in running() if x != p.pid]
+    check(len(new) == 1, "rsBase runs again")
+    in_place()
+    for x in new: os.kill(x, signal.SIGTERM)
+    wait("the end of the new program", 30, lambda: not running())
+
+
+def quiet_rounds():
+    global mode
+    before = files()
+    mode = "cut"
+    p = start(server.server_port, "wait")
+    wait("the end of the download (cut)", 180, lambda: "update: Failed" in said())
+    time.sleep(2)
+    check(p.poll() is None and files() == before, "without a question, download cut: rsBase goes on, no file changed")
+    stop(p)
+    mode = "good"
+    ranges.clear()
+    p = start(server.server_port, "wait")
+    ready(p)
+    check(any(ranges), "the next start goes on where the download stopped")
+    time.sleep(2)
+    check(p.poll() is None and files() == before, "the new version waits, and rsBase goes on")
+    stop(p)
+    # as a power cut can leave it: a file that was never written to the disk
+    waits = next(f for f in sorted((work / "new").rglob("rsengine.rsnnue")))
+    with open(waits, "r+b") as f: f.truncate(1000)
+    p = start(server.server_port, "wait")
+    ready(p)
+    check(p.poll() is None and files() == before, "a damaged file in the waiting version: it is not installed, but prepared again")
+    stop(p)
+    p = start(server.server_port, "wait")
+    wait("the old program to end", 60, lambda: p.poll() is not None)
+    updated(p, "without a question, rsBase was stopped before: installed at the next start")
+
+    install_old()
+    before = files()
+    p = start(server.server_port, "auto")
+    ready(p)
+    wait("the old program to end", 60, lambda: p.poll() is not None)
+    time.sleep(3)
+    check(not running() and files() != before, "without a question, window closed: installed, and nothing starts by itself")
+    # as if the new version had been started and had ended before its window was there
+    (work / "opening").write_text("")
+    p = start(1, "wait")
+    wait("the old version again", 60, lambda: p.poll() is not None and running())
+    wait("the work folder to go", 60, lambda: not work.exists())
+    check(files() == before, "a new version that does not open its window: the old one is back and runs")
+    for x in running(): os.kill(x, signal.SIGTERM)
+    wait("its end", 30, lambda: not running())
+    install_old()
+
+
+def close_round():
+    p = start(server.server_port, "auto")
+    ready(p)
+    wait("the old program to end", 60, lambda: p.poll() is not None)
+    q = start(server.server_port, "wait")
+    wait("the note about the update", 60, lambda: f"update: done {version}" in said())
+    updated(p, "without a question: installed when the window closed")
+    q.wait()
+
+
+def dialog_round():
+    p = start(server.server_port)
+    ready(p)
+    wait("the old program to end", 120, lambda: p.poll() is not None)
+    updated(p, "by the dialog, with a restart")
+
+
+def in_place():
+    check((res / "README.md").read_text(encoding="utf-8") != "old", "the new files are there")
+    check((res / "databases" / "Mine.pgn").is_file() and "Added by the user" in shipped.read_text(encoding="utf-8"), "the databases of the user are untouched")
+    if not MAC: check((root / "my notes.txt").read_text() == "mine", "a file of the user in the folder is still there")
+    if MAC: check(subprocess.run(["codesign", "--verify", "--deep", "--strict", root]).returncode == 0, "the new app is whole")
+    store = json.loads((data / "store.json").read_text(encoding="utf-8"))
+    check("Unsaved Player" in store["rs.current"] and store["rs.test"] == "kept", "the game on the board and the store are still there")
+    check(json.loads((data / "settings.json").read_text())["hash"] == 33, "the settings are still there")
+    check(subprocess.run([program, "--version"], capture_output=True, text=True).stdout.strip() == f"rsBase {version}", "the program is the new one")
+
+
+# versions before 2.11.0 always ask
+said_version = subprocess.run([program, "--version"], capture_output=True, text=True).stdout.split()[-1]
+alone = tuple(int(x) for x in said_version.split("-")[0].split(".")) >= (2, 11, 0)
 if not GITHUB: bad_rounds()
 mode = "good"
-p = start(server.server_port)
-wait("the new version to be ready", 600, lambda: any(x in said() for x in ["update: Ready", "update: Failed", "update: answer Err"]))
-if "update: answer Err" in said():
-    print(said())
-    p.kill(); p.wait()
-    sys.exit(3 if GITHUB and refused() else 1)
-wait("the old program to end", 120, lambda: p.poll() is not None)
-wait("the new program", 60, lambda: [x for x in running() if x != p.pid])
-time.sleep(12)
-new = [x for x in running() if x != p.pid]
-check(len(new) == 1, "rsBase runs again")
-check((res / "README.md").read_text(encoding="utf-8") != "old", "the new files are there")
-check((res / "databases" / "Mine.pgn").is_file() and "Added by the user" in shipped.read_text(encoding="utf-8"), "the databases of the user are untouched")
-if not MAC: check((root / "my notes.txt").read_text() == "mine", "a file of the user in the folder is still there")
-if MAC: check(subprocess.run(["codesign", "--verify", "--deep", "--strict", root]).returncode == 0, "the new app is whole")
-store = json.loads((data / "store.json").read_text(encoding="utf-8"))
-check("Unsaved Player" in store["rs.current"] and store["rs.test"] == "kept", "the game on the board and the store are still there")
-check(json.loads((data / "settings.json").read_text())["hash"] == 33, "the settings are still there")
-check(subprocess.run([program, "--version"], capture_output=True, text=True).stdout.strip() == f"rsBase {version}", "the program is the new one")
-check(not (apps / ".rsBase-update").exists() and not (root / "update.tmp").exists(), "the work folder is gone")
-for x in new: os.kill(x, signal.SIGTERM)
-time.sleep(2)
+if GITHUB: close_round() if alone else dialog_round()
+else:
+    if alone: quiet_rounds(); close_round(); install_old()
+    dialog_round()
 server.shutdown()
 shutil.rmtree(top, ignore_errors=True)
 print("The update works.")

@@ -169,7 +169,7 @@ impl RsApp {
         let s = &mut self.s;
         match key {
             "playBook" => &mut s.play_book, "commentary" => &mut s.commentary, "commentaryInNotation" => &mut s.commentary_in_notation,
-            "saveAnalysed" => &mut s.save_analysed, "dbBackups" => &mut s.db_backups, "autoUpdate" => &mut s.auto_update, "onlineTablebase" => &mut s.online_tablebase, "autoFlip" => &mut s.auto_flip,
+            "saveAnalysed" => &mut s.save_analysed, "dbBackups" => &mut s.db_backups, "autoUpdate" => &mut s.auto_update, "autoInstall" => &mut s.auto_install, "onlineTablebase" => &mut s.online_tablebase, "autoFlip" => &mut s.auto_flip,
             "showClocks" => &mut s.show_clocks, "boardNames" => &mut s.board_names, "coords" => &mut s.coords, "lastMove" => &mut s.last_move, "legalMoves" => &mut s.legal_moves, "checkGlow" => &mut s.check_glow, "animate" => &mut s.animate,
             "assisted" => &mut s.assisted, "blunderCheck" => &mut s.blunder_check, "moveBadges" => &mut s.move_badges, "arrows" => &mut s.arrows,
             "newMoveDialog" => &mut s.new_move_dialog, "sound" => &mut s.sound, _ => &mut s.dgt_connect,
@@ -559,12 +559,12 @@ impl RsApp {
             }
         };
         let dgt_ports = self.set_ui.dgt.ports.clone();
-        let (checking, answer, found) = (self.upd.checking(), self.upd.answer.clone(), self.upd.found.as_ref().map(|r| r.version.clone()));
+        let (checking, answer, found) = (self.upd.checking(), self.upd.answer.clone(), self.upd.state());
         let tables = self.set_ui.tables.as_ref().map(|f| f.stage());
         let tables_error = self.set_ui.tables_error.clone();
         let vals: HashMap<&'static str, String> = ["evalMode", "liveDepth", "lang", "theme", "pieceStyle", "boardTheme", "textScale", "notationStyle", "notationZoom", "hintColors", "arrowCount", "soundSet", "soundVolume"].iter().map(|k| (*k, self.set_value(k))).collect();
         let mut flags: HashMap<&'static str, bool> = HashMap::new();
-        for k in ["playBook", "commentary", "commentaryInNotation", "saveAnalysed", "dbBackups", "autoUpdate", "onlineTablebase", "autoFlip", "showClocks", "boardNames", "coords", "lastMove", "legalMoves", "checkGlow", "animate", "assisted", "blunderCheck", "moveBadges", "arrows", "newMoveDialog", "sound", "dgtConnect"] { flags.insert(k, *self.set_flag(k)); }
+        for k in ["playBook", "commentary", "commentaryInNotation", "saveAnalysed", "dbBackups", "autoUpdate", "autoInstall", "onlineTablebase", "autoFlip", "showClocks", "boardNames", "coords", "lastMove", "legalMoves", "checkGlow", "animate", "assisted", "blunderCheck", "moveBadges", "arrows", "newMoveDialog", "sound", "dgtConnect"] { flags.insert(k, *self.set_flag(k)); }
         let paths: HashMap<&'static str, String> = [("enginePath", self.s.engine_path.clone()), ("evalFile", self.s.eval_file.clone()), ("syzygyPath", self.syzygy_dir()), ("bookFile", self.s.book_file.clone())].into_iter().collect();
         for (k, v) in [("threads", self.s.threads.to_string()), ("hash", self.s.hash.to_string()), ("analysisMs", self.s.analysis_ms.to_string()), ("myNames", self.s.my_names.clone())] { self.set_ui.bufs.entry(k.into()).or_insert(v); }
         for e in &list { self.set_ui.bufs.entry(format!("name:{}", e.id)).or_insert_with(|| e.name.clone()); }
@@ -886,16 +886,18 @@ impl RsApp {
             y += 32.0;
             gap!();
             check!("autoUpdate", t("Look for a new version once a day"));
-            if let Some(v) = &found {
+            if flags["autoUpdate"] { check!("autoInstall", t("Download it in the background and install it when rsBase closes")); }
+            if let Some(state) = &found {
                 if btn(&mut c, ctl_x, y, "show-update", &t("Show the update…"), true, false) { acts.push(Act::ShowUpdate); }
                 y += 32.0 + 6.0;
-                y += hint_block(&mut c, ctl_x, y, ctl_w, &tv("rsBase {version} is available.", &[("version", v)]));
+                y += hint_block(&mut c, ctl_x, y, ctl_w, state);
             } else {
                 if btn(&mut c, ctl_x, y, "check-update", &if checking { t("Checking…") } else { t("Check for updates") }, !checking, true) { acts.push(Act::CheckUpdate); }
                 y += 32.0 + 6.0;
                 y += hint_block(&mut c, ctl_x, y, ctl_w, &match &answer {
                     Some(Ok(())) => t("This is the newest version."),
                     Some(Err(e)) => tv("Could not check for updates: {e}", &[("e", &crate::i18n::t_err(e))]),
+                    None if flags["autoUpdate"] && flags["autoInstall"] => t("rsBase asks GitHub for the newest release and sends nothing about you."),
                     None => t("rsBase asks GitHub for the newest release and sends nothing about you. It downloads and installs only after you agree."),
                 });
             }

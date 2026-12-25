@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Updates without a click: rsBase downloads a new version in the background, checks it, and puts it in place when you
+  close rsBase. A game, an analysis or an engine match is never interrupted. If the computer was switched off first, the
+  next start does it. After that rsBase shows once what is new. If the new version does not open its window, the old one
+  comes back by itself. Settings → Your data has a switch for it; with the switch off rsBase asks first, as before. From
+  2.9 or 2.10 you still click *Update* once more.
 - Lichess links: paste the link of a public study or of a finished game on the board (Ctrl+V) or into Database → Online.
   The chapters of a study open as a database with their variations, comments, arrows and colored squares, a game opens on
   the board.

@@ -304,9 +304,9 @@ bool keeps_own(std::string_view path) {
     return false;
 }
 
-bool undo(const fs::path& work, const fs::path& root, std::string& err) {
+bool undo(const fs::path& work, const fs::path& root, std::string& err, bool finished) {
     const Journal j = read_journal(work);
-    if (!j.started || j.done) return true;
+    if (!j.started || (j.done && !finished)) return true;
     bool ok = true;
     // from the last to the first, so that the program is back before anything else
     for (auto e = j.list.rbegin(); e != j.list.rend(); ++e) {
@@ -363,6 +363,69 @@ bool install(const fs::path& work, const fs::path& root, const std::string& last
     return taken_back();
 }
 
+// ------------------------------------------------------------------ waiting for the next start
+
+namespace {
+
+constexpr const char* SEAL = "rsbase-ready 1";
+
+// Every file below work/new with its SHA-256. A link counts with its target, and is not followed.
+std::string sums_of(const fs::path& dir, bool to_disk) {
+    std::vector<std::string> lines;
+    for (auto it = fs::recursive_directory_iterator(dir); it != fs::recursive_directory_iterator(); ++it) {
+        const fs::path& p = it->path();
+        std::string sum;
+        if (it->is_symlink()) { Sha256 h; const std::string to = utext(fs::read_symlink(p)); h.add(to.data(), to.size()); sum = h.hex(); }
+        else if (it->is_regular_file()) {
+            if (to_disk) db::sync_file(p);   // where it cannot, the comparison at the next start tells
+            sum = sha256_file(p);
+        } else {
+            if (to_disk) db::sync_dir(p);
+            continue;
+        }
+        if (sum.empty()) return {};
+        lines.push_back(sum + ' ' + encode(utext(p.lexically_relative(dir))) + '\n');
+    }
+    std::sort(lines.begin(), lines.end());
+    std::string s;
+    for (const std::string& l : lines) s += l;
+    return s;
+}
+
+} // namespace
+
+bool seal(const fs::path& work, const std::string& version, std::string& err) {
+    try {
+        if (!numbers(version)) { err = UNREADABLE; return false; }
+        const std::string sums = sums_of(work / "new", true);
+        if (sums.empty()) { err = DAMAGED; return false; }
+        db::sync_dir(work / "new");
+        std::ofstream f(work / "ready.part", std::ios::binary);
+        f << SEAL << '\n' << version << '\n' << sums;
+        f.close();
+        if (!f || !db::sync_file(work / "ready.part")) { err = "The disk is full"; return false; }
+        fs::rename(work / "ready.part", work / "ready");
+        db::sync_dir(work);
+        return true;
+    } catch (const fs::filesystem_error& e) { err = e.code().message(); return false; }
+}
+
+std::string sealed(const fs::path& work, const std::string& own, std::string& err) {
+    std::istringstream in(read_file(work / "ready"));
+    std::string head, version;
+    std::getline(in, head);
+    std::getline(in, version);
+    const auto theirs = numbers(version), mine = numbers(own.substr(0, own.find('-')));
+    // Somebody may have unpacked a newer rsBase over this one since then.
+    if (head != SEAL || !theirs || !mine || *theirs < *mine || (*theirs == *mine && own.find('-') == std::string::npos)) { err = DAMAGED; return {}; }
+    const std::string sums(std::istreambuf_iterator<char>(in), {});
+    try {
+        if (!sums.empty() && sums == sums_of(work / "new", false)) return version;
+    } catch (const fs::filesystem_error&) {}   // a file is missing or cannot be read
+    err = DAMAGED;
+    return {};
+}
+
 // ------------------------------------------------------------------ the command
 
 void command(const std::string& line, std::ostream& out) {
@@ -381,9 +444,14 @@ void command(const std::string& line, std::ostream& out) {
         if (verify(upath(a[0]), num(a[1]), sum(a[2]), read_file(upath(a[3])), err)) out << "verified" << std::endl;
     } else if (what == "install" && a.size() == 3) {
         if (install(upath(a[0]), upath(a[1]), a[2], err)) out << "installed" << std::endl;
-    } else if (what == "undo" && a.size() == 2) {
-        if (undo(upath(a[0]), upath(a[1]), err)) out << "undone" << std::endl;
-    } else err = "usage: update newest | verify | install | undo";
+    } else if ((what == "undo" || what == "back") && a.size() == 2) {
+        if (undo(upath(a[0]), upath(a[1]), err, what == "back")) out << "undone" << std::endl;
+    } else if (what == "seal" && a.size() == 2) {
+        if (seal(upath(a[0]), a[1], err)) out << "sealed " << a[1] << std::endl;
+    } else if (what == "sealed" && a.size() == 2) {
+        const std::string v = sealed(upath(a[0]), a[1], err);
+        if (!v.empty()) out << "sealed " << v << std::endl;
+    } else err = "usage: update newest | verify | install | undo | back | seal | sealed";
     if (!err.empty()) out << "error " << err << std::endl;
 }
 

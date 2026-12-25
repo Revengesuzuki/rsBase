@@ -5,10 +5,12 @@
 //! (which version is newer, whether a file is whole) and what replaces files is in the engine's "update" command
 //! (engine/src/update).
 //!
-//! The order: check() finds a newer release. After the user has agreed, a Fetch downloads the small package into the
-//! data folder, compares it with the sums of the release, unpacks it beside the program and starts the new program and
-//! the new engine once. Until then no file of the old version has been touched. install() replaces them when the window
-//! has closed, and recover() takes back an update that was interrupted, at the next start.
+//! The order: check() finds a newer release. A Fetch downloads the small package into the data folder, compares it with
+//! the sums of the release, unpacks it beside the program, starts the new program and the new engine once and writes down
+//! what every file has to look like ("seal"). Until then no file of the old version has been touched. install() replaces
+//! them when the window has closed. If rsBase never got to that, because the computer was switched off, recover() does it
+//! at the next start, before a window opens. It also takes back an update that was interrupted, and one whose new version
+//! did not open its window: the old files are kept until opened() says that it did.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -55,8 +57,12 @@ fn test_site() -> Option<String> {
 fn testing() -> bool { test_site().is_some() || std::env::var("RSBASE_UPDATE_FROM").is_ok_and(|v| v == "github") }
 /// The version of this program. The tests can make it an older one, so that a package can be tried as its own update.
 fn own_version() -> String { testing().then_some(()).and_then(|_| std::env::var("RSBASE_UPDATE_OWN").ok()).unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()) }
-/// For the tests: says yes to every question, as nobody sits there
-pub fn unattended() -> bool { testing() && std::env::var_os("RSBASE_UPDATE_YES").is_some() }
+/// For the tests, as nobody sits there: "1" says yes to every question of the dialog. "auto" closes the window once the
+/// new version waits, and "wait" only goes on.
+fn answer() -> Option<String> { testing().then(|| std::env::var("RSBASE_UPDATE_YES").ok())? }
+pub fn unattended() -> bool { answer().is_some() }
+pub fn by_dialog() -> bool { answer().is_some_and(|a| a == "1") }
+pub fn closes_itself() -> bool { answer().is_some_and(|a| a == "auto") }
 
 fn latest_url() -> String { test_site().map_or(LATEST.into(), |s| s + "/latest") }
 fn file_url(version: &str, name: &str) -> String { format!("{}v{version}/{name}", test_site().map_or(FILES.into(), |s| s + "/")) }
@@ -148,7 +154,7 @@ fn core(engine: &Path, args: &[&str]) -> Result<String, String> {
     let out = run(c, &format!("{line}\nquit\n"), Duration::from_secs(600))?;
     for l in out.lines() {
         if let Some(e) = l.strip_prefix("error ") { return Err(e.to_string()); }
-        if ["newest ", "verified", "installed", "undone"].iter().any(|x| l.starts_with(x)) { return Ok(l.to_string()); }
+        if ["newest ", "verified", "installed", "undone", "sealed "].iter().any(|x| l.starts_with(x)) { return Ok(l.to_string()); }
     }
     Err("The engine does not know this command".into())
 }
@@ -209,40 +215,48 @@ impl Place {
 // ------------------------------------------------------------------ the download
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Stage { Download(u64), Unpack, Ready, Failed(String), Cancelled }
+pub enum Stage {
+    Download(u64), Unpack, Ready,
+    /// why, and whether the whole package was there: then trying again soon is of little use
+    Failed(String, bool),
+    Cancelled,
+}
 
 /// The new version on its way to the work folder, on a thread of its own
-pub struct Fetch { stage: Arc<Mutex<Stage>>, cancel: Arc<AtomicBool> }
+pub struct Fetch { stage: Arc<Mutex<Stage>>, cancel: Arc<AtomicBool>, hold: Arc<AtomicBool> }
 
 impl Fetch {
     pub fn start(place: Place, release: Release, wake: impl Fn() + Send + 'static) -> Fetch {
         let stage = Arc::new(Mutex::new(Stage::Download(0)));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (st, c) = (stage.clone(), cancel.clone());
+        let (cancel, hold) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let (st, c, h) = (stage.clone(), cancel.clone(), hold.clone());
         std::thread::spawn(move || {
             let set = |s: Stage| { *st.lock().unwrap_or_else(|e| e.into_inner()) = s; wake(); };
             // the files of an update that could not be taken back at the start are still in the work folder
             if let Some(t) = CLEANING.lock().unwrap_or_else(|e| e.into_inner()).take() { let _ = t.join(); }
-            if let Err(e) = take_back(&place, &place.work()) { set(Stage::Failed(e)); return; }
-            let end = download(&release, &c, &set).and_then(|file| {
+            if let Err(e) = take_back(&place, &place.work()) { set(Stage::Failed(e, true)); return; }
+            let end = download(&release, &c, &set).map_err(|e| (e, false)).and_then(|file| {
+                while h.load(Ordering::Relaxed) && !c.load(Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(500)); wake(); }
                 set(Stage::Unpack);
-                prepare(&place, &file, &release.version)
+                verify(&release, &file).and_then(|_| prepare(&place, &file, &release.version)).map_err(|e| (e, true))
             });
             // a stop during the last step comes too late for it and still counts
             if c.load(Ordering::Relaxed) || end.is_err() { let _ = place.clear(); }
-            set(match end { _ if c.load(Ordering::Relaxed) => Stage::Cancelled, Ok(()) => Stage::Ready, Err(e) => Stage::Failed(e) });
+            set(match end { _ if c.load(Ordering::Relaxed) => Stage::Cancelled, Ok(()) => Stage::Ready, Err((e, whole)) => Stage::Failed(e, whole) });
         });
-        Fetch { stage, cancel }
+        Fetch { stage, cancel, hold }
     }
     pub fn stage(&self) -> Stage { self.stage.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     pub fn cancel(&self) { self.cancel.store(true, Ordering::Relaxed); }
+    /// Checking and unpacking need a processor, which a game against the engine or an engine match has for itself.
+    pub fn hold(&self, on: bool) { self.hold.store(on, Ordering::Relaxed); }
 }
 
 /// A download that is under way ends with the window.
 impl Drop for Fetch { fn drop(&mut self) { self.cancel(); } }
 
-/// Gets the package and checks it. What is there of an earlier try is used: the rest is added to a part, and a whole
-/// file is only checked again.
+/// Gets the package. What is there of an earlier try is used: the rest is added to a part, and a whole file is only
+/// checked again.
 fn download(r: &Release, cancel: &AtomicBool, set: &dyn Fn(Stage)) -> Result<PathBuf, String> {
     let io = |e: std::io::Error| crate::i18n::io_err(&e);
     let dir = folder().join(&r.version);
@@ -266,12 +280,16 @@ fn download(r: &Release, cancel: &AtomicBool, set: &dyn Fn(Stage)) -> Result<Pat
         }
     }
     get(&file_url(&r.version, SUMS), &sums)?;
-    let sum = if r.sum.is_empty() { "-" } else { &r.sum };
-    core(&installed_engine()?, &["verify", text(&file)?, &r.size.to_string(), sum, text(&sums)?]).inspect_err(|_| { let _ = std::fs::remove_file(&file); })?;
     Ok(file)
 }
 
-/// Unpacks the package into the work folder and starts what it brings, once.
+/// Compares the package with the sums of the release. A damaged one is removed.
+fn verify(r: &Release, file: &Path) -> Result<(), String> {
+    let sum = if r.sum.is_empty() { "-" } else { &r.sum };
+    core(&installed_engine()?, &["verify", text(file)?, &r.size.to_string(), sum, text(&file.with_file_name(SUMS))?]).map(|_| ()).inspect_err(|_| { let _ = std::fs::remove_file(file); })
+}
+
+/// Unpacks the package into the work folder, starts what it brings, once, and seals it.
 fn prepare(place: &Place, file: &Path, version: &str) -> Result<(), String> {
     let io = |e: std::io::Error| crate::i18n::io_err(&e);
     let work = place.work();
@@ -297,7 +315,8 @@ fn prepare(place: &Place, file: &Path, version: &str) -> Result<(), String> {
     if said.trim() != format!("rsBase {version}") { return Err(fails(said.trim().chars().take(100).collect())); }
     let engine = engine_in(&place.resources(&new).join("engine")).ok_or_else(|| fails("rsengine".into()))?;
     let said = run(quiet(engine), "uci\nquit\n", Duration::from_secs(120)).map_err(fails)?;
-    if said.contains("uciok") { Ok(()) } else { Err(fails("rsengine".into())) }
+    if !said.contains("uciok") { return Err(fails("rsengine".into())); }
+    core(&installed_engine()?, &["seal", text(&work)?, version]).map(|_| ())
 }
 
 fn system_tar() -> PathBuf {
@@ -305,11 +324,8 @@ fn system_tar() -> PathBuf {
     sys.filter(|p| cfg!(windows) && p.is_file()).unwrap_or_else(|| "tar".into())
 }
 
-/// The new app from the disk image, with the databases, tables and books of the old one: Apple advises against changing
-/// an app in place, so a complete new one takes its place.
+/// The new app from the disk image. Apple advises against changing an app in place, so a complete new one takes its place.
 fn mac_unpack(place: &Place, file: &Path, work: &Path) -> Result<(), String> {
-    let time = Duration::from_secs(900);
-    let sh = |program: &str, args: &[&std::ffi::OsStr]| { let mut c = quiet(program); c.args(args); run(c, "", time) };
     let (mnt, new) = (work.join("mnt"), work.join("new"));
     for d in [&mnt, &new] { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
     let mut tries = 0;
@@ -322,7 +338,16 @@ fn mac_unpack(place: &Place, file: &Path, work: &Path) -> Result<(), String> {
     let app = new.join(&place.last);
     let copied = sh("/usr/bin/ditto", &[mnt.join("rsBase.app").as_ref(), app.as_ref()]);
     if sh("/usr/bin/hdiutil", &["detach".as_ref(), mnt.as_ref()]).is_err() { let _ = sh("/usr/bin/hdiutil", &["detach".as_ref(), "-force".as_ref(), mnt.as_ref()]); }
-    copied?;
+    copied.map(|_| ())
+}
+
+fn sh(program: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> { let mut c = quiet(program); c.args(args); run(c, "", Duration::from_secs(900)) }
+
+/// Gives the new app the databases, tables and books of the old one. Only when rsBase is closed: until then the user may
+/// still work with them.
+fn mac_own(place: &Place) -> Result<(), String> {
+    let new = place.work().join("new");
+    let app = new.join(&place.last);
     let (from, to) = (place.resources(&place.root), place.resources(&new));
     for d in ["databases", "tablebases", "engine/books"] {
         if !from.join(d).is_dir() { continue; }
@@ -337,49 +362,138 @@ fn mac_unpack(place: &Place, file: &Path, work: &Path) -> Result<(), String> {
 
 // ------------------------------------------------------------------ after the window has closed, and at the next start
 
-/// A version that waits in the work folder, and whether rsBase starts again after it is in place
-static WAITING: Mutex<Option<(Place, String, bool)>> = Mutex::new(None);
+/// The place of a version that waits in the work folder, and whether rsBase starts again after it is there
+static WAITING: Mutex<Option<(Place, bool)>> = Mutex::new(None);
 
-pub fn wait_for_close(place: Place, version: String, restart: bool) { *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some((place, version, restart)); }
+fn hold<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+pub fn wait_for_close(place: Place, restart: bool) { *hold(&WAITING) = Some((place, restart)); }
+/// The waiting version is not wanted after all.
+pub fn forget() { if let Some((place, _)) = hold(&WAITING).take() { let _ = std::fs::remove_file(place.work().join(READY)); clean(place); } }
+
+/// In the work folder: the seal of a waiting version, and a mark that a new version has been started for the first time
+const READY: &str = "ready";
+const OPENING: &str = "opening";
 
 /// Notes for the next start: the version that was put in place, or why it was not. (They are not part of a backup.)
 pub const DONE_KEY: &str = "update.done";
 pub const FAILED_KEY: &str = "update.failed";
+/// When the last check succeeded, in seconds since 1970; the version and its notes, to be shown after it has come by
+/// itself; a version that did not work and how often
+pub const CHECKED_KEY: &str = "update.checked";
+pub const NEWS_KEY: &str = "update.news";
+const TRIES_KEY: &str = "update.tries";
+/// After so many failures of one version rsBase no longer tries it by itself.
+pub const ENOUGH: u32 = 3;
 
-/// Puts the waiting version in the place of this one. The result is the program to start, if the user asked for that.
-pub fn install() -> Option<Place> {
-    let (place, version, restart) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take()?;
-    let work = place.work();
-    let r = installed_engine().and_then(|e| core(&e, &["install", text(&work)?, text(&place.root)?, &place.last]));
-    let mut store = crate::settings::Store::load();
-    match r {
-        Ok(_) => { store.set(DONE_KEY, &version); let _ = std::fs::remove_dir_all(folder()); }
-        Err(e) => store.set(FAILED_KEY, &e),
+use crate::settings::Store;
+
+pub fn failures(store: &Store, version: &str) -> u32 { store.get(TRIES_KEY).and_then(|t| t.split_once(' ')).filter(|t| t.0 == version).and_then(|t| t.1.parse().ok()).unwrap_or(0) }
+pub fn failed(store: &mut Store, version: &str, times: u32) { let n = failures(store, version) + times; store.set(TRIES_KEY, &format!("{version} {n}")); }
+
+/// The version in the work folder, if it is still what was sealed there
+fn waiting(place: &Place) -> Result<String, String> {
+    core(&installed_engine()?, &["sealed", text(&place.work())?, &own_version()]).map(|s| s["sealed ".len()..].to_string())
+}
+
+/// Puts the waiting version in the place of this one and leaves a note about it.
+fn put(place: &Place, version: &str) -> bool {
+    let (work, mut store) = (place.work(), Store::load());
+    let r = if place.mac { mac_own(place) } else { Ok(()) };
+    let r = r.and_then(|_| core(&installed_engine()?, &["install", text(&work)?, text(&place.root)?, &place.last]));
+    let _ = std::fs::remove_file(work.join(READY));
+    match &r {
+        Ok(_) => { store.set(DONE_KEY, version); let _ = std::fs::remove_dir_all(folder()); }
+        Err(e) => { store.set(FAILED_KEY, e); failed(&mut store, version, 1); }
     }
-    crate::settings::Store::flush();
+    Store::flush();
+    r.is_ok()
+}
+
+/// After the window has closed. The result is the program to start, if the user asked for that.
+pub fn install() -> Option<Place> {
+    let (place, restart) = hold(&WAITING).take()?;
+    match waiting(&place) {
+        Ok(v) => { put(&place, &v); }
+        Err(e) => { Store::load().set(FAILED_KEY, &e); Store::flush(); }
+    }
     restart.then_some(place)
 }
 
-/// Starts the program that is there now. The lock on the data folder has to be free by then.
-pub fn start(place: &Place) {
+/// Starts the program that is there now, with the file this one was to open. The lock on the data folder has to be free
+/// by then.
+pub fn start(place: &Place, file: Option<&Path>) -> bool {
     let mut c = if place.mac { let mut c = Command::new("/usr/bin/open"); c.arg("-n").arg(place.root.join(&place.last)); c } else { Command::new(place.program(&place.root)) };
-    let _ = c.current_dir(&place.root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    if let Some(f) = file {
+        if place.mac { c.arg("--args"); }
+        c.arg(std::path::absolute(f).unwrap_or_else(|_| f.into()));
+    }
+    c.current_dir(&place.root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
 }
 
 /// The thread that clears the work folder after a start
 static CLEANING: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 
-/// Before the window opens: puts the old files back if an update was interrupted, then clears the work folder.
-pub fn recover() {
-    let Some(place) = std::env::current_exe().ok().and_then(|e| Place::of(&e, cfg!(target_os = "macos"))) else { return };
+/// An update whose old files are still there, because this is the first start of the new version
+static KEPT: Mutex<Option<Place>> = Mutex::new(None);
+
+/// Before the window opens: puts the old files back if an update was interrupted, installs a version that is waiting, and
+/// clears the work folder. True: another version was started with `file`, and this one ends.
+pub fn recover(file: Option<&Path>) -> bool {
+    let Some(place) = std::env::current_exe().ok().and_then(|e| Place::of(&e, cfg!(target_os = "macos"))) else { return false };
     let work = place.work();
-    if !work.is_dir() { return; }
+    if !work.is_dir() { return false; }
+    if std::fs::read_to_string(work.join("journal")).is_ok_and(|j| j.ends_with("done\n")) {
+        *hold(&KEPT) = Some(place);
+        // the mark is there: this version was started before and did not come as far as a window
+        return if work.join(OPENING).exists() { back(file) } else { let _ = std::fs::write(work.join(OPENING), ""); false };
+    }
     if let Err(e) = take_back(&place, &work) {
         // the files stay for the next start
-        let mut store = crate::settings::Store::load();
+        let mut store = Store::load();
         store.set(FAILED_KEY, &e);
-        return;
+        return false;
     }
+    if work.join(READY).exists() {
+        match waiting(&place) {
+            Ok(v) => if put(&place, &v) {
+                crate::onewindow::release();
+                if start(&place, file) { return true; }
+            },
+            // half of it was never written to the disk, for example: it is prepared again from the package
+            Err(_) => Store::load().remove(CHECKED_KEY),
+        }
+    }
+    clean(place);
+    false
+}
+
+/// The window of this version is there, so the old files are not needed any more.
+pub fn opened() {
+    let Some(place) = hold(&KEPT).take() else { return };
+    for f in ["journal", OPENING] { let _ = std::fs::remove_file(place.work().join(f)); }
+    clean(place);
+}
+
+/// The new version cannot open its window: puts the old one back and starts it. False if there is none.
+pub fn back(file: Option<&Path>) -> bool {
+    let Some(place) = hold(&KEPT).take() else { return false };
+    let work = place.work();
+    let _ = std::fs::remove_file(work.join(READY));
+    let r = text(&work).and_then(|w| core(&engine_somewhere(&place, &work)?, &["back", w, text(&place.root)?]));
+    let mut store = Store::load();
+    for k in [DONE_KEY, NEWS_KEY] { store.remove(k); }
+    let why: Result<(), String> = Err("The new version did not open its window".into());
+    store.set(FAILED_KEY, &r.as_ref().err().cloned().or(why.err()).unwrap_or_default());
+    failed(&mut store, env!("CARGO_PKG_VERSION"), ENOUGH);
+    Store::flush();
+    if r.is_err() { return false; }
+    crate::onewindow::release();
+    start(&place, file)
+}
+
+/// Clears the work folder, on a thread.
+fn clean(place: Place) {
     let t = std::thread::spawn(move || for _ in 0..20 {
         // the program that has just been replaced may still be ending, and Windows keeps its file until then
         if place.clear().is_ok() { return; }
@@ -391,9 +505,12 @@ pub fn recover() {
 fn take_back(place: &Place, work: &Path) -> Result<(), String> {
     let Ok(journal) = std::fs::read_to_string(work.join("journal")) else { return Ok(()) };
     if journal.ends_with("done\n") { return Ok(()); }
-    // the engine itself may be among the files that were moved
-    let engine = [&place.root, &work.join("old"), &work.join("new")].iter().find_map(|d| engine_in(&place.resources(d).join("engine"))).ok_or("rsengine was not found")?;
-    core(&engine, &["undo", text(work)?, text(&place.root)?]).map(|_| ())
+    core(&engine_somewhere(place, work)?, &["undo", text(work)?, text(&place.root)?]).map(|_| ())
+}
+
+/// The engine itself may be among the files that were moved.
+fn engine_somewhere(place: &Place, work: &Path) -> Result<PathBuf, String> {
+    [&place.root, &work.join("old"), &work.join("new")].iter().find_map(|d| engine_in(&place.resources(d).join("engine"))).ok_or_else(|| "rsengine was not found".into())
 }
 
 #[cfg(test)]

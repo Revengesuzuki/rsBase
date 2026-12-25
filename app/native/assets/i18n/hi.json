@@ -2763,5 +2763,10 @@
  "Save as EPUB…": "EPUB में सहेजें…",
  "Table of contents": "विषय-सूची",
  "An EPUB is for e-book readers; its text has the size that is set there.": "EPUB ई-बुक रीडर के लिए है; इसका टेक्स्ट वहाँ चुने गए आकार में दिखता है।",
- "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess यह स्टडी नहीं देता। यह निजी हो सकती है, या लिंक ग़लत है।"
+ "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess यह स्टडी नहीं देता। यह निजी हो सकती है, या लिंक ग़लत है।",
+ "Download it in the background and install it when rsBase closes": "इसे पृष्ठभूमि में डाउनलोड करें और rsBase बंद होने पर इंस्टॉल करें",
+ "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase GitHub से नवीनतम संस्करण पूछता है और आपके बारे में कुछ नहीं भेजता।",
+ "rsBase {version} is being downloaded in the background.": "rsBase {version} पृष्ठभूमि में डाउनलोड हो रहा है।",
+ "Your databases, settings and games are as they were.": "आपके डेटाबेस, सेटिंग और गेम पहले जैसे ही हैं।",
+ "The new version did not open its window": "नए संस्करण ने अपनी विंडो नहीं खोली"
 }

@@ -96,13 +96,17 @@ and start `rsbase`. There is no installer and nothing else to set up.
 Each file also comes as `-small`, about a tenth of the size: without the puzzles and the endgame tables. You can download
 both later from inside rsBase, under *Training* and *Settings → Engine*.
 
-**Updates.** From version 2.9.0 on, rsBase looks for a new version once a day and shows what is new in it. After you click
-*Update* it downloads the small package, checks it, puts it in the place of the old version and starts again. Databases,
-settings, puzzles, tablebases and open games stay as they are. If anything goes wrong, the old version stays. You can
-switch the daily check off or check by hand under *Settings → Your data*. This works on Windows, macOS and Linux as long
-as rsBase may write in its own folder. Otherwise it opens the download page: for a copy built from source or in a
-read-only folder, and on the Mac when you start it from the disk image or from the Downloads folder instead of
-Applications. Versions before 2.9.0 have to be replaced by hand once.
+**Updates.** From version 2.11.0 on, rsBase keeps itself up to date. It looks for a new version once a day, downloads the
+small package (about 100 MB) in the background and compares it with the checksums of the release. The new version takes
+the place of the old one when you close rsBase, never while you work, and the next start shows what is new. Databases,
+settings, puzzles, tablebases and open games stay as they are. If a download breaks off, it goes on later. If a file is
+damaged or the new version does not open, the old version stays or comes back.
+
+Under *Settings → Your data* you can switch off the installation, and rsBase then asks before it downloads anything (as
+versions 2.9 and 2.10 do), or the daily check altogether. All this works on Windows, macOS and Linux as long as rsBase may
+write in its own folder. Otherwise it opens the download page: for a copy built from source or in a read-only folder, and
+on the Mac when you start it from the disk image or from the Downloads folder instead of Applications. Versions before
+2.9.0 have to be replaced by hand once.
 
 The builds are not signed ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS may ask again for every
 version you download with the browser. `SHA256SUMS-app.txt` on the release page lists the hash of every file.
