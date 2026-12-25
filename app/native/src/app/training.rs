@@ -2828,7 +2828,8 @@ mod prompt_tests {
     #[test]
     fn a_streak_that_is_left_counts() {
         let (mut a, _dir) = crate::app::tabs::tests::app();
-        a.start_streak();
+        a.md.tr.puzset = Some(PuzSet { queue: vec![], fetching: false, empty: false,
+            mode: SetMode::Streak { target: STREAK_START, solved: 0, skip_left: true, seed: 1, cursor: 0, over: false } });
         for _ in 0..3 { a.special_finish(true); }
         a.end_training();
         assert_eq!(a.streak_best(), 3);
