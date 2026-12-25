@@ -2755,5 +2755,22 @@
  "The new version does not run on this computer: {e}": "Yeni sürüm bu bilgisayarda çalışmıyor: {e}",
  "rsengine was not found": "rsengine bulunamadı",
  "This folder has a name that cannot be used here": "Bu klasörün adı burada kullanılamıyor",
- "The downloaded file is damaged": "İndirilen dosya bozuk"
+ "The downloaded file is damaged": "İndirilen dosya bozuk",
+ "Position query": "Konum sorgusu",
+ "Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.": "Burada yazılanların hepsinin sağlandığı bir konumu olan oyunları bulur. K Q R B N P beyazın, k q r b n p siyahın taşlarıdır (şah, vezir, kale, fil, at, piyon); A ve a bir tarafın herhangi bir taşı, _ boş karedir. Kareler ardından yazılır: Pd4 ya da Ra-c7 gibi. Dil, CQL’in (Chess Query Language) bir bölümüdür.",
+ "Ctrl+Enter searches": "Ctrl+Enter arar",
+ "All words of the language": "Dilin bütün sözcükleri",
+ "Isolated queen’s pawn": "İzole vezir piyonu",
+ "Queen sacrifice, then check": "Vezir fedası, ardından şah",
+ "Rook on the seventh, king on the eighth rank": "Kale yedinci, şah sekizinci yatayda",
+ "Bishops of opposite colors": "Ters renkli filler",
+ "Underpromotion": "Vezir dışında bir taşa terfi",
+ "Position query: something is missing at the end": "Konum sorgusu: sonunda bir şey eksik",
+ "Position query, character {n}: “{w}” is not a known word": "Konum sorgusu, {n}. karakter: “{w}” bilinen bir sözcük değil",
+ "Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it": "Konum sorgusu, {n}. karakter: “{w}” CQL’de var ama rsBase desteklemiyor",
+ "Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here": "Konum sorgusu, {n}. karakter: burada kare ya da taş gerekiyor, “{w}” bunlardan biri değil",
+ "Position query, character {n}: “{w}” is not a number, which is needed here": "Konum sorgusu, {n}. karakter: burada sayı gerekiyor, “{w}” sayı değil",
+ "Position query: too long or too deeply nested": "Konum sorgusu: çok uzun ya da çok iç içe",
+ "Position query, character {n}: “{w}” does not fit here": "Konum sorgusu, {n}. karakter: “{w}” buraya uymuyor",
+ "Query: {q}": "Sorgu: {q}"
 }

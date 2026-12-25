@@ -81,8 +81,8 @@ move (the Polyglot format has no place for them), and lines that do not start fr
 The reader was written from the published description of the format and checked against one small book and books
 it wrote itself; it has not been run on a large book from ChessBase yet.
 
-Names and comments in older databases are in a Windows code page that the file does not name. rsBase recognises
-Cyrillic databases by their player names and otherwise assumes Western European.
+Names and comments in older databases are in a Windows code page that the file does not name. rsBase finds it from the
+player names: Western European, Central European, Cyrillic or Turkish.
 
 rsBase does not write ChessBase formats. To take games back, save them as PGN, which ChessBase opens.
 

@@ -187,6 +187,28 @@ int main() {
         CHECK(std::string(std::istreambuf_iterator<char>(f), {}) == before, "and is not changed");
     }
 
+    // An old PGN file in a Windows code page: names, searches, comments, a new spelling and the file as UTF-8
+    {
+        const fs::path tr = dir / "tr1254.pgn", copy = dir / "tr_utf8.pgn", out_file = dir / "tr_saved.pgn";
+        // Yılmaz, Barış - Şanal, Vahap in windows-1254, and one game that was added in UTF-8
+        std::ofstream(tr, std::ios::binary) << "[White \"Y\xFDlmaz, Bar\xFD\xFE\"]\n[Black \"\xDE" "anal, Vahap\"]\n[Result \"1-0\"]\n\n1. e4 {g\xFC\xE7l\xFC \x96 iyi} e5 1-0\n\n"
+                                               "[White \"\xC3\x87\x61\xC4\x9F\xC4\xB1l\"]\n[Black \"?\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n";
+        std::stringstream in, out;
+        in << "1 open " << tr.string() << "\n2 report yılmaz\n3 report şanal\n4 report çağıl\n5 game 0\n6 utf8 " << tr.string() << ' ' << copy.string()
+           << "\n7 rename Şanal,%20V. Şanal,%20Vahap\n8 save " << out_file.string() << "\n9 utf8 " << copy.string() << ' ' << (dir / "again.pgn").string() << "\nquit\n";
+        rs::db::run(in, out);
+        CHECK(reply_of(out.str(), 2).end[3] == "Yılmaz, Barış", "Turkish name [" + reply_of(out.str(), 2).end[3] + "]");
+        CHECK(reply_of(out.str(), 3).end[3] == "Şanal, Vahap", "Turkish capital [" + reply_of(out.str(), 3).end[3] + "]");
+        CHECK(reply_of(out.str(), 4).end[3] == "Çağıl", "UTF-8 beside it [" + reply_of(out.str(), 4).end[3] + "]");
+        CHECK(out.str().find("güçlü – iyi") != std::string::npos, "the comment of the game");
+        CHECK(reply_of(out.str(), 6).end[3] == "windows-1254", "the code page is named");
+        CHECK(reply_of(out.str(), 7).end[3] == "1", "a name in the code page gets a new spelling");
+        CHECK(reply_of(out.str(), 9).end[3] == "utf-8", "the copy is UTF-8");
+        const auto text = [](const fs::path& p) { std::ifstream f(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); };
+        CHECK(text(copy).find("Yılmaz, Barış") != std::string::npos && text(copy).find("Çağıl") != std::string::npos && text(copy) == text(dir / "again.pgn"), "the file as UTF-8");
+        CHECK(text(out_file).find("Şanal, V.") != std::string::npos, "the new spelling is saved");
+    }
+
     // Preparation finds a weak spot that the games reach after different numbers of moves
     {
         const fs::path roads = dir / "roads.pgn";
@@ -485,7 +507,9 @@ int main() {
         const char* Q = "2 filter text=knight%20TEMPO\n3 rows 0 5\n4 filter text=berlin\n5 rows 0 5\n6 filter nag=6\n7 filter nag=%2B%3D\n8 rows 0 5\n"
                         "9 filter nag=3\n10 filter text=clk\n11 filter man=Nd2-f1-g3\n12 rows 0 5\n13 filter man=Nb1-d2-f1-g3\n14 rows 0 5\n"
                         "15 filter man=nd7-f8\n16 filter sac=2\n17 rows 0 5\n18 filter sac=5\n19 filter man=Nd2-f1-g3 text=knight\n20 filter nag=4\n"
-                        "21 filter man=Xd2-f1\n22 filter text=wall nag=14\n23 filter man=nf6-d7\n";
+                        "21 filter man=Xd2-f1\n22 filter text=wall nag=14\n23 filter man=nf6-d7\n"
+                        "24 filter man=Ke1-g1\n25 filter man=ke8-g8\n26 filter man=Rh1-f1-e1\n27 rows 0 5\n28 filter man=Ke1-c1\n"
+                        "29 filter cql=mate\n31 filter cql=Bh7%20check\n32 rows 0 5\n33 filter cql=Bh7%20chek\n34 query K%20attacks\n35 query K%0AQ\n36 filter cql=player%20%22MAN%22 man=Nd2-f1-g3\n";
         for (int round = 0; round < 2; ++round) {
             std::stringstream in7, out7;
             in7 << "1 open " << ae << "\n" << (round ? "30 waittree 20000\n" : "") << Q << "quit\n";
@@ -503,6 +527,9 @@ int main() {
             CHECK(n7(11) == "1" && ply7(12) == "16@Man", "manoeuvre Nd2-f1-g3" + tag + " [" + ply7(12) + "]");
             CHECK(n7(13) == "1" && ply7(14) == "8@Man", "manoeuvre Nb1-d2-f1-g3 starts at 5.Nbd2" + tag + " [" + ply7(14) + "]");
             CHECK(n7(15) == "0", "black manoeuvre not played" + tag);
+            CHECK(n7(29) == "1" && n7(31) == "1" && ply7(32) == "13@Greek", "a position query, opened at its first position" + tag + " [" + ply7(32) + "]");
+            CHECK(n7(33) == "query unknown 5 chek" && n7(34) == "query end 10 " && reply_of(o7, 35).end[2] == "ok", "a mistake in a query" + tag + " [" + n7(33) + "]");
+            CHECK(n7(36) == "1", "a query together with a manoeuvre" + tag);
             CHECK(n7(16) == "1" && ply7(17) == "12@Greek", "Greek gift found as a sacrifice, not the Scholar's mate" + tag + " [" + ply7(17) + "]");
             CHECK(n7(18) == "0", "no rook-sized sacrifice" + tag);
             CHECK(n7(19) == "0", "both parts must hold" + tag);
@@ -510,6 +537,8 @@ int main() {
             CHECK(reply_of(o7, 21).end.size() > 2 && reply_of(o7, 21).end[2] == "err", "bad piece letter is an error" + tag);
             CHECK(n7(22) == "1", "text and symbol together" + tag);
             CHECK(n7(23) == "1", "black manoeuvre Nf6-d7 (4...Nfd7)" + tag);
+            CHECK(n7(24) == "1" && n7(25) == "2" && n7(28) == "0", "castling moves the king" + tag + " [" + n7(24) + " " + n7(25) + " " + n7(28) + "]");
+            CHECK(n7(26) == "1" && ply7(27) == "10@Man", "castling is the first move of the rook in Rh1-f1-e1" + tag + " [" + ply7(27) + "]");
         }
     }
 
@@ -1827,7 +1856,7 @@ int main() {
             std::fstream f(e.path(), std::ios::in | std::ios::out | std::ios::binary);
             char magic[9] = {};
             f.read(magic, 8);
-            CHECK(std::string(magic) == "RSIDX007", std::string("index cache version [") + magic + "]");
+            CHECK(std::string(magic) == "RSIDX008", std::string("index cache version [") + magic + "]");
             f.seekp(7);
             f.put('4');
         }

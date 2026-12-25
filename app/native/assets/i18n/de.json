@@ -2819,5 +2819,22 @@
  "The new version does not run on this computer: {e}": "Die neue Version läuft auf diesem Computer nicht: {e}",
  "rsengine was not found": "rsengine wurde nicht gefunden",
  "This folder has a name that cannot be used here": "Der Name dieses Ordners kann hier nicht verwendet werden",
- "The downloaded file is damaged": "Die heruntergeladene Datei ist beschädigt"
+ "The downloaded file is damaged": "Die heruntergeladene Datei ist beschädigt",
+ "Position query": "Stellungsabfrage",
+ "Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.": "Findet die Partien mit einer Stellung, in der alles zutrifft, was hier steht. K Q R B N P sind die weißen Figuren (König, Dame, Turm, Läufer, Springer, Bauer), k q r b n p die schwarzen, A und a eine beliebige Figur einer Seite und _ ein leeres Feld; Felder stehen dahinter, wie in Pd4 oder Ra-c7. Die Sprache ist ein Teil von CQL, der Chess Query Language.",
+ "Ctrl+Enter searches": "Strg+Enter sucht",
+ "All words of the language": "Alle Wörter der Sprache",
+ "Isolated queen’s pawn": "Isolierter Damenbauer",
+ "Queen sacrifice, then check": "Damenopfer, dann Schach",
+ "Rook on the seventh, king on the eighth rank": "Turm auf der siebten, König auf der achten Reihe",
+ "Bishops of opposite colors": "Ungleichfarbige Läufer",
+ "Underpromotion": "Unterverwandlung",
+ "Position query: something is missing at the end": "Stellungsabfrage: Am Ende fehlt etwas",
+ "Position query, character {n}: “{w}” is not a known word": "Stellungsabfrage, Zeichen {n}: „{w}“ ist kein bekanntes Wort",
+ "Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it": "Stellungsabfrage, Zeichen {n}: „{w}“ gehört zu CQL, wird von rsBase aber nicht unterstützt",
+ "Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here": "Stellungsabfrage, Zeichen {n}: Hier werden Felder oder Figuren gebraucht, „{w}“ steht für keine",
+ "Position query, character {n}: “{w}” is not a number, which is needed here": "Stellungsabfrage, Zeichen {n}: Hier wird eine Zahl gebraucht, „{w}“ ist keine",
+ "Position query: too long or too deeply nested": "Stellungsabfrage: zu lang oder zu tief verschachtelt",
+ "Position query, character {n}: “{w}” does not fit here": "Stellungsabfrage, Zeichen {n}: „{w}“ passt hier nicht",
+ "Query: {q}": "Abfrage: {q}"
 }

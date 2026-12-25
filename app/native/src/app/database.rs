@@ -81,7 +81,7 @@ impl Row {
 /// A request that waits for its reply
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // some fields are only there for the Debug output of a request that got stuck
-enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(PutGame), OpenText(String, bool, Instant), Job(JobReq), CbImport(String) }
+enum Req { Open(String, &'static str, Instant), Filter(u64), Sort, Rows(usize, u64), Game(usize, u32), SaveAs(String), SaveHere, Rescue(String, u64), Backups, Restore, Recover, Quiet, Tree(String), Players, Events, Event(String), Pick(u64), Undelete, Medals(usize), Dups(bool), Names, Rename, RepScan(crate::chess::position::Color, String), Export, MineExport, FileCount, Report(String), Style(String), TreeAsk, GameAt(i64, u32), Similar(i32, bool), OpenRep(String, String), Prep(String, bool, u32, bool), Put(PutGame), OpenText(String, bool, Instant), Job(JobReq), CbImport(String), Query(String) }
 
 /// A game on its way into the database: whether it is a new one there, its text, and the game that was on the board
 /// (DbState::board_no). Another one can be there when the answer comes.
@@ -741,6 +741,12 @@ impl RsApp {
         if self.db.index.is_some() { self.db_request_index(); }
     }
 
+    /// Asks the core whether a position query can be read. Only the last text counts.
+    pub(super) fn db_check_query(&mut self, query: &str) {
+        self.db_cancel(|r| matches!(r, Req::Query(_)));
+        self.db_request("query", &[query.to_string()], Req::Query(query.to_string()));
+    }
+
     /// Asks the core for the players or tournaments of the filtered list ("players" / "events").
     fn db_request_index(&mut self) {
         self.db_cancel(|r| matches!(r, Req::Players | Req::Events));
@@ -1043,7 +1049,8 @@ impl RsApp {
                     self.mask_found_toast();
                     if self.jobs.round_ask == 2 { self.jobs.round_ask = 0; self.open_batch_ask(); }
                 }
-                (Req::Filter(_), Err(e)) => self.show_toast(&e, true),
+                (Req::Filter(_), Err(e)) => self.show_toast(&crate::pattern::query_error(&e).unwrap_or(e), true),
+                (Req::Query(q), r) => self.mask_query_answer(&q, &r.err().and_then(|e| crate::pattern::query_error(&e)).unwrap_or_default()),
                 (Req::CbImport(dst), Ok(r)) => self.cb_import_done(ctx, &dst, &r.rows),
                 (Req::CbImport(_), Err(e)) => self.cb_import_failed(&e),
                 (Req::Rows(page, tok), Ok(r)) => {

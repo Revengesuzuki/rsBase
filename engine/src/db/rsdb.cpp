@@ -13,6 +13,7 @@
 // Commands:
 //   cachedir <folder>          where index caches go (see "index cache" below); without it none are written
 //   open <path>                index a PGN file and start building the tree in the background
+//   query <text>               can the position query be read (the key cql= below)? The error is the one of "filter"
 //   filter k=v ...             end ok <games in the list> <games with a medal in the database>. Keys:
 //                              q, res, white, black, any, exact, event, eventExact, y1, y2, eco1, eco2,
 //                              elo, eloMax (one player with an Elo in this range; eloBoth=1: both players),
@@ -135,9 +136,10 @@
 //                              Progress: 0\tprogress\ttdupdate\t<bytes done>\t<bytes>. Rows "td\t<counter>\t<value>"
 //                              (read, kept, untitled, noresult, variant, engine, online, unreadable, short, known,
 //                              total, newest); end ok <games added>
+//   utf8 <src> <dst>           write the text file <src> as UTF-8 (charset.hpp); end ok <code page it was in, or utf-8>
 //   cbimport <src> <dst> [code page] [update|new] [password]   write the ChessBase database <src> (.cbh, .2cbh, .cbv
 //                              or the password-protected .cbz, which needs the fifth argument) as the new
-//                              PGN file <dst>. The code page is auto, 1252, 1251 or 1250 and only matters for text
+//                              PGN file <dst>. The code page is auto, 1252, 1250, 1251 or 1254 and only matters for text
 //                              that is not UTF-8. With "update", <dst> is the PGN of an earlier import of the same
 //                              database and only the games that import did not write are added to it.
 //                              Progress: 0\tprogress\tcbimport\t<records done>\t<records>, and
@@ -183,6 +185,8 @@
 #include "db/safefile.hpp"
 #include "db/names.hpp"
 #include "db/cbimport.hpp"
+#include "db/charset.hpp"
+#include "db/posquery.hpp"
 #include "db/titled.hpp"
 #include "db/timecontrol.hpp"
 #include "db/puzzles.hpp"
@@ -252,31 +256,6 @@ fs::path real_file(const std::string& s) {
 
 // ------------------------------------------------------------------ text helpers
 
-bool valid_utf8(std::string_view s) {
-    size_t i = 0, n = s.size();
-    while (i < n) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        int len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
-        if (!len || i + len > n) return false;
-        for (int k = 1; k < len; ++k)
-            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) return false;
-        i += len;
-    }
-    return true;
-}
-
-// Text that is not valid UTF-8 is taken as Latin-1, which most old PGN files use, and converted.
-std::string to_utf8(std::string_view s) {
-    if (valid_utf8(s)) return std::string(s);
-    std::string out;
-    out.reserve(s.size() + 8);
-    for (unsigned char c : s) {
-        if (c < 0x80) out += char(c);
-        else { out += char(0xC0 | (c >> 6)); out += char(0x80 | (c & 0x3F)); }
-    }
-    return out;
-}
-
 // Case folding for searches: ASCII, Latin and Cyrillic capitals to lower case, Turkish I/İ/ı to i
 std::string fold(std::string_view s) {
     std::string out;
@@ -334,7 +313,7 @@ bool letter_at(std::string_view s, size_t at) {
 }
 
 std::string clean_field(std::string_view s) {
-    std::string out = to_utf8(s);
+    std::string out = to_utf8(s, Charset::Western);
     for (char& c : out) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
     return out;
 }
@@ -805,13 +784,16 @@ bool parse_pattern(const std::unordered_map<std::string, std::string>& flt, Patt
 //                    on the move, or as a separate sign)
 //   man=<piece><sq>-<sq>[-<sq>...]   a manoeuvre: one piece visits these squares in the main line, move by move, with
 //                    other moves allowed in between. Upper-case piece = White, lower-case = Black: Nd2-f1-g3,
-//                    nb8-d7-f8. P / p for pawns.
+//                    nb8-d7-f8. P / p for pawns. Castling moves the king and the rook: Ke1-g1, Rh1-f1-e1.
 //   sac=<n>          a sacrifice in the main line. A side gives up at least n pawns' worth of material (2 the exchange,
 //                    3 a piece, 5 a rook; P 1, N/B 3, R 5, Q 9), the opponent takes it at once, the side is still down by
 //                    that much 2 to 4 moves later, and it does not lose the game. This is a rule of thumb without an
 //                    engine, so an exchange lost by oversight in a drawn game counts too.
+//   cql=<query>      a position query in a subset of CQL (posquery.hpp, docs/QUERY.md) that holds in a position of the
+//                    main line. A query with a mistake gives the error "query <what> <character,
+//                    from 1> <word>", with what = unexpected, end, unknown, unsupported, set, number, complex or empty.
 // All given parts must hold. The stored ply, at which the game opens, is where the manoeuvre starts or the sacrifice
-// is played, otherwise where the first comment or annotation was found.
+// is played, otherwise where the first comment or annotation was found or the query holds first.
 
 // Strategic themes (filter keys "theme=<name>" and "tside=w|b"), found in the main line without an engine:
 //   kingside   an attack on a king on the f-h files: the attacker has its queen and at least 3 pieces hitting the
@@ -939,11 +921,12 @@ struct MoveQuery {
     int theme = 0;                  // strategic theme (THEME_NAMES index + 1), 0: none
     int theme_side = -1;            // the side that carries the theme out (WHITE / BLACK), -1: either
     int beauty = 0;                 // at least this many beauty stars (1-3), 0: any game
+    std::shared_ptr<const PosQuery> query;   // a position query, see posquery.hpp
     std::string id;
 
     bool use_text() const { return !words.empty() || !nags.empty(); }
     bool interest = false;          // score every game instead of searching (see interest_of)
-    bool use_moves() const { return interest || use_man || sac > 0 || theme > 0 || beauty > 0; }
+    bool use_moves() const { return interest || use_man || sac > 0 || theme > 0 || beauty > 0 || query; }
     bool active() const { return use_text() || use_moves(); }
 };
 
@@ -1021,12 +1004,18 @@ bool parse_move_query(const std::unordered_map<std::string, std::string>& flt, M
         q.beauty = to_int(bt, 0);
         if (q.beauty < 1 || q.beauty > 3) { err = "Invalid beauty mark (1 to 3 stars)"; return false; }
     }
+    const std::string cql = get("cql");
+    if (!cql.empty()) {
+        QueryError e;
+        q.query = PosQuery::parse(cql, e, fold);
+        if (!q.query) { err = e.text(); return false; }
+    }
     std::string nags_txt;
     for (int n : q.nags) nags_txt += std::to_string(n) + ',';
     if (q.active()) {
         std::string w;
         for (const auto& x : q.words) w += x + ' ';
-        q.id = w + '|' + nags_txt + '|' + man + '|' + std::to_string(q.sac) + '|' + std::to_string(q.theme) + '|' + std::to_string(q.theme_side) + '|' + std::to_string(q.beauty);
+        q.id = w + '|' + nags_txt + '|' + man + '|' + std::to_string(q.sac) + '|' + std::to_string(q.theme) + '|' + std::to_string(q.theme_side) + '|' + std::to_string(q.beauty) + '|' + cql;
     }
     return true;
 }
@@ -1217,17 +1206,21 @@ struct MoveScan {
     void move(const Position& p, Move m, int ply) {
         if (!q.use_man || man_found >= 0) return;
         const Color us = p.side_to_move();
-        const Square from = m.from_sq(), to = m.to_sq();
+        Square from = m.from_sq(), to = m.to_sq();
+        if (m.type_of() == CASTLING && us == q.man_color) {      // written as the king taking its rook; both of them move
+            const bool rook = q.man_piece == ROOK, short_side = to > from;
+            if (rook) from = to;
+            to = make_square(rook ? (short_side ? FILE_F : FILE_D) : (short_side ? FILE_G : FILE_C), rank_of(from));
+        }
         const auto& sq = q.man_sq;
         if (man_at >= 0) {
             if (us == q.man_color && from == sq[size_t(man_at)]) {
-                if (m.type_of() == CASTLING || to != sq[size_t(man_at) + 1]) man_at = -1;
+                if (to != sq[size_t(man_at) + 1]) man_at = -1;
                 else if (++man_at == int(sq.size()) - 1) { man_found = man_start; return; }
                 else return;
-            } else if (us != q.man_color && to == sq[size_t(man_at)]) man_at = -1;   // the piece was captured
-            else if (us == q.man_color && m.type_of() == CASTLING && (to == sq[size_t(man_at)])) man_at = -1;
+            } else if (us != q.man_color && to == sq[size_t(man_at)] && m.type_of() != CASTLING) man_at = -1;   // the piece was captured
         }
-        if (man_at < 0 && us == q.man_color && from == sq[0] && to == sq[1] && m.type_of() != CASTLING) {
+        if (man_at < 0 && us == q.man_color && from == sq[0] && to == sq[1]) {
             const Piece pc = p.piece_on(from);
             if (pc != NO_PIECE && type_of(pc) == q.man_piece && color_of(pc) == us) {
                 man_start = ply;
@@ -1321,6 +1314,7 @@ private:
     // data
     std::string path_;
     Pool pool_;
+    Charset charset_ = Charset::Western;   // of the text in the file that is not UTF-8
     std::vector<Game> games_;
     std::vector<std::string> overlays_;
     std::vector<uint32_t> view_;
@@ -1409,6 +1403,7 @@ private:
     void cmd_save(long id, const std::vector<std::string>& a, bool view_only);
     void cmd_rescue(long id, const std::vector<std::string>& a);
     void cmd_backups(long id, const std::vector<std::string>& a);
+    void cmd_utf8(long id, const std::vector<std::string>& a);
     bool changed_outside() const;
     void cmd_restore(long id, const std::vector<std::string>& a);
     void cmd_recover(long id, const std::vector<std::string>& a);
@@ -1453,6 +1448,7 @@ private:
     void find_pattern_cached(const Pattern& pat, const MoveCache& cache);
     void count_plies();
     void find_moves(const MoveQuery& q);
+    int query_game(const PosQuery& q, uint32_t k, const MoveCache* cache, const std::vector<std::string>& sans, QueryGame& line) const;
     int ply_of(uint32_t gi) const;
     static int hit_in(const std::vector<int32_t>& plies, uint32_t gi) { return gi < plies.size() ? plies[gi] : NO_HIT; }
     std::vector<char> match_names(const std::string& folded_query) const;
@@ -1510,14 +1506,14 @@ bool Database::index_headers(Game& g, std::string_view text) {
             break;
         }
         if (!parse_tag(line, key, val)) continue;
-        if (key == "White") g.white = pool_.id(to_utf8(val));
-        else if (key == "Black") g.black = pool_.id(to_utf8(val));
-        else if (key == "Event") g.event = pool_.id(to_utf8(val));
-        else if (key == "Site") g.site = pool_.id(to_utf8(val));
-        else if (key == "ECO") g.eco = pool_.id(to_utf8(val));
-        else if (key == "Round") g.round = pool_.id(to_utf8(val));
+        if (key == "White") g.white = pool_.id(to_utf8(val, charset_));
+        else if (key == "Black") g.black = pool_.id(to_utf8(val, charset_));
+        else if (key == "Event") g.event = pool_.id(to_utf8(val, charset_));
+        else if (key == "Site") g.site = pool_.id(to_utf8(val, charset_));
+        else if (key == "ECO") g.eco = pool_.id(to_utf8(val, charset_));
+        else if (key == "Round") g.round = pool_.id(to_utf8(val, charset_));
         else if (key == "FEN") g.fen = pool_.id(val);
-        else if (key == "Date") { g.date = pool_.id(to_utf8(val)); int y = to_int(val, 0); g.year = int16_t(y > 0 && y < 3000 ? y : 0); }
+        else if (key == "Date") { g.date = pool_.id(to_utf8(val, charset_)); int y = to_int(val, 0); g.year = int16_t(y > 0 && y < 3000 ? y : 0); }
         else if (key == "WhiteElo") g.welo = uint16_t(std::clamp(to_int(val, 0), 0, 4000));
         else if (key == "BlackElo") g.belo = uint16_t(std::clamp(to_int(val, 0), 0, 4000));
         else if (key == "Result") g.result = parse_res(val);
@@ -1574,6 +1570,7 @@ void Database::index_text(std::string text) {
 
 void Database::index_stream(std::istream& f, uint64_t total) {
     games_.clear(); overlays_.clear(); pool_ = Pool{};
+    charset_ = guess_charset(f, total);
     const size_t CH = 8 << 20;
     std::vector<char> buf(CH);
     std::string carry;
@@ -2080,6 +2077,8 @@ void Database::find_moves(const MoveQuery& q) {
         std::vector<std::string> sans;
         std::vector<StateInfo> states;
         Position pos;
+        QueryGame line;
+        line.stop = &stop_;
         while (true) {
             const uint32_t gi = next.fetch_add(64);
             if (gi >= N || stop_) break;
@@ -2133,6 +2132,7 @@ void Database::find_moves(const MoveQuery& q) {
                     if (b.stars < q.beauty) continue;
                     if (at < 0) at = b.first_sac;
                 }
+                if (q.query) { const int p = query_game(*q.query, k, cache.get(), sans, line); if (p < 0) continue; if (at < 0) at = p; }
                 hits[t].push_back({k, at});
             }
             done.fetch_add(64);
@@ -2145,6 +2145,21 @@ void Database::find_moves(const MoveQuery& q) {
     move_plies_.assign(N, NO_HIT);
     for (auto& v : hits) for (auto& [g, p] : v) move_plies_[g] = p;
     move_id_ = q.id;
+}
+
+// The ply of the first position of game k in which the query holds, or -1. sans: the moves, needed without the cache
+int Database::query_game(const PosQuery& q, uint32_t k, const MoveCache* cache, const std::vector<std::string>& sans, QueryGame& line) const {
+    const Game& g = games_[k];
+    Position pos;
+    if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) return -1; }
+    else pos.set_fen(Position::START_FEN);
+    line.tags = {fold(pool_.str[g.white]), fold(pool_.str[g.black]), fold(pool_.str[g.event]), fold(pool_.str[g.site]), fold(pool_.str[g.eco]), g.welo, g.belo, g.year, g.result};
+    size_t i = 0;
+    if (cache) {
+        const uint32_t a = cache->off[k], n = cache->end(k) - a;
+        line.begin(pos, [&, a, n](const Position&) { return i < n ? Move(cache->mv[a + i++]) : MOVE_NONE; });
+    } else line.begin(pos, [&](const Position& p) { return i < sans.size() ? read_san(p, sans[i++]) : MOVE_NONE; });
+    return q.find(line);
 }
 
 // The ply at which a game opens: the hit of the position or pattern search, otherwise of the annotation or move
@@ -2505,7 +2520,7 @@ void Database::build_tree(TreeJob& job) {
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '7'};   // 007: a move ends at the $ of a sign right behind it
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '8'};   // 008: names in the code page of the file
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;
@@ -2637,6 +2652,10 @@ bool Database::load_index_cache(const std::string& path) {
     }
     if (!in.read(magic, 8) || std::memcmp(magic, IDX_MAGIC, 8)) return false;
     plies_from(*mc, games);
+    {
+        std::ifstream f(upath(path), std::ios::binary);
+        charset_ = guess_charset(f, st.size);
+    }
     games_ = std::move(games);
     overlays_.clear();
     pool_ = std::move(pool);
@@ -2792,7 +2811,7 @@ void Database::cmd_rows(long id, const std::vector<std::string>& a) {
 void Database::cmd_game(long id, const std::vector<std::string>& a) {
     const int gi = a.empty() ? -1 : to_int(a[0], -1);
     if (gi < 0 || size_t(gi) >= games_.size()) { end_err(id, "no such game"); return; }
-    std::string text = to_utf8(game_text(games_[size_t(gi)]));
+    std::string text = to_utf8(game_text(games_[size_t(gi)]), charset_);
     size_t i = 0;
     while (i < text.size()) {
         size_t e = text.find('\n', i);
@@ -3444,7 +3463,7 @@ void Database::cmd_append(long id, const std::vector<std::string>& a) {
     if (!path_.empty()) f.open(upath(path_), std::ios::binary);
     size_t written = 0;
     for (uint32_t gi : pick) {
-        std::string t = to_utf8(game_text(games_[gi], path_.empty() ? nullptr : &f));
+        std::string t = to_utf8(game_text(games_[gi], path_.empty() ? nullptr : &f), charset_);
         while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
         if (t.empty()) continue;
         if (need_gap || written) o << '\n';
@@ -3591,10 +3610,10 @@ void Database::rename_groups(long id, const std::vector<NameGroup>& groups, cons
     std::vector<int32_t> group_of(pool_.str.size(), -1);   // name -> its group; -1 = this name stays
     bool any = false;
     for (const NameGroup& a : groups) {
-        const std::string to = to_utf8(a[0]);
+        const std::string to = to_utf8(a[0], Charset::Western);
         if (to.empty() || to.size() > 200 || to.find_first_of("\t\r\n") != std::string::npos || to == "?") { end_err(id, "bad name"); return; }
         for (size_t i = 1; i < a.size(); ++i) {
-            auto it = pool_.ids.find(to_utf8(a[i]));
+            auto it = pool_.ids.find(to_utf8(a[i], Charset::Western));
             if (it != pool_.ids.end() && it->second && pool_.str[it->second] != to) { group_of[it->second] = int32_t(tag_value.size()); any = true; }
         }
         std::string esc;
@@ -3620,7 +3639,7 @@ void Database::rename_groups(long id, const std::vector<NameGroup>& groups, cons
             std::string key, val;
             if (in_tags && is_tag_line(line)) {
                 if (parse_tag(line, key, val) && (key == "White" || key == "Black")) {
-                    auto it = pool_.ids.find(to_utf8(val));
+                    auto it = pool_.ids.find(to_utf8(val, charset_));
                     if (it != pool_.ids.end() && marked(it->second)) {
                         const bool cr = !line.empty() && line.back() == '\r';
                         out += "[" + key + " \"" + tag_value[size_t(group_of[it->second])] + "\"]";
@@ -4250,7 +4269,7 @@ bool Database::reopen_after_write(const std::string& target, std::string& err, b
     cache_file_ = cache_dir_.empty() ? std::string() : cache_name(cache_dir_, target);
     filter_ = keep_filter;
     pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear();
-    for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "man", "sac"}) filter_.erase(k);
+    for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "man", "sac", "theme", "tside", "beauty", "cql"}) filter_.erase(k);
     opened_ = before;
     rebuild_view();
     start_tree();
@@ -4441,6 +4460,26 @@ void Database::cmd_rescue(long id, const std::vector<std::string>& a) {
         if (!o || !sync_file(tp)) { fs::remove(tp, ec); end_err(id, "Could not write the file (is the disk full?)"); return; }
     }
     end_ok(id, std::to_string(n));
+}
+
+void Database::cmd_utf8(long id, const std::vector<std::string>& a) {
+    if (a.size() < 2) { end_err(id, "usage: utf8 <file> <new file>"); return; }
+    std::ifstream in(upath(a[0]), std::ios::binary);
+    if (!in) { end_err(id, "Could not open the file"); return; }
+    std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const bool utf8 = valid_utf8(text);
+    in.clear();
+    const Charset cs = guess_charset(in, text.size());
+    // Line by line, as in a database: a game that was added in UTF-8 stays readable beside the old ones
+    std::ofstream out(upath(a[1]), std::ios::binary | std::ios::trunc);
+    for (size_t i = 0; i < text.size();) {
+        const size_t e = std::min(text.find('\n', i), text.size() - 1) + 1;
+        out << to_utf8(std::string_view(text).substr(i, e - i), cs);
+        i = e;
+    }
+    out.close();
+    if (!out) { end_err(id, "Could not write the file"); return; }
+    end_ok(id, utf8 ? "utf-8" : charset_name(cs));
 }
 
 void Database::cmd_backups(long id, const std::vector<std::string>& a) {
@@ -5933,6 +5972,11 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "recover") cmd_recover(id, args);
         else if (cmd == "ping") end_ok(id, "rsdb 1");
         else if (cmd == "cachedir") { cache_dir_ = args.empty() ? std::string() : args[0]; end_ok(id); }
+        else if (cmd == "utf8") cmd_utf8(id, args);
+        else if (cmd == "query") {
+            QueryError e;
+            if (args.empty() || PosQuery::parse(args[0], e, fold)) end_ok(id); else end_err(id, e.text());
+        }
         else if (cmd == "cbimport") cmd_cbimport(id, args);
         else if (cmd == "tdstate") cmd_tdstate(id, args);
         else if (cmd == "tdupdate") cmd_tdupdate(id, args);

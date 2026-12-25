@@ -15,7 +15,8 @@ use crate::pattern::{self as pat, Mask, MoveQuery, Pattern, SavedSearch};
 use crate::theme::{self, Palette};
 use crate::widgets::Kit;
 
-const TABS: [&str; 5] = ["Game data", "Material", "Pawn structure", "Pieces", "Annotations and moves"];
+const TABS: [&str; 6] = ["Game data", "Material", "Pawn structure", "Pieces", "Annotations and moves", "Position query"];
+const QUERY_HELP: &str = "https://github.com/Revengesuzuki/rsBase/blob/main/engine/docs/QUERY.md";
 /// The list has to fit into its drop-down.
 pub const MAX_SAVED: usize = 20;
 const LINE: f32 = 13.5 * 1.45;
@@ -32,6 +33,8 @@ pub struct MaskForm {
     pcs: [char; 64], brush: char,
     rev: bool, hold: String,
     text: String, nags: BTreeSet<u8>, man_color: char, man_piece: char, man_sq: String, sac: u32, theme: String, tside: String, beauty: u32,
+    /// the position query, the text that the core was asked about last, and what is wrong with it
+    query: String, query_sent: String, query_err: String,
     /// the names of the saved searches, the one that was picked last, and the name typed for a new one
     saved: Vec<String>, picked: String, naming: Option<String>, naming_shown: bool,
     /// the name that is typed is a new one for the picked search
@@ -58,7 +61,7 @@ impl MaskForm {
         if !p.mat.is_empty() { for (i, f) in p.mat.split(',').enumerate().take(10) { mat[i / 5][i % 5] = f.to_string(); } }
         let man_piece = q.man.chars().next().map(|c| c.to_ascii_uppercase()).unwrap_or('N');
         let man_color = if q.man.chars().next().is_some_and(|c| c.is_ascii_lowercase()) { 'b' } else { 'w' };
-        let tab = if !p.pcs.is_empty() { 3 } else if !p.pawns.is_empty() && p.mat.is_empty() { 2 } else if !p.mat.is_empty() { 1 } else if mq.is_some() { 4 } else { 0 };
+        let tab = if !p.pcs.is_empty() { 3 } else if !p.pawns.is_empty() && p.mat.is_empty() { 2 } else if !p.mat.is_empty() { 1 } else if !q.query.is_empty() && *q == (MoveQuery { query: q.query.clone(), ..Default::default() }) { 5 } else if mq.is_some() { 4 } else { 0 };
         MaskForm {
             tab,
             white: m.white.clone(), black: m.black.clone(), any: m.any_color, event: m.event.clone(), elo: num(m.elo_min), elo2: num(m.elo_max), elo_both: m.elo_both, mv1: num(m.moves_from), mv2: num(m.moves_to),
@@ -70,6 +73,7 @@ impl MaskForm {
             rev: p.rev, hold: if p.hold > 1 { p.hold.to_string() } else { String::new() },
             text: q.text.clone(), nags: q.nags.iter().copied().collect(), man_color, man_piece,
             man_sq: q.man.chars().skip(1).collect::<String>().replace('-', " "), sac: q.sac, theme: q.theme.clone(), tside: q.tside.clone(), beauty: q.beauty,
+            query: q.query.clone(), query_sent: String::new(), query_err: String::new(),
             saved: vec![], picked: String::new(), naming: None, naming_shown: false, renaming: false,
             open: None, scroll: 0.0, content_h: 640.0, focus: true, before: String::new(), leave: String::new(),
         }
@@ -79,7 +83,7 @@ impl MaskForm {
     fn typed(&self) -> String {
         let board = |b: &[char; 64]| b.iter().collect::<String>();
         format!("{:?}", ((&self.white, &self.black, self.any, &self.event, &self.elo, &self.elo2, self.elo_both, &self.mv1, &self.mv2), (&self.y1, &self.y2, &self.e1, &self.e2, &self.medal, self.speeds, self.use_pos),
-            (&self.mat, board(&self.pawns), self.pexact, board(&self.pcs), self.rev, &self.hold), (&self.text, &self.nags, self.man_color, self.man_piece, &self.man_sq, self.sac, &self.theme, &self.tside, self.beauty)))
+            (&self.mat, board(&self.pawns), self.pexact, board(&self.pcs), self.rev, &self.hold), (&self.text, &self.nags, self.man_color, self.man_piece, &self.man_sq, self.sac, &self.theme, &self.tside, self.beauty, &self.query)))
     }
 
     fn reset(&mut self) {
@@ -389,13 +393,14 @@ impl RsApp {
     pub(super) fn shot_mask(&mut self, tab: usize, fill: bool) {
         self.open_mask();
         if let Some(f) = self.db.form.as_mut() {
-            f.tab = tab.min(4);
+            f.tab = tab.min(5);
             if fill {
                 f.white = "Carlsen".into(); f.elo = "2700".into(); f.speeds[2] = true; f.medal = "tactics".into();
                 f.mat[0][0] = "0".into(); f.mat[1][0] = "0".into(); f.mat[0][4] = "4-6".into();
                 f.set("preset", "0");
                 f.pcs[5] = 'N'; f.pcs[62] = 'k'; f.pcs[27] = 'o'; f.brush = 'B';
                 f.nags.insert(3); f.nags.insert(16); f.man_sq = "d2 f1 g3".into(); f.theme = "kingside".into(); f.tside = "w".into();
+                if tab == 5 { f.query = pat::QUERIES[2].1.into(); }
             }
         }
     }
@@ -436,7 +441,9 @@ impl RsApp {
                 None => { f.tab = 4; self.show_toast(&t("Manoeuvre: two to twelve squares, e.g. d2 f1 g3"), true); return None; }
             }
         }
-        let q = MoveQuery { text: f.text.trim().into(), nags: f.nags.iter().copied().collect(), man, sac: f.sac, theme: f.theme.clone(), tside: f.tside.clone(), beauty: f.beauty };
+        let query = f.query.trim().to_string();
+        if !query.is_empty() && f.query_sent == f.query && !f.query_err.is_empty() { f.tab = 5; self.show_toast(&f.query_err, true); return None; }
+        let q = MoveQuery { text: f.text.trim().into(), nags: f.nags.iter().copied().collect(), man, sac: f.sac, theme: f.theme.clone(), tside: f.tside.clone(), beauty: f.beauty, query };
         Some(SavedSearch { name: String::new(), mask: if mk.is_empty() { None } else { Some(mk) }, pattern, moves: if q.is_empty() { None } else { Some(q) }, position: f.use_pos })
     }
 
@@ -459,7 +466,7 @@ impl RsApp {
         let Some(mut f) = self.db.form.take() else { return };
         let pal = self.pal;
         let buttons = [t("Reset"), t("Cancel"), t("Search")];
-        let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "mask", &t("Search games"), 600.0, f.content_h, &buttons);
+        let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "mask", &t("Search games"), 690.0, f.content_h, &buttons);
         // a click beside the question about a taken name is not meant for this dialog
         if self.db.confirm.is_some() { close = false; }
         let popup_open = f.open.is_some();
@@ -535,7 +542,7 @@ impl RsApp {
                     let on = i == f.tab;
                     super::form::seg_btn_bg(&p, &pal, br, on, resp.hovered());
                     gfx::text_center(&p, br.center(), &labels[i], gfx::font(13.0, if on { 600 } else { 400 }), if on || resp.hovered() { pal.text } else { pal.muted });
-                    if resp.clicked() { f.tab = i; f.scroll = 0.0; }
+                    if resp.clicked() { f.tab = i; f.scroll = 0.0; f.focus = i == 5; }
                     bx += bw + extra + super::form::SEG_GAP;
                 }
                 by += 30.0 + super::form::SEG_GAP;
@@ -704,6 +711,30 @@ impl RsApp {
                     }
                     y += 258.0f32.max(ry - y);
                 }
+                5 => {
+                    y += c.para(x0, y, w, &t("Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.")) + 6.0;
+                    let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 170.0));
+                    let on = c.kit.ui.ctx().memory(|m| m.has_focus(egui::Id::new("mask-query")));
+                    gfx::box_rect(&p, r, 6.0, pal.well, if on { pal.accent } else { pal.line_soft });
+                    let resp = super::edit::text_area(c.kit.ui, layer, r, "mask-query", &mut f.query, &pal);
+                    if focus { resp.request_focus(); }
+                    if resp.has_focus() && super::edit::ctrl_enter(c.kit.ui.ctx()) { c.enter = true; }
+                    y += 170.0 + 8.0;
+                    if !f.query_err.is_empty() && f.query_sent == f.query {
+                        let g = gfx::galley_lines(&p, &f.query_err, gfx::font(13.0, 400), pal.blunder, w, 19.0);
+                        let h = g.rows.len() as f32 * 19.0;
+                        gfx::paint_lines(&p, x0, y, 19.0, 13.0, g, pal.blunder);
+                        y += h + 6.0;
+                    } else { y += c.hint(x0, y, w, &t("Ctrl+Enter searches")) + 6.0; }
+                    c.label(x0, y, &t("Examples"));
+                    y += 23.0;
+                    let (pick, h) = c.ghost_row(x0 - 11.0, y, w + 11.0, "qex", &pat::QUERIES.map(|q| t(q.0)));
+                    if let Some(i) = pick { (f.query, f.focus) = (pat::QUERIES[i].1.into(), true); }
+                    y += h + 10.0;
+                    let help = t("All words of the language");
+                    if c.ghost(x0 - 11.0, y, "qhelp", &help) { c.kit.ui.ctx().open_url(egui::OpenUrl::new_tab(QUERY_HELP)); }
+                    y += 28.0;
+                }
                 _ => {
                     y += c.field_input(x0, y, w, &t("Words in the comments"), "text", &mut f.text, &t("e.g. Berlin wall"), 80, focus) + 10.0;
                     c.label(x0, y, &t("Annotation symbols (any of them)"));
@@ -820,6 +851,11 @@ impl RsApp {
             else if back.clicked() && !r.contains(back.interact_pointer_pos().unwrap_or(r.center())) { f.open = None; }
         }
         if let Some(m) = toast { self.show_toast(&m, true); }
+        if f.query != f.query_sent {
+            f.query_sent = f.query.clone();
+            f.query_err.clear();
+            if !f.query.trim().is_empty() { self.db_check_query(&f.query); }
+        }
         f.naming_shown = name_focus && f.naming.is_some();
         if save { self.mask_save(&mut f, false); }
         if drop_name { f.naming = None; }
@@ -848,6 +884,11 @@ impl RsApp {
     /// Shows "n games found" after a search with the mask, once the core has answered.
     pub(super) fn mask_found_toast(&mut self) {
         if std::mem::take(&mut self.db.toast_found) { self.show_toast(&tn("{n} game found", "{n} games found", self.db.view as i64, &[]), false); }
+    }
+
+    /// The core's answer about a query: empty when it can search with it
+    pub(super) fn mask_query_answer(&mut self, query: &str, err: &str) {
+        if let Some(f) = self.db.form.as_mut().filter(|f| f.query_sent == query) { f.query_err = err.to_string(); }
     }
 
     /// The short texts of the filters in use

@@ -2,6 +2,20 @@
 
 # Changelog
 
+## Unreleased
+
+- Position query, a new tab in the search mask (Ctrl+F in a database): a search written as text, in a part of CQL, the
+  Chess Query Language. It describes positions ("an isolated pawn on d4 and a rook on the seventh"), the move that is
+  played, and series of moves such as a queen given up and a check that follows. `flipcolor` finds the same with the
+  colors exchanged, `shift` anywhere on the board. A mistake is shown while you type, with its place. Six examples are
+  in the tab, and all words are in [Position queries](engine/docs/QUERY.md).
+- PGN files that are not UTF-8: rsBase finds out in which Windows code page they were written, from the names and
+  comments in them. Turkish, Russian, Polish, Czech, Hungarian, Serbian, Croatian and Romanian letters were shown as
+  other signs ("Yýlmaz" for "Yılmaz"), and a search for the right name found nothing. Quotation marks and dashes of old
+  Windows programs were lost in every language. Imports of old ChessBase databases find the code page the same way; until
+  now they told only Russian from the rest.
+- Search for a manoeuvre: castling counts as a move of the king and of the rook, so *Ke1-g1* and *Rh1-f1-e1* are found.
+
 ## 2.9.1
 
 - Opening report: a line of the report that was clicked during a game against the engine, or during an exercise, was

@@ -43,7 +43,8 @@ rsdb
 | Theme | `theme=kingside`, `minority`, `space`, `oppcastle` | kingside attack, minority attack, space advantage, kings on opposite wings; `tside=w` or `b` for one side |
 | Comment | `text=` | words in the comments |
 | Symbols | `nag=` | moves and positions marked !!, ??, ± and so on |
-| Manoeuvre | `man=` | a piece's route, such as Nd2-f1-g3 |
+| Manoeuvre | `man=` | a piece's route, such as Nd2-f1-g3. Castling moves the king and the rook: Ke1-g1, Rh1-f1-e1 |
+| Position query | `cql=` | a description in a part of CQL, see [Position queries](QUERY.md) |
 | Sacrifice | `sac=` | material given up, in pawns, by a side that did not lose. A rule of thumb, no engine |
 | Beauty | `beauty=1` to `3` | games won with sacrifices: their size, a mate on the board, a short game, a stronger opponent |
 | Medal | `medal=` | games with a medal |
@@ -51,6 +52,14 @@ rsdb
 Two names count as one player when they have the same words with other case, accents, punctuation or order, when
 initials or fewer given names fit exactly one fuller spelling, or when a surname of six letters or more has one letter
 wrong and the rarer spelling has at most a quarter of the games.
+
+### Letters
+
+A file that is not UTF-8 is in one of the Windows code pages 1252, 1250, 1251 or 1254, and nothing in it says which.
+`src/db/charset.cpp` decides by its words: for each it asks which of 19 languages write a word with these letters, and
+takes the code page that explains most of them. One name such as "Yılmaz" or "Petrović" is enough where its letters tell.
+Every line that is valid UTF-8 stays as it is. A file in another code page, such as Greek or KOI8-R, is read as one of
+the four. `tests/test_charset.cpp`
 
 ### Move text
 Figurines are read as piece letters in every game. German letters (D T L S) are read when the game has no letter that
@@ -121,7 +130,7 @@ for the shipped file, 286,060 games in 1 s to learn and 18 s to filter on two co
 `src/db/cbimport.cpp` turns a ChessBase database into a PGN file: the classic `.cbh` family, the `.2cbh` family that
 ChessBase 17 and later write, the `.cbv` archive of either, and the password-protected `.cbz`, which is the same
 archive enciphered with DES (`src/db/des.cpp`, written from the standard; the key rules are in `des.hpp`). In rsdb
-mode the command is `cbimport <database> <new.pgn> [auto|1252|1251|1250] [update|new] [password]`; it reports progress, then one row per counter (games,
+mode the command is `cbimport <database> <new.pgn> [auto|1252|1250|1251|1254] [update|new] [password]`; it reports progress, then one row per counter (games,
 variations, comments, ...), one row for each kind of annotation that PGN has no place for, and one row with the
 ChessBase numbers of the first games each loss happened in. The source files are only read, and every move is
 replayed on a position, so a damaged record shows up as an illegal move instead of as nonsense in the PGN. What is

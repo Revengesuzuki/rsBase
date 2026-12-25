@@ -10,6 +10,7 @@
 // of them, and a move that turns out to be illegal is the only sign that a record is damaged or in an encoding this
 // reader does not know, so the replay is also the check.
 #include "db/cbimport.hpp"
+#include "db/charset.hpp"
 #include "db/des.hpp"
 #include "db/safefile.hpp"
 
@@ -40,8 +41,7 @@ std::string lower(std::string s) {
     return s;
 }
 
-// The four tables ChessBase hides move bytes behind (one per encoding mode in use), and the Windows code pages
-// its older databases store text in, upper half only.
+// The four tables ChessBase hides move bytes behind (one per encoding mode in use)
 constexpr uint8_t T0[256] = {
     0xa2, 0x95, 0x43, 0xf5, 0xc1, 0x3d, 0x4a, 0x6c, 0x53, 0x83, 0xcc, 0x7c, 0xff, 0xae, 0x68, 0xad,
     0xd1, 0x92, 0x8b, 0x8d, 0x35, 0x81, 0x5e, 0x74, 0x26, 0x8e, 0xab, 0xca, 0xfd, 0x9a, 0xf3, 0xa0,
@@ -116,48 +116,6 @@ constexpr uint8_t T10[256] = {
     0x8c, 0x6a, 0x12, 0xb8, 0x62, 0x83, 0x98, 0x10, 0x71, 0x5b, 0xe4, 0xad, 0xdb, 0x42, 0x0a, 0xcd,
     0x46, 0xd7, 0x72, 0x07, 0xce, 0x19, 0xb7, 0x3b, 0x31, 0x9c, 0x51, 0xc3, 0x69, 0xa3, 0x91, 0xe9,
     0x0e, 0x1f, 0xfc, 0x75, 0x6c, 0x1d, 0x7d, 0xe7, 0xaf, 0x5d, 0xa0, 0xbc, 0x13, 0x7f, 0xac, 0x4e,
-};
-
-constexpr uint16_t CP1252[128] = {
-    0x20ac, 0x0081, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039,
-    0x0152, 0x008d, 0x017d, 0x008f, 0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
-    0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x009d, 0x017e, 0x0178, 0x00a0, 0x00a1, 0x00a2, 0x00a3,
-    0x00a4, 0x00a5, 0x00a6, 0x00a7, 0x00a8, 0x00a9, 0x00aa, 0x00ab, 0x00ac, 0x00ad, 0x00ae, 0x00af,
-    0x00b0, 0x00b1, 0x00b2, 0x00b3, 0x00b4, 0x00b5, 0x00b6, 0x00b7, 0x00b8, 0x00b9, 0x00ba, 0x00bb,
-    0x00bc, 0x00bd, 0x00be, 0x00bf, 0x00c0, 0x00c1, 0x00c2, 0x00c3, 0x00c4, 0x00c5, 0x00c6, 0x00c7,
-    0x00c8, 0x00c9, 0x00ca, 0x00cb, 0x00cc, 0x00cd, 0x00ce, 0x00cf, 0x00d0, 0x00d1, 0x00d2, 0x00d3,
-    0x00d4, 0x00d5, 0x00d6, 0x00d7, 0x00d8, 0x00d9, 0x00da, 0x00db, 0x00dc, 0x00dd, 0x00de, 0x00df,
-    0x00e0, 0x00e1, 0x00e2, 0x00e3, 0x00e4, 0x00e5, 0x00e6, 0x00e7, 0x00e8, 0x00e9, 0x00ea, 0x00eb,
-    0x00ec, 0x00ed, 0x00ee, 0x00ef, 0x00f0, 0x00f1, 0x00f2, 0x00f3, 0x00f4, 0x00f5, 0x00f6, 0x00f7,
-    0x00f8, 0x00f9, 0x00fa, 0x00fb, 0x00fc, 0x00fd, 0x00fe, 0x00ff,
-};
-
-constexpr uint16_t CP1251[128] = {
-    0x0402, 0x0403, 0x201a, 0x0453, 0x201e, 0x2026, 0x2020, 0x2021, 0x20ac, 0x2030, 0x0409, 0x2039,
-    0x040a, 0x040c, 0x040b, 0x040f, 0x0452, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
-    0xfffd, 0x2122, 0x0459, 0x203a, 0x045a, 0x045c, 0x045b, 0x045f, 0x00a0, 0x040e, 0x045e, 0x0408,
-    0x00a4, 0x0490, 0x00a6, 0x00a7, 0x0401, 0x00a9, 0x0404, 0x00ab, 0x00ac, 0x00ad, 0x00ae, 0x0407,
-    0x00b0, 0x00b1, 0x0406, 0x0456, 0x0491, 0x00b5, 0x00b6, 0x00b7, 0x0451, 0x2116, 0x0454, 0x00bb,
-    0x0458, 0x0405, 0x0455, 0x0457, 0x0410, 0x0411, 0x0412, 0x0413, 0x0414, 0x0415, 0x0416, 0x0417,
-    0x0418, 0x0419, 0x041a, 0x041b, 0x041c, 0x041d, 0x041e, 0x041f, 0x0420, 0x0421, 0x0422, 0x0423,
-    0x0424, 0x0425, 0x0426, 0x0427, 0x0428, 0x0429, 0x042a, 0x042b, 0x042c, 0x042d, 0x042e, 0x042f,
-    0x0430, 0x0431, 0x0432, 0x0433, 0x0434, 0x0435, 0x0436, 0x0437, 0x0438, 0x0439, 0x043a, 0x043b,
-    0x043c, 0x043d, 0x043e, 0x043f, 0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447,
-    0x0448, 0x0449, 0x044a, 0x044b, 0x044c, 0x044d, 0x044e, 0x044f,
-};
-
-constexpr uint16_t CP1250[128] = {
-    0x20ac, 0xfffd, 0x201a, 0xfffd, 0x201e, 0x2026, 0x2020, 0x2021, 0xfffd, 0x2030, 0x0160, 0x2039,
-    0x015a, 0x0164, 0x017d, 0x0179, 0xfffd, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
-    0xfffd, 0x2122, 0x0161, 0x203a, 0x015b, 0x0165, 0x017e, 0x017a, 0x00a0, 0x02c7, 0x02d8, 0x0141,
-    0x00a4, 0x0104, 0x00a6, 0x00a7, 0x00a8, 0x00a9, 0x015e, 0x00ab, 0x00ac, 0x00ad, 0x00ae, 0x017b,
-    0x00b0, 0x00b1, 0x02db, 0x0142, 0x00b4, 0x00b5, 0x00b6, 0x00b7, 0x00b8, 0x0105, 0x015f, 0x00bb,
-    0x013d, 0x02dd, 0x013e, 0x017c, 0x0154, 0x00c1, 0x00c2, 0x0102, 0x00c4, 0x0139, 0x0106, 0x00c7,
-    0x010c, 0x00c9, 0x0118, 0x00cb, 0x011a, 0x00cd, 0x00ce, 0x010e, 0x0110, 0x0143, 0x0147, 0x00d3,
-    0x00d4, 0x0150, 0x00d6, 0x00d7, 0x0158, 0x016e, 0x00da, 0x0170, 0x00dc, 0x00dd, 0x0162, 0x00df,
-    0x0155, 0x00e1, 0x00e2, 0x0103, 0x00e4, 0x013a, 0x0107, 0x00e7, 0x010d, 0x00e9, 0x0119, 0x00eb,
-    0x011b, 0x00ed, 0x00ee, 0x010f, 0x0111, 0x0144, 0x0148, 0x00f3, 0x00f4, 0x0151, 0x00f6, 0x00f7,
-    0x0159, 0x016f, 0x00fa, 0x0171, 0x00fc, 0x00fd, 0x0163, 0x02d9,
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -240,39 +198,14 @@ std::map<std::string, fs::path> siblings(const fs::path& main) {
 // Text
 // ---------------------------------------------------------------------------------------------------------------
 
-enum class Cp { W1252, W1251, W1250 };
+using Cp = Charset;
 
-bool valid_utf8(const uint8_t* p, size_t n) {
-    for (size_t i = 0; i < n;) {
-        const uint8_t c = p[i];
-        if (c < 0x80) { ++i; continue; }
-        const size_t extra = (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : 0;
-        if (extra == 0 || c < 0xC2 || extra > n - i - 1) return false;
-        for (size_t k = 1; k <= extra; ++k) if ((p[i + k] & 0xC0) != 0x80) return false;
-        i += extra + 1;
-    }
-    return true;
-}
+std::string_view view(const uint8_t* p, size_t n) { return {reinterpret_cast<const char*>(p), n}; }
 
-void put_utf8(std::string& s, uint32_t c) {
-    if (c < 0x80) s += char(c);
-    else if (c < 0x800) { s += char(0xC0 | (c >> 6)); s += char(0x80 | (c & 0x3F)); }
-    else { s += char(0xE0 | (c >> 12)); s += char(0x80 | ((c >> 6) & 0x3F)); s += char(0x80 | (c & 0x3F)); }
-}
-
-// Text is UTF-8 in newer databases and a Windows code page in older ones, and nothing in the file says which. A
-// string that is valid UTF-8 is taken as such: a code-page string with accented letters almost never happens to be.
+// Text is UTF-8 in newer databases and a Windows code page in older ones, see charset.hpp
 std::string to_utf8(const uint8_t* p, size_t n, Cp cp) {
     while (n > 0 && p[n - 1] == 0) --n;
-    if (valid_utf8(p, n)) return std::string(reinterpret_cast<const char*>(p), n);
-    const uint16_t* t = cp == Cp::W1251 ? CP1251 : cp == Cp::W1250 ? CP1250 : CP1252;
-    std::string out;
-    out.reserve(n + n / 4);
-    for (size_t i = 0; i < n; ++i) {
-        if (p[i] < 0x80) out += char(p[i]);
-        else put_utf8(out, t[p[i] - 0x80]);
-    }
-    return out;
+    return rs::to_utf8(view(p, n), cp);
 }
 
 // A fixed-width field: the text ends at the first zero byte, or fills the field.
@@ -1290,7 +1223,7 @@ std::string spell_figurines(const std::string& in) {
 std::string comment_utf8(const uint8_t* p, size_t n, Cp cp) {
     // Byte 9e marks "show a diagram here" in a code-page comment, and newer versions write "[#]" for it. Neither is text.
     std::vector<uint8_t> clean;
-    if (!valid_utf8(p, n)) {
+    if (!valid_utf8(view(p, n))) {
         clean.assign(p, p + n);
         clean.erase(std::remove(clean.begin(), clean.end(), uint8_t(0x9e)), clean.end());
         p = clean.data();
@@ -1436,34 +1369,30 @@ private:
     size_t head_ = 0, rec_ = 0;
 };
 
-// Guesses the code page from the player names. In a Cyrillic database nearly every letter of a name is a high
-// byte; in a Western one only the odd accented letter is.
+// Guesses the code page from the player names
 Cp guess_code_page(const Entities& players) {
-    uint64_t high = 0, ascii = 0;
+    CharsetGuess guess;
     const size_t n = std::min<size_t>(players.records(), 20000);
     for (size_t id = 0; id < n; ++id) {
         const uint8_t* p = players.get(id, 50);
         if (!p) continue;
-        size_t len = 0;
-        while (len < 30 && p[len]) ++len;
-        if (valid_utf8(p, len)) { for (size_t i = 0; i < len; ++i) if (p[i] < 0x80 && ((p[i] | 32) >= 'a' && (p[i] | 32) <= 'z')) ++ascii; continue; }
-        for (size_t i = 0; i < len; ++i) {
-            if (p[i] >= 0xC0) ++high;
-            else if ((p[i] | 32) >= 'a' && (p[i] | 32) <= 'z') ++ascii;
+        for (size_t from : {size_t(0), size_t(30)}) {      // last name, first name
+            size_t len = 0;
+            while (from + len < (from ? 50 : 30) && p[from + len]) ++len;
+            guess.add(view(p + from, len));
         }
     }
-    return high > ascii && high > 20 ? Cp::W1251 : Cp::W1252;
+    return guess.best();
 }
 
 Cp code_page_option(const std::string& s, bool& is_auto) {
     is_auto = false;
-    if (s == "1251") return Cp::W1251;
-    if (s == "1250") return Cp::W1250;
-    if (s == "1252") return Cp::W1252;
-    is_auto = true;
-    return Cp::W1252;
+    if (s == "1251") return Cp::Cyrillic;
+    if (s == "1250") return Cp::Central;
+    if (s == "1254") return Cp::Turkish;
+    if (s != "1252") is_auto = true;
+    return Cp::Western;
 }
-const char* code_page_name(Cp cp) { return cp == Cp::W1251 ? "windows-1251" : cp == Cp::W1250 ? "windows-1250" : "windows-1252"; }
 
 std::string round_text(unsigned round, unsigned sub) {
     if (!round && !sub) return "";
@@ -1496,7 +1425,7 @@ bool import_classic(const fs::path& main, GameSink& sink, const CbOptions& opt, 
     Cp cp = code_page_option(opt.encoding, auto_cp);
     if (auto_cp) cp = guess_code_page(players);
     rep.format = "CBH";
-    rep.encoding = code_page_name(cp);
+    rep.encoding = charset_name(cp);
 
     const uint64_t total = h.size() / 46 - 1;
     rep.records = total;
@@ -2051,7 +1980,7 @@ bool import_v2(const fs::path& main, GameSink& sink, const CbOptions& opt, CbRep
     bool auto_cp = false;
     const Cp cp = code_page_option(opt.encoding, auto_cp);   // names here are UTF-8; only old comments may not be
     rep.format = "2CBH";
-    rep.encoding = code_page_name(cp);
+    rep.encoding = charset_name(cp);
 
     // Names repeat from game to game, so each one is read from the file once.
     std::unordered_map<int64_t, std::string> player_cache, team_cache;
@@ -2332,7 +2261,7 @@ bool unpack_archive(const fs::path& archive, const fs::path& dir, std::vector<fs
         const uint8_t* r = table.data() + i * rec;
         size_t len = 0;
         while (len < 128 && r[len]) ++len;
-        std::string name = to_utf8(r, len, Cp::W1252);
+        std::string name = to_utf8(r, len, Cp::Western);
         // Only the database files at the top level are taken. A name with a folder in it is a picture or a text page,
         // and never becoming a path is also what keeps a hostile archive from writing outside the folder.
         if (name.empty() || name.find_first_of("\\/:") != std::string::npos || name == "." || name == "..") continue;

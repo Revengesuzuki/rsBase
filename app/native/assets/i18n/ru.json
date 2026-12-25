@@ -2883,5 +2883,22 @@
  "The new version does not run on this computer: {e}": "Новая версия не работает на этом компьютере: {e}",
  "rsengine was not found": "rsengine не найден",
  "This folder has a name that cannot be used here": "Имя этой папки здесь использовать нельзя",
- "The downloaded file is damaged": "Загруженный файл повреждён"
+ "The downloaded file is damaged": "Загруженный файл повреждён",
+ "Position query": "Запрос позиции",
+ "Finds the games with a position in which everything written here holds. K Q R B N P are White’s pieces, k q r b n p Black’s, A and a any piece of a side and _ an empty square; squares follow, as in Pd4 or Ra-c7. The language is a part of CQL, the Chess Query Language.": "Находит партии с позицией, в которой выполняется всё написанное здесь. K Q R B N P — белые фигуры (король, ферзь, ладья, слон, конь, пешка), k q r b n p — чёрные, A и a — любая фигура одной стороны, _ — пустое поле; поля пишутся следом, например Pd4 или Ra-c7. Язык — часть CQL (Chess Query Language).",
+ "Ctrl+Enter searches": "Ctrl+Enter — искать",
+ "All words of the language": "Все слова языка",
+ "Isolated queen’s pawn": "Изолированная ферзевая пешка",
+ "Queen sacrifice, then check": "Жертва ферзя, затем шах",
+ "Rook on the seventh, king on the eighth rank": "Ладья на седьмой, король на восьмой горизонтали",
+ "Bishops of opposite colors": "Разноцветные слоны",
+ "Underpromotion": "Превращение не в ферзя",
+ "Position query: something is missing at the end": "Запрос позиции: в конце чего-то не хватает",
+ "Position query, character {n}: “{w}” is not a known word": "Запрос позиции, символ {n}: «{w}» — неизвестное слово",
+ "Position query, character {n}: “{w}” belongs to CQL, but rsBase does not support it": "Запрос позиции, символ {n}: «{w}» есть в CQL, но rsBase его не поддерживает",
+ "Position query, character {n}: “{w}” does not stand for squares or pieces, which are needed here": "Запрос позиции, символ {n}: здесь нужны поля или фигуры, а «{w}» — не то и не другое",
+ "Position query, character {n}: “{w}” is not a number, which is needed here": "Запрос позиции, символ {n}: здесь нужно число, а «{w}» — не число",
+ "Position query: too long or too deeply nested": "Запрос позиции: слишком длинный или слишком много вложений",
+ "Position query, character {n}: “{w}” does not fit here": "Запрос позиции, символ {n}: «{w}» здесь не подходит",
+ "Query: {q}": "Запрос: {q}"
 }
