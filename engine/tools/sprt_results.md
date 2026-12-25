@@ -175,10 +175,11 @@ Against 425fbef with the old numbers, Elo by pairs of games. No game was lost on
 | spsa_time | 3+0.03 | 6400 | +23.7 +/- 5.5 | gain | 2026-12-24 |
 | spsa_time | 10+0.1 | 3200 | +20.8 +/- 7.2 | gain; default since 24 Dec | 2026-12-24 |
 
-## 24 December 2026: several threads (four GitHub machines, one game at a time on 4 cores)
+## 24 and 25 December 2026: several threads (four GitHub machines, one game at a time on 4 cores)
 | candidate | time control | games | Elo | result | date |
 |---|---|---|---|---|---|
 | threads4 | Threads=4 against Threads=1, 10+0.1 | 480 | +91.1 +/- 18.9 | the app keeps half the cores as its default | 2026-12-24 |
+| smp_vote | SmpVote=1 against 0, Threads=4, 3+0.03 | 6000 | -1.2 +/- 5.8 | no difference; stays on | 2026-12-25 |
 
 ## 23 December 2026: the playing levels (UCI_Elo) against Stockfish 16
 rsengine with a level of the old scale against Stockfish 16 (Ubuntu package) with `UCI_Elo`, 1+0.01 to 8+0.08, book off,

@@ -1,6 +1,6 @@
 [package]
 name = "rsbase"
-version = "2.9.1"
+version = "2.10.0"
 description = "Open-source chess analysis and database app for rsengine (native Rust interface)"
 edition = "2021"
 rust-version = "1.95"

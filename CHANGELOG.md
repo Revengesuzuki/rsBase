@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 2.10.0
 
 - Position query, a new tab in the search mask (Ctrl+F in a database): a search written as text, in a part of CQL, the
   Chess Query Language. It describes positions ("an isolated pawn on d4 and a rook on the seventh"), the move that is
