@@ -125,22 +125,22 @@ records the months and tournaments that are in. `tests/test_titled.cpp` covers t
 `test_titled <database>` reads a real database twice and reports how many games the second pass would add (none
 for the shipped file, 286,060 games in 1 s to learn and 18 s to filter on two cores).
 
-## ChessBase import (cbimport)
+## Import from ChessBase and Scid (cbimport)
 
 `src/db/cbimport.cpp` turns a ChessBase database into a PGN file: the classic `.cbh` family, the `.2cbh` family that
 ChessBase 17 and later write, the `.cbv` archive of either, and the password-protected `.cbz`, which is the same
 archive enciphered with DES (`src/db/des.cpp`, written from the standard; the key rules are in `des.hpp`). In rsdb
 mode the command is `cbimport <database> <new.pgn> [auto|1252|1250|1251|1254] [update|new] [password]`; it reports progress, then one row per counter (games,
 variations, comments, ...), one row for each kind of annotation that PGN has no place for, and one row with the
-ChessBase numbers of the first games each loss happened in. The source files are only read, and every move is
+numbers of the first games each loss happened in, as the source counts them. The source files are only read, and every move is
 replayed on a position, so a damaged record shows up as an illegal move instead of as nonsense in the PGN. What is
 and is not carried over is listed in `COMING_FROM_CHESSBASE.md`.
 
 Without `update` the output must not exist yet. With it, the output is the PGN of an earlier import of the same
 database, and only the games that import did not write are added. For that, every import leaves
 `<new.pgn>.cbsync` beside the PGN: the path of the database, then three 64-bit hashes for every game written: one over
-the game's whole text, one over its ChessBase game number and movetext, and one over its number and the bytes ChessBase
-stores for its moves and notes. A game is left out when any of them is known. The third is looked up first and needs no
+the game's whole text, one over its number in the source and its movetext, and one over its number and the bytes
+stored for its moves and notes. A game is left out when any of them is known. The third is looked up first and needs no
 decoding. The other two cover a corrected player name (the text changes, the number does not) and a packed database
 (the reverse); a game found that way gets a new line in the list, so the next update finds it by its bytes.
 The new games are joined to the PGN only after the whole database was read.
@@ -149,12 +149,39 @@ The new games are joined to the PGN only after the whole database was read.
 `test_cbimport <folder>` imports every ChessBase database under a folder and prints its report: the quickest way to try
 the importer on your own files.
 
+### Scid
+
+The same command reads the databases of Scid: `.si4` with `.sg4` and `.sn4`, `.si5` with `.sg5` and `.sn5`, and the
+older `.si3`. `src/db/scidimport.cpp` is written from the description of the layouts in the source code of Scid. Scid
+stores a move as the number of a man in the list of its side and the way he goes, so the reader keeps both lists the
+way Scid does, promotions and captures included. Colored squares and arrows (`[%draw]`, `[%mark]`, `[%arrow]`) become
+the `[%csl]` and `[%cal]` that rsBase and other programs read. Of the flags, those with a counterpart become medals (a
+tactic, an endgame), and all of them are kept in a `ScidFlags` tag. Names in one byte for a letter are converted like
+those of ChessBase, `<new.pgn>.cbsync` works the same way, and a game marked as deleted stays out.
+
+`tests/test_scidimport.cpp` holds two small databases written by Scid 5.2 and imports 3,000 damaged copies of them. On
+25 December 2026 databases that Scid 5.2 had made from PGN were read back and compared: 6,300 random games with
+variations, symbols and comments, and the 286,060 games of the titled players' database. No move was different. The big
+one took 27 s on two cores of a 2.3 GHz Xeon.
+
 `tests/bench_cbimport.cpp` measures the import at any size. `make` writes a ChessBase database from the games of a
 PGN file, repeated under changed names until the count is reached; `run` imports it and prints the time and the most
 memory held; `check` reads the PGN back and compares every move, date and result with what was written.
 `bench_cbimport.bat` runs all three for ten million games in both formats. On two cores of a 2.3 GHz Xeon
 (16 December 2026): `.cbh` 805 s and 71 MB, `.2cbh` 749 s and 132 MB; an update of the unchanged `.cbh` 761 s and 284 MB.
 On 17 December, with the third hash, that update took 11 s and 300 MB; three million games of `.2cbh` took 2.8 s.
+
+### Packed PGN files
+
+`cbimport` also takes PGN files as they are downloaded: `.gz`, `.bz2`, `.zst`, and every PGN file in a `.zip`. If a `.zip`
+has none but holds a ChessBase or Scid database, that one is imported. `src/db/unpack.cpp` unpacks deflate, bzip2 and
+Zstandard as a stream, without a library, and compares the checksums; `src/db/pgnpack.cpp` cuts the text into games. The
+games are written as they stand in the file. With `update`, only the games that differ from all earlier ones are added.
+
+`tests/test_pgnpack.cpp` holds files packed by the usual programs and damages 4,000 copies of them.
+`test_pgnpack <packed> <plain>` compares one file with its original. The three decoders were tried on 1,700 files of random
+data that gzip, bzip2 and zstd had packed at all levels, and gave back every one. On one core of a 2.3 GHz Xeon 30 MB of
+games take 0.3 s from `.gz` or `.zst` and 1.4 s from `.bz2`.
 
 ## Puzzles from your own games (pzmine)
 

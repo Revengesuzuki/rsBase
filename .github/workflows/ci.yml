@@ -48,7 +48,7 @@ jobs:
         run: |
           obj=$(ls src/*/*.o | grep -v '/main\.')
           fail=0
-          for t in test_rsdb test_cbimport test_titled test_names test_charset test_posquery test_ctg test_san test_keys test_deep test_dgt test_kbnk \
+          for t in test_rsdb test_cbimport test_scidimport test_pgnpack test_titled test_names test_charset test_posquery test_ctg test_san test_keys test_deep test_dgt test_kbnk \
                    test_puzzles test_pv_expand test_explain test_explain_ref test_explain_claims test_explain_compare \
                    test_complexity test_score test_facts test_motif test_positional test_threats test_buckets \
                    test_data_pipeline test_fuzz_parsers test_uci test_pgn test_evalcache test_update; do
@@ -86,6 +86,8 @@ jobs:
         working-directory: engine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - name: CMakeLists.txt names every source file
+        run: diff <(ls src/*.cpp src/*/*.cpp | sort) <(grep -o 'src/[a-z0-9_/]*\.cpp' CMakeLists.txt | sort)
       - name: Build with sanitizers and fuzz
         run: |
           F="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc -pthread"
@@ -98,6 +100,16 @@ jobs:
           UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_files 2000 1
           g++ $F -o fuzz_cb tests/test_cbimport.cpp asan/*.o -ldl
           UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_cb
+          g++ $F -o fuzz_scid tests/test_scidimport.cpp asan/*.o -ldl
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_scid
+          g++ $F -o fuzz_pack tests/test_pgnpack.cpp asan/*.o -ldl
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_pack
+          # files packed here by the usual programs, at several levels
+          cat docs/*.md src/db/*.cpp src/tb/*.cpp > plain
+          for l in 1 6 9; do gzip -$l -c plain > p$l.gz; bzip2 -$l -c plain > p$l.bz2; done
+          for l in -1 -3 -12 -19 --fast=5 '--ultra -22'; do zstd -q -c $l plain > "p${l//[ =-]/}.zst"; done
+          zip -q p.zip plain
+          for f in p*.gz p*.bz2 p*.zst p.zip; do ./fuzz_pack $f plain; done
           g++ $F -o fuzz_ctg tests/test_ctg.cpp asan/*.o -ldl
           UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_ctg
 

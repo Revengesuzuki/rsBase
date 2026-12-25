@@ -447,13 +447,13 @@ mod tests {
         assert_eq!(scores_in("de", "−0.40 → +12.05, 0.00."), "−0,40 → +12,05, 0,00.");
     }
 
-    /// The errors of the database core that a user can meet: a ChessBase import, the puzzle file, the titled players'
+    /// The errors of the database core that a user can meet: an import, the puzzle file, the titled players'
     /// games and saving. A path or a reason after ": " is left as it is.
     #[test]
     fn the_errors_of_the_database_core_are_translated() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../engine/src/db/");
         let mut keys: Vec<String> = vec![];
-        for f in ["cbimport.cpp", "puzzles.cpp", "titled.cpp", "rsdb.cpp"] {
+        for f in ["cbimport.cpp", "scidimport.cpp", "pgnpack.cpp", "unpack.cpp", "puzzles.cpp", "titled.cpp", "rsdb.cpp"] {
             let code = std::fs::read_to_string(format!("{dir}{f}")).unwrap();
             for pat in ["err = \"", "end_err(id, \"", "DAMAGED = \""] {
                 for part in code.split(pat).skip(1) {
@@ -467,7 +467,7 @@ mod tests {
         const PROTOCOL: [&str; 9] = ["Invalid", "Unknown", "A manoeuvre", "A side has", "The piece placement", "This computer", "No such move", "No puzzle", "Cannot write "];
         keys.sort();
         keys.dedup();
-        assert!(keys.len() > 30, "found only {}", keys.len());
+        assert!(keys.len() > 40, "found only {}", keys.len());
         let mut missing = vec![];
         for l in LANGUAGES.iter().filter(|l| l.code != "en") {
             let Ok(Value::Object(o)) = serde_json::from_str::<Value>(raw(l.code).unwrap()) else { panic!("{} does not parse", l.code) };

@@ -1,9 +1,10 @@
 // Copyright (C) 2026 Revengesuzuki
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms: see NOTICE
-//! Bringing a ChessBase database into rsBase (.cbh, .2cbh, or the .cbv archive of either). The database core turns
-//! it into a PGN file in rsBase's own data folder (rsdb command cbimport) and the app opens that file like any other
-//! database. The ChessBase files are only read. When the import is done a dialog lists what came across and what PGN
+//! Bringing a database of ChessBase (.cbh, .2cbh, or the .cbv archive of either) or Scid (.si4, .si5, .si3) or a packed PGN file
+//! (.zip, .gz, .bz2, .zst) into rsBase.
+//! The database core turns it into a PGN file in rsBase's own data folder (rsdb command cbimport) and the app opens that
+//! file like any other database. The original is only read. When the import is done a dialog lists what came across and what PGN
 //! has no place for, so nobody finds out weeks later that their arrows or training questions stayed behind.
 //!
 //! Importing the same database again adds only the games that are new since the last time: the core keeps a list of
@@ -22,7 +23,7 @@ use crate::i18n::{format_int, t, tn, tv};
 /// The import that is running, or the report of the one that has finished.
 #[derive(Clone, Debug, Default)]
 pub struct CbState {
-    /// file name of the ChessBase database, and its full path
+    /// file name of the database, and its full path
     pub name: String,
     pub source: String,
     pub done: bool,
@@ -32,7 +33,7 @@ pub struct CbState {
     /// "CBH", "2CBH" or "CBV ..." and the code page used for old text, as the core named them
     pub format: String,
     pub encoding: String,
-    /// ChessBase game numbers of the first games behind a count, by the core's name for it
+    /// numbers in the original of the first games behind a count, by the core's name for it
     pub examples: HashMap<String, String>,
     /// file name of the text report, once it is written
     pub report: String,
@@ -47,10 +48,10 @@ pub struct CbState {
     pub scroll: f32,
 }
 
-pub fn is_chessbase(name: &str) -> bool {
-    let n = name.to_lowercase();
-    n.ends_with(".cbh") || n.ends_with(".2cbh") || n.ends_with(".cbv") || n.ends_with(".cbz")
-}
+/// The extensions of what the core turns into a PGN file of its own: packed PGN, ChessBase, Scid
+pub const FOREIGN: [&str; 11] = ["zip", "gz", "bz2", "zst", "cbh", "2cbh", "cbv", "cbz", "si4", "si5", "si3"];
+
+pub fn is_foreign(name: &str) -> bool { name.rsplit_once('.').is_some_and(|(_, x)| FOREIGN.contains(&x.to_lowercase().as_str())) }
 
 /// A password-protected archive
 fn is_protected(name: &str) -> bool { name.to_lowercase().ends_with(".cbz") }
@@ -62,12 +63,12 @@ const WRONG_PASSWORD: &str = "The password is not the one this archive was prote
 #[derive(Clone, Debug, Default)]
 pub struct CbzAsk { src: String, text: String, wrong: bool, focus: bool }
 
-/// The ChessBase database a PGN in the import folder was read from, when the core left its list beside it.
+/// The database a PGN in the import folder was read from, when the core left its list beside it.
 fn imported_from(pgn: &std::path::Path) -> Option<String> {
     use std::io::BufRead;
     let f = std::fs::File::open(format!("{}.cbsync", pgn.to_string_lossy())).ok()?;
     let mut lines = std::io::BufReader::new(f).split(b'\n');
-    if lines.next()?.ok()? != b"rsbase-cbsync 1" { return None; }
+    if !lines.next()?.ok()?.starts_with(b"rsbase-cbsync ") { return None; }
     String::from_utf8(lines.next()?.ok()?).ok()
 }
 
@@ -96,9 +97,9 @@ pub fn target_file(src: &str) -> Option<(String, bool)> {
 
 fn new_target(dir: &std::path::Path, src: &str) -> Option<String> {
     let base = base_name(src);
-    let stem = base.rsplit_once('.').map(|(a, _)| a).unwrap_or(&base).trim();
+    let stem = base.rsplit_once('.').map(|(a, _)| a).unwrap_or(&base).trim_end_matches(".pgn").trim();   // games.pgn.gz
     let stem: String = stem.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control() { '_' } else { c }).collect();
-    let stem = if stem.is_empty() { "ChessBase".to_string() } else { stem };
+    let stem = if stem.is_empty() { "games".to_string() } else { stem };
     for n in 1..1000 {
         let name = if n == 1 { format!("{stem}.pgn") } else { format!("{stem} ({n}).pgn") };
         let p = dir.join(name);
@@ -120,6 +121,7 @@ fn lost_text(key: &str) -> String {
         "notes on moves that could not be read" => t("Notes on moves that could not be read"),
         "correspondence move data" => t("Correspondence move data"),
         "annotations of an unknown kind" => t("Annotations of an unknown kind"),
+        "other files in the archive" => t("Other files in the archive"),
         "analysis records" => t("Analysis records"),
         "games whose notes stop at one this reader cannot measure (video and newer kinds)" => t("Games whose notes stop at a video or a newer kind of note"),
         "training questions on the first move of a variation" => t("Training questions on the first move of a variation"),
@@ -128,7 +130,7 @@ fn lost_text(key: &str) -> String {
 }
 
 impl RsApp {
-    /// Starts the import of a ChessBase database. The core is started if it is not running yet. A protected
+    /// Starts the import of a database of ChessBase or Scid. The core is started if it is not running yet. A protected
     /// archive asks for its password first.
     pub(super) fn cb_import(&mut self, ctx: &egui::Context, src: &str) {
         if self.db.cb.as_ref().is_some_and(|c| !c.done) { return; }
@@ -266,7 +268,7 @@ impl RsApp {
         let wrap = |text: &str, color| gfx::galley_lines(&painter, text, label_f.clone(), color, inner - num_w, lh);
         let kept_g: Vec<_> = kept.iter().map(|(l, _)| wrap(l, pal.text)).collect();
         let lost_g: Vec<_> = lost.iter().map(|(l, _)| wrap(l, pal.text)).collect();
-        let mut note = t("Your ChessBase files were only read. The games are now a PGN file in rsBase's own folder.");
+        let mut note = t("Your files were only read. The games are now a PGN file in rsBase's own folder.");
         if !st.report.is_empty() { note = format!("{note} {}", tv("The report was saved as {file}.", &[("file", &st.report)])); }
         let known_g = if st.known > 0 { Some(gfx::galley_lines(&painter, &known_text(&st), label_f.clone(), pal.muted, inner, lh)) } else { None };
         let known_h = known_g.as_ref().map(|g| g.rows.len() as f32 * lh + 8.0).unwrap_or(0.0);
@@ -332,7 +334,7 @@ fn kept_rows(st: &CbState) -> Vec<(String, u64)> {
     ].into_iter().filter(|x| x.1 > 0).collect()
 }
 
-/// What did not come across: label, count, and the ChessBase numbers of the first games it happened in ("" when
+/// What did not come across: label, count, and the numbers in the original of the first games it happened in ("" when
 /// the core named none).
 fn lost_rows(st: &CbState) -> Vec<(String, u64, String)> {
     let n = |k: &str| st.count.get(k).copied().unwrap_or(0);
@@ -346,7 +348,7 @@ fn lost_rows(st: &CbState) -> Vec<(String, u64, String)> {
     lost
 }
 
-/// The text of the report: what the dialog shows, and for everything that was lost the ChessBase numbers of the
+/// The text of the report: what the dialog shows, and for everything that was lost the numbers in the original of the
 /// first games it was lost in, so that they can be looked up there.
 fn report_text(st: &CbState, date: &str) -> String {
     let mut out = vec![format!("{date}  {}", tv("Imported from {name}", &[("name", &st.source)]))];
@@ -357,7 +359,7 @@ fn report_text(st: &CbState, date: &str) -> String {
     let lost = lost_rows(st);
     if !lost.is_empty() { out.push(String::new()); out.push(t("Not carried over")); }
     for (label, count, games) in lost {
-        let which = if games.is_empty() { String::new() } else { format!(" ({})", tv("ChessBase game numbers: {list}", &[("list", &games)])) };
+        let which = if games.is_empty() { String::new() } else { format!(" ({})", tv("Game numbers in the original: {list}", &[("list", &games)])) };
         out.push(format!("{label}: {}{which}", format_int(count as i64)));
     }
     out.join("\n") + "\n"
@@ -393,10 +395,13 @@ mod tests {
         // a PGN without the core's list is not an import that can be added to
         assert_eq!(earlier_import(&dir, &src), None);
         assert!(new_target(&dir, &src).unwrap().ends_with("My games (2).pgn"));
-        let mut list = format!("rsbase-cbsync 1\n{src}\n").into_bytes();
-        list.extend_from_slice(&[0xff, 0x0a, 0x00, 0x80, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);   // the hashes are not text
-        std::fs::write(format!("{first}.cbsync"), list).unwrap();
-        assert_eq!(earlier_import(&dir, &src), Some(first.clone()));
+        for version in [1, 2] {   // 2 is what the core writes, 1 what it wrote before 1.0
+            let mut list = format!("rsbase-cbsync {version}\n{src}\n").into_bytes();
+            list.extend_from_slice(&[0xff, 0x0a, 0x00, 0x80, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);   // the hashes are not text
+            std::fs::write(format!("{first}.cbsync"), list).unwrap();
+            assert_eq!(earlier_import(&dir, &src), Some(first.clone()));
+        }
+        assert!(new_target(&dir, "/x/twic1675g.pgn.gz").unwrap().ends_with("twic1675g.pgn"));
         // another database of the same name in another folder is a different database
         let other = dir.join("elsewhere");
         std::fs::create_dir_all(&other).unwrap();
@@ -417,15 +422,12 @@ mod tests {
         st.examples.insert("unreadable".into(), "12".into());
         let text = report_text(&st, "2026-12-16");
         assert_eq!(text, "2026-12-16  Imported from C:\\Bases\\My games.cbh\nCBH, windows-1252\n2 new games\n5 games were already here from an earlier import\nVariations: 7\n\nNot carried over\n\
-            Games in an unknown move encoding (kept without moves): 1 (ChessBase game numbers: 12)\nCritical position marks: 3 (ChessBase game numbers: 4, 9)\n");
+            Games in an unknown move encoding (kept without moves): 1 (Game numbers in the original: 12)\nCritical position marks: 3 (Game numbers in the original: 4, 9)\n");
     }
 
     #[test]
-    fn chessbase_files_are_told_by_their_extension() {
-        assert!(is_chessbase("Mega Database 2026.CBH"));
-        assert!(is_chessbase("my.2cbh"));
-        assert!(is_chessbase("twic1675.cbv"));
-        assert!(!is_chessbase("games.pgn"));
-        assert!(!is_chessbase("book.ctg"));
+    fn foreign_databases_are_told_by_their_extension() {
+        for name in ["Mega Database 2026.CBH", "my.2cbh", "twic1675.cbv", "Club.SI4", "new.si5", "old.si3", "twic1675g.zip", "mine.pgn.gz"] { assert!(is_foreign(name), "{name}"); }
+        for name in ["games.pgn", "book.ctg", "club.sg4", "cbh"] { assert!(!is_foreign(name), "{name}"); }
     }
 }

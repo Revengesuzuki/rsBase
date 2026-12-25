@@ -10,6 +10,7 @@
 // of them, and a move that turns out to be illegal is the only sign that a record is damaged or in an encoding this
 // reader does not know, so the replay is also the check.
 #include "db/cbimport.hpp"
+#include "db/cbgame.hpp"
 #include "db/charset.hpp"
 #include "db/des.hpp"
 #include "db/safefile.hpp"
@@ -31,15 +32,7 @@
 namespace rs::db {
 namespace {
 
-namespace fs = std::filesystem;
-
-fs::path upath(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
-std::string u8(const fs::path& p) { const auto u = p.u8string(); return std::string(u.begin(), u.end()); }
-
-std::string lower(std::string s) {
-    for (char& c : s) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-    return s;
-}
+using namespace cb;
 
 // The four tables ChessBase hides move bytes behind (one per encoding mode in use)
 constexpr uint8_t T0[256] = {
@@ -119,86 +112,8 @@ constexpr uint8_t T10[256] = {
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Files and bytes
-// ---------------------------------------------------------------------------------------------------------------
-
-// A file read at arbitrary offsets. The move and annotation files of a large database run to gigabytes, so they are
-// never loaded whole. Small reads are served from a window on the file. Games mostly lie in the order of their numbers,
-// so a read shortly after the window moves it on by a large piece; a jump anywhere else loads only a small one.
-class DiskFile {
-public:
-    bool open(const fs::path& p) {
-        std::error_code ec;
-        size_ = fs::file_size(p, ec);
-        if (ec) return false;
-        in_.rdbuf()->pubsetbuf(nullptr, 0);   // the window is the buffer
-        in_.open(p, std::ios::binary);
-        return bool(in_);
-    }
-    bool is_open() const { return in_.is_open(); }
-    uint64_t size() const { return size_; }
-    bool read(uint64_t off, size_t n, uint8_t* dst) {
-        if (off > size_ || n > size_ - off) return false;
-        if (n > AHEAD / 2) return load(off, n, dst);
-        if (off < at_ || off + n > at_ + window_.size()) {
-            const bool onward = off >= at_ && off <= at_ + window_.size() + AHEAD;
-            const size_t want = size_t(std::min<uint64_t>(std::max(n, onward ? AHEAD : JUMP), size_ - off));
-            window_.resize(want);
-            at_ = off;
-            if (!load(off, want, window_.data())) { window_.clear(); return false; }
-        }
-        std::memcpy(dst, window_.data() + (off - at_), n);
-        return true;
-    }
-    bool read(uint64_t off, size_t n, std::vector<uint8_t>& v) {
-        if (off > size_ || n > size_ - off) return false;
-        v.resize(n);
-        return n == 0 || read(off, n, v.data());
-    }
-    bool all(std::vector<uint8_t>& v, uint64_t cap) { return size_ <= cap && read(0, size_t(size_), v); }
-
-private:
-    static constexpr size_t AHEAD = size_t(256) << 10, JUMP = size_t(4) << 10;
-    bool load(uint64_t off, size_t n, uint8_t* dst) {
-        in_.clear();
-        in_.seekg(std::streamoff(off));
-        in_.read(reinterpret_cast<char*>(dst), std::streamsize(n));
-        return size_t(in_.gcount()) == n;
-    }
-    std::ifstream in_;
-    uint64_t size_ = 0;
-    std::vector<uint8_t> window_;
-    uint64_t at_ = 0;   // where the window starts in the file
-};
-
-inline uint64_t be(const uint8_t* p, int n) { uint64_t v = 0; for (int i = 0; i < n; ++i) v = (v << 8) | p[i]; return v; }
-inline uint64_t le(const uint8_t* p, int n) { uint64_t v = 0; for (int i = n - 1; i >= 0; --i) v = (v << 8) | p[i]; return v; }
-inline int32_t le32s(const uint8_t* p) { return int32_t(uint32_t(le(p, 4))); }
-inline int16_t le16s(const uint8_t* p) { return int16_t(uint16_t(le(p, 2))); }
-inline int64_t le64s(const uint8_t* p) { return int64_t(le(p, 8)); }
-
-// The files that make up one database share a name and differ in the extension. On a case-sensitive file system a
-// database copied from Windows may have them in any mix of cases, so the folder is listed once and matched by hand.
-std::map<std::string, fs::path> siblings(const fs::path& main) {
-    std::map<std::string, fs::path> out;
-    const std::string stem = lower(u8(main.stem()));
-    std::error_code ec;
-    fs::path dir = main.parent_path();
-    if (dir.empty()) dir = ".";
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const fs::path& p = it->path();
-        if (lower(u8(p.stem())) != stem) continue;
-        const std::string ext = lower(u8(p.extension()));
-        if (!ext.empty() && !out.count(ext)) out[ext] = p;
-    }
-    return out;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Text
 // ---------------------------------------------------------------------------------------------------------------
-
-using Cp = Charset;
 
 std::string_view view(const uint8_t* p, size_t n) { return {reinterpret_cast<const char*>(p), n}; }
 
@@ -213,13 +128,6 @@ std::string field(const uint8_t* p, size_t width, Cp cp) {
     size_t n = 0;
     while (n < width && p[n] != 0) ++n;
     return to_utf8(p, n, cp);
-}
-
-std::string trim(std::string s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
-    return s.substr(a, b - a);
 }
 
 std::string player_name(const std::string& last, const std::string& first) {
@@ -256,18 +164,6 @@ std::string comment_text(const std::string& in) {
     return out;
 }
 
-// ChessBase packs a date into one integer: day in bits 0-4, month in 5-8, year in 9-20. A part that is zero is unknown.
-std::string pgn_date(uint32_t v) {
-    const unsigned d = v & 31, m = (v >> 5) & 15, y = (v >> 9) & 4095;
-    if (y == 0 && m == 0 && d == 0) return "";
-    char buf[16];
-    std::string s;
-    if (y) { std::snprintf(buf, sizeof buf, "%04u", y); s = buf; } else s = "????";
-    if (m && m <= 12) { std::snprintf(buf, sizeof buf, ".%02u", m); s += buf; } else s += ".??";
-    if (d) { std::snprintf(buf, sizeof buf, ".%02u", d); s += buf; } else s += ".??";
-    return s;
-}
-
 std::string eco_code(unsigned v) {
     if (v == 0 || v >= 64576) return "";
     const unsigned e = v / 128;
@@ -300,62 +196,6 @@ std::string event_type(unsigned b) {
     if (*speed) s += (s.empty() ? "" : " ") + std::string("(") + speed + ")";
     return s;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// The game as both readers hand it to the PGN writer
-// ---------------------------------------------------------------------------------------------------------------
-
-struct Text { std::string lang, s; };   // a comment and the language it is marked with ("" for any)
-
-struct Note {
-    std::vector<Text> before, after;          // comments shown before and after the move
-    uint8_t nag[3] = {0, 0, 0};               // the move, the position, the prefix ("better is")
-    std::string squares, arrows;              // "Ge4,Rd5" and "Ge2e4"
-    std::string eval;                         // "0.35" or "#-4"
-    std::string emt;                          // time spent, "0:01:30"
-    int quiz_points = -1, quiz_seconds = 0;
-    std::string quiz_text;
-};
-
-struct Node {
-    int parent = -1, first = -1, last = -1, next = -1;   // tree links; siblings are in the order they were stored
-    int note = -1;
-    std::string san;
-};
-
-struct Game {
-    std::vector<Node> nodes;   // nodes[0] is the start position and holds no move
-    std::vector<Note> notes;
-    std::vector<std::pair<std::string, std::string>> tags;   // after the seven standard ones, in this order
-    std::string white, black, event, site, date, round, result = "*";
-    std::string fen;           // empty for the usual start position
-    bool chess960 = false;
-    int start_ply = 0;         // 0 when White makes move 1 first
-    uint32_t cb_medals = 0;
-
-    Game() { nodes.emplace_back(); }
-    int add(int parent, std::string san) {
-        const int id = int(nodes.size());
-        nodes.emplace_back();
-        nodes[size_t(id)].parent = parent;
-        nodes[size_t(id)].san = std::move(san);
-        Node& p = nodes[size_t(parent)];
-        if (p.first < 0) p.first = id; else nodes[size_t(p.last)].next = id;
-        nodes[size_t(parent)].last = id;
-        return id;
-    }
-    Note& note(int node) {
-        Node& n = nodes[size_t(node)];
-        if (n.note < 0) { n.note = int(notes.size()); notes.emplace_back(); }
-        return notes[size_t(n.note)];
-    }
-    void tag(const char* key, const std::string& value) { if (!value.empty()) tags.emplace_back(key, value); }
-};
-
-// The largest game this reader will build. Real games stay far below it; a damaged record must not be able to make
-// the importer allocate without end.
-constexpr size_t MAX_NODES = 200000;
-constexpr size_t MAX_DEPTH = 256;
 
 // ChessBase stores a training question on the move that answers it. rsBase asks its question after a move and takes
 // the next move of the game as the answer, so the question goes to the move before (the start position when the
@@ -528,6 +368,7 @@ private:
         if (!note) return;
         bool any_nag = false;
         for (uint8_t v : note->nag) if (v) { word("$" + std::to_string(v)); any_nag = true; }
+        for (uint8_t v : note->nags) { word("$" + std::to_string(v)); any_nag = true; }
         if (any_nag) ++rep_->symbols;
         std::string cmd;
         if (!note->squares.empty()) cmd += "[%csl " + note->squares + "]";
@@ -600,13 +441,6 @@ private:
 constexpr const char* SYNC_MAGIC = "rsbase-cbsync 2";
 constexpr const char* SYNC_MAGIC_1 = "rsbase-cbsync 1";
 constexpr size_t SYNC_ROW = 24, SYNC_ROW_1 = 16;
-
-uint64_t hash_bytes(const char* p, size_t n, uint64_t seed) {
-    uint64_t h = 1469598103934665603ull ^ (seed * 0x9e3779b97f4a7c15ull);
-    for (size_t i = 0; i < n; ++i) { h ^= uint8_t(p[i]); h *= 1099511628211ull; }
-    h ^= h >> 33; h *= 0xff51afd7ed558ccdull; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ull; h ^= h >> 33;
-    return h;
-}
 
 // Everything the movetext of a game is made from: its records in the move and note files, the result, and the code
 // page comments are read in. A null record is one that could not be read. Never 0, which stands for "not known".
@@ -727,13 +561,13 @@ private:
 constexpr size_t MAX_EXAMPLES = 20;
 
 // Takes the games as the readers finish them: writes each one, or leaves it out when an earlier import has it.
-class GameSink {
+class GameSink final : public GameTaker {
 public:
     GameSink(std::ostream& out, SyncWriter& list, Known* known, CbReport& rep) : out_(out), list_(list), known_(known), rep_(rep) {}
 
     // True when the game was imported before and ChessBase has not touched its moves and notes since: the reader can
     // go on to the next one. Counts the game.
-    bool unchanged(uint64_t stored) {
+    bool unchanged(uint64_t stored) override {
         if (!known_ || !Known::in(known_->stored, stored)) return false;
         ++rep_.known;
         ++rep_.undecoded;
@@ -741,7 +575,7 @@ public:
     }
 
     // one holds what the reader counted for this game; id is the game's number in ChessBase.
-    bool add(Game& g, uint64_t id, uint64_t stored, CbReport& one) {
+    bool add(Game& g, uint64_t id, uint64_t stored, CbReport& one) override {
         text_.clear();
         const size_t movetext = writer_.write(g, text_, one);
         const uint64_t a = hash_bytes(text_.data(), text_.size(), 0);
@@ -754,6 +588,18 @@ public:
             if (numbered || Known::in(known_->whole, a)) { ++rep_.known; return true; }
         }
         out_.write(text_.data(), std::streamsize(text_.size()));
+        merge(one, id);
+        return bool(out_);
+    }
+
+    // The number says nothing here: a file that is downloaded again may begin with the newest games.
+    bool add_text(const std::string& text, uint64_t id) override {
+        const uint64_t a = hash_bytes(text.data(), text.size(), 0);
+        list_.add(a, hash_bytes(text.data(), text.size(), 1), 0);
+        if (known_ && Known::in(known_->whole, a)) { ++rep_.known; return true; }
+        out_.write(text.data(), std::streamsize(text.size()));
+        CbReport one;
+        one.games = 1;
         merge(one, id);
         return bool(out_);
     }
@@ -820,45 +666,6 @@ void chess960_rank(int n, int8_t kinds[8]) {
     const int a = nth_free(KN[n % 10][0]), b = nth_free(KN[n % 10][1]);
     kinds[a] = 3; kinds[b] = 3;
     kinds[nth_free(0)] = 5; kinds[nth_free(0)] = 1; kinds[nth_free(0)] = 5;
-}
-
-// Finds the legal move with these squares and plays it. promo is the piece a pawn turns into on the last rank.
-bool play(Position& pos, Square from, Square to, PieceType promo, std::string& san, Move* played = nullptr) {
-    MoveList ml;
-    MoveGen::generate_legal(pos, ml);
-    for (Move m : ml) {
-        if (m.type_of() == CASTLING || m.from_sq() != from || m.to_sq() != to) continue;
-        if (m.type_of() == PROMOTION && m.promotion_type() != promo) continue;
-        san = PGN::move_to_san(pos, m);
-        pos.do_move_internal(m);
-        if (played) *played = m;
-        return true;
-    }
-    return false;
-}
-
-// Castling. rsengine writes it as the king taking its own rook, which also covers Chess960.
-bool play_castle(Position& pos, bool king_side, std::string& san, Move* played = nullptr) {
-    MoveList ml;
-    MoveGen::generate_legal(pos, ml);
-    for (Move m : ml) {
-        if (m.type_of() != CASTLING || (file_of(m.to_sq()) > file_of(m.from_sq())) != king_side) continue;
-        san = PGN::move_to_san(pos, m);
-        pos.do_move_internal(m);
-        if (played) *played = m;
-        return true;
-    }
-    return false;
-}
-
-// A null move ("--" in PGN) is how an annotator shows a threat. It cannot be made while in check.
-bool play_null(Position& pos) {
-    if (pos.in_check()) return false;
-    StateInfo st;
-    pos.do_null_move(st);
-    Position copy(pos);   // the copy keeps the state by value, so st can go out of scope
-    pos = copy;
-    return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1383,15 +1190,6 @@ Cp guess_code_page(const Entities& players) {
         }
     }
     return guess.best();
-}
-
-Cp code_page_option(const std::string& s, bool& is_auto) {
-    is_auto = false;
-    if (s == "1251") return Cp::Cyrillic;
-    if (s == "1250") return Cp::Central;
-    if (s == "1254") return Cp::Turkish;
-    if (s != "1252") is_auto = true;
-    return Cp::Western;
 }
 
 std::string round_text(unsigned round, unsigned sub) {
@@ -2327,7 +2125,7 @@ const char* cb_medal_name(int bit) { return bit >= 0 && bit < 16 ? MEDAL_OF_BIT[
 
 bool cb_is_database(const std::string& path) {
     const std::string ext = lower(u8(upath(path).extension()));
-    return ext == ".cbh" || ext == ".2cbh" || ext == ".cbv" || ext == ".cbz";
+    return ext == ".cbh" || ext == ".2cbh" || ext == ".cbv" || ext == ".cbz" || ext == ".si4" || ext == ".si5" || ext == ".si3" || cb::is_packed(ext);
 }
 
 bool cbv_unpack(const std::string& archive, const std::string& dir, std::string& main_file, std::string& err,
@@ -2391,7 +2189,7 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
     fs::path main = upath(src);
     const fs::path target = upath(dst);
     std::string ext = lower(u8(main.extension()));
-    if (ext != ".cbh" && ext != ".2cbh" && ext != ".cbv" && ext != ".cbz") { err = "Not a ChessBase database: choose the .cbh, .2cbh, .cbv or .cbz file."; return false; }
+    if (!cb_is_database(src)) { err = "Not a ChessBase or Scid database: choose the .cbh, .2cbh, .cbv, .cbz, .si4 or .si5 file."; return false; }
     if (ext == ".cbz" && opt.password.empty()) { err = CBZ_NEEDS_PASSWORD; return false; }
     if (lower(u8(target.extension())) != ".pgn") { err = "The output file must be a .pgn file."; return false; }
 
@@ -2414,6 +2212,13 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
 
     std::vector<fs::path> unpacked;
     const fs::path unpack_dir = upath(dst + ".unpack");
+    bool zipped = false;
+    if (ext == ".zip") {
+        fs::path inner;
+        if (!unzip_database(main, unpack_dir, unpacked, inner, err, progress)) { remove_unpacked(unpacked, unpack_dir); return false; }
+        zipped = !inner.empty();
+        if (zipped) { main = inner; ext = lower(u8(main.extension())); }
+    }
     const bool protected_archive = ext == ".cbz";
     const bool archive = ext == ".cbv" || protected_archive;
     if (archive) {
@@ -2444,7 +2249,9 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
         if (!out) err = "The PGN file could not be created.";
         else {
             GameSink sink(out, list, update ? &known : nullptr, rep);
-            ok = ext == ".2cbh" ? import_v2(main, sink, opt, rep, err, progress) : import_classic(main, sink, opt, rep, err, progress);
+            const bool scid = ext.compare(0, 3, ".si") == 0;
+            ok = is_packed(ext) ? import_packed(main, target, sink, rep, err, progress)
+                : scid ? import_scid(main, sink, opt, rep, err, progress) : ext == ".2cbh" ? import_v2(main, sink, opt, rep, err, progress) : import_classic(main, sink, opt, rep, err, progress);
         }
         if (ok) { out.flush(); if (!out) { ok = false; err = "Writing the PGN file failed (is the disk full?)."; } }
         list_ok = list.finish();
@@ -2452,7 +2259,9 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
     }
     // Without the new list the next update would bring the games of this one a second time, so they are not added.
     if (ok && update && !list_ok) { ok = false; err = "Writing the PGN file failed (is the disk full?)."; }
-    if (archive) { remove_unpacked(unpacked, unpack_dir); rep.format = "CBV " + rep.format; }
+    if (archive || zipped) remove_unpacked(unpacked, unpack_dir);
+    if (archive) rep.format = "CBV " + rep.format;
+    if (zipped) rep.format = "ZIP " + rep.format;
 
     if (ok && update && rep.games > 0) {
         // Join the new games to the PGN. If that fails half way, the PGN is cut back to its old length.

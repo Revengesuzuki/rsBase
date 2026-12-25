@@ -7,7 +7,7 @@ works differently.
 
 ## Your databases
 
-rsBase opens ChessBase databases directly. In **Database → Import PGN or ChessBase file**, choose one of:
+rsBase opens ChessBase databases directly. In **Database → Import PGN, ChessBase or Scid**, choose one of:
 
 | File | What it is |
 |---|---|
@@ -16,7 +16,7 @@ rsBase opens ChessBase databases directly. In **Database → Import PGN or Chess
 | `.cbv` | the one-file archive of either |
 | `.cbz` | the same archive protected by a password, which rsBase asks for |
 
-You can also drop the file on the window, or pick "Bring my ChessBase databases" on the first-run page.
+You can also drop the file on the window, or pick "Bring my ChessBase or Scid databases" on the first-run page.
 
 rsBase only reads these files. It writes the games to a new PGN file in its own data folder (`imported`) and opens that.
 Your ChessBase database is the same afterwards, byte for byte, and ChessBase can go on using it.
