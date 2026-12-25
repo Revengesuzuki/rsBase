@@ -1078,11 +1078,8 @@ int scan_annotations(std::string_view text, const MoveQuery& q) {
         t.swap(tok);
         if (t[0] == '$') { note_nag(to_int(std::string_view(t).substr(1), 0)); return true; }
         if (int g = glyph_nag(t)) { note_nag(g); return true; }
-        size_t p = 0;
-        while (p < t.size() && std::isdigit(static_cast<unsigned char>(t[p]))) ++p;
-        if (p && p < t.size() && t[p] == '.') { while (p < t.size() && t[p] == '.') ++p; t = t.substr(p); }
-        else if (p == t.size()) return true;
-        if (t.empty()) return true;
+        drop_number(t);
+        if (t.find_first_not_of("0123456789") == std::string::npos) return true;   // also an empty rest
         if (t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*") return depth > 0;
         size_t g = t.size();
         while (g > 0 && (t[g - 1] == '!' || t[g - 1] == '?')) --g;
@@ -3098,6 +3095,25 @@ void Database::reply_names(long id, const std::vector<NameHit>& hits) {
     for (size_t i = 0; i < hits.size() && i < 12; ++i) reply(id, "name", {clean_field(pool_.str[hits[i].pool]), std::to_string(hits[i].games)});
 }
 
+// Writes the first `most` moves the way rsBase does, so that "Bb4", "Bb4+" and "Bf8-b4" are one move
+static void same_notation(const std::string& fen, std::vector<std::string>& sans, size_t most) {
+    Position pos;
+    if (sans.empty() || !set_normalized(pos, fen)) return;
+    std::deque<StateInfo> st;
+    for (size_t k = 0; k < std::min(most, sans.size()); ++k) {
+        const Move m = read_san(pos, sans[k]);
+        if (m == MOVE_NONE) return;
+        sans[k] = PGN::move_to_san(pos, m);
+        pos.do_move(m, st.emplace_back());
+    }
+}
+
+// A date to compare with others: what is unknown of it counts as the start of the year or month
+static std::string known_date(std::string d) {
+    std::replace(d.begin(), d.end(), '?', '0');
+    return d;
+}
+
 // Player dossier: every game of one player in the whole database (the filter is ignored), from that player's side
 void Database::cmd_report(long id, const std::vector<std::string>& a) {
     if (a.empty()) { end_err(id, "no player"); return; }
@@ -3127,7 +3143,7 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
         {
             const uint16_t own = side ? g.belo : g.welo, opp = side ? g.welo : g.belo;
             const int sc = g.result == R_DRAW ? 1 : g.result == R_NONE ? -1 : (g.result == R_WHITE) == (side == 0) ? 2 : 0;
-            const std::string& date = pool_.str[g.date];
+            const std::string date = known_date(pool_.str[g.date]);
             auto count = [&](Perf& p) {
                 if (sc < 0) return;
                 p.n++; p.score2 += uint32_t(sc);
@@ -3158,6 +3174,7 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
         add(eco[side][e.empty() ? "?" : e.substr(0, 3)]);
         if (g.fen) sans.clear();   // the first moves from another start position are no opening
         else mainline_sans(game_text(g, &f), sans);
+        same_notation(Position::START_FEN, sans, 4);
         if (sans.size() >= 2) add(line[side][sans[0] + " " + sans[1] + (sans.size() >= 4 ? " " + sans[2] + " " + sans[3] : "")]);
         else if (sans.size() == 1) add(line[side][sans[0]]);
         if (g.year) { first = first ? std::min<int>(first, g.year) : g.year; last = std::max<int>(last, g.year); }
@@ -3316,6 +3333,7 @@ void Database::cmd_dups(long id, const std::vector<std::string>& a) {
             for (int field = 0; field < 4 && to < fen.size(); ++field) to = std::min(fen.find(' ', to), fen.size() - 1) + 1;
             key.append(fen, 0, to) += '|';
         }
+        same_notation(g.fen ? pool_.str[g.fen] : std::string(Position::START_FEN), sans, sans.size());
         for (const auto& s : sans) { key += s; key += ' '; }
         if (!seen.emplace(std::move(key), gi).second) dups.push_back(gi);
     }
@@ -3707,7 +3725,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
         auto add = [&](Stat& s) { ++s.n; s.w += sc == 2; s.d += sc == 1; s.l += sc == 0; s.year = std::max<int>(s.year, g.year); };
         add(tot);
         if (g.year) first = first ? std::min<int>(first, g.year) : g.year;
-        if (const int e = me == WHITE ? g.belo : g.welo; e && pool_.str[g.date] >= elo_date) { elo = e; elo_date = pool_.str[g.date]; }
+        if (const int e = me == WHITE ? g.belo : g.welo; e && known_date(pool_.str[g.date]) >= elo_date) { elo = e; elo_date = known_date(pool_.str[g.date]); }
         Position pos;
         if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
         else pos.set_fen(Position::START_FEN);
@@ -5386,10 +5404,21 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
         if (eg[t].n) reply(id, "eg", {EG_NAMES[t], std::to_string(eg[t].n), std::to_string(eg[t].w), std::to_string(eg[t].d), std::to_string(eg[t].b)});
     if (eg_none.n) reply(id, "eg", {"none", std::to_string(eg_none.n), std::to_string(eg_none.w), std::to_string(eg_none.d), std::to_string(eg_none.b)});
     for (int c = 0; c < 2; ++c) {
-        std::vector<std::pair<uint32_t, const Pl*>> v;
+        std::vector<std::pair<uint32_t, Pl*>> v;
         for (uint32_t nm = 1; nm < players[c].size(); ++nm) if (players[c][nm].n && !pool_.str[nm].empty() && pool_.str[nm] != "?") v.push_back({nm, &players[c][nm]});
-        std::sort(v.begin(), v.end(), [&](const auto& x, const auto& y) {
-            return x.second->n != y.second->n ? x.second->n > y.second->n : pool_.str[x.first] < pool_.str[y.first]; });
+        const auto more = [&](const auto& x, const auto& y) {
+            return x.second->n != y.second->n ? x.second->n > y.second->n : pool_.str[x.first] < pool_.str[y.first]; };
+        std::sort(v.begin(), v.end(), more);
+        // the spellings of one player are one row, as in the list of players
+        std::unordered_map<std::string, Pl*> row;
+        std::erase_if(v, [&](const auto& x) {
+            const auto [it, fresh] = row.try_emplace(same_player(pool_.folded[x.first]), x.second);
+            if (fresh) return false;
+            Pl& p = *it->second;
+            p.n += x.second->n; p.score2 += x.second->score2; p.elo += x.second->elo; p.elo_n += x.second->elo_n;
+            return true;
+        });
+        std::sort(v.begin(), v.end(), more);
         for (size_t i = 0; i < std::min<size_t>(8, v.size()); ++i) {
             const Pl& p = *v[i].second;
             reply(id, "pl", {c == 0 ? "w" : "b", clean_field(pool_.str[v[i].first]), std::to_string(p.n), std::to_string(p.score2),
@@ -5430,7 +5459,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
         // the date texts of these games, latest first
         std::vector<uint32_t> rank(pool_.str.size(), 0), used;
         for (const OrHit* h : recent) if (uint32_t& r = rank[games_[h->gi].date]; !r) { r = 1; used.push_back(games_[h->gi].date); }
-        std::sort(used.begin(), used.end(), [&](uint32_t x, uint32_t y) { return pool_.str[x] > pool_.str[y]; });
+        std::sort(used.begin(), used.end(), [&](uint32_t x, uint32_t y) { return known_date(pool_.str[x]) > known_date(pool_.str[y]); });
         for (uint32_t i = 0; i < used.size(); ++i) rank[used[i]] = i;
         stable_by_number(recent, [&](const OrHit* h) -> uint64_t {
             const Game& g = games_[h->gi];

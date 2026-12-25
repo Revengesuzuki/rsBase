@@ -119,6 +119,44 @@ int main() {
         CHECK(reply_of(out.str(), 6).end[3] == "0", "another Cyrillic name");
     }
 
+    // The same moves in other notations are one line of the dossier and one game; a day that is known counts as later
+    // than a year alone; and "1. ... e5" is one move for the place of a comment
+    {
+        const fs::path f = dir / "notation.pgn";
+        std::ofstream o(f, std::ios::binary);
+        auto game = [&](const char* date, const char* elo, const char* more, const char* moves) {
+            o << "[White \"X\"]\n[Black \"Y\"]\n[Date \"" << date << "\"]\n[WhiteElo \"" << elo << "\"]\n" << more << "[Result \"1-0\"]\n\n" << moves << " 1-0\n\n";
+        };
+        game("2020.05.01", "2500", "", "1. d4 e6 2. c4 Bb4+ 3. Nc3");
+        game("2020.??.??", "2300", "", "1. d4 e6 2. c4 Bb4 3. Nd2");
+        game("2020.04.01", "2400", "", "1. d2-d4 1. ... e7-e6 2. c2-c4 2. \u2026 Bf8-b4 3. Nf3 {word}");
+        const char* fen = "[SetUp \"1\"]\n[FEN \"6k1/8/8/8/8/8/8/K6R w - - 0 1\"]\n";
+        o << "[White \"Doe, J.\"]\n[Black \"Y\"]\n\n1. e4 *\n\n[White \"Doe,J\"]\n[Black \"Y\"]\n\n1. e4 *\n\n";
+        game("2020.01.01", "", fen, "1. Rh8+ Kxh8");
+        game("2020.01.01", "", fen, "1. Rh8 Kxh8");
+        o.close();
+        std::stringstream in, out;
+        in << "1 open " << f.string() << "\n2 report X\n3 prep b X\n4 dups count\n5 filter text=word\n6 rows 0 5\n"
+              "7 filter\n8 openrep rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20-%200%201\n"
+              "9 openrep rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR%20b%20KQkq%20-%200%201\nquit\n";
+        rs::db::run(in, out);
+        const auto o8 = reply_of(out.str(), 8), o9 = reply_of(out.str(), 9);
+        for (const auto& r : o8.rows) if (r[1] == "pl" && r[2] == "w") CHECK(r[4] == "2", "two spellings, one player in the report: " + r[3] + ' ' + r[4]);
+        std::string recent;
+        for (const auto& r : o9.rows) if (r[1] == "gm") recent += r[9] + ' ';
+        CHECK(recent == "2020.05.01 2020.04.01 2020.??.?? ", "games of the report: " + recent);
+        std::vector<std::vector<std::string>> lines;
+        const auto o2 = reply_of(out.str(), 2);
+        for (const auto& r : o2.rows) {
+            if (r[1] == "line") lines.push_back(r);
+            if (r[1] == "year") CHECK(r[6] == "2500", "last rating of the year: " + r[6]);
+        }
+        CHECK(lines.size() == 1 && lines[0][3] == "d4 e6 c4 Bb4+" && lines[0][4] == "3", "one line in three notations");
+        CHECK(reply_of(out.str(), 3).end[10] == "2500", "rating in the preparation: " + reply_of(out.str(), 3).end[10]);
+        CHECK(reply_of(out.str(), 4).end[3] == "1", "a duplicate that differs in the sign of check");
+        CHECK(reply_of(out.str(), 6).rows.at(0).at(13) == "5", "the comment after 3. Nf3: " + reply_of(out.str(), 6).rows.at(0).at(13));
+    }
+
     // A part of a name counts as a whole word in every alphabet: "Иванов" is not "Иванова", "Ko" not "Košťál"
     {
         const fs::path f = dir / "words.pgn";

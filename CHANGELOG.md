@@ -94,6 +94,13 @@
 - A game with "e.p." or "ep" written against the move ("exd6e.p.") ended there for the database: searches, the opening tree
   and the length of the game did not see the moves behind it.
 - Puzzles from your own games: a game with the one-character ellipsis against the move ("2…Nc6") was read only up to there.
+- Searches for a word or a sign opened a game some moves too late when its text writes "1. ... e5" with a space.
+- Player dossier: the same opening written "Bb4", "Bb4+" or "Bf8-b4" stood there as several lines. Deleting duplicates
+  missed games with an own start position that differ only in this.
+- Player dossier and preparation: the last rating could come from a game of which only the year is known, although a
+  later one with its day was there.
+- Opening report: a player whose name is spelled in two ways ("Doe, J." and "Doe,J") had two rows with a part of the
+  games each. Among the latest games, one of which only the year is known no longer stands before those with a day.
 - rsengine in other chess programs: with limited strength, "go ponder" answered before "ponderhit" when the position had
   no legal move.
 
