@@ -465,7 +465,9 @@ std::vector<std::pair<Move, uint16_t>> PolyglotBook::probe_all(const Position& p
 }
 
 Move PolyglotBook::probe(const Position& pos, bool best_move) const {
+    // weight 0 marks a move that is known but not to be played
     auto moves = probe_all(pos);
+    std::erase_if(moves, [](const auto& x) { return x.second == 0; });
     if (moves.empty()) return MOVE_NONE;
 
     if (best_move) {
@@ -475,7 +477,7 @@ Move PolyglotBook::probe(const Position& pos, bool best_move) const {
     }
 
     uint32_t total_weight = 0;
-    for (const auto& [m, w] : moves) total_weight += std::max<uint32_t>(1, w);
+    for (const auto& [m, w] : moves) total_weight += w;
 
     static thread_local std::mt19937 rng(std::random_device{}());
     std::uniform_int_distribution<uint32_t> dist(0, total_weight - 1);
@@ -483,7 +485,7 @@ Move PolyglotBook::probe(const Position& pos, bool best_move) const {
 
     uint32_t acc = 0;
     for (const auto& [m, w] : moves) {
-        acc += std::max<uint32_t>(1, w);
+        acc += w;
         if (pick < acc) return m;
     }
     return moves[0].first;

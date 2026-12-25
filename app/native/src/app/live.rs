@@ -344,6 +344,14 @@ impl RsApp {
         if s < 5 { t("just now") } else if s < 60 { tv("{s} s ago", &[("s", &s.to_string())]) } else { tv("{round} min ago", &[("round", &((s as f64 / 60.0).round() as i64).to_string())]) }
     }
 
+    /// The line under the field: how old the games are, or what went wrong. A refused link is said while a round is
+    /// followed too.
+    fn live_line(&self) -> String {
+        let l = &self.md.live;
+        if l.src.is_none() || l.status_err || l.games.is_empty() { return l.status.clone(); }
+        tn("{n} game · updated {ago}", "{n} games · updated {ago}", l.games.len() as i64, &[("ago", &self.live_ago())])
+    }
+
     pub(super) fn live_select_opts(&self) -> (Vec<(String, String)>, String) {
         let short = |n: Option<&str>| match n { Some(v) if v != "?" => v.split(',').next().unwrap_or("").to_string(), _ => "?".into() };
         (self.md.live.games.iter().map(|g| (g.key.clone(), format!("{} – {}", short(g.game.header("White")), short(g.game.header("Black"))))).collect(), self.md.live.key.clone())
@@ -394,7 +402,7 @@ impl RsApp {
             let hh = hg.rows.len() as f32 * 18.6;
             gfx::paint_lines(&p, x0, y, 18.6, 12.0, hg, pal.faint);
             y += hh + 14.0;
-            let status = if active && self.md.live.error.is_empty() && !self.md.live.games.is_empty() { tn("{n} game · updated {ago}", "{n} games · updated {ago}", self.md.live.games.len() as i64, &[("ago", &self.live_ago())]) } else { self.md.live.status.clone() };
+            let status = self.live_line();
             if !status.is_empty() { y += form::small_para(&p, &pal, x0, y, cw, &status, Some(if self.md.live.status_err { pal.blunder } else { pal.muted })) + 14.0; }
             if active && !self.md.live.title.is_empty() {
                 gfx::text_in_line(&p, x0, y + 6.0, 19.5, &self.md.live.title, gfx::font(15.0, 600), pal.text);
@@ -479,7 +487,7 @@ impl RsApp {
     /// Opens the games of a finished round as a database and then the dialog "Analyze games".
     fn live_analyze_round(&mut self, ctx: &Context) {
         if !round_over(&self.md.live.games) { return; }
-        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         let text: String = self.md.live.games.iter().filter(|g| !g.game.mainline().is_empty()).map(|g| g.text.trim()).collect::<Vec<_>>().join("\n\n") + "\n";
         let label = format!("{}.pgn", self.md.live.title);
         self.live_stop();
@@ -556,6 +564,21 @@ mod tests {
         assert_eq!(parse_link("https://lichess.org/training"), None);
         let g = pgn::parse_game("[Event \"x\"]\n[GameURL \"https://lichess.org/broadcast/a/b/53776lFR/AbCdEfGh\"]\n\n1. e4 *").unwrap();
         assert_eq!(game_id_of(&g), "AbCdEfGh");
+    }
+
+    #[test]
+    fn a_refused_link_is_said_while_a_round_is_followed() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.md.live.src = Some(Link::Round("53776lFR".into(), None));
+        a.live_round("[Event \"x\"]\n[White \"A\"]\n\n1. e4 *\n\n[Event \"x\"]\n[White \"B\"]\n\n1. d4 *\n".into());
+        let games = a.live_line();
+        assert!(games.contains('2'), "{games}");
+        a.md.live.input = "https://lichess.org/q7ZvsdUF".into();
+        a.live_follow(&Context::default());
+        assert_ne!(a.live_line(), games);
+        assert!(a.md.live.games.len() == 2 && a.md.live.src.is_some());
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -48,11 +48,14 @@ mod sound;
 mod style;
 mod theme;
 mod trainlogic;
+mod update;
 mod wheel;
 mod widgets;
 
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    // an update asks the new program for this before it takes its place
+    if args.len() == 2 && args[1] == "--version" { println!("rsBase {}", env!("CARGO_PKG_VERSION")); return Ok(()); }
     // for developers: read a PGN file and write it back
     if args.len() == 3 && args[1] == "--pgn-rewrite" {
         let t = std::fs::read_to_string(&args[2]).unwrap_or_default();
@@ -70,6 +73,7 @@ fn main() -> eframe::Result<()> {
     }
     datafolder::arrive(&settings::data_dir());
     crashlog::install_panic_hook();
+    update::recover();
     let fixed = std::env::var("RSBASE_SIZE").ok().and_then(|s| { let (w, h) = s.split_once('x')?; Some([w.parse().ok()?, h.parse().ok()?]) });
     let icon = app::decode_png(include_bytes!("../assets/img/logo.png")).map(|img| egui::IconData { rgba: img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect(), width: img.size()[0] as u32, height: img.size()[1] as u32 });
     // Opens maximized, so that the board is never cut off. The normal size of 1380 x 880 is too tall for a screen of
@@ -83,10 +87,12 @@ fn main() -> eframe::Result<()> {
         Ok(Box::new(app::RsApp::new(cc)))
     }));
     if let Err(e) = &done { no_window(&e.to_string()); }
+    let again = update::install();
     if let Err(e) = datafolder::finish(&settings::standard_dir(), &settings::data_dir()) {
         crashlog::record(&mut settings::Store::load(), "app", &format!("data folder: {e}"), "");
         settings::Store::flush();
     }
+    if let Some(p) = again { onewindow::release(); update::start(&p); }
     done
 }
 

@@ -27,7 +27,8 @@ pub struct Dgt {
     ready: bool,
     started: Option<Instant>,
     want: Option<(Want, Instant, Duration)>,
-    after_ready: Vec<String>,
+    /// requests that wait for the process to start or for the answer to an earlier request
+    waiting: Vec<String>,
     ports_seen: Vec<Port>,
     /// started only to list the ports, so stop again after the answer
     list_only: bool,
@@ -48,7 +49,7 @@ fn open_error(why: &str) -> String {
 }
 
 impl Default for Dgt {
-    fn default() -> Self { Dgt { proc: None, ready: false, started: None, want: None, after_ready: vec![], ports_seen: vec![], list_only: false, status: Status::Off, port: String::new(), version: String::new(), error: String::new(), ports: vec![], last_sent: String::new() } }
+    fn default() -> Self { Dgt { proc: None, ready: false, started: None, want: None, waiting: vec![], ports_seen: vec![], list_only: false, status: Status::Off, port: String::new(), version: String::new(), error: String::new(), ports: vec![], last_sent: String::new() } }
 }
 
 impl Dgt {
@@ -73,28 +74,33 @@ impl Dgt {
         self.list_only = false;
         if !self.start(paths, wake) { self.status = Status::Off; self.error = t("This needs a newer rsengine. Build the engine again (make in the engine folder)."); return; }
         let line = format!("open {}", if port.is_empty() { "auto" } else { port });
-        if self.ready { self.request(Want::Open, &line, 60); } else { self.after_ready.push(line); }
+        self.waiting.push(line);
+        self.next_request();
     }
 
     pub fn list_ports(&mut self, paths: &[String], wake: impl Fn() + Send + Clone + 'static) {
         let was = self.proc.is_some();
         if !self.start(paths, wake) { return; }
         if !was { self.list_only = true; }
-        if self.ready { self.request(Want::Ports, "ports", 5); } else { self.after_ready.push("ports".into()); }
+        if !self.waiting.iter().any(|w| w == "ports") { self.waiting.push("ports".into()); }
+        self.next_request();
     }
 
-    fn request(&mut self, w: Want, line: &str, secs: u64) {
-        if self.want.is_some() { return; }
+    /// Sends the next request once the process is there and has answered the one before.
+    fn next_request(&mut self) {
+        if !self.ready || self.want.is_some() || self.waiting.is_empty() { return; }
+        let line = self.waiting.remove(0);
+        let (w, secs) = if line == "ports" { (Want::Ports, 5) } else { (Want::Open, 60) };
         self.ports_seen.clear();
         self.want = Some((w, Instant::now(), Duration::from_secs(secs)));
-        self.send(line);
+        self.send(&line);
     }
 
     pub fn disconnect(&mut self) {
         if let Some(mut p) = self.proc.take() { let _ = p.send("close"); std::thread::spawn(move || p.kill()); }
         self.ready = false;
         self.want = None;
-        self.after_ready.clear();
+        self.waiting.clear();
         self.status = Status::Off;
         self.error.clear();
         self.last_sent.clear();
@@ -122,9 +128,7 @@ impl Dgt {
             if !self.ready {
                 if l == "dgt ready" {
                     self.ready = true;
-                    for line in std::mem::take(&mut self.after_ready) {
-                        if line == "ports" { self.request(Want::Ports, "ports", 5); } else { self.request(Want::Open, &line, 60); }
-                    }
+                    self.next_request();
                 }
                 continue;
             }
@@ -139,6 +143,7 @@ impl Dgt {
                     self.ports = std::mem::take(&mut self.ports_seen);
                     out.push(DgtEvent::Ports(self.ports.clone()));
                     if self.list_only && self.status == Status::Off { self.list_only = false; self.disconnect(); return out; }
+                    self.next_request();
                     continue;
                 }
                 Some((Want::Open, ..)) if l.starts_with("opened ") || l.starts_with("error ") => {
@@ -150,6 +155,7 @@ impl Dgt {
                         self.status = Status::Differs;
                         self.last_sent.clear();
                         out.push(DgtEvent::Connected(self.port.clone()));
+                        self.next_request();
                     } else {
                         let e = open_error(&l[6..]);
                         self.disconnect();
@@ -181,7 +187,7 @@ impl Dgt {
             if at.elapsed() > *d {
                 let ports = matches!(w, Want::Ports);
                 self.want = None;
-                if ports { out.push(DgtEvent::Ports(vec![])); if self.list_only && self.status == Status::Off { self.disconnect(); } }
+                if ports { out.push(DgtEvent::Ports(vec![])); if self.list_only && self.status == Status::Off { self.disconnect(); } self.next_request(); }
                 else { self.disconnect(); self.error = t("No answer"); out.push(DgtEvent::Failed(self.error.clone())); }
             }
         }
@@ -195,6 +201,7 @@ impl Dgt {
             self.proc = None;
             self.ready = false;
             self.want = None;
+            self.waiting.clear();
             self.status = Status::Off;
             if was { self.error = t("The board process closed"); out.push(DgtEvent::Closed(String::new())); }
         }
@@ -206,7 +213,29 @@ impl Dgt {
 
 #[cfg(test)]
 mod tests {
-    use super::open_error;
+    use super::*;
+
+    /// "Connect" pressed while the list of ports is still on its way
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_asked_for_during_the_port_list_is_made() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rsbase-dgt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("rsengine");
+        std::fs::write(&exe, "#!/bin/sh\nwhile read l; do case \"$l\" in dgt) echo dgt ready;; ports) sleep 0.4; echo port COM3 usb; echo ports end;; open*) echo opened COM3 1.7;; close) exit;; esac; done\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let paths = [exe.to_string_lossy().to_string()];
+        let mut d = Dgt::default();
+        let wait = |d: &mut Dgt, done: &dyn Fn(&Dgt) -> bool| for _ in 0..150 { d.poll(); if done(d) { return; } std::thread::sleep(Duration::from_millis(20)); };
+        d.list_ports(&paths, || {});
+        wait(&mut d, &|d| d.want.is_some());
+        d.connect(&paths, "", || {});
+        wait(&mut d, &|d| d.status == Status::Differs);
+        assert_eq!((d.status, d.ports.len(), d.port.as_str()), (Status::Differs, 1, "COM3"));
+        d.disconnect();
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     /// The texts of the core (engine/src/board/dgt.cpp), which the screen shows in the language of the app
     #[test]

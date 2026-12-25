@@ -47,8 +47,16 @@ pub struct BookView {
     closing: bool,
     /// a request that waits until the core has started
     want: Option<BookReq>,
+    /// a file is being read: until it is here, the core still holds the book before it
+    opening: bool,
+    /// the core ended, and the book with it. Another core has an empty one, which must not be saved over the file.
+    lost: bool,
+    /// tells the answers for this dialog from late ones for a dialog that was closed
+    serial: u64,
     scroll: f32,
 }
+
+static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl BookView {
     fn pos(&self) -> &Position { &self.line.last().unwrap().0 }
@@ -79,21 +87,27 @@ impl RsApp {
         let path = std::env::var("RSBASE_BOOK").unwrap_or(path);
         let want = if path.is_empty() { Some(BookReq::New) } else { Some(BookReq::Open) };
         self.book_view = Some(BookView { path, before: String::new(), from: String::new(), line: vec![(*self.game.pos(), String::new())], rows: vec![], entries: 0, positions: 0, add: String::new(),
-            note: String::new(), err: false, dirty: false, closing: false, want, scroll: 0.0 });
+            note: String::new(), err: false, dirty: false, closing: false, want, opening: false, lost: false, serial: SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed), scroll: 0.0 });
         self.ensure_core();
     }
 
     fn book_send(&mut self, r: BookReq, args: &[&str]) {
+        let Some(serial) = self.book_view.as_mut().map(|b| { b.opening |= r == BookReq::Open; b.serial }) else { return };
         let cmd = match r { BookReq::New => "booknew", BookReq::Open => "bookopen", BookReq::Moves => "bookmoves", BookReq::Set => "bookset", BookReq::Save => "booksave" };
         match self.md.tr.core.request(cmd, args) {
-            Some(id) => { self.md.tr.reqs.insert(id, CoreReq::Book(r)); }
-            None => { if let Some(b) = self.book_view.as_mut() { b.say(t("The database core closed"), true); } }
+            Some(id) => { self.md.tr.reqs.insert(id, CoreReq::Book(r, serial)); }
+            None => self.book_lost(),
         }
+    }
+
+    /// The core has ended, and the book it held is gone.
+    pub(super) fn book_lost(&mut self) {
+        if let Some(b) = self.book_view.as_mut() { b.want = None; b.lost = true; b.say(t("The database core closed"), true); }
     }
 
     /// While a ChessBase book is read: the number of positions so far
     pub(super) fn book_progress(&mut self, positions: u64) {
-        if let Some(b) = self.book_view.as_mut() { b.say(tn("Reading the ChessBase book: {n} position…", "Reading the ChessBase book: {n} positions…", positions as i64, &[]), false); }
+        if let Some(b) = self.book_view.as_mut().filter(|b| b.opening) { b.say(tn("Reading the ChessBase book: {n} position…", "Reading the ChessBase book: {n} positions…", positions as i64, &[]), false); }
     }
 
     fn book_moves(&mut self) {
@@ -101,8 +115,9 @@ impl RsApp {
         self.book_send(BookReq::Moves, &[&fen]);
     }
 
-    pub(super) fn book_answer(&mut self, r: BookReq, rep: Result<Reply, String>) {
-        let Some(b) = self.book_view.as_mut() else { return };
+    pub(super) fn book_answer(&mut self, r: BookReq, serial: u64, rep: Result<Reply, String>) {
+        let Some(b) = self.book_view.as_mut().filter(|b| b.serial == serial && !b.lost) else { return };
+        if r == BookReq::Open { b.opening = false; }
         match rep {
             Err(e) => { b.say(crate::i18n::t_err(&e), true); // the core keeps the book it had. Without one before this in the dialog it starts empty.
                 match r {
@@ -157,7 +172,7 @@ impl RsApp {
                     let path = { let b = self.book_view.as_mut().unwrap(); b.want = None; b.path.clone() };
                     if w == BookReq::Open { self.book_send(BookReq::Open, &[&path]); } else { self.book_send(BookReq::New, &[]); }
                 }
-                State::Failed => { let b = self.book_view.as_mut().unwrap(); b.want = None; b.say(t("The database core closed"), true); }
+                State::Failed => self.book_lost(),
                 _ => {}
             }
         }
@@ -234,9 +249,10 @@ impl RsApp {
         }
         self.svg = svg;
         if close || clicked == Some(0) {
-            if b.dirty && !b.closing { b.closing = true; b.say(t("The changes are not saved yet."), true); self.book_view = Some(b); } else { self.book_view = None; }
+            if b.dirty && !b.closing && !b.lost { b.closing = true; b.say(t("The changes are not saved yet."), true); self.book_view = Some(b); } else { self.book_view = None; }
             return;
         }
+        if b.opening || b.lost { self.book_view = Some(b); return; }
         let fen = b.pos().to_fen();
         let path = b.path.clone();
         if act.is_some() { b.note.clear(); }
@@ -303,6 +319,33 @@ mod tests {
     fn shares_follow_the_weights() {
         assert_eq!(shares(&[30, 10, 0]), vec![75.0, 25.0, 0.0]);
         assert_eq!(shares(&[0, 0]), vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn late_answers_and_a_lost_core() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.open_book_view();
+        let old = a.book_view.as_ref().unwrap().serial;
+        // the dialog is closed while a ChessBase book is read, and opened again
+        a.book_view = None;
+        a.open_book_view();
+        let b = a.book_view.as_mut().unwrap();
+        (b.path, b.opening) = ("mine.bin".into(), true);
+        let new = b.serial;
+        let rep = || Reply { rows: vec![vec!["ctg".into(), "positions".into(), "5".into()]], info: vec!["7".into(), "5".into()] };
+        a.book_answer(BookReq::Open, old, Ok(rep()));
+        a.book_answer(BookReq::Open, old, Err("This is not a Polyglot opening book".into()));
+        let b = a.book_view.as_ref().unwrap();
+        assert_eq!((b.path.as_str(), b.entries, b.opening, b.dirty), ("mine.bin", 0, true, false));
+        // the core ends: its successor has an empty book, which is not the one on the screen
+        a.md.tr.core.events.push(crate::rsdb::DbEvent::Exit);
+        a.md.tr.reqs.insert(9400, CoreReq::Book(BookReq::Moves, new));
+        a.train_global_tick(&egui::Context::default());
+        assert!(a.book_view.as_ref().unwrap().lost);
+        a.book_answer(BookReq::New, new, Ok(rep()));
+        assert_eq!(a.book_view.as_ref().unwrap().entries, 0);
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -156,7 +156,7 @@ inline Move read_san(const Position& pos, const std::string& san) {
         const std::string uci = san.substr(0, san.find_last_not_of("+#") + 1);
         MoveList ml;
         MoveGen::generate_legal(pos, ml);
-        for (Move x : ml) if (move_to_uci(x, false) == uci) return x;
+        for (Move x : ml) if (pos.is_uci(x, uci)) return x;
         return m;
     }
     const size_t k = san.find_last_not_of("+#");   // a promotion without its sign: "a8Q", or a figurine behind the square

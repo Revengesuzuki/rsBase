@@ -141,9 +141,10 @@ bool Tracker::set_position(const std::string& args) {
             moves.push_back(m);
         }
     }
+    // the app sends the game back after every move of the board; the last move is still the board's then
+    if (fen != start_fen_ || moves != moves_) last_from_board_ = false;
     start_fen_ = fen;
     moves_ = std::move(moves);
-    last_from_board_ = false;
     last_state_.clear();   // so that the state is reported again for the new game
     return true;
 }

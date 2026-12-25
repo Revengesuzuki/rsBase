@@ -205,7 +205,7 @@ enum SetStatus { Unknown, Loading, Missing, Ready, Error(String), /** the file i
 #[derive(Clone, Debug)]
 /// PzPick says how far the rating window was opened (0..=2 = tl::WINDOWS, 3 = any rating). Glicko has the id of the
 /// puzzle, the weight of the theme, and the attempt that goes into the history when the new rating is known.
-pub(super) enum CoreReq { Book(super::bookview::BookReq), PzOpen, PzInfo, PzPick(usize), PzSpecial(bool), Glicko(String, f64, tl::Attempt), TbInit, Probe(EgWait), EgTry(NodeId, usize), Import, Mine,
+pub(super) enum CoreReq { Book(super::bookview::BookReq, u64), PzOpen, PzInfo, PzPick(usize), PzSpecial(bool), Glicko(String, f64, tl::Attempt), TbInit, Probe(EgWait), EgTry(NodeId, usize), Import, Mine,
     /// a worksheet: number of puzzles, print or save, and how far the rating window was opened
     PzSheet(usize, bool, usize) }
 
@@ -1162,10 +1162,14 @@ impl RsApp {
                 DbEvent::Exit => {
                     self.md.tr.tb_folder = None;
                     if self.drop_mine() { self.show_toast(&t("The search for puzzles failed"), true); }
-                    let stopped = self.md.tr.import.as_ref().is_some_and(|i| i.1);
-                    if self.md.tr.import.take().is_some() && !stopped { self.show_toast(&t("The import failed"), true); }
-                    self.drop_temp_csv();
+                    // a download goes on without the core, which starts again for the import
+                    if self.md.tr.fetch.is_none() && self.md.tr.pending_import.is_none() {
+                        let stopped = self.md.tr.import.as_ref().is_some_and(|i| i.1);
+                        if self.md.tr.import.take().is_some() && !stopped { self.show_toast(&t("The import failed"), true); }
+                        self.drop_temp_csv();
+                    }
                     self.core_gone();
+                    self.book_lost();
                 }
                 _ => {}
             }
@@ -1291,7 +1295,7 @@ impl RsApp {
                     let waiting = matches!(&self.md.mode, Mode::Train(tr) if tr.idle && tr.busy);
                     if waiting { self.next_set_puzzle(); }
                 }
-                CoreReq::Book(r) => self.book_answer(r, rep),
+                CoreReq::Book(r, serial) => self.book_answer(r, serial, rep),
                 CoreReq::TbInit => { self.md.tr.tb_max = match &rep { Ok(r) => r.info.get(1).and_then(|x| x.parse().ok()).unwrap_or(0), Err(_) => 0 }; }
                 CoreReq::Probe(w) => { let p = rep.ok().and_then(|r| tl::parse_probe(&r.info)); self.eg_probe_answer(w, p); }
                 CoreReq::EgTry(node, i) => { let p = rep.ok().and_then(|r| tl::parse_probe(&r.info)); self.eg_try_answer(node, i, p); }
@@ -2215,7 +2219,7 @@ impl RsApp {
 
     pub(super) fn open_mistakes_ask(&mut self, report: bool) {
         if self.db.view == 0 { self.show_toast(&t("Open a database first (for example your own games from Lichess or Chess.com)"), false); self.view = View::Database; return; }
-        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         self.md.tr.ask = Some(MistakesAsk { report, mine: false, names: self.s.my_names.clone(), count: 25, ms: 150, puzzles: true, open: None, focus: true, leave: None });
     }
 
@@ -2674,6 +2678,7 @@ impl RsApp {
         }
         // the request is sent when the core is running
         if let Some((src, dst)) = self.md.tr.pending_import.clone() {
+            if self.md.tr.core.state == State::Off { self.ensure_core(); }
             if self.md.tr.core.ready() {
                 self.md.tr.pending_import = None;
                 match self.md.tr.core.request("pzimport", &[&src, &dst, "500000"]) { Some(id) => { self.md.tr.reqs.insert(id, CoreReq::Import); } None => { self.md.tr.import = None; self.show_toast(&t("The import failed"), true); } }
@@ -2696,7 +2701,7 @@ impl RsApp {
             if let Some(f) = &self.md.tr.fetch { f.cancel(); }
             return;
         }
-        if clicked == Some(0) { self.drop_temp_csv(); if let Some(im) = self.md.tr.import.as_mut() { im.1 = true; } self.md.tr.core.stop(); self.md.tr.import = None; self.core_gone(); }
+        if clicked == Some(0) { self.md.tr.pending_import = None; self.drop_temp_csv(); if let Some(im) = self.md.tr.import.as_mut() { im.1 = true; } self.md.tr.core.stop(); self.md.tr.import = None; self.core_gone(); }
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
 }
@@ -2706,7 +2711,6 @@ fn tl_rating(ss: &SetState) -> String { format!("{}{}", ss.rating, if ss.provisi
 #[cfg(test)]
 mod prompt_tests {
     use super::*;
-    /// The year is cut out of a date the user may have typed in any form
     /// The tablebases answer after Training was left (a slow disk, many files): the endgame must not take the place of the
     /// game on the board.
     #[test]
@@ -2723,6 +2727,22 @@ mod prompt_tests {
         a.train_global_tick(&ctx);
         assert!(matches!(a.md.mode, Mode::Analysis));
         assert_eq!(a.game.mainline().len(), 3);
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The core can end while the puzzle file is still coming. The download stays in its dialog and is imported afterwards.
+    #[test]
+    fn a_puzzle_download_outlives_the_core() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        for fetching in [true, false] {
+            a.md.tr.import = Some((0.0, false));
+            a.md.tr.fetch = fetching.then(|| crate::pzfetch::PzFetch::unpack_file(dir.join("none.zst"), dir.clone(), || {}));
+            a.md.tr.reqs.insert(9300, CoreReq::PzInfo);
+            a.md.tr.core.events.push(DbEvent::Exit);
+            a.train_global_tick(&Context::default());
+            assert_eq!(a.md.tr.import.is_some(), fetching);
+        }
         drop(a);
         let _ = std::fs::remove_dir_all(dir);
     }

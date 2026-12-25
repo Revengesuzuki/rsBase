@@ -50,7 +50,7 @@ impl RsApp {
     /// After a move was entered on the board with the engine panel off: two short searches, one before the move and
     /// one after it.
     pub(super) fn blunder_check(&mut self, ctx: &Context) {
-        if !self.md.mode.is_analysis() || !self.s.blunder_check || self.engine_on || self.run.is_some() || self.explain.is_some() { return; }
+        if !self.md.mode.is_analysis() || !self.s.blunder_check || self.engine_on || self.engine_taken() || self.explain.is_some() { return; }
         let n = self.game.current;
         if self.game.node(n).parent.is_none() || self.game.node(n).mv.is_none() || self.blunders.contains_key(&n) { return; }
         if !self.engine.running() {
@@ -116,7 +116,7 @@ impl RsApp {
     /// A piece was picked up: one short search limited to its moves (searchmoves), with one line per move.
     pub(super) fn assisted_hints(&mut self, from: u8) {
         // never in a puzzle, a game or a quiz, because the coloured squares would give the answer away
-        if !self.md.mode.is_analysis() || !self.s.assisted || !self.s.legal_moves || self.run.is_some() || self.explain.is_some() || !self.engine.running() || !self.engine.has("MultiPV") { return; }
+        if !self.md.mode.is_analysis() || !self.s.assisted || !self.s.legal_moves || self.engine_taken() || self.explain.is_some() || !self.engine.running() || !self.engine.has("MultiPV") { return; }
         if self.engine.state == engine::State::Starting { return; }
         let node = self.game.current;
         let pos = self.game.node(node).pos;
@@ -251,5 +251,37 @@ impl RsApp {
                 self.draw_marker(ui, r, c, s);
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::app::modes::Mode;
+
+    /// Picking up a piece asked the engine for hints, which ended the Deep Analysis or the job over many games.
+    #[test]
+    fn a_piece_in_the_hand_leaves_the_engine_to_a_longer_job() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let exe = dir.join("rsengine");
+        std::fs::write(&exe, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo id name rsengine 1; echo option name MultiPV type spin default 1 min 1 max 9; echo uciok;; isready) echo readyok;; stop) echo bestmove e2e4;; quit) exit;; esac; done\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        a.engine.start(&exe.to_string_lossy(), vec![], || {}).unwrap();
+        let ctx = Context::default();
+        for _ in 0..200 { a.engine.poll(); if a.engine.state == engine::State::Idle { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
+        assert!(a.engine.state == engine::State::Idle && matches!(a.md.mode, Mode::Analysis) && a.s.assisted);
+        a.deep_start(&ctx, 60_000, 3);
+        assert!(a.engine.state == engine::State::Searching);
+        a.assisted_hints(12);
+        a.show_threat(&ctx);
+        a.explain_current(&ctx);
+        assert!(a.hint_job.is_none() && a.explain.is_none() && a.engine.state == engine::State::Searching, "the Deep Analysis goes on");
+        a.deep = None;
+        a.assisted_hints(12);
+        assert!(a.hint_job.is_some() && a.engine.state == engine::State::Stopping);
+        a.engine.quit();
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

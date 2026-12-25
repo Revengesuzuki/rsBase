@@ -7,6 +7,7 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -16,6 +17,14 @@ const EVERY: Duration = Duration::from_millis(250);
 static LOCK: Mutex<Option<File>> = Mutex::new(None);
 /// A file that a second start has asked for
 static ASKED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+static RELEASED: AtomicBool = AtomicBool::new(false);
+
+/// Before this process starts rsBase again and ends: the new one opens its own window.
+pub fn release() {
+    RELEASED.store(true, Relaxed);
+    if let Ok(mut l) = LOCK.lock() { *l = None; }
+}
 
 fn request_path(dir: &Path) -> PathBuf { dir.join("open.request") }
 
@@ -63,6 +72,7 @@ fn take_request(dir: &Path) -> Option<String> {
 pub fn listen(dir: PathBuf, ctx: egui::Context) {
     std::thread::spawn(move || loop {
         std::thread::sleep(EVERY);
+        if RELEASED.load(Relaxed) { return; }
         let Some(text) = take_request(&dir) else { continue };
         if !text.is_empty() { if let Ok(mut a) = ASKED.lock() { *a = Some(PathBuf::from(text)); } }
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));

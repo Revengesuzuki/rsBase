@@ -22,6 +22,8 @@ pub enum DbEvent {
     TreeReady(u64, u64),
     /// games changed in the core's memory that are not in the file yet (0 after open and save)
     Changes(u64),
+    /// another list of games is open: the numbers from before belong to no game any more
+    List,
     /// the process has ended
     Exit,
 }
@@ -34,6 +36,9 @@ pub struct Rsdb {
     pub state: State,
     started: Option<Instant>,
     next: u64,
+    /// the number of the open list. It goes along with every command that names games by their numbers, and the core
+    /// refuses the command when another list has been opened by the time it is read.
+    list: u64,
     pending: HashMap<u64, Vec<Vec<String>>>,
     done: HashMap<u64, Result<Reply, String>>,
     pub events: Vec<DbEvent>,
@@ -53,7 +58,6 @@ pub fn enc(s: &str) -> String {
 }
 
 /// The reverse; invalid sequences are kept as they are
-#[cfg(test)]
 pub fn dec(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -69,7 +73,7 @@ pub fn dec(s: &str) -> String {
 }
 
 impl Rsdb {
-    pub fn new() -> Rsdb { Rsdb { proc: None, state: State::Off, started: None, next: 0, pending: HashMap::new(), done: HashMap::new(), events: vec![], failed_path: None } }
+    pub fn new() -> Rsdb { Rsdb { proc: None, state: State::Off, started: None, next: 0, list: 0, pending: HashMap::new(), done: HashMap::new(), events: vec![], failed_path: None } }
 
     pub fn ready(&self) -> bool { self.state == State::Ready }
 
@@ -122,6 +126,7 @@ impl Rsdb {
             match f.get(1).copied() {
                 Some("progress") => self.events.push(DbEvent::Progress(f.get(2).unwrap_or(&"").to_string(), num(f.get(3)), num(f.get(4)))),
                 Some("tree") if f.get(2) == Some(&"ready") => self.events.push(DbEvent::TreeReady(num(f.get(3)), num(f.get(4)))),
+                Some("list") => { self.list = num(f.get(2)); self.events.push(DbEvent::List); }
                 Some("changes") => self.events.push(DbEvent::Changes(num(f.get(2)))),
                 _ => {}
             }
@@ -152,6 +157,7 @@ impl Rsdb {
         self.next += 1;
         let id = self.next;
         let mut line = format!("{id} {cmd}");
+        if self.list > 0 && ["game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall"].contains(&cmd) { line.push_str(&format!(" @{}", self.list)); }
         for a in args { line.push(' '); line.push_str(&enc(a)); }
         if line.len() > 4000 { return None; }
         let ok = self.proc.as_mut().map(|p| p.send(&line).is_ok()).unwrap_or(false);

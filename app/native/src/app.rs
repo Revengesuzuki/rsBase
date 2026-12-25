@@ -61,6 +61,7 @@ mod engine2;
 mod tbnote;
 mod terms;
 mod tour;
+mod updates;
 pub mod cmarks;
 
 use crate::board::{ArrowColor, AutoShape, Board, BoardEvent, BoardView};
@@ -159,6 +160,7 @@ pub struct RsApp {
     print: Option<print::PrintDlg>,
     tree: database::TreeState,
     set_ui: settings_view::SetUi,
+    upd: updates::Updates,
     jobs: dbjobs::Jobs,
     setup: Option<setup::SetupDlg>,
     cb: cbops::CbState,
@@ -228,7 +230,7 @@ impl RsApp {
             engine: Engine::new(), engine_on: false, engine_error: None, lines: vec![], bar_score: None, search_tag: 0, search_node: None, open_lines: HashSet::new(),
             last_sound_node: None, toast: None, scroll_to_current: true, note_page: 0.0, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
             cm: Commentary::default(), explain: None, dialog: None, why_pick: false, why_line: None, why_side: Rect::NOTHING, shot_explain: false,
-            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false, puzzles_here: false,
+            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), upd: Default::default(), jobs: Default::default(), setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false, puzzles_here: false,
         };
         if std::env::var("RSBASE_SHOTS").is_err() || std::env::var("RSBASE_WELCOME").is_ok() { app.welcome_check(first_run); }
         app.migrate_engines();
@@ -481,8 +483,14 @@ impl RsApp {
         }
     }
 
+    /// A long job has the main engine. A search started now would cut its own short.
+    fn engine_taken(&self) -> bool { self.long_job() || self.md.mq_busy() }
+
+    /// The analysis of a game, a Deep Analysis or a job over many games. Only one of them runs at a time.
+    fn long_job(&self) -> bool { self.run.is_some() || self.deep.is_some() || self.jobs.run.is_some() }
+
     fn start_analysis(&mut self) {
-        if !self.engine_on || !self.engine.running() || self.explain.is_some() || self.run.is_some() || self.deep.is_some() || self.jobs.run.is_some() || self.md.mq_busy() { return; }
+        if !self.engine_on || !self.engine.running() || self.explain.is_some() || self.engine_taken() { return; }
         let node = self.game.current;
         self.lines.clear();
         if self.game.outcome(node).is_some() { let mut ev = vec![]; self.engine.stop(&mut ev); return; }
@@ -799,6 +807,7 @@ impl eframe::App for RsApp {
         if let Some(m) = crate::settings::take_notice() { self.show_toast(&m, true); }
         if let Some(p) = self.open_arg.take().or_else(crate::onewindow::asked_file) { self.open_path(ctx, &p); }
         self.poll_settings_jobs(ctx);
+        self.update_tick(ctx);
         self.poll_engine();
         self.engine2_tick();
         self.mode_tick(ctx);
@@ -892,6 +901,7 @@ impl eframe::App for RsApp {
             self.job_modal(ui, full);
             self.conf_report_modal(ui, full);
             self.settings_modals(ui, full);
+            self.update_modal(ui, full);
             self.setup_modal(ui, full);
             self.close_tab_modal(ui, full);
             self.play_ask_modal(ui, full);
@@ -2396,6 +2406,7 @@ impl RsApp {
 
     fn explain_current(&mut self, ctx: &Context) {
         if self.explain.is_some() || self.dialog.is_some() || self.view != View::Analysis { return; }
+        if self.engine_taken() { self.show_toast(&t("An analysis is running; stop it first"), false); return; }
         self.why_pick = false;
         self.explain_start(ctx, self.game.clone(), self.game.current, None);
     }

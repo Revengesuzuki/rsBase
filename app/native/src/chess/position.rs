@@ -475,6 +475,10 @@ impl Position {
         if !self.chess960 && pc != 0 && type_of(pc) == b'k' && self.board[to as usize] == own_rook {
             to = if to > from { from + 2 } else { from - 2 };
         }
+        // "e1g1" in a Chess960 game whose king starts on e1: no step of the king, so castling
+        if self.chess960 && pc != 0 && type_of(pc) == b'k' && self.board[to as usize] != own_rook && to.abs_diff(from) == 2 && to / 8 == from / 8 {
+            return self.legal_moves().into_iter().find(|m| m.from == from && (m.flag == Flag::CastleK && to % 8 == 6 || m.flag == Flag::CastleQ && to % 8 == 2));
+        }
         self.legal_moves().into_iter().find(|m| m.from == from && m.to == to && if m.promotion != 0 { m.promotion.to_ascii_lowercase() == promo.unwrap_or(b'q') } else { promo.is_none() })
     }
 
@@ -584,5 +588,16 @@ mod tests {
         assert_eq!(perft(&p, 4), 197094); // known perft values
         let q = Position::from_fen("2r1kr2/8/8/8/8/8/8/1R2K1R1 w GBfc - 0 1", false).unwrap();
         assert_eq!(perft(&q, 4), 264663);
+    }
+    #[test]
+    fn castling_names_in_chess960() {
+        let p = Position::from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", true).unwrap();
+        assert_eq!(p.move_from_uci("e1g1").map(|m| m.flag), Some(Flag::CastleK));
+        assert_eq!(p.move_from_uci("e1c1").map(|m| m.flag), Some(Flag::CastleQ));
+        assert_eq!(p.move_from_uci("e1h1").map(|m| m.flag), Some(Flag::CastleK));
+        assert!(p.move_from_uci("e1f1").is_some_and(|m| m.flag != Flag::CastleK));
+        let q = Position::from_fen("r4k1r/pppppppp/8/8/8/8/PPPPPPPP/R4K1R w KQkq - 0 1", false).unwrap();
+        assert!(q.move_from_uci("f1g1").is_some_and(|m| m.flag != Flag::CastleK));
+        assert_eq!(q.move_from_uci("f1h1").map(|m| m.flag), Some(Flag::CastleK));
     }
 }

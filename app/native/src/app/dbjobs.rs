@@ -98,7 +98,6 @@ pub struct JobRun {
     own: Option<Engine>,
     eng_name: String,
     t0: Instant,
-    ident: (String, String),
     was_on: bool,
     status: String,
     detail: String,
@@ -170,14 +169,17 @@ fn nothing_analysed(all: u32, name: &str, others: u32, short: u32, failed: u32) 
 fn duration(min: u64) -> String { if min < 60 { tn("{n} minute", "{n} minutes", min as i64, &[]) } else { tv("{n} hours", &[("n", &crate::i18n::num(min as f64 / 60.0, 1))]) } }
 fn short_name(n: &str) -> String { match n.rfind(" (") { Some(i) if n.ends_with(')') => n[..i].trim_end().to_string(), _ => n.trim().to_string() } }
 
-impl RsApp {
-    fn db_ident(&self) -> (String, String) { (self.db_path(), self.db.title_text().to_string()) }
+impl JobRun {
+    /// Is the main engine working on a position for this job?
+    pub fn searches(&self) -> bool { self.own.is_none() && self.tag != 0 }
+}
 
+impl RsApp {
     // ------------------------------------------------------------------ dialogs that start a job
 
     pub(super) fn open_batch_ask(&mut self) {
         if self.db.view == 0 { self.show_toast(&t("Open a database first"), false); return; }
-        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         let saved: serde_json::Value = serde_json::from_str(self.store.get("rs.batch.v1").unwrap_or("{}")).unwrap_or_default();
         let n = self.db.view;
         let steps = steps_for(&BATCH_COUNTS, n);
@@ -191,7 +193,7 @@ impl RsApp {
 
     pub(super) fn open_conf_ask(&mut self) {
         if self.db.view == 0 { self.show_toast(&t("Open a database first"), false); return; }
-        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         let saved: serde_json::Value = serde_json::from_str(self.store.get("rs.conformity.v1").unwrap_or("{}")).unwrap_or_default();
         let n = self.db.view;
         let steps = steps_for(&CONF_COUNTS, n);
@@ -393,7 +395,7 @@ impl RsApp {
         let n = count.min(self.db.view);
         self.jobs.run = Some(JobRun { kind, ms, gids: vec![None; n], pages: 0, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: None,
             found: HashMap::new(), choices: HashMap::new(), side: Side::W, tag: 0, own, eng_name, t0: Instant::now(),
-            ident: self.db_ident(), was_on, status: String::new(), detail: String::new(), progress: 0.0, cache: None, cache_key: 0, cached: false });
+            was_on, status: String::new(), detail: String::new(), progress: 0.0, cache: None, cache_key: 0, cached: false });
         // fix the list of games before the job changes them, because a filter on comments could otherwise reorder it
         let mut i = 0;
         let mut pages = 0;
@@ -564,20 +566,15 @@ impl RsApp {
                 }
             }
         }
+        // the coach of a game asks the same engine between two positions of the job
+        if self.md.mq_busy() && self.jobs.run.as_ref().is_some_and(|r| r.own.is_none()) { return; }
         loop {
-            let ident = self.db_ident();
             let Some(r) = self.jobs.run.as_mut() else { return };
             if r.tag != 0 || r.waiting.is_some() { return; }
             match r.phase {
                 Phase::Rows | Phase::Fetch | Phase::Put => return,
                 Phase::Start => {
                     if r.gi >= r.gids.len() { self.job_finish(); return; }
-                    if ident != r.ident {
-                        let batch = matches!(r.kind, Kind::Batch { .. });
-                        self.job_finish();
-                        self.show_toast(&t(if batch { "Another database was opened; the analysis stopped" } else { "Another database was opened; the count stopped" }), true);
-                        return;
-                    }
                     let gid = r.gids[r.gi].unwrap();
                     r.status = tv("Game {n} / {length}", &[("n", &(r.gi + 1).to_string()), ("length", &r.gids.len().to_string())]);
                     r.progress = r.gi as f32 / r.gids.len() as f32;
@@ -802,6 +799,14 @@ impl RsApp {
         self.job_finish();
     }
 
+    /// Another list is open, in which the numbers of the job's games belong to other games.
+    pub(super) fn job_other_list(&mut self) {
+        let Some(r) = &self.jobs.run else { return };
+        let batch = matches!(r.kind, Kind::Batch { .. });
+        self.job_finish();
+        self.show_toast(&t(if batch { "Another database was opened; the analysis stopped" } else { "Another database was opened; the count stopped" }), true);
+    }
+
     /// Ends the job: stops the engine's search, reads the list again and shows the summary or the report.
     pub(super) fn job_finish(&mut self) {
         let Some(mut r) = self.jobs.run.take() else { return };
@@ -809,14 +814,13 @@ impl RsApp {
         self.db_job_forget();
         let mut ev = vec![];
         if let Some(mut e) = r.own.take() { e.quit(); } else if r.tag != 0 { self.engine.stop(&mut ev); }
-        let same = self.db_ident() == r.ident;
         let secs = r.t0.elapsed().as_secs();
         let partial = r.gi < r.gids.len();
         match r.kind {
             Kind::Batch { done, skipped, failed, marked, commented, no_words, .. } => {
-                if same && done > 0 { self.db.tree_ready = false; self.db_apply_filter(); }
+                if done > 0 { self.db.tree_ready = false; self.db_apply_filter(); }
                 // for tests: write the analysed games to a file
-                if same && done > 0 { if let Ok(p) = std::env::var("RSBASE_JOB_EXPORT") { self.db_export_request(p); } }
+                if done > 0 { if let Ok(p) = std::env::var("RSBASE_JOB_EXPORT") { self.db_export_request(p); } }
                 let min = ((secs as f64) / 60.0).round() as i64;
                 let s = batch_summary(done, min, marked, commented, skipped, failed, no_words);
                 if !r.gids.is_empty() { self.show_toast(&s, false); }
@@ -959,20 +963,24 @@ mod tests {
     #[test]
     fn answers_for_a_stopped_job_do_not_reach_the_next() {
         let (mut a, dir, _one) = crate::app::tabs::tests::app();
-        let run = |a: &RsApp| JobRun { kind: Kind::Conf { name: "A".into(), total: Default::default(), opp: Default::default(), rows: vec![], not_in: 0, failed: 0 }, ms: 100,
+        let run = || JobRun { kind: Kind::Conf { name: "A".into(), total: Default::default(), opp: Default::default(), rows: vec![], not_in: 0, failed: 0 }, ms: 100,
             gids: vec![None; 2], pages: 1, gi: 0, phase: Phase::Rows, game: None, nodes: vec![], order: vec![], quick: false, k: 0, wi: 1, waiting: None, found: Default::default(),
-            choices: Default::default(), side: Side::W, tag: 0, own: None, eng_name: String::new(), t0: Instant::now(), ident: a.db_ident(), was_on: false, status: String::new(),
+            choices: Default::default(), side: Side::W, tag: 0, own: None, eng_name: String::new(), t0: Instant::now(), was_on: false, status: String::new(),
             detail: String::new(), progress: 0.0, cache: None, cache_key: 0, cached: false };
-        a.jobs.run = Some(run(&a));
+        a.jobs.run = Some(run());
         a.db_job_pending(7, JobReq::Rows);
         a.job_stop();
-        a.jobs.run = Some(run(&a));
+        a.jobs.run = Some(run());
         let row = ["row", "0", "5"].map(String::from).to_vec();
         a.db.be.answer(7, Ok(crate::rsdb::Reply { rows: vec![row], info: vec![] }));
         a.db_pump(&egui::Context::default());
         let r = a.jobs.run.as_ref().unwrap();
         assert_eq!((r.pages, r.gids.clone()), (1, vec![None; 2]));
-        a.jobs.run = None;
+        // another list is open: its games have the same numbers, and the job would write into them
+        a.db.last_deleted = vec![1];
+        a.db.be.events.push(crate::rsdb::DbEvent::List);
+        a.db_pump(&egui::Context::default());
+        assert!(a.jobs.run.is_none() && a.db.last_deleted.is_empty() && a.toast.as_ref().is_some_and(|x| x.0.starts_with("Another database")), "{:?}", a.toast);
         drop(a);
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -19,6 +19,9 @@ Developer checks: `cargo test`; `rsbase --pgn-rewrite file.pgn`; environment `RS
 screenshots (step names in the file names: `-press`, `-act_KEY`, `-gm_KEY`, `-uci_e2e4`, `-analysis`, `-live`, ...),
 `RSBASE_PGN`, `RSBASE_SIZE=WxH`, `RSBASE_ENGINE_ON=1`.
 
+`python3 packaging/try_update.py <small package> <version>` installs a package, lets it update itself from a server on the
+same computer and checks the result, also for a broken download and an update that was interrupted.
+
 Texts that do not fit: `RSBASE_OVERFLOW_LOG=1` writes every text that is cut, shortened, outside its box or over another
 text or icon to `overflow.log` in the data folder (any other value is the path of the file). One line per problem: language,
 scale, window size, screen, kind, missing points, English key, text. `RSBASE_SHOTS=tour:folder` walks through the screens

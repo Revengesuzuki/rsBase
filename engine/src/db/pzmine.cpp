@@ -237,8 +237,11 @@ bool mine_puzzles(const std::string& pgn, const MineOptions& opt, const std::fun
                 z.id = id_of(key);
                 z.before = before;
                 z.fen = pos.to_fen();
-                z.moves.push_back(move_to_uci(opp, false));
-                for (Move m : line) z.moves.push_back(move_to_uci(m, false));
+                // one way of writing castling for the whole line, the one that its first position needs
+                Position start;
+                const bool c960 = start.set_fen(before) && start.unusual_castling();
+                z.moves.push_back(move_to_uci(opp, c960));
+                for (Move m : line) z.moves.push_back(move_to_uci(m, c960));
                 z.rating = rating;
                 z.themes = themes;
                 z.url = url;

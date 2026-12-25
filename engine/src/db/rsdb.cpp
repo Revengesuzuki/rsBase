@@ -47,6 +47,9 @@
 //   putchunk <text>  /  putend <game|-1>   add (-1) or replace a game; the text is sent in chunks
 //   opentext                   open the text sent with putchunk as an in-memory database (no file)
 //   dump                       every game as a row (%, tab, CR, LF percent-encoded), to save an in-memory database
+//   list <n> (event)           the list <n> is open from here on. The commands that go by the numbers of games (game,
+//                              putend, delete, undelete, medals, dups, rename, renameall) take "@<n>" as their first
+//                              argument and are refused when that list is no longer the open one
 //   delete <game,...>          mark games as deleted (they leave the list, and "save" leaves them out of the file)
 //   undelete <game,...>        bring deleted games back (until the database is saved)
 //   append <path> <game,...>   copy games to the end of another PGN file
@@ -224,6 +227,11 @@
 namespace rs::db {
 
 namespace {
+
+// Is the move among those that the app wrote for this position?
+bool named(const std::vector<std::string>& moves, const Position& pos, Move m) {
+    return std::any_of(moves.begin(), moves.end(), [&](const std::string& s) { return pos.is_uci(m, s); });
+}
 
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
@@ -1402,6 +1410,12 @@ private:
     void journal_look();
     void journal_drop();
     void no_changes();
+    // The games of the open list are known by their numbers, and another list, or the same one written without its
+    // deleted games, has other games under them. Each list therefore has a number of its own, which the app is told in
+    // "0 list <n>". A command sent as "delete @<n> 12,13" is refused when that list is gone.
+    uint64_t list_ = 0;
+    void new_list() { emit("0\tlist\t" + std::to_string(++list_)); }
+    bool from_old_list(std::vector<std::string>& args) const;
     bool list_fits_save() const;
     void index_after_save(const std::vector<uint64_t>& starts, uint64_t bytes);
     bool reopen_after_write(const std::string& target, std::string& err, bool indexed = false);
@@ -2483,6 +2497,8 @@ bool stamp_of(const std::string& path, FileStamp& st) {
 constexpr const char* CHANGED_OUTSIDE =
     "Another program changed this file after rsBase opened it. Open the database again; the changes made here cannot be saved.";
 
+constexpr const char* OTHER_LIST = "Another database was opened in the meantime. Nothing was changed.";
+
 uint64_t fnv64(std::string_view s) {
     uint64_t h = 1469598103934665603ull;
     for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
@@ -2635,6 +2651,7 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
     } catch (const Cancelled&) {   // no database is open then
         games_.clear(); overlays_.clear(); view_.clear(); pool_ = Pool{}; path_.clear(); cache_file_.clear();
         no_changes();
+        new_list();
         throw;
     }
     rebuild_view();
@@ -2642,6 +2659,7 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
     journal_look();
     no_changes();
     opened_ = before;
+    new_list();
     end_ok(id, std::to_string(games_.size()) + '\t' + std::to_string(journal_pending_));
 }
 
@@ -2656,7 +2674,17 @@ void Database::cmd_opentext(long id) {
     rebuild_view();
     start_tree();
     no_changes();
+    new_list();
     end_ok(id, std::to_string(games_.size()));
+}
+
+// Takes the number of the list off the arguments. True when another list has been opened since.
+bool Database::from_old_list(std::vector<std::string>& args) const {
+    if (args.empty() || args[0].size() < 2 || args[0][0] != '@') return false;
+    const std::string n = args[0].substr(1);
+    if (n.find_first_not_of("0123456789") != std::string::npos) return false;
+    args.erase(args.begin());
+    return n != std::to_string(list_);
 }
 
 // Sends every game (in list order, without deleted ones) as one percent-encoded row, so that the app can save an
@@ -2780,7 +2808,7 @@ void Database::cmd_tree(long id, const std::vector<std::string>& a) {
         Move m{s->move};
         std::string san = PGN::move_to_san(pos, m);
         while (!san.empty() && (san.back() == '+' || san.back() == '#')) san.pop_back();
-        reply(id, "tm", {move_to_uci(m, false), san, std::to_string(s->n), std::to_string(s->w), std::to_string(s->d),
+        reply(id, "tm", {pos.uci_of(m), san, std::to_string(s->n), std::to_string(s->w), std::to_string(s->d),
             std::to_string(s->b), std::to_string(s->elo)});
     }
     end_ok(id, std::to_string(tree_plies_));
@@ -2906,7 +2934,7 @@ void Database::cmd_theory(long id, const std::vector<std::string>& a) {
             for (const Alt& x : list) {
                 Move am{x.s->move};
                 const std::string asan = plain_san(pos, am);
-                reply(id, "alt", {move_to_uci(am, false), asan, std::to_string(x.n), std::to_string(x.s->w),
+                reply(id, "alt", {pos.uci_of(am), asan, std::to_string(x.n), std::to_string(x.s->w),
                     std::to_string(x.s->d), std::to_string(x.s->b)});
                 if (shown < show_n) {
                     if (shown) alts += shown + 1 == show_n ? " and " : ", ";
@@ -3700,7 +3728,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
                 Position p2 = at;
                 MoveGen::generate_legal(p2, legal);
                 const auto& pm = it->second.moves;
-                for (Move m : legal) if (std::find(pm.begin(), pm.end(), move_to_uci(m, false)) != pm.end()) out.emplace_back(m.raw(), 1.0);
+                for (Move m : legal) if (named(pm, p2, m)) out.emplace_back(m.raw(), 1.0);
                 for (auto& x : out) x.second /= double(out.size());
                 prepared = !out.empty();
                 if (prepared) return out;
@@ -3786,7 +3814,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
                 p2.do_move(Move(m), st);
                 path.push_back(m);
                 bool in_book = true;
-                if (!my_turn && has) { const auto& pm = it->second.moves; in_book = std::find(pm.begin(), pm.end(), move_to_uci(Move(m), false)) != pm.end(); }
+                if (!my_turn && has) in_book = named(it->second.moves, at, Move(m));
                 // a move after the end of a line, or one that is not prepared; an answer that is known from another
                 // move order counts as prepared
                 const auto r2 = rep.find(p2.key());
@@ -3957,9 +3985,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
                         }
                         break;
                     }
-                    const std::string u = move_to_uci(m, false);
-                    const auto& pm = it->second.moves;
-                    if (std::find(pm.begin(), pm.end(), u) == pm.end()) {
+                    if (!named(it->second.moves, pos, m)) {
                         if (my_turn) ++out.own;
                         else add(1, pos.key(), m.raw(), k, k + 1 < nm ? mv_at(k + 1) : 0);   // and how the games went on
                         break;
@@ -4017,7 +4043,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
                 MoveList legal;
                 Position p2 = at;
                 MoveGen::generate_legal(p2, legal);
-                for (Move m : legal) if (std::find(it->second.moves.begin(), it->second.moves.end(), move_to_uci(m, false)) != it->second.moves.end()) mine.push_back(m);
+                for (Move m : legal) if (named(it->second.moves, p2, m)) mine.push_back(m);
                 for (Move m : mine) on(m, share / double(mine.size()));
                 return;
             }
@@ -4028,7 +4054,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
             for (auto [mv, n] : by->second) {
                 const Move m(mv);
                 const double q = share * n / total;
-                if (has && std::find(it->second.moves.begin(), it->second.moves.end(), move_to_uci(m, false)) != it->second.moves.end()) on(m, q);
+                if (has && named(it->second.moves, at, m)) on(m, q);
                 else gap(has ? 1 : 3, mv, q);
             }
         };
@@ -4072,7 +4098,7 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
         for (uint16_t x : mv) {
             const Move m(x);
             if (!line.empty()) line += ' ';
-            line += move_to_uci(m, false);
+            line += p.uci_of(m);
             st.emplace_back();
             p.do_move(m, st.back());
         }
@@ -4331,6 +4357,7 @@ void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_on
         std::string err;
         if (fits) index_after_save(starts, bytes);
         if (!reopen_after_write(target, err, fits)) { end_err(id, err); return; }
+        if (!same_numbers) new_list();
     } else if (!tree_ready_) start_tree();
     const auto name = backup.filename().u8string();
     end_ok(id, std::to_string(written) + '\t' + std::string(name.begin(), name.end()) + '\t' + (same_numbers ? "1" : "0"));
@@ -4412,6 +4439,7 @@ void Database::cmd_restore(long id, const std::vector<std::string>& a) {
     const std::string target = path_;
     std::string err;
     if (!reopen_after_write(target, err)) { end_err(id, err); return; }
+    new_list();
     end_ok(id, std::to_string(games_.size()));
 }
 
@@ -4606,7 +4634,7 @@ void Database::cmd_book(long id, const std::string& cmd, const std::vector<std::
     Position pos;
     if (a.empty() || !pos.set_fen(a[0])) { end_err(id, "Invalid position (FEN)"); return; }
     if (cmd == "bookmoves") {
-        for (const auto& [m, w] : book_.probe_all(pos)) reply(id, "move", {move_to_uci(m, false), std::to_string(w)});
+        for (const auto& [m, w] : book_.probe_all(pos)) reply(id, "move", {pos.uci_of(m), std::to_string(w)});
         end_ok(id, info());
         return;
     }
@@ -4615,7 +4643,7 @@ void Database::cmd_book(long id, const std::string& cmd, const std::vector<std::
         MoveList ml;
         MoveGen::generate_legal(pos, ml);
         Move mv = MOVE_NONE;
-        for (Move m : ml) if (move_to_uci(m, false) == a[1]) mv = m;
+        for (Move m : ml) if (pos.is_uci(m, a[1])) mv = m;
         const int w = to_int(a[2], 0);
         if (mv == MOVE_NONE || !(w < 0 ? book_.remove_move(pos, mv) : book_.set_move(pos, mv, uint16_t(std::min(w, 65535))))) { end_err(id, "No such move in this position"); return; }
         end_ok(id, info());
@@ -5187,7 +5215,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
     for (const Mv& m : mvs) {
         const Move mv{m.move};
         if (!target.is_pseudo_legal(mv) || !target.is_legal(mv)) continue;
-        reply(id, "mv", {move_to_uci(mv, false), san_of(target, mv), std::to_string(m.s.n), std::to_string(m.s.w),
+        reply(id, "mv", {target.uci_of(mv), san_of(target, mv), std::to_string(m.s.n), std::to_string(m.s.w),
             std::to_string(m.s.d), std::to_string(m.s.b), std::to_string(m.elo_n ? m.elo / m.elo_n : 0),
             std::to_string(m.y1), std::to_string(m.y2)});
     }
@@ -5214,7 +5242,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
         }
         Position p = target;
         std::deque<StateInfo> st;
-        std::vector<std::string> fields{move_to_uci(Move{line[0]}, false), std::to_string(group.size())};
+        std::vector<std::string> fields{target.uci_of(Move{line[0]}), std::to_string(group.size())};
         for (uint16_t raw : line) {
             const Move m{raw};
             if (!p.is_pseudo_legal(m) || !p.is_legal(m)) break;
@@ -5236,7 +5264,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
             if (g.year <= 0 || !h.nnext) continue;
             for (size_t i = 0; i < top; ++i) if (mvs[i].move == h.next[0]) { ym[{g.year, h.next[0]}]++; break; }
         }
-        for (const auto& [k, n] : ym) reply(id, "ym", {std::to_string(k.first), move_to_uci(Move{k.second}, false), std::to_string(n)});
+        for (const auto& [k, n] : ym) reply(id, "ym", {std::to_string(k.first), target.uci_of(Move{k.second}), std::to_string(n)});
     }
     {
         // the first 6 moves by Elo band of the mover, and who played each of them first
@@ -5261,7 +5289,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
             if (g.year > 0 && (first_idx[i] < 0 || earlier(h.gi, all[size_t(first_idx[i])].gi))) first_idx[i] = int(hi);
         }
         for (size_t i = 0; i < top; ++i) {
-            const std::string u = move_to_uci(Move{mvs[i].move}, false);
+            const std::string u = target.uci_of(Move{mvs[i].move});
             for (int b = 0; b < 4; ++b)
                 if (band[i][b].n) reply(id, "eb", {std::to_string(b), u, std::to_string(band[i][b].n), std::to_string(band[i][b].w),
                                                    std::to_string(band[i][b].d), std::to_string(band[i][b].b)});
@@ -5785,7 +5813,7 @@ void Database::handle(const std::string& raw) {
         static const std::unordered_set<std::string> reading{"open", "filter", "sort", "rows", "players", "events", "event", "dups", "names", "report",
             "openrep", "similar", "style", "repscan", "prep", "theory", "waittree"};
         // what changes the games is not cut short: the change journal must get the whole change
-        can_stop_ = reading.count(cmd) && line.find("dups remove") == std::string::npos;
+        can_stop_ = reading.count(cmd) && !(cmd == "dups" && line.find(" remove") != std::string::npos);
         if (id != current_) stop_ = false;
         current_ = id;
     }
@@ -5798,6 +5826,8 @@ void Database::handle(const std::string& raw) {
         static const std::unordered_set<std::string> of_file{"filter", "sort", "rows", "game", "tree", "theory", "players", "report", "openrep",
             "similar", "style", "events", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall",
             "repscan", "prep", "dump", "save", "export", "recover"};
+        static const std::unordered_set<std::string> by_number{"game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall"};
+        if (by_number.count(cmd) && from_old_list(args)) { chunk_.clear(); end_err(id, OTHER_LIST); return; }
         if (of_file.count(cmd) && changed_outside()) { chunk_.clear(); end_err(id, CHANGED_OUTSIDE); return; }
         if (cmd == "open") cmd_open(id, args);
         else if (cmd == "filter") cmd_filter(id, args);
@@ -5858,6 +5888,9 @@ void Database::handle(const std::string& raw) {
     } catch (const std::exception& e) {
         end_err(id, std::string("internal error: ") + e.what());
     }
+    // a command that was cancelled before it took its text leaves none for the next one
+    static const std::unordered_set<std::string> with_text{"putend", "opentext", "renameall", "repscan", "prep"};
+    if (with_text.count(cmd)) chunk_.clear();
 }
 
 // Reads the requests while another one is worked on, so that a "cancel" is seen at once

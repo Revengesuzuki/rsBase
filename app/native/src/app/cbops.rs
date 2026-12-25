@@ -115,7 +115,7 @@ impl RsApp {
     // ------------------------------------------------------------------ threat
 
     pub(super) fn show_threat(&mut self, ctx: &Context) {
-        if self.run.is_some() || self.deep.is_some() { return; }
+        if self.engine_taken() { self.show_toast(&t("An analysis is running; stop it first"), false); return; }
         let pos = *self.game.pos();
         if pos.in_check(pos.turn) { self.show_toast(&t("No threat is shown while in check"), false); return; }
         let mut parts: Vec<String> = pos.to_fen().split(' ').map(String::from).collect();

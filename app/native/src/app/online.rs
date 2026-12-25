@@ -25,6 +25,8 @@ pub struct Sync {
     got: Option<String>,
     new: usize,
     failed: Option<String>,
+    /// the changes to the open file were sent to be saved
+    saving: bool,
     /// open the file afterwards
     open: bool,
 }
@@ -63,7 +65,8 @@ impl RsApp {
     pub(super) fn online_tick(&mut self, ctx: &egui::Context) {
         let Some(d) = self.jobs.online.as_mut() else { return };
         let Some(f) = &d.fetch else { return };
-        let Some(res) = f.try_take() else { ctx.request_repaint_after(std::time::Duration::from_millis(200)); return };
+        // the new file goes the same way as an update, which has to end first
+        let Some(res) = (if self.jobs.sync.is_some() { None } else { f.try_take() }) else { ctx.request_repaint_after(std::time::Duration::from_millis(200)); return };
         d.fetch = None;
         match res {
             Err(e) => d.status = crate::i18n::t_err(&e),
@@ -79,7 +82,7 @@ impl RsApp {
                 self.view = super::View::Database;
                 if keep {
                     let a = self.accounts().into_iter().find(|x| x.path == a.path).unwrap_or(a);
-                    self.jobs.sync = Some(Sync { queue: vec![], now: Some(a), fetch: None, got: Some(text), new: 0, failed: None, open: true });
+                    self.jobs.sync = Some(Sync { queue: vec![], now: Some(a), fetch: None, got: Some(text), new: 0, failed: None, saving: false, open: true });
                     return;
                 }
                 self.db_open_text(ctx, label, text);
@@ -96,7 +99,7 @@ impl RsApp {
         let lib = self.library_files();
         let queue: Vec<Account> = self.accounts().into_iter().filter(|a| path.map_or(lib.contains(&a.path), |p| a.path == p)).rev().collect();
         if queue.is_empty() { return; }
-        self.jobs.sync = Some(Sync { queue, now: None, fetch: None, got: None, new: 0, failed: None, open: false });
+        self.jobs.sync = Some(Sync { queue, now: None, fetch: None, got: None, new: 0, failed: None, saving: false, open: false });
     }
 
     /// Every frame: one account after the other
@@ -117,9 +120,17 @@ impl RsApp {
         }
         if let (Some(a), Some(text)) = (s.now.as_mut(), s.got.as_ref()) {
             let shown = self.db.total > 0 && self.db.kind == "user" && self.db_path() == a.path;
-            // changes to the open file go in first, or the two would overwrite each other
-            if shown && (self.db_unsaved() > 0 || self.db_saving()) {
-                if !self.db_saving() { self.db_flush("stay"); }
+            // Changes to the open file go in first, or the two would overwrite each other. New games change the numbers of
+            // the others, so whatever goes by the numbers ends first too.
+            let unsaved = self.db_unsaved() > 0 || self.db_saving();
+            if shown && (unsaved || self.db_numbers_in_use()) {
+                if unsaved && !self.db_saving() {
+                    if std::mem::replace(&mut s.saving, true) {
+                        // they could not be saved: the message says why, and the next update brings the games
+                        s.failed = Some(self.toast.as_ref().map_or_else(|| t("Unsaved changes"), |x| x.0.clone()));
+                        (s.now, s.got, s.saving) = (None, None, false);
+                    } else { self.db_flush("stay"); }
+                }
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 self.jobs.sync = Some(s);
                 return;
@@ -136,8 +147,7 @@ impl RsApp {
                 }
                 Err(e) => s.failed = Some(tv("Could not save: {message}", &[("message", &e)])),
             }
-            s.now = None;
-            s.got = None;
+            (s.now, s.got, s.saving) = (None, None, false);
         }
         ctx.request_repaint();
         self.jobs.sync = Some(s);
@@ -217,5 +227,41 @@ impl RsApp {
         if go { let c = ui.ctx().clone(); self.online_start(&c); }
         // closing the dialog drops the download; its thread ends by itself and the result is ignored
         if cancel { self.jobs.online = None; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// New games go into the open file only when nothing is left that knows its games by number, and a first download
+    /// that ends meanwhile waits for the update.
+    #[test]
+    fn an_update_waits_for_the_open_list() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let ctx = egui::Context::default();
+        let file = dir.join("a.pgn").to_string_lossy().to_string();
+        std::fs::write(&file, "[Event \"old\"]\n\n1. e4 *\n").unwrap();
+        let text = || std::fs::read_to_string(&file).unwrap();
+        let sync = || Some(Sync { queue: vec![], now: Some(Account { path: file.clone(), site: "lichess".into(), ..Default::default() }), fetch: None, got: Some("[Event \"new\"]\n\n1. d4 *".into()), new: 0, failed: None, saving: false, open: false });
+        a.db_shown_for_test(&file);
+        a.jobs.sync = sync();
+        a.db.wait = Some(("Similar positions".into(), String::new()));
+        a.open_online();
+        a.jobs.online.as_mut().unwrap().fetch = Some(online::Fetch::ready("[Event \"first\"]\n\n1. c4 *"));
+        for _ in 0..3 { a.online_tick(&ctx); a.sync_tick(&ctx); }
+        assert!(!text().contains("new") && a.jobs.sync.as_ref().is_some_and(|s| s.now.is_some()) && a.jobs.online.is_some(), "it did not wait");
+        a.db.wait = None;
+        for _ in 0..3 { a.sync_tick(&ctx); }
+        assert!(text().starts_with("[Event \"new\"]") && a.jobs.sync.is_none());
+        a.online_tick(&ctx);
+        assert!(a.jobs.online.is_none() && a.jobs.sync.is_some());
+        // changes that cannot be saved (there is no core here) end the update instead of being tried for ever
+        a.jobs.sync = sync();
+        a.db.unsaved = 1;
+        for _ in 0..4 { a.sync_tick(&ctx); }
+        assert!(a.jobs.sync.is_none() && a.toast.as_ref().is_some_and(|x| x.2));
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -2,12 +2,20 @@
 
 # Changelog
 
-## Unreleased
+## 2.9.0
 
+- Updates: rsBase looks for a new version once a day and shows what is new in it. *Update* downloads the package for your
+  system, checks it, puts it in place and starts rsBase again. Databases, settings, tablebases and open games stay as
+  they are, and a running game, analysis or engine match is not interrupted. When the download breaks off or does not
+  match its checksum, the old version goes on; a download that broke off goes on where it was. The daily check can be
+  switched off under Settings > Your data, which also has the button for a check by hand. Where rsBase cannot replace
+  itself, it opens the download page.
 - Licence: rsBase stays under the GPL, version 3 or later. The new file `NOTICE` adds two terms under its section 7:
   copies and modified versions keep the copyright notice with the author's name and the project link, and modified
   versions are marked as changed and not presented as the original rsBase. Earlier versions stay under the licence they
   were released with. `NOTICE` is in every package, and Settings > Your data shows the copyright and the licence.
+- rsengine has been measured: about 3410 on the scale of the CCRL Blitz list, give or take 50, from 4,000 games of its own
+  against four engines of that list. The table is in [engine/README.md](engine/README.md).
 - Opening tree of a database: a game that came back to a position and played the same move again was counted twice. It
   counts once now, and a game is no longer listed as theory for its own repetition.
 - rsBase could crash when a shorter game was opened while an engine still sent lines for the one before, and with a
@@ -43,6 +51,15 @@
   one was not written down.
 - `rsdb pzimport` made a puzzle set from the first part of a .zst file that was cut off. It says now that the file could
   not be unpacked.
+- When another database was opened while "Analyze games" was running, by dropping a file on the window for instance, the
+  game being analysed was written over the game with the same number in the new database. A command for the games of
+  one list is refused in every other one now, and a job, a report or a dialog about the old list ends.
+- An update of your Lichess and Chess.com games could do the same to "Analyze games" and to open reports of that list. It
+  waits for them now. It also no longer stops when a first download ends at the same time, and it ends with a message
+  when changes to the open list cannot be saved, instead of trying again without end.
+- Deleting or copying more than 400 selected games failed in a database with more than a million games.
+- Chess960: castling was written like a step of the king ("f1g1"). In the opening report and the opening book a click on
+  O-O played Kg1, O-O could not be added to a book, and a puzzle found in such a game could not be solved.
 - Opening another database while thousands of games were still being copied took the rest of the copies from the new one.
   It opens when the copying is done.
 - Set up position: a Chess960 position whose castling rook is not the outermost one kept the wrong rook for castling.
@@ -57,6 +74,25 @@
   name the same address. Every game counts now, and a study is no longer looked up as a Lichess game.
 - Windows showed 2.0.0.0 as the file version of rsengine.exe in every version since 2.0.0. It is the real one now.
 - For developers: the workflow "rating" plays rsengine against four engines with a known rating.
+- A repertoire scan or a preparation that was cancelled before it had begun left its positions behind, and the next game
+  saved into the database got them as extra lines in front of its tags.
+- When rsengine ended while the puzzle file was being downloaded, the dialog went away, and the download went on unseen
+  without an import at the end.
+- Opening book viewer: Save, pressed while a ChessBase book was still being read, wrote the Polyglot book over the `.ctg`
+  file. After the database core had closed and started again, Save could write an empty book over the open one. The
+  buttons wait now until the book is read, and a dialog whose core has closed saves nothing.
+- Opening book: moves with weight 0, such as those a ChessBase book marks red or with "?", were played now and then,
+  although the book viewer shows 0 % for them. The engine leaves them out now.
+- Picking up a piece ended a running Deep Analysis, because the coloured target squares asked the same engine. In
+  "Analyze games" it cut the search for one position short. "Explain" (E) and the threat arrow (X) did the same during
+  a longer analysis.
+- The analysis of one game, a Deep Analysis and a job over many games could run at once and cut each other's searches
+  short. Now only one of them runs at a time, and the coach in a game takes turns with a job over many games.
+- DGT board: castling with the rook first, or a piece put right after the wrong square, was taken for an illegal
+  position. The first move is now replaced.
+- DGT board: "Connect", pressed while the list of ports was still being read, waited for ever.
+- Live: a link that cannot be followed was refused without a word while a round was being followed.
+- A game copied into My analysed games could disappear when another game was analysed, if its first tag was not `Event`.
 
 ## 2.8.2
 
