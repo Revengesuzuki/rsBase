@@ -12,7 +12,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 const MAX_LINE: usize = 64 * 1024;
-const MAX_CMD: usize = 4096;
+/// A game has up to 5,949 moves, and "position" lists them all.
+const MAX_CMD: usize = 64 * 1024;
 /// More lines than any engine shows. A larger number in the output is an error of the engine.
 const MAX_LINES: u32 = 500;
 /// How long an engine may take from uciok to readyok. Large nets are read in this time.
@@ -707,6 +708,20 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         panic!("no such event: {all:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_game_of_a_thousand_moves_reaches_the_engine() {
+        let p = script("long", "position*) echo \"info string ${#l}\";;");
+        let mut e = Engine::new();
+        e.start(p.to_str().unwrap(), vec![], || ()).unwrap();
+        until(&mut e, |x| matches!(x, Event::Ready));
+        let moves: Vec<String> = ["g1f3", "g8f6", "f3g1", "f6g8"].iter().cycle().take(2000).map(|m| m.to_string()).collect();
+        e.search(Job { tag: 1, fen: crate::chess::position::START_FEN.into(), moves, go: Go::Infinite, multipv: None, searchmoves: vec![] }, &mut vec![]);
+        until(&mut e, |x| matches!(x, Event::Str(s) if s.parse::<usize>().is_ok_and(|n| n > 10_000)));
+        assert!(e.running());
+        let _ = std::fs::remove_file(p);
     }
 
     #[test]

@@ -31,6 +31,8 @@
   before it had named the same piece.
 - Game report: a game entered by hand that ends in mate or stalemate showed "*" as its result, and the summary did not
   say who won. The report takes the result from the last position now.
+- A game of more than about 400 moves ended the engine as soon as it was analysed: the list of moves was longer than
+  rsBase let through.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
 
 ## 2.9.0
