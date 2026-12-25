@@ -10,6 +10,8 @@
   46 +/- 8 Elo at 10 seconds plus 0.1 (4,000 games).
 - Fixed in the commentary: a move could be said to prepare the win of a piece when the opponent had a good answer to the
   capture. rsengine now follows the capture to its end first.
+- Fixed: when the connection broke off while rsBase was asking for a new version, the update stopped there and had to wait
+  for the next try. rsBase now asks again at once, up to three times.
 
 ## 2.11.0
 
