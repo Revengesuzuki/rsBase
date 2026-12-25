@@ -211,6 +211,9 @@ impl Rsdb {
         if let Some(c) = self.request("cancel", &[&id.to_string()]) { self.forget(c); }
     }
 
+    /// Asks the core to end a request early and still waits for its answer: "cancelled", or the result when it was done first.
+    pub fn stop_request(&mut self, id: u64) { if let Some(c) = self.request("cancel", &[&id.to_string()]) { self.forget(c); } }
+
     /// Ends the core without "quit": its input just ends, as after a crash, so the journal with the changes that are
     /// not in the file yet stays and is applied when the database is opened again.
     pub fn abandon(&mut self) { self.proc = None; self.state = State::Off; self.pending.clear(); self.done.clear(); }

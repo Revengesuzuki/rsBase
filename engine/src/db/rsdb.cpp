@@ -12,7 +12,10 @@
 //   0\ttree\tready\t<positions>\t<ms>    the opening tree is ready (it is built in the background)
 // Commands:
 //   cachedir <folder>          where index caches go (see "index cache" below); without it none are written
-//   open <path>                index a PGN file and start building the tree in the background
+//   open <path> [tree|look]    index a PGN file and start building the tree in the background. The app has the database
+//                              itself open in one process. Others that only read it say so: "tree" leaves its change
+//                              journal alone, and "look" also what an unfinished save or append left beside the file,
+//                              which may be one that is still going on
 //   query <text>               can the position query be read (the key cql= below)? The error is the one of "filter"
 //   filter k=v ...             end ok <games in the list> <games with a medal in the database>. Keys:
 //                              q, res, white, black, any, exact, event, eventExact, y1, y2, eco1, eco2,
@@ -178,9 +181,9 @@
 //   tbprobe <FEN>              end ok <win|draw|loss> <best move> <dtz> <moves keeping the result, comma separated>
 //                              (from the side to move; DTZ ranking with the 50-move rule), or end ok none
 //   cancel <request id>        ends a request that is waiting or running with "end err cancelled". Only the commands that
-//                              go through the games can be cut short (searches, reports); a change of the database runs
-//                              to its end. A cancelled filter leaves the list as it was; after a cancelled open no database
-//                              is open.
+//                              go through the games can be cut short (searches, reports), and cbimport, which leaves
+//                              no file behind then; a change of the database runs to its end. A cancelled filter leaves
+//                              the list as it was; after a cancelled open no database is open.
 //   quit
 #include "db/rsdb.hpp"
 #include "db/safefile.hpp"
@@ -2670,6 +2673,7 @@ bool Database::load_index_cache(const std::string& path) {
 
 void Database::cmd_open(long id, const std::vector<std::string>& a) {
     if (a.empty()) { end_err(id, "no path"); return; }
+    const std::string how = a.size() > 1 ? a[1] : "";
     stop_tree();
     std::string err;
     pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear(); filter_.clear(); sort_col_ = "n"; sort_dir_ = 1;
@@ -2679,7 +2683,7 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
     // Opening another database means the changes to the last one were given up: its journal goes. What an
     // interrupted save or append left beside the file is cleared before the file is read.
     journal_drop();
-    {
+    if (how != "look") {
         std::error_code ec;
         fs::path tmp = upath(a[0]);
         tmp += ".rsdb-tmp";
@@ -2700,7 +2704,7 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
     opened_ = before;
     rebuild_view();
     start_tree();
-    journal_look();
+    if (how.empty()) journal_look();
     no_changes();
     new_list();
     end_ok(id, std::to_string(games_.size()) + '\t' + std::to_string(journal_pending_));
@@ -4758,6 +4762,7 @@ void Database::cmd_cbimport(long id, const std::vector<std::string>& a) {
     std::string err;
     auto last = Clock::now();
     auto progress = [&](uint64_t done, uint64_t total, bool unpacking) {
+        if (stop_) throw Cancelled{};
         if (Clock::now() - last < std::chrono::milliseconds(250) && done < total) return;
         last = Clock::now();
         emit(std::string("0\tprogress\t") + (unpacking ? "cbunpack" : "cbimport") + '\t' + std::to_string(done) + '\t' + std::to_string(total));
@@ -5918,7 +5923,7 @@ void Database::handle(const std::string& raw) {
     {
         std::lock_guard<std::mutex> lk(queue_mx_);
         static const std::unordered_set<std::string> reading{"open", "filter", "sort", "rows", "players", "events", "event", "dups", "names", "report",
-            "openrep", "similar", "style", "repscan", "prep", "theory", "waittree"};
+            "openrep", "similar", "style", "repscan", "prep", "theory", "waittree", "cbimport"};
         // what changes the games is not cut short: the change journal must get the whole change
         can_stop_ = reading.count(cmd) && !(cmd == "dups" && line.find(" remove") != std::string::npos);
         if (id != current_) stop_ = false;

@@ -163,6 +163,7 @@
  "This .zip archive is packed in a way rsBase does not know. Unpack it first.": "यह .zip आर्काइव ऐसे तरीके से पैक है जिसे rsBase नहीं जानता। पहले इसे खोलकर निकालें।",
  "This archive holds no PGN file and no database.": "इस आर्काइव में न कोई PGN फ़ाइल है, न कोई डेटाबेस।",
  "The disk is nearly full. The games were not imported.": "डिस्क लगभग भर गई है। बाज़ियाँ आयात नहीं की गईं।",
+ "The import was stopped. No games were added.": "आयात रोक दिया गया। कोई बाज़ी नहीं जोड़ी गई।",
  "This file holds no games in PGN format.": "इस फ़ाइल में PGN प्रारूप की कोई बाज़ी नहीं है।",
  "This file is damaged or cut short. Download it again.": "यह फ़ाइल ख़राब या अधूरी है। इसे फिर से डाउनलोड करें।",
  "The .cbh file could not be read.": ".cbh फ़ाइल पढ़ी नहीं जा सकी।",
@@ -2701,5 +2702,8 @@
  "Position query, character {n}: “{w}” is not a number, which is needed here": "स्थिति क्वेरी, अक्षर {n}: यहाँ संख्या चाहिए, “{w}” संख्या नहीं है",
  "Position query: too long or too deeply nested": "स्थिति क्वेरी: बहुत लंबी या बहुत गहरी",
  "Position query, character {n}: “{w}” does not fit here": "स्थिति क्वेरी, अक्षर {n}: “{w}” यहाँ ठीक नहीं बैठता",
- "Query: {q}": "क्वेरी: {q}"
+ "Query: {q}": "क्वेरी: {q}",
+ "Search all databases": "सभी डेटाबेस में खोजें",
+ "New search": "नई खोज",
+ "not searched": "नहीं खोजा गया"
 }

@@ -237,6 +237,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   `white:carlsen eco:B90-B99 year:2015-2020 elo:>2600 result:1-0` narrow the list by colour, opening, year, rating
   (`elo` for one player, `bothelo` for both, also as a range such as `elo:2400-2600`), number of moves (`moves:<25`),
   result, event, speed or medal. "?" in the field lists all terms with examples.
+- **Search in all databases** (Database → Search all databases, or Ctrl+F on that page): the same search mask, for your
+  analysed games, the clip database, your own files, the titled players' and the amateur games at once. The result lists
+  the databases with the number of games found; a click opens one with these games. A list that has no file yet is left
+  out. A second process of the C++ core reads the files, so the open database stays as it is.
 - **Material and pawn structure search** (search mask, Ctrl+F, as in ChessBase): pieces per side as a number or a
   range (with quick choices such as rook endgame, bishop against knight, queens off), and a small pawn board where
   each square can require a white or black pawn or forbid one; typical structures (isolated queen's pawn, hanging

@@ -172,6 +172,7 @@
  "This .zip archive is packed in a way rsBase does not know. Unpack it first.": "Cette archive .zip est compressée d'une façon que rsBase ne connaît pas. Décompressez-la d'abord.",
  "This archive holds no PGN file and no database.": "Cette archive ne contient ni fichier PGN ni base.",
  "The disk is nearly full. The games were not imported.": "Le disque est presque plein. Les parties n'ont pas été importées.",
+ "The import was stopped. No games were added.": "L'importation a été arrêtée. Aucune partie n'a été ajoutée.",
  "This file holds no games in PGN format.": "Ce fichier ne contient aucune partie au format PGN.",
  "This file is damaged or cut short. Download it again.": "Ce fichier est endommagé ou incomplet. Téléchargez-le à nouveau.",
  "The .cbh file could not be read.": "Le fichier .cbh n’a pas pu être lu.",
@@ -2846,5 +2847,8 @@
  "Position query, character {n}: “{w}” is not a number, which is needed here": "Requête de position, caractère {n} : il faut ici un nombre, ce que « {w} » n’est pas",
  "Position query: too long or too deeply nested": "Requête de position : trop longue ou trop imbriquée",
  "Position query, character {n}: “{w}” does not fit here": "Requête de position, caractère {n} : « {w} » n’a pas sa place ici",
- "Query: {q}": "Requête : {q}"
+ "Query: {q}": "Requête : {q}",
+ "Search all databases": "Chercher dans toutes les bases de données",
+ "New search": "Nouvelle recherche",
+ "not searched": "pas parcourue"
 }

@@ -175,6 +175,7 @@
  "This .zip archive is packed in a way rsBase does not know. Unpack it first.": "Этот архив .zip сжат способом, которого rsBase не знает. Сначала распакуйте его.",
  "This archive holds no PGN file and no database.": "В этом архиве нет ни файла PGN, ни базы.",
  "The disk is nearly full. The games were not imported.": "Диск почти заполнен. Партии не импортированы.",
+ "The import was stopped. No games were added.": "Импорт остановлен. Партии не добавлены.",
  "This file holds no games in PGN format.": "В этом файле нет партий в формате PGN.",
  "This file is damaged or cut short. Download it again.": "Этот файл повреждён или загружен не полностью. Загрузите его ещё раз.",
  "The .cbh file could not be read.": "Не удалось прочитать файл .cbh.",
@@ -2910,5 +2911,8 @@
  "Position query, character {n}: “{w}” is not a number, which is needed here": "Запрос позиции, символ {n}: здесь нужно число, а «{w}» — не число",
  "Position query: too long or too deeply nested": "Запрос позиции: слишком длинный или слишком много вложений",
  "Position query, character {n}: “{w}” does not fit here": "Запрос позиции, символ {n}: «{w}» здесь не подходит",
- "Query: {q}": "Запрос: {q}"
+ "Query: {q}": "Запрос: {q}",
+ "Search all databases": "Искать во всех базах",
+ "New search": "Новый поиск",
+ "not searched": "поиск не проводился"
 }

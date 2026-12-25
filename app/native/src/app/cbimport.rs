@@ -228,6 +228,7 @@ impl RsApp {
             return;
         }
         self.db.cb = None;
+        if msg == "cancelled" { self.show_toast(&t("The import was stopped. No games were added."), false); return; }
         self.show_toast(&tv("Could not import: {message}", &[("message", msg)]), true);
     }
 
@@ -243,7 +244,7 @@ impl RsApp {
         self.db.cb = Some(st);
     }
 
-    /// While the import runs: its progress, with no way to close it. Afterwards: what came across and what did not.
+    /// While the import runs: its progress and a button that ends it. Afterwards: what came across and what did not.
     pub(super) fn cb_report_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some(st) = self.db.cb.clone() else { return };
         let pal = self.pal;
@@ -253,9 +254,11 @@ impl RsApp {
         if !st.done {
             let line = if st.unpacking { tv("Unpacking the archive: {n}%", &[("n", &st.pct.to_string())]) } else { tv("Reading the games: {n}%", &[("n", &st.pct.to_string())]) };
             let title = tv("Importing {name}", &[("name", &st.name)]);
-            let (body, layer, _, _) = self.modal_frame(ui, full, "cbimport", &title, w, lh, &[]);
+            let (body, layer, clicked, _) = self.modal_frame(ui, full, "cbimport", &title, w, lh + 14.0, &[t("Stop")]);
             let p = ui.painter().clone().with_layer_id(layer);
             gfx::text_in_line(&p, body.left(), body.top(), lh, &line, gfx::font(13.5, 400), pal.text);
+            super::form::progress(&p, &pal, body.left(), body.top() + lh + 10.0, inner, st.pct as f32 / 100.0);
+            if clicked.is_some() && !self.db_cb_stop() { self.cb_import_failed("cancelled"); }
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
             return;
         }

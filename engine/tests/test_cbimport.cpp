@@ -744,6 +744,23 @@ int main(int argc, char** argv) {
             std::stringstream in("1 cbimport " + pe(dir / "Locked.cbz") + " " + pe(dir / "core_locked.pgn") + " auto new secret12\n2 cbimport " + pe(dir / "Locked.cbz") + " " + pe(dir / "core_locked2.pgn") + "\nquit\n"), out;
             rs::db::run(in, out);
             CHECK(has(out.str(), "1\tend\tok") && has(out.str(), "2\tend\terr\tThis archive is protected by a password") && slurp(dir / "core_locked.pgn") == direct, "the core takes the password as the fifth argument");
+
+            rs::db::CbOptions with_password;
+            with_password.password = "secret12";
+            // cancelled at every place where it reports how far it is, it leaves no file behind
+            struct Cancel {};
+            int cancelled = 0, left = 0;
+            for (const char* name : {"Locked.cbz", "Packed.cbv"}) {
+                for (const char* made : {"stopped.pgn", "stopped.pgn.cbsync"}) fs::remove(dir / made);
+                for (int at = 1;; ++at) {
+                    int call = 0;
+                    try { rs::db::cb_import(u8(dir / name), u8(dir / "stopped.pgn"), with_password, r, e, [&](uint64_t, uint64_t, bool) { if (++call == at) throw Cancel{}; }); }
+                    catch (const Cancel&) { ++cancelled; }
+                    if (call < at) break;   // that one ran to its end
+                    for (const auto& f : fs::directory_iterator(dir)) left += has(u8(f.path().filename()), "stopped");
+                }
+            }
+            CHECK(cancelled > 4 && left == 0, "a cancelled import of an archive leaves no file behind [" + std::to_string(cancelled) + " places, " + std::to_string(left) + " files]");
         }
 
         // the coded LZ tokens: a short run, a long run, a short and a long copy from earlier output
