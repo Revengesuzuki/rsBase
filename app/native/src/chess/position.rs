@@ -472,7 +472,8 @@ impl Position {
         if let Some(pc) = promo { if !b"qrbn".contains(&pc) { return None; } }
         let pc = self.board[from as usize];
         let own_rook = if self.turn == Color::W { b'R' } else { b'r' };
-        if !self.chess960 && pc != 0 && type_of(pc) == b'k' && self.board[to as usize] == own_rook {
+        // "e1h1": castling written as the king taking its own rook
+        if !self.chess960 && pc != 0 && type_of(pc) == b'k' && self.board[to as usize] == own_rook && from % 8 == 4 && matches!(to % 8, 0 | 7) && to / 8 == from / 8 {
             to = if to > from { from + 2 } else { from - 2 };
         }
         // "e1g1" in a Chess960 game whose king starts on e1: no step of the king, so castling
@@ -596,6 +597,11 @@ mod tests {
         assert_eq!(p.move_from_uci("e1c1").map(|m| m.flag), Some(Flag::CastleQ));
         assert_eq!(p.move_from_uci("e1h1").map(|m| m.flag), Some(Flag::CastleK));
         assert!(p.move_from_uci("e1f1").is_some_and(|m| m.flag != Flag::CastleK));
+        // a step onto the own rook elsewhere is no castling, but no move
+        let r = Position::from_fen("1k6/8/8/8/8/8/4R3/R3K2R w KQ - 0 1", false).unwrap();
+        assert!(r.move_from_uci("e1e2").is_none());
+        assert_eq!(r.move_from_uci("e1a1").map(|m| m.flag), Some(Flag::CastleQ));
+        assert!(Position::from_fen("4k3/8/8/8/8/8/8/RK6 w - - 0 1", false).unwrap().move_from_uci("b1a1").is_none());
         let q = Position::from_fen("r4k1r/pppppppp/8/8/8/8/PPPPPPPP/R4K1R w KQkq - 0 1", false).unwrap();
         assert!(q.move_from_uci("f1g1").is_some_and(|m| m.flag != Flag::CastleK));
         assert_eq!(q.move_from_uci("f1h1").map(|m| m.flag), Some(Flag::CastleK));

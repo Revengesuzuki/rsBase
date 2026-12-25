@@ -39,6 +39,8 @@
   such a number, and the update of the titled players' games then left out that month.
 - The label "Brilliant" for a sound sacrifice depended on the words of the comment: in German, French, Russian, Hindi,
   Indonesian and Filipino it never came, and in the other languages only with some of the wordings.
+- An impossible move of the king onto its own rook, typed or sent by another engine (such as "e1e2" with a rook on e2),
+  was played as castling.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
 
 ## 2.9.0
