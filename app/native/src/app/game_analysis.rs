@@ -1236,6 +1236,13 @@ impl RsApp {
         self.ask = Some(d);
     }
 
+    /// The result of the game and how it ended: from its tags, otherwise from the last position
+    fn game_end(&self) -> (String, String) {
+        let tag = |k: &str| self.game.header(k).filter(|v| !["", "?", "*", "normal", "unterminated"].contains(&v.to_lowercase().as_str())).map(String::from);
+        let end = self.game.mainline().last().and_then(|&l| self.game.outcome(l));
+        (tag("Result").or(end.as_ref().map(|o| o.result.into())).unwrap_or("*".into()), tag("Termination").map(|v| v.to_lowercase()).or(end.map(|o| o.reason.into())).unwrap_or_default())
+    }
+
     /// The game report: the players with their accuracy and the result between them, the course of the evaluation,
     /// the quality of the moves, and the summary with the key moments
     pub(super) fn report_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
@@ -1250,13 +1257,12 @@ impl RsApp {
         let hd = |k: &str| self.game.header(k).filter(|v| !v.is_empty() && *v != "?").unwrap_or("").to_string();
         let ml = self.game.mainline();
         let last = ml.last().copied();
-        let result = { let r = hd("Result"); if !r.is_empty() { r } else { last.and_then(|l| self.game.outcome(l)).map(|o| o.result.to_string()).unwrap_or("*".into()) } };
+        let (result, termination) = self.game_end();
         let opening = { let o = hd("Opening"); if !o.is_empty() { o } else { last.and_then(|l| crate::eco::classify_node(&self.game, l)).map(|o| o.name).unwrap_or_default() } };
         let moves = ml.len().div_ceil(2);
         let sub: Vec<String> = [opening.split(':').next().unwrap_or("").trim().to_string(), if moves > 0 { tn("{n} move", "{n} moves", moves as i64, &[]) } else { String::new() }]
             .into_iter().filter(|x| !x.is_empty()).collect();
         let sub = sub.join(" · ");
-        let termination = { let t_ = hd("Termination").to_lowercase(); if !t_.is_empty() && t_ != "normal" && t_ != "unterminated" { t_ } else { last.and_then(|l| self.game.outcome(l)).map(|o| o.reason.to_string()).unwrap_or_default() } };
         let plies: Vec<Ply> = d.plies.iter().map(|x| x.0.clone()).collect();
         let mut story = review::game_story(&plies, &result, &termination, &opening);
         // the phases (theory, queens off, ending) after the sentence about the opening
@@ -1720,6 +1726,16 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_mate_on_the_board_is_a_result() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let mut end = |pgn: &str| { a.game = crate::chess::pgn::parse_game(pgn).unwrap(); a.game_end() };
+        assert_eq!(end("1. f3 e5 2. g4 Qh4# *"), ("0-1".into(), "checkmate".into()));
+        assert_eq!(end("1. f3 e5 *"), ("*".into(), "".into()));
+        assert_eq!(end("[Termination \"Time forfeit\"]\n\n1. f3 e5 1-0"), ("1-0".into(), "time forfeit".into()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn move_numbers_under_the_graph() {

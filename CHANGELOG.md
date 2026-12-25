@@ -29,6 +29,8 @@
 - A puzzle download whose import could not start left the unpacked file of about 1 GB in the data folder.
 - Comments in Turkish left out that a rook stands on the seventh rank, or that a pawn is backward, when the sentence
   before it had named the same piece.
+- Game report: a game entered by hand that ends in mate or stalemate showed "*" as its result, and the summary did not
+  say who won. The report takes the result from the last position now.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
 
 ## 2.9.0
