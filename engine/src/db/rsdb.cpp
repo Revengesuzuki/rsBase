@@ -5888,6 +5888,9 @@ void Database::handle(const std::string& raw) {
     } catch (const std::exception& e) {
         end_err(id, std::string("internal error: ") + e.what());
     }
+    // a command that was cancelled before it took its text leaves none for the next one
+    static const std::unordered_set<std::string> with_text{"putend", "opentext", "renameall", "repscan", "prep"};
+    if (with_text.count(cmd)) chunk_.clear();
 }
 
 // Reads the requests while another one is worked on, so that a "cancel" is seen at once

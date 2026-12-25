@@ -14,6 +14,8 @@
   copies and modified versions keep the copyright notice with the author's name and the project link, and modified
   versions are marked as changed and not presented as the original rsBase. Earlier versions stay under the licence they
   were released with. `NOTICE` is in every package, and Settings > Your data shows the copyright and the licence.
+- rsengine has been measured: about 3410 on the scale of the CCRL Blitz list, give or take 50, from 4,000 games of its own
+  against four engines of that list. The table is in [engine/README.md](engine/README.md).
 - Opening tree of a database: a game that came back to a position and played the same move again was counted twice. It
   counts once now, and a game is no longer listed as theory for its own repetition.
 - rsBase could crash when a shorter game was opened while an engine still sent lines for the one before, and with a
@@ -72,6 +74,10 @@
   name the same address. Every game counts now, and a study is no longer looked up as a Lichess game.
 - Windows showed 2.0.0.0 as the file version of rsengine.exe in every version since 2.0.0. It is the real one now.
 - For developers: the workflow "rating" plays rsengine against four engines with a known rating.
+- A repertoire scan or a preparation that was cancelled before it had begun left its positions behind, and the next game
+  saved into the database got them as extra lines in front of its tags.
+- When rsengine ended while the puzzle file was being downloaded, the dialog went away, and the download went on unseen
+  without an import at the end.
 
 ## 2.8.2
 

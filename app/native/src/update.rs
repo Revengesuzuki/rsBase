@@ -184,6 +184,15 @@ impl Place {
     fn program(&self, at: &Path) -> PathBuf { if self.mac { at.join(&self.last).join("Contents/MacOS/rsbase") } else { at.join(&self.last) } }
     fn resources(&self, at: &Path) -> PathBuf { if self.mac { at.join(&self.last).join("Contents/Resources") } else { at.to_path_buf() } }
 
+    /// Removes the work folder. When rsBase ended while it was unpacking, the Mac still has the disk image open in there.
+    fn clear(&self) -> std::io::Result<()> {
+        let work = self.work();
+        if !work.exists() { return Ok(()); }
+        let mnt = work.join("mnt");
+        if self.mac && mnt.join("rsBase.app").exists() { let mut c = quiet("/usr/bin/hdiutil"); c.args(["detach", "-force"]).arg(mnt); let _ = run(c, "", Duration::from_secs(60)); }
+        std::fs::remove_dir_all(&work)
+    }
+
     fn writable(&self) -> bool {
         let work = self.work();
         let there = work.exists();
@@ -210,12 +219,15 @@ impl Fetch {
         let (st, c) = (stage.clone(), cancel.clone());
         std::thread::spawn(move || {
             let set = |s: Stage| { *st.lock().unwrap_or_else(|e| e.into_inner()) = s; wake(); };
+            // the files of an update that could not be taken back at the start are still in the work folder
+            if let Some(t) = CLEANING.lock().unwrap_or_else(|e| e.into_inner()).take() { let _ = t.join(); }
+            if let Err(e) = take_back(&place, &place.work()) { set(Stage::Failed(e)); return; }
             let end = download(&release, &c, &set).and_then(|file| {
                 set(Stage::Unpack);
                 prepare(&place, &file, &release.version)
             });
             // a stop during the last step comes too late for it and still counts
-            if c.load(Ordering::Relaxed) || end.is_err() { let _ = std::fs::remove_dir_all(place.work()); }
+            if c.load(Ordering::Relaxed) || end.is_err() { let _ = place.clear(); }
             set(match end { _ if c.load(Ordering::Relaxed) => Stage::Cancelled, Ok(()) => Stage::Ready, Err(e) => Stage::Failed(e) });
         });
         Fetch { stage, cancel }
@@ -260,10 +272,9 @@ fn download(r: &Release, cancel: &AtomicBool, set: &dyn Fn(Stage)) -> Result<Pat
 /// Unpacks the package into the work folder and starts what it brings, once.
 fn prepare(place: &Place, file: &Path, version: &str) -> Result<(), String> {
     let io = |e: std::io::Error| crate::i18n::io_err(&e);
-    if let Some(t) = CLEANING.lock().unwrap_or_else(|e| e.into_inner()).take() { let _ = t.join(); }
     let work = place.work();
     let new = work.join("new");
-    if work.exists() { std::fs::remove_dir_all(&work).map_err(io)?; }
+    place.clear().map_err(io)?;
     std::fs::create_dir_all(&work).map_err(io)?;
     let unpacked = |e: String| format!("The new version could not be unpacked: {e}");
     if place.mac { mac_unpack(place, file, &work).map_err(unpacked)?; }
@@ -369,7 +380,7 @@ pub fn recover() {
     }
     let t = std::thread::spawn(move || for _ in 0..20 {
         // the program that has just been replaced may still be ending, and Windows keeps its file until then
-        if std::fs::remove_dir_all(&work).is_ok() || !work.exists() { return; }
+        if place.clear().is_ok() { return; }
         std::thread::sleep(Duration::from_millis(500));
     });
     *CLEANING.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);

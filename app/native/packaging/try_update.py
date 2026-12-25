@@ -109,7 +109,19 @@ def wait(what, seconds, test):
     while time.time() < end:
         if test(): return
         time.sleep(0.5)
-    sys.exit(f"ERROR: waited {seconds} s for: {what}\n{said()}\n{asked}")
+    print(f"ERROR: waited {seconds} s for: {what}\n{said()}\n{asked}")
+    for f in sorted(apps.rglob("*")):
+        if len(f.relative_to(apps).parts) < 5: print(f.relative_to(apps))
+    if (data / "store.json").exists(): print([l for l in (data / "store.json").read_text(encoding="utf-8").split(",") if "update" in l])
+    if not WINDOWS: print("\n".join(l for l in processes().splitlines() if "rsbase" in l.lower()))
+    sys.exit(1)
+
+
+def processes(): return subprocess.run(["ps", "-ax", "-o", "pid=,stat=,comm=" if MAC else "pid=,stat=,args="], capture_output=True, text=True).stdout
+
+
+# ps of the Mac writes letters outside ASCII in its own way, so the folder "rsbase update ş" is left out
+ending = str(program.relative_to(top))
 
 
 def running():
@@ -117,8 +129,7 @@ def running():
     if WINDOWS:
         out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process rsbase -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id)\" }"], capture_output=True, text=True).stdout
         return [int(x) for x in out.split()]
-    out = subprocess.run(["ps", "-ax", "-o", "pid=,stat=,comm=" if MAC else "pid=,stat=,args="], capture_output=True, text=True).stdout
-    return [int(l.split()[0]) for l in out.splitlines() if str(program) in l and "Z" not in l.split()[1]]
+    return [int(l.split()[0]) for l in processes().splitlines() if ending in l and "Z" not in l.split()[1]]
 
 
 def check(ok, what):
@@ -153,6 +164,15 @@ def bad_rounds():
         p = start(1)
         wait("the work folder to go", 60, lambda: not work.exists())
         check(files() == before, "an update that was interrupted is taken back at the next start")
+        p.kill(); p.wait()
+
+    else:
+        mnt = apps / ".rsBase-update" / "mnt"
+        mnt.mkdir(parents=True)
+        subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mnt, package], check=True)
+        p = start(1)
+        wait("the work folder to go", 90, lambda: not mnt.parent.exists())
+        check(files() == before, "a disk image that was left open is closed at the next start")
         p.kill(); p.wait()
 
 

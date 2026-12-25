@@ -21,7 +21,16 @@ It plays, explains its moves in words and reads the databases. It also runs in a
 | **Endgames** | Syzygy tables, an exact table for king and pawn against king, exact play with bishop and knight against king |
 | **Systems** | Windows, macOS (Intel and Apple Silicon), Linux; AVX2, AVX-512 or NEON |
 
-rsengine has no rating yet, because it has not been measured against engines with a known one.
+rsengine plays at about 3410 on the scale of the CCRL Blitz list, give or take 50. That is a measurement of its own, not a
+rating by CCRL: 4,000 games at 10+0.1 on one thread against four engines from the list of 22 December 2026
+([`rating.yml`](../.github/workflows/rating.yml)).
+
+| Opponent | Its rating | Won, drawn, lost | Difference | Gives |
+|---|---|---|---|---|
+| Stash 35 | 3345 | 457, 356, 187 | +96 ± 17 | 3441 |
+| Stash 37 | 3421 | 321, 395, 284 | +13 ± 16 | 3434 |
+| Frozenight 6.0.0 | 3362 | 304, 414, 282 | +8 ± 16 | 3370 |
+| BlackCore 6.0 | 3437 | 279, 375, 346 | -23 ± 16 | 3414 |
 
 ## Try it
 

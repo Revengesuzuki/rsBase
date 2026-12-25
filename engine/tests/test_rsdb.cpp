@@ -1649,6 +1649,13 @@ int main() {
         rs::db::run(i4, o4);
         CHECK(reply_of(o4.str(), 2).end.size() > 3 && reply_of(o4.str(), 2).end[3] == "cancelled" && end3(o4.str(), 4) == std::to_string(N), "an open that was still waiting is dropped");
         CHECK(reply_of(c3, 6).end.size() > 2 && reply_of(c3, 6).end[2] == "ok" && reply_of(c3, 8).end[2] == "ok", "cancel answers ok");
+        // a scan that is dropped takes the text sent for it along: the next game is saved without it
+        std::stringstream i6;
+        std::ostringstream o6;
+        i6 << "1 open " << pe(file.string()) << "\n2 putchunk repertoire\n3 repscan w\n4 cancel 3\n5 putchunk " << pe("[White \"Z\"]\n\n1. e4 *\n") << "\n6 putend @1 -1\n7 game @1 " << N << "\nquit\n";
+        rs::db::run(i6, o6);
+        CHECK(reply_of(o6.str(), 3).end.size() > 3 && reply_of(o6.str(), 3).end[3] == "cancelled" && reply_of(o6.str(), 6).end[2] == "ok" && o6.str().find("7\tpgn\t[White \"Z\"]") != std::string::npos
+              && o6.str().find("repertoire") == std::string::npos, "a cancelled scan leaves no text for the next command");
     }
 
     // Figurines and German piece letters, by the same rules as in the app. Read from the file and out of the index cache.

@@ -65,7 +65,8 @@ fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.a
 
 impl RsApp {
     pub(super) fn update_check(&mut self, ctx: &egui::Context, by_hand: bool) {
-        if self.upd.asking.is_some() { return; }
+        // a click during the daily check gets its answer too
+        if let Some((_, asked)) = &mut self.upd.asking { *asked |= by_hand; return; }
         let (tx, rx) = channel();
         let c = ctx.clone();
         std::thread::spawn(move || { let _ = tx.send(update::check()); c.request_repaint(); });
@@ -268,6 +269,10 @@ mod tests {
         assert!(matches!(a.upd.answer, Some(Err(_))));
         a.update_answer(Ok(None), true);
         assert!(matches!(a.upd.answer, Some(Ok(()))));
+        // a click while the daily check is under way
+        a.upd.asking = Some((channel().1, false));
+        a.update_check(&egui::Context::default(), true);
+        assert!(a.upd.asking.as_ref().is_some_and(|x| x.1));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

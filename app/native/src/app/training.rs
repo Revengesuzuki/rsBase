@@ -1162,9 +1162,12 @@ impl RsApp {
                 DbEvent::Exit => {
                     self.md.tr.tb_folder = None;
                     if self.drop_mine() { self.show_toast(&t("The search for puzzles failed"), true); }
-                    let stopped = self.md.tr.import.as_ref().is_some_and(|i| i.1);
-                    if self.md.tr.import.take().is_some() && !stopped { self.show_toast(&t("The import failed"), true); }
-                    self.drop_temp_csv();
+                    // a download goes on without the core, which starts again for the import
+                    if self.md.tr.fetch.is_none() && self.md.tr.pending_import.is_none() {
+                        let stopped = self.md.tr.import.as_ref().is_some_and(|i| i.1);
+                        if self.md.tr.import.take().is_some() && !stopped { self.show_toast(&t("The import failed"), true); }
+                        self.drop_temp_csv();
+                    }
                     self.core_gone();
                 }
                 _ => {}
@@ -2674,6 +2677,7 @@ impl RsApp {
         }
         // the request is sent when the core is running
         if let Some((src, dst)) = self.md.tr.pending_import.clone() {
+            if self.md.tr.core.state == State::Off { self.ensure_core(); }
             if self.md.tr.core.ready() {
                 self.md.tr.pending_import = None;
                 match self.md.tr.core.request("pzimport", &[&src, &dst, "500000"]) { Some(id) => { self.md.tr.reqs.insert(id, CoreReq::Import); } None => { self.md.tr.import = None; self.show_toast(&t("The import failed"), true); } }
@@ -2696,7 +2700,7 @@ impl RsApp {
             if let Some(f) = &self.md.tr.fetch { f.cancel(); }
             return;
         }
-        if clicked == Some(0) { self.drop_temp_csv(); if let Some(im) = self.md.tr.import.as_mut() { im.1 = true; } self.md.tr.core.stop(); self.md.tr.import = None; self.core_gone(); }
+        if clicked == Some(0) { self.md.tr.pending_import = None; self.drop_temp_csv(); if let Some(im) = self.md.tr.import.as_mut() { im.1 = true; } self.md.tr.core.stop(); self.md.tr.import = None; self.core_gone(); }
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
 }
@@ -2706,7 +2710,6 @@ fn tl_rating(ss: &SetState) -> String { format!("{}{}", ss.rating, if ss.provisi
 #[cfg(test)]
 mod prompt_tests {
     use super::*;
-    /// The year is cut out of a date the user may have typed in any form
     /// The tablebases answer after Training was left (a slow disk, many files): the endgame must not take the place of the
     /// game on the board.
     #[test]
@@ -2723,6 +2726,22 @@ mod prompt_tests {
         a.train_global_tick(&ctx);
         assert!(matches!(a.md.mode, Mode::Analysis));
         assert_eq!(a.game.mainline().len(), 3);
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The core can end while the puzzle file is still coming. The download stays in its dialog and is imported afterwards.
+    #[test]
+    fn a_puzzle_download_outlives_the_core() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        for fetching in [true, false] {
+            a.md.tr.import = Some((0.0, false));
+            a.md.tr.fetch = fetching.then(|| crate::pzfetch::PzFetch::unpack_file(dir.join("none.zst"), dir.clone(), || {}));
+            a.md.tr.reqs.insert(9300, CoreReq::PzInfo);
+            a.md.tr.core.events.push(DbEvent::Exit);
+            a.train_global_tick(&Context::default());
+            assert_eq!(a.md.tr.import.is_some(), fetching);
+        }
         drop(a);
         let _ = std::fs::remove_dir_all(dir);
     }
