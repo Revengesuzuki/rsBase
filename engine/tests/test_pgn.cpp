@@ -52,7 +52,8 @@ int main() {
     const std::vector<Move> spanish = PGN::parse_string("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. O-O Nf6 *")[0].moves;
     check(spanish.size() == 8, "the English game");
     for (const char* same : {"1. e4 e5 2. Sf3 Sc6 3. Lb5 a6 4. O-O Sf6 *", "1. e4 e5 2. \u2658f3 \u265Ec6 3. \u2657b5 a6 4. O-O \u265E\uFE0Ef6 *",
-                             "1. e4 e5 2. Sf3 (2. Lc4 Lc5) 2... Sc6! 3. Lb5 += a6 4. O-O Sf6 1-0", "1 e4 e5 2 Sf3 Sc6 3 Lb5 a6 4 O-O Sf6"}) {
+                             "1. e4 e5 2. Sf3 (2. Lc4 Lc5) 2... Sc6! 3. Lb5 += a6 4. O-O Sf6 1-0", "1 e4 e5 2 Sf3 Sc6 3 Lb5 a6 4 O-O Sf6",
+                             "1. e4$1 e5!$14$32 2. Nf3$1 Nc6 3. Bb5 a6 4. O-O$146 Nf6 *"}) {
         const auto x = PGN::parse_string(std::string("[Event \"a\"]\n\n") + same + "\n");
         check(x.size() == 1 && x[0].moves == spanish, std::string("the same moves: ") + same);
     }

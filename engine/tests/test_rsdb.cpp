@@ -119,6 +119,23 @@ int main() {
         CHECK(reply_of(out.str(), 6).end[3] == "0", "another Cyrillic name");
     }
 
+    // A part of a name counts as a whole word in every alphabet: "Иванов" is not "Иванова", "Ko" not "Košťál"
+    {
+        const fs::path f = dir / "words.pgn";
+        std::ofstream o(f, std::ios::binary);
+        for (const char* white : {"Иванова, Анна", "Иванова, Анна", "Иванов, Пётр", "Košťál, Jan", "Košťál, Jan", "Ko, Ann", "O’Kelly, Al"})
+            o << "[White \"" << white << "\"]\n[Black \"?\"]\n[Result \"1-0\"]\n\n1. e4$1 e5 2. Nf3 1-0\n\n";
+        o.close();
+        std::stringstream in, out;
+        in << "1 open " << f.string() << "\n2 report Иванов\n3 report ko\n4 report kelly\n5 report ivan\n6 filter nag=1\n7 filter moves1=2\nquit\n";
+        rs::db::run(in, out);
+        const char* want[] = {"Иванов, Пётр", "Ko, Ann", "O’Kelly, Al", ""};
+        for (int k = 2; k < 6; ++k) CHECK(reply_of(out.str(), k).end[3] == want[k - 2], "whole words in names " + std::to_string(k) + " [" + reply_of(out.str(), k).end[3] + "]");
+        // a sign right behind its move, without a space
+        CHECK(reply_of(out.str(), 6).end[3] == "7", "$1 behind the move is found");
+        CHECK(reply_of(out.str(), 7).end[3] == "7", "the moves before and behind $1 are read");
+    }
+
     // Games are not copied to the end of a UTF-16 file: their UTF-8 text would be unreadable there
     {
         const fs::path wide = dir / "wide.pgn";
@@ -1772,7 +1789,7 @@ int main() {
             std::fstream f(e.path(), std::ios::in | std::ios::out | std::ios::binary);
             char magic[9] = {};
             f.read(magic, 8);
-            CHECK(std::string(magic) == "RSIDX006", std::string("index cache version [") + magic + "]");
+            CHECK(std::string(magic) == "RSIDX007", std::string("index cache version [") + magic + "]");
             f.seekp(7);
             f.put('4');
         }

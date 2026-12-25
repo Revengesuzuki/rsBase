@@ -137,6 +137,7 @@ template <bool ALL, class F> void walk_moves(std::string_view text, F on) {
             continue;
         }
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { if (!flush()) return; continue; }
+        if (c == '$' && !flush()) return;   // "Nf3$1"
         tok += c;
         cls |= SAN_CLASS[static_cast<unsigned char>(c)];
     }

@@ -325,6 +325,14 @@ std::string same_player(std::string_view folded) {
     return out.empty() ? std::string(folded) : out;
 }
 
+// Is the character that the byte at `at` belongs to a letter or digit? Outside ASCII that is everything but the signs
+// that begin with the bytes C2 and E2, such as the no-break space, the apostrophe ’ and the dash –.
+bool letter_at(std::string_view s, size_t at) {
+    while (at && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80) --at;
+    const unsigned char c = static_cast<unsigned char>(s[at]);
+    return std::isalnum(c) || (c >= 0xC3 && c != 0xE2);
+}
+
 std::string clean_field(std::string_view s) {
     std::string out = to_utf8(s);
     for (char& c : out) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
@@ -1104,6 +1112,7 @@ int scan_annotations(std::string_view text, const MoveQuery& q) {
         if (c == '(') { if (!flush()) break; ++depth; continue; }
         if (c == ')') { if (!flush()) break; if (depth) --depth; continue; }
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { if (!flush()) break; continue; }
+        if (c == '$' && !flush()) break;   // "Nf3$1"
         tok += c;
     }
     flush();
@@ -2499,7 +2508,7 @@ void Database::build_tree(TreeJob& job) {
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '6'};   // 006: dots apart from the move number, and moves written as two squares
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '7'};   // 007: a move ends at the $ of a sign right behind it
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;
@@ -3043,8 +3052,8 @@ std::vector<char> Database::match_names(const std::string& query) const {
         if (f == q) { m[i] = 1; continue; }
         size_t p = f.find(q);
         while (p != std::string::npos) {
-            const bool l = p == 0 || !std::isalnum(static_cast<unsigned char>(f[p - 1]));
-            const bool r = p + q.size() >= f.size() || !std::isalnum(static_cast<unsigned char>(f[p + q.size()]));
+            const bool l = p == 0 || !letter_at(f, p - 1);
+            const bool r = p + q.size() >= f.size() || !letter_at(f, p + q.size());
             if (l && r) { m[i] = 1; break; }
             p = f.find(q, p + 1);
         }

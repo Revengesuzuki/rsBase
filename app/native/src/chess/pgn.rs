@@ -214,7 +214,7 @@ fn tokenize(s: &str) -> Vec<Tok> {
             }
             _ => {
                 let mut j = i;
-                while j < n && !b" \t\n\r{}();[".contains(&b[j]) { j += 1; }
+                while j < n && !b" \t\n\r{}();[$".contains(&b[j]) { j += 1; }
                 if j == i { i += 1; continue; }
                 // advance to the next UTF-8 character boundary
                 while j < n && !s.is_char_boundary(j) { j += 1; }
@@ -672,6 +672,12 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_sign_right_behind_its_move() {
+        let g = super::parse_game("1. e4$1 e5!$14 2. Nf3$2 *").unwrap();
+        assert_eq!(g.mainline().iter().map(|&n| g.node(n).nags.clone()).collect::<Vec<_>>(), [vec![1], vec![1, 14], vec![2]]);
+    }
+
     #[test]
     fn a_comment_after_an_unreadable_variation_stays_with_its_move() {
         let g = super::parse_game("1. e4 ({bad} 1. Kd5 (1. d4) c5) {good} 1-0").unwrap();

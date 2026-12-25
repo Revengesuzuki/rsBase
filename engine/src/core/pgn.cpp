@@ -380,7 +380,7 @@ std::vector<PGNGame> parse_string(const std::string& pgn_text) {
 
         size_t start = i;
         while (i < n && !std::isspace(static_cast<unsigned char>(pgn_text[i]))
-               && pgn_text[i] != '{' && pgn_text[i] != '(' && pgn_text[i] != '[')
+               && (i == start || pgn_text[i] != '$') && pgn_text[i] != '{' && pgn_text[i] != '(' && pgn_text[i] != '[')
             ++i;
         std::string tok = pgn_text.substr(start, i - start);
         if (tok.empty()) continue;

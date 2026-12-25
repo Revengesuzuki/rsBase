@@ -64,6 +64,10 @@
   some at that place, so the first variation became the main line. The new move is the main line now.
 - PGN: a comment behind a variation with an unreadable first move was moved to the next move, or lost at the end of the
   game. It stays with the move before the variation.
+- PGN: a move with its sign right behind it, such as `Nf3$1`, ended the game there: the moves after it were missing on the
+  board, in the opening tree and in searches.
+- Player dossier and preparation: a part of a name counts as a whole word in every alphabet. "Иванов" could show the games
+  of "Иванова", and "Ko" those of "Košťál", when they had more games.
 
 ## 2.9.0
 
