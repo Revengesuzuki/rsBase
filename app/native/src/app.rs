@@ -51,6 +51,7 @@ mod training;
 mod replay;
 mod quiz;
 mod playout;
+mod practical;
 pub mod repertoire;
 pub(crate) mod repforest;
 mod prep;
@@ -153,6 +154,7 @@ pub struct RsApp {
     deep: Option<deep::DeepRun>,
     book_view: Option<bookview::BookView>,
     deep_ask: Option<deep::DeepAsk>,
+    practical: Option<practical::Practical>,
     menu: Option<deep::Menu>,
     shot_deep: bool,
     ed: edit::EditState,
@@ -235,7 +237,7 @@ impl RsApp {
             engine: Engine::new(), engine_on: false, engine_error: None, lines: vec![], bar_score: None, search_tag: 0, search_node: None, open_lines: HashSet::new(),
             last_sound_node: None, toast: None, scroll_to_current: true, note_page: 0.0, book: HashSet::new(), gm_book: HashSet::new(), gm_not: HashSet::new(), gm_book_game: String::new(), book_for: usize::MAX, store, s, shots, frame: 0, shot_wait: false, shot_slot: Default::default(), started: Instant::now(), auto_engine: std::env::var("RSBASE_ENGINE_ON").is_ok(),
             cm: Commentary::default(), explain: None, dialog: None, why_pick: false, why_line: None, why_side: Rect::NOTHING, shot_explain: false,
-            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), upd: Default::default(), jobs: Default::default(), gif: None, setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false, puzzles_here: false,
+            run: None, rev: Default::default(), cx: Default::default(), comments: None, ask: None, report: None, shot_analyze: false, blunders: Default::default(), bc: None, hint_job: None, hints: Default::default(), shot_bc: false, deep: None, book_view: None, deep_ask: None, practical: None, menu: None, shot_deep: false, ed: Default::default(), engine_started_once: false, notation_rect: Rect::NOTHING, db: Default::default(), xt: None, print: None, tree: Default::default(), set_ui: Default::default(), upd: Default::default(), jobs: Default::default(), gif: None, setup: None, cb: Default::default(), tabs: Default::default(), md: Default::default(), e2: Default::default(), ctx: Some(cc.egui_ctx.clone()), open_arg: std::env::args_os().nth(1).map(std::path::PathBuf::from).filter(|p| p.is_file()), pv_preview: None, board_drawn: 0, welcome: false, puzzles_here: false,
         };
         if std::env::var("RSBASE_SHOTS").is_err() || std::env::var("RSBASE_WELCOME").is_ok() { app.welcome_check(first_run); }
         app.migrate_engines();
@@ -492,7 +494,7 @@ impl RsApp {
     fn engine_taken(&self) -> bool { self.long_job() || self.md.mq_busy() }
 
     /// The analysis of a game, a Deep Analysis or a job over many games. Only one of them runs at a time.
-    fn long_job(&self) -> bool { self.run.is_some() || self.deep.is_some() || self.jobs.run.is_some() }
+    fn long_job(&self) -> bool { self.run.is_some() || self.deep.is_some() || self.jobs.run.is_some() || self.practical_running() }
 
     fn start_analysis(&mut self) {
         if !self.engine_on || !self.engine.running() || self.explain.is_some() || self.engine_taken() { return; }
@@ -512,6 +514,7 @@ impl RsApp {
     /// nothing here. Dialogs about a move of the old game close.
     fn forget_searches(&mut self) {
         (self.dialog, self.ed.comment, self.md.quiz_edit) = (None, None, None);
+        self.practical_close();
         self.search_node = None;
         self.lines.clear();
         self.hint_job = None;
@@ -554,14 +557,14 @@ impl RsApp {
                     let white = self.game.pos().turn == Side::W;
                     self.lines = lines.iter().map(|l| l.as_ref().map(|x| engine::white_pov(x, white))).collect();
                 }
-                Event::Error(e) => { self.explain_finish(); self.abort_run(); self.deep_finish(true); self.mq_closed(); self.engine_on = false; self.engine_error = Some(crate::i18n::file_names(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &crate::i18n::t_err(&e))]))); }
-                Event::Closed(e) => { if self.engine_on { self.engine_on = false; self.engine_error = e; } self.explain_finish(); self.abort_run(); self.deep_finish(true); self.mq_closed(); }
+                Event::Error(e) => { self.explain_finish(); self.abort_run(); self.deep_finish(true); self.practical_finish(true); self.mq_closed(); self.engine_on = false; self.engine_error = Some(crate::i18n::file_names(tv("Could not start the engine: {why}. Check that rsengine.exe is in the engine folder, or choose it in Settings.", &[("why", &crate::i18n::t_err(&e))]))); }
+                Event::Closed(e) => { if self.engine_on { self.engine_on = false; self.engine_error = e; } self.explain_finish(); self.abort_run(); self.deep_finish(true); self.practical_finish(true); self.mq_closed(); }
                 Event::Answer { id, prefix, text } => {
                     if !self.cx_answer(&prefix, &text) && !self.explain_answer(id, &prefix, text.clone()) && !self.cm.on_answer(id, &prefix, text.clone()) && !self.job_answer(id, &prefix, text.clone()) { self.comment_answer(id, &prefix, text); }
                 }
-                Event::Best { tag, lines, .. } => { if !self.mq_best(tag, &lines) && !self.job_best(tag, &lines) && !self.threat_best(tag, &lines) && !self.deep_best(tag) && !self.run_best(tag, &lines) && !self.bc_best(tag, &lines) && !self.hint_best(tag, &lines) { self.explain_best(tag, &lines); } }
-                Event::Cancelled { tag } => { self.mq_cancelled(tag); if self.explain.as_ref().is_some_and(|j| j.tag == tag) { self.explain_finish(); } self.run_cancelled(tag); self.job_cancelled(tag); self.hint_cancelled(tag); self.deep_cancelled(tag); }
-                Event::Str(s) => self.deep_line(&s),
+                Event::Best { tag, lines, .. } => { if !self.practical_best(tag) && !self.mq_best(tag, &lines) && !self.job_best(tag, &lines) && !self.threat_best(tag, &lines) && !self.deep_best(tag) && !self.run_best(tag, &lines) && !self.bc_best(tag, &lines) && !self.hint_best(tag, &lines) { self.explain_best(tag, &lines); } }
+                Event::Cancelled { tag } => { self.mq_cancelled(tag); if self.explain.as_ref().is_some_and(|j| j.tag == tag) { self.explain_finish(); } self.run_cancelled(tag); self.job_cancelled(tag); self.hint_cancelled(tag); self.deep_cancelled(tag); self.practical_cancelled(tag); }
+                Event::Str(s) => if !self.practical_line(&s) { self.deep_line(&s) },
             }
         }
     }
@@ -575,6 +578,7 @@ impl RsApp {
             if self.explain.as_ref().is_some_and(|j| j.tag == tag) { self.explain_finish(); }
             self.hint_cancelled(tag);
             self.deep_cancelled(tag);
+            self.practical_cancelled(tag);
         }
         self.run_tick();
     }
@@ -702,6 +706,7 @@ impl RsApp {
         if let Some(txt) = pasted {
             let txt = txt.trim().to_string();
             if txt.is_empty() || txt.len() > 20_000_000 {}
+            else if crate::online::study_id(&txt).is_some() { self.view = View::Database; self.open_study_link(&txt); }
             else if crate::chess::position::Position::from_fen(&txt, false).is_ok() { if self.open_new_game(&txt) { self.show_toast(&t("FEN loaded"), false); } }
             else {
                 // several games open as a database, a single game on the board
@@ -829,6 +834,7 @@ impl eframe::App for RsApp {
         self.comment_tick();
         self.bc_tick();
         self.deep_tick();
+        self.practical_tick();
         let ready = self.engine.running() && self.engine.state != engine::State::Starting;
         if self.commentary_visible() && !self.comments.as_ref().is_some_and(|j| j.waiting.is_some()) { if let Some(d) = { let book = self.is_book(self.game.current); self.cm.tick(&self.game, &mut self.engine, ready, book) } { ctx.request_repaint_after(d); } }
         // the verdict follows the score of the node, which is also the score of the evaluation bar
@@ -875,6 +881,7 @@ impl eframe::App for RsApp {
             self.ask_modal(ui, full);
             self.report_modal(ui, full);
             self.deep_modal(ui, full);
+            self.practical_modal(ui, full);
             self.paint_menu(ui, full);
             self.new_move_modal(ui, full);
             self.comment_modal(ui, full);

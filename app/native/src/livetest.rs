@@ -152,6 +152,19 @@ fn lichess_pages() {
     assert_eq!(t["category"].as_str(), Some("draw"));
 }
 
+/// The study that the documentation of the Lichess API uses as its example
+#[test]
+#[ignore]
+fn lichess_study() {
+    let pgn = patient("study", || online::study("lXnKRxIP"));
+    let games = split_games(&pgn);
+    println!("study: {} chapters, the first:\n{}", games.len(), games[0]);
+    assert!(games.iter().all(|g| header(g, "Event").is_some()));
+    let (read, _) = crate::chess::pgn::parse_pgn(&pgn);
+    assert_eq!(read.len(), games.len());
+    assert!(online::study("aaaaaaaa").unwrap_err().contains("this study"));
+}
+
 #[test]
 #[ignore]
 fn puzzle_file() {

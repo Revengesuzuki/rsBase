@@ -342,7 +342,7 @@ pub fn move_difficulty(lines: &[Info], white_to_move: bool) -> Option<usize> {
 pub enum State { Off, Starting, Idle, Searching, Stopping }
 
 #[derive(Clone, Debug)]
-pub enum Go { Infinite, Limits(Vec<(&'static str, u64)>), Deep { movetime: u64, lines: u32 } }
+pub enum Go { Infinite, Limits(Vec<(&'static str, u64)>), Deep { movetime: u64, lines: u32 }, Practical { movetime: u64, elo: u32 } }
 
 /// Not every engine takes a null move ("0000") in the move list. The line is played up to the last null move here,
 /// and the engine gets the position after it with the moves that follow. Without a null move nothing changes.
@@ -482,6 +482,7 @@ impl Engine {
         let mut go = match &job.go {
             Go::Infinite => "go infinite".to_string(),
             Go::Deep { movetime, lines } => format!("go deep {} lines {}", if *movetime > 0 { format!("movetime {movetime}") } else { "infinite".into() }, (*lines).clamp(1, 5)),
+            Go::Practical { movetime, elo } => format!("go practical elo {elo} movetime {movetime}"),
             Go::Limits(l) => { let mut s = "go".to_string(); for (k, v) in l { s += &format!(" {k} {v}"); } s }
         };
         let sm: Vec<&String> = job.searchmoves.iter().filter(|u| is_uci_move(u)).collect();

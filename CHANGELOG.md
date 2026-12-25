@@ -2,6 +2,16 @@
 
 # Changelog
 
+## Unreleased
+
+- Lichess studies: paste the link of a public study on the board (Ctrl+V) or into Database → Online. Its chapters open as
+  a database with their variations, comments, arrows and colored squares.
+- Practical chances (⋯ menu): of the moves that are about equally good, which one is this opponent most likely to answer
+  badly? You choose the Elo of the opponent. rsengine lists its good moves with the points to expect against the best
+  replies and against that opponent, says how often the opponent finds a good reply, and names the likely mistakes with
+  what they cost. The replies come from rsengine's own playing level at that Elo, so this is an estimate and not a
+  statistic about people. A click plays the move.
+
 ## 2.10.0
 
 - Position query, a new tab in the search mask (Ctrl+F in a database): a search written as text, in a part of CQL, the

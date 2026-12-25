@@ -23,10 +23,36 @@ pub fn valid_speed(s: &str) -> bool {
     matches!(s, "" | "bullet" | "blitz" | "rapid" | "classical" | "correspondence")
 }
 
+/// The id in a link to a Lichess study. The link may name a chapter ("lichess.org/study/abcdefgh/ijklmnop"), and it
+/// may be the one for embedding.
+pub fn study_id(link: &str) -> Option<&str> {
+    let rest = link.trim();
+    let rest = rest.strip_prefix("https://").or_else(|| rest.strip_prefix("http://")).unwrap_or(rest);
+    let rest = rest.strip_prefix("lichess.org/study/")?;
+    let id = rest.strip_prefix("embed/").unwrap_or(rest).split(['/', '?', '#', '.']).next()?;
+    valid_lichess_id(id).then_some(id)
+}
+
+/// The chapters of a study as PGN, without those of other variants
+pub fn study(id: &str) -> Result<String, String> {
+    if !valid_lichess_id(id) { return Err("Invalid link".into()); }
+    let pgn = curl(&format!("https://lichess.org/api/study/{id}.pgn"), "application/x-chess-pgn")
+        .or_else(|e| if answered(&e, 401) || e.starts_with("Not found") { Err("Lichess does not give out this study. It may be private, or the link is wrong.".into()) } else { Err(e) })?;
+    study_games(&pgn)
+}
+
+fn study_games(pgn: &str) -> Result<String, String> {
+    let games: Vec<&str> = split_games(pgn).into_iter()
+        .filter(|g| matches!(header(g, "Variant").unwrap_or("Standard"), "Standard" | "From Position" | "Chess960")).collect();
+    if games.is_empty() { return Err("The study has no chapter that rsBase can show".into()); }
+    Ok(games.join("\n\n") + "\n")
+}
+
 fn allowed_url(url: &str) -> bool {
     url.starts_with("https://lichess.org/api/games/user/")
         || url.starts_with("https://lichess.org/api/broadcast/")
         || url.strip_prefix("https://lichess.org/broadcast/").and_then(|r| r.strip_suffix("/players")).is_some_and(valid_lichess_id)
+        || url.strip_prefix("https://lichess.org/api/study/").and_then(|r| r.strip_suffix(".pgn")).is_some_and(valid_lichess_id)
         || url.starts_with("https://api.chess.com/pub/player/")
         || url.starts_with("https://tablebase.lichess.ovh/standard?fen=")
 }
@@ -147,6 +173,11 @@ impl Fetch {
     pub fn start(site: String, user: String, max: u32, speed: String, wake: impl Fn() + Send + 'static) -> Fetch {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || { let _ = tx.send(download(&site, user.trim(), max, &speed)); wake(); });
+        Fetch { rx }
+    }
+    pub fn study(id: String, wake: impl Fn() + Send + 'static) -> Fetch {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let _ = tx.send(study(&id)); wake(); });
         Fetch { rx }
     }
     #[cfg(test)]
@@ -360,6 +391,23 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_study_is_known_by_its_link() {
+        for l in ["https://lichess.org/study/aB3dEf9h", " https://lichess.org/study/aB3dEf9h/ijklmnop#12 ", "lichess.org/study/aB3dEf9h?x=1", "http://lichess.org/study/embed/aB3dEf9h/ijklmnop", "https://lichess.org/study/aB3dEf9h.pgn"] {
+            assert_eq!(study_id(l), Some("aB3dEf9h"), "{l}");
+        }
+        for l in ["", "aB3dEf9h", "https://lichess.org/study/by/someone", "https://lichess.org/study/topic/x", "https://lichess.org/study/aB3dEf9", "https://lichess.org/aB3dEf9h", "https://example.org/lichess.org/study/aB3dEf9h", "https://lichess.org/study/aB3d%2f9h"] {
+            assert_eq!(study_id(l), None, "{l}");
+        }
+        assert!(allowed_url("https://lichess.org/api/study/aB3dEf9h.pgn") && !allowed_url("https://lichess.org/api/study/by/someone/export.pgn") && !allowed_url("https://lichess.org/api/study/../x.pgn"));
+        assert!(study("../../x").is_err());
+        let game = |v: &str| format!("[Event \"S: {v}\"]\n[Variant \"{v}\"]\n\n1. e4 *");
+        let all = [game("Standard"), game("Atomic"), game("From Position")].join("\n\n\n");
+        let got = study_games(&all).unwrap();
+        assert_eq!((split_games(&got).len(), got.contains("Atomic")), (2, false));
+        assert!(study_games(&game("Horde")).is_err() && study_games("").is_err());
+    }
 
     #[test]
     fn names_speeds_and_games() {

@@ -143,7 +143,7 @@ impl RsApp {
         ctx.request_repaint();
     }
 
-    fn why_possible(&mut self) -> bool {
+    pub(super) fn why_possible(&mut self) -> bool {
         if !self.in_analysis() { self.show_toast(&t("Analysis is off during a game or match"), false); return false; }
         if self.run.is_some() || self.deep.is_some() || self.jobs.run.is_some() || self.md.playout.is_some() { self.show_toast(&t("An analysis is running; stop it first"), false); return false; }
         true
