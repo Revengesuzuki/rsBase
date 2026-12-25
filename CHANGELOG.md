@@ -33,6 +33,8 @@
   say who won. The report takes the result from the last position now.
 - A game of more than about 400 moves ended the engine as soon as it was analysed: the list of moves was longer than
   rsBase let through.
+- Game against the engine: when another message took the place of the coach's question, the game stood still until it
+  was resigned.
 - Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
 
 ## 2.9.0

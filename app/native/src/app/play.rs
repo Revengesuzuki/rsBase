@@ -599,6 +599,9 @@ impl RsApp {
                 }
             }
         }
+        // One message at a time: the coach waits for another one to be closed, and asks again when one took its place.
+        if self.md.msg.is_some() { return; }
+        if matches!(&self.md.mode, Mode::Play(p) if p.asking.is_some()) { self.play_act(ctx, "stay"); return; }
         if let Some((node, [a, b])) = check_tags {
             if self.mq_done(a) && self.mq_done(b) {
                 let la = self.mq_take(a).flatten().and_then(|l| l.into_iter().next().flatten());
@@ -783,6 +786,12 @@ mod tests {
         for _ in 0..3 { a.play_tick(&ctx); }
         let Mode::Play(p) = &a.md.mode else { panic!() };
         assert!(p.coaching() && p.thinking == 0 && p.clock[0] > 64000.0, "{} {}", p.thinking, p.clock[0]);
+        // another message took the place of the question: the coach goes on once it is closed
+        a.md.msg = None;
+        a.play_tick(&ctx);
+        assert!(matches!(&a.md.mode, Mode::Play(p) if p.asking.is_none() && p.check.is_some()), "the game stands still");
+        if let Mode::Play(p) = &mut a.md.mode { p.check = None; }
+        a.coach_result(n, info(Some(-50), None, "e2e4"), info(None, Some(1), "d8h4"));
         a.play_act(&ctx, "coach-back");
         let Mode::Play(p) = &a.md.mode else { panic!() };
         assert!(!p.coaching() && p.thinking == 0 && p.clock[0] <= 60000.0);
