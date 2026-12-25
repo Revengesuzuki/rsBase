@@ -2971,5 +2971,10 @@
  "Save as EPUB…": "Сохранить как EPUB…",
  "Table of contents": "Оглавление",
  "An EPUB is for e-book readers; its text has the size that is set there.": "EPUB предназначен для электронных книг; размер текста задаётся в самой читалке.",
- "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess не отдаёт эту студию. Возможно, она закрыта, или ссылка неверна."
+ "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess не отдаёт эту студию. Возможно, она закрыта, или ссылка неверна.",
+ "Download it in the background and install it when rsBase closes": "Загружать её в фоне и устанавливать при закрытии rsBase",
+ "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase спрашивает у GitHub о последней версии и ничего о вас не отправляет.",
+ "rsBase {version} is being downloaded in the background.": "rsBase {version} загружается в фоне.",
+ "Your databases, settings and games are as they were.": "Ваши базы, настройки и партии остались без изменений.",
+ "The new version did not open its window": "Новая версия не открыла своё окно"
 }

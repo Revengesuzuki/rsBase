@@ -15,7 +15,7 @@ const STOPS: &[&str] = &[
     "welcome-go_welcome",
     "analysis-notation-ply_20-wait_1500", "fulltext-ply_20-full-wait_1200", "opening-ply_6-tree-wait_4000", "gameinfo-info", "explained-ply_24-explain-wait_2500",
     "movemenu-ply_20-mvmenu", "commentdlg-ply_20-comment", "newmovedlg-ply_4-newmove", "gamemenu-menu", "typeddlg-typed", "typedambdlg-typed-typedamb",
-    "setupdlg-setup", "num960dlg-num960", "analyzedlg-ask", "deepdlg-go_deep", "practicaldlg-ply_20-go_practical", "practicalrows-go_practicalrows", "bookdlg-go_book-wait_500", "printdlg-printgame", "closetab-go_closetab", "updatedlg-go_update", "updateready-go_updready",
+    "setupdlg-setup", "num960dlg-num960", "analyzedlg-ask", "deepdlg-go_deep", "practicaldlg-ply_20-go_practical", "practicalrows-go_practicalrows", "bookdlg-go_book-wait_500", "printdlg-printgame", "closetab-go_closetab", "updatedlg-go_update", "updateready-go_updready", "updatenews-go_updnews",
     "dgmenu-go_diagram", "engineon-ply_20-engon-wait_2500", "engineoff-go_engoff", "twoengines-ply_20-engon-engine2-wait_2500", "threatened-ply_20-threat-wait_1500",
     "playdlg-playmenu", "playing-playmenu-press-wait_800", "resigned-go_keep-act_play+resign-wait_300", "resigndone-go_keep-press-wait_300",
     "matchdlg-act_match+dialog", "matching-act_match+dialog-press-wait_2000", "tourdlg-tourask", "replaydlg-ply_10-act_replay+dialog", "replaying-ply_10-act_replay+dialog-press-wait_800",
@@ -122,7 +122,7 @@ impl RsApp {
         self.md.press = false;
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
-        if let Ok(g) = pgn::parse_game(DEMO) { self.game = g; self.game.to_end(); self.cm.reset(); self.changed(true); }
+        if let Ok(g) = pgn::parse_game(DEMO) { self.game = g; self.game.to_end(); self.cm.reset(); self.forget_searches(); self.last_sound_node = None; self.changed(true); }
         // the position of the stop, before the dialogs that ask about it
         if let Some(n) = stem(name).split('-').find_map(|p| p.strip_prefix("ply_")?.parse::<usize>().ok()) { if let Some(&at) = self.game.mainline().get(n.wrapping_sub(1)) { self.game.go_to(at); } }
     }
@@ -137,13 +137,14 @@ impl RsApp {
             "practical" => self.practical_open(),
             "practicalrows" => self.tour_practical(),
             "book" => self.open_book_view(),
-            "update" => self.upd.show_sample(false),
-            "updready" => self.upd.show_sample(true),
+            "update" => self.upd.show_sample(false, false),
+            "updready" => self.upd.show_sample(true, false),
+            "updnews" => self.upd.show_sample(false, true),
             "closetab" => self.tabs.ask_close = Some(0),
             "diagram" => self.open_diagram_menu(at),
             "engoff" => { self.toggle_engine(&ctx, Some(false)); }
             // the demo game with a training question
-            "quiz" => if let Ok(g) = pgn::parse_game(&DEMO.replace("16. Qb8+", "{[%quiz 3 60 Find the mate in two]} 16. Qb8+")) { self.game = g; self.changed(true); },
+            "quiz" => if let Ok(g) = pgn::parse_game(&DEMO.replace("16. Qb8+", "{[%quiz 3 60 Find the mate in two]} 16. Qb8+")) { self.game = g; self.last_sound_node = None; self.changed(true); },
             "levels" => self.md.open_sel = Some(("ps-level", Rect::from_min_size(at, Vec2::new(160.0, 30.0)))),
             "openings" => self.md.open_sel = Some(("ps-opening", Rect::from_min_size(at, Vec2::new(160.0, 30.0)))),
             "family" => self.tour_pick_family(),

@@ -21,7 +21,8 @@ Only the latest release gets fixes.
   loads the list of broadcasts) or turn on the online tablebase (it sends the position).
 - Once a day rsBase asks GitHub for the newest release (`api.github.com`). You can switch that off under Settings → Your
   data; the button "Check for updates" stays. GitHub sees your IP address and the version of rsBase, as with any
-  download. A new version is downloaded (`github.com`) and installed only after you click *Update*.
+  download. A new version is then downloaded (`github.com`) and installed when you close rsBase. With the second switch
+  there off, that happens only after you click *Update*.
 - An update is used only if its size, the SHA-256 in the release's list and the SHA-256 that GitHub itself gives all
   agree, and if the new program starts. The files are not signed: whoever could change the release on GitHub could also
   change these sums. The old version stays until the new one is complete, and comes back if the step breaks off.

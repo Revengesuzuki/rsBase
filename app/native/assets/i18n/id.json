@@ -2700,5 +2700,10 @@
  "Save as EPUB…": "Simpan sebagai EPUB…",
  "Table of contents": "Daftar isi",
  "An EPUB is for e-book readers; its text has the size that is set there.": "EPUB untuk pembaca buku elektronik; ukuran teksnya mengikuti setelan di sana.",
- "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess tidak memberikan studi ini. Mungkin studi ini privat, atau tautannya salah."
+ "Lichess does not give out this study. It may be private, or the link is wrong.": "Lichess tidak memberikan studi ini. Mungkin studi ini privat, atau tautannya salah.",
+ "Download it in the background and install it when rsBase closes": "Unduh di latar belakang dan pasang saat rsBase ditutup",
+ "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase menanyakan versi terbaru ke GitHub dan tidak mengirim apa pun tentang Anda.",
+ "rsBase {version} is being downloaded in the background.": "rsBase {version} sedang diunduh di latar belakang.",
+ "Your databases, settings and games are as they were.": "Basis data, pengaturan, dan partai Anda tetap seperti semula.",
+ "The new version did not open its window": "Versi baru tidak membuka jendelanya"
 }

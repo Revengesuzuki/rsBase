@@ -116,6 +116,8 @@ pub struct Settings {
     pub db_backups: bool,
     /// look for a new version once a day
     pub auto_update: bool,
+    /// and download and install it without a question
+    pub auto_install: bool,
     pub live_interval: u32,
     pub dgt_port: String,
     pub dgt_connect: bool,
@@ -181,7 +183,7 @@ impl Default for Settings {
             online_tablebase: false,
             save_analysed: true,
             db_backups: true,
-            auto_update: true,
+            auto_update: true, auto_install: true,
             live_interval: 8,
             dgt_port: String::new(),
             dgt_connect: false,

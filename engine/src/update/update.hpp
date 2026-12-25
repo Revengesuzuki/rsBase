@@ -10,6 +10,10 @@
 //   work/new/...      the new files
 //   work/old/...      the old ones, once they have been replaced
 //   work/journal      which files are to be replaced, written before the first one is moved
+//   work/ready        the version in work/new and the SHA-256 of each of its files, once they are complete and tried
+//
+// The new version can wait there for days until rsBase is closed, and a computer that goes off can leave files that were
+// never written to the disk. So work/ready is written last, and compared before anything is replaced.
 //
 // Every step is a rename. When one fails, or the computer goes off between two of them, undo() puts the old files back,
 // so there is either the whole old version or the whole new one. The program itself comes last.
@@ -66,9 +70,15 @@ bool verify(const std::filesystem::path& file, uint64_t size, const std::string&
 // or, if `err` says so, undo() has to try again later.
 bool install(const std::filesystem::path& work, const std::filesystem::path& root, const std::string& last, std::string& err);
 
-// Finishes nothing, takes back everything: for an install that did not get to its end. True when root holds one whole
-// version (also when there was nothing to take back).
-bool undo(const std::filesystem::path& work, const std::filesystem::path& root, std::string& err);
+// Finishes nothing, takes back everything: for an install that did not get to its end, or with `finished` also for one
+// that did, when the new version does not open. True when root holds one whole version (also when there was nothing to
+// take back).
+bool undo(const std::filesystem::path& work, const std::filesystem::path& root, std::string& err, bool finished = false);
+
+// Writes work/new to the disk for good and then work/ready about it.
+bool seal(const std::filesystem::path& work, const std::string& version, std::string& err);
+// The version that waits in work, when it is newer than `own` and every file is as seal() found it. Otherwise "".
+std::string sealed(const std::filesystem::path& work, const std::string& own, std::string& err);
 
 // Folders whose files may be the user's by now
 bool keeps_own(std::string_view path);
@@ -79,6 +89,9 @@ bool keeps_own(std::string_view path);
 //   update verify <file> <size> <sha256 or -> <file with the list of sums>             verified
 //   update install <work> <root> <last file>                                           installed
 //   update undo <work> <root>                                                          undone
+//   update back <work> <root>            undo, also after a finished install           undone
+//   update seal <work> <version>                                                       sealed <version>
+//   update sealed <work> <own version>                                                 sealed <version>
 // or "error <text>"
 void command(const std::string& line, std::ostream& out);
 

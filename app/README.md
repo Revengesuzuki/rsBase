@@ -20,7 +20,7 @@ Written in Rust with egui. There is no browser inside.</p>
 On start the app looks for the folder `engine` beside itself and runs rsengine in the background. Other UCI engines
 (Stockfish, Lc0 and so on) are added under Settings → Engines. The internet is used only when you ask for it (to
 download games from Lichess or Chess.com, to follow a broadcast, to update the titled players' games) and once a day to
-look for a new version of rsBase, which Settings → Your data switches off.
+look for a new version of rsBase and download it, which Settings → Your data switches off.
 
 ## Features
 
@@ -502,10 +502,12 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Error log** (Settings → Your data): errors of the app, and rsengine or the database core closing by themselves,
   are kept on this computer (file paths cut to the file name, no games). After such an error the next start offers to
   show the log or copy a ready issue text for GitHub.
-- **Updates:** once a day rsBase asks GitHub for the newest version and shows what is new in it. *Update* downloads the
-  small package, checks it, puts it in the place of the old version and starts rsBase again; your data stays. Settings →
-  Your data has a switch for the daily check and the button "Check for updates". Where rsBase may not write in its own
-  folder, it opens the download page (see the [README](../README.md#install)).
+- **Updates:** once a day rsBase asks GitHub for the newest version, downloads the small package in the background,
+  checks it and puts it in the place of the old version when you close rsBase, or at the next start if the computer was
+  switched off before. Then it shows once what is new. Your data stays. Settings → Your data has a switch for the daily
+  check, one for the download and the installation, and the button "Check for updates". With the second switch off
+  rsBase asks first. Where it may not write in its own folder, it opens the download page (see the
+  [README](../README.md#install)).
 - **Settings:** engine file, Threads, Hash, evaluation mode (the app always searches with alpha-beta), NNUE net, Syzygy folder, Polyglot book.
 - The last game is saved on exit and restored on start.
 - **Extras:** recent databases, drag and drop a PGN or FEN file, board diagram (SVG file or image copied to the clipboard),

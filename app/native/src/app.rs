@@ -313,7 +313,7 @@ impl RsApp {
         let node = self.game.current;
         let prev = self.last_sound_node.replace(node);
         if !self.s.sound { return; }
-        let Some(prev) = prev else { return };
+        let Some(prev) = prev.filter(|&p| p < self.game.nodes.len()) else { return };
         let vol = self.s.sound_volume as f32 / 100.0;
         let set = self.s.sound_set.clone();
         if self.game.node(prev).parent == Some(node) && !self.game.node(prev).san.is_empty() {

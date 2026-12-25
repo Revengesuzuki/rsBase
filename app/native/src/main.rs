@@ -75,7 +75,7 @@ fn main() -> eframe::Result<()> {
     }
     datafolder::arrive(&settings::data_dir());
     crashlog::install_panic_hook();
-    update::recover();
+    if update::recover(file.as_deref()) { return Ok(()); }
     let fixed = std::env::var("RSBASE_SIZE").ok().and_then(|s| { let (w, h) = s.split_once('x')?; Some([w.parse().ok()?, h.parse().ok()?]) });
     let icon = app::decode_png(include_bytes!("../assets/img/logo.png")).map(|img| egui::IconData { rgba: img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect(), width: img.size()[0] as u32, height: img.size()[1] as u32 });
     // Opens maximized, so that the board is never cut off. The normal size of 1380 x 880 is too tall for a screen of
@@ -88,13 +88,18 @@ fn main() -> eframe::Result<()> {
         onewindow::listen(settings::data_dir(), cc.egui_ctx.clone());
         Ok(Box::new(app::RsApp::new(cc)))
     }));
-    if let Err(e) = &done { no_window(&e.to_string()); }
+    match &done {
+        Ok(()) => update::opened(),
+        // a version that has just been installed goes back to the one before it
+        Err(_) if update::back(file.as_deref()) => return Ok(()),
+        Err(e) => no_window(&e.to_string()),
+    }
     let again = update::install();
     if let Err(e) = datafolder::finish(&settings::standard_dir(), &settings::data_dir()) {
         crashlog::record(&mut settings::Store::load(), "app", &format!("data folder: {e}"), "");
         settings::Store::flush();
     }
-    if let Some(p) = again { onewindow::release(); update::start(&p); }
+    if let Some(p) = again { onewindow::release(); update::start(&p, None); }
     done
 }
 
