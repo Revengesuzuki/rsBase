@@ -65,10 +65,10 @@ pub fn parse_time_control(text: &str) -> Option<(f64, f64)> {
     Some((hundredths(min * 60.0), hundredths(inc)))
 }
 
-/// A time control for the PGN tag, in seconds ("300+3", "7.5+0.05")
 /// The clock after a move, as it stands in a PGN file: `[%clk 0:04:59]`
 pub fn clk_tag(ms: f64) -> String { let s = (ms.max(0.0) / 1000.0) as u64; format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) }
 
+/// A time control for the PGN tag, in seconds ("300+3", "7.5+0.05")
 pub fn tc_tag(base_ms: f64, inc_ms: f64) -> String { format!("{}+{}", base_ms / 1000.0, inc_ms / 1000.0) }
 
 #[derive(Clone)]
@@ -599,6 +599,9 @@ impl RsApp {
                 }
             }
         }
+        // One message at a time: the coach waits for another one to be closed, and asks again when one took its place.
+        if self.md.msg.is_some() { return; }
+        if matches!(&self.md.mode, Mode::Play(p) if p.asking.is_some()) { self.play_act(ctx, "stay"); return; }
         if let Some((node, [a, b])) = check_tags {
             if self.mq_done(a) && self.mq_done(b) {
                 let la = self.mq_take(a).flatten().and_then(|l| l.into_iter().next().flatten());
@@ -770,7 +773,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_opponent_waits_for_the_coach() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
         let ctx = Context::default();
         a.reset_board();
@@ -783,19 +786,24 @@ mod tests {
         for _ in 0..3 { a.play_tick(&ctx); }
         let Mode::Play(p) = &a.md.mode else { panic!() };
         assert!(p.coaching() && p.thinking == 0 && p.clock[0] > 64000.0, "{} {}", p.thinking, p.clock[0]);
+        // another message took the place of the question: the coach goes on once it is closed
+        a.md.msg = None;
+        a.play_tick(&ctx);
+        assert!(matches!(&a.md.mode, Mode::Play(p) if p.asking.is_none() && p.check.is_some()), "the game stands still");
+        if let Mode::Play(p) = &mut a.md.mode { p.check = None; }
+        a.coach_result(n, info(Some(-50), None, "e2e4"), info(None, Some(1), "d8h4"));
         a.play_act(&ctx, "coach-back");
         let Mode::Play(p) = &a.md.mode else { panic!() };
         assert!(!p.coaching() && p.thinking == 0 && p.clock[0] <= 60000.0);
         assert_eq!(a.game.mainline().len(), 2);
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Every way a game ends reaches the panel and the tags of the game.
     #[cfg(unix)]
     #[test]
     fn games_end_as_the_rules_say() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.s.engine_path = "/bin/cat".into();
         let ctx = Context::default();
         let shuffle = ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8"];
@@ -826,7 +834,6 @@ mod tests {
             assert_eq!(a.game.header("Result"), Some(result));
         }
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -841,7 +848,7 @@ mod tests {
     #[test]
     fn an_engine_without_a_legal_move_loses() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         for (answer, reason) in [("a1a8", "illegal move a1a8"), ("(none)", "engine returned no move")] {
             let file = dir.join("engine.sh");
@@ -858,14 +865,13 @@ mod tests {
             assert_eq!((a.game.header("Result"), a.game.header("Termination")), (Some("1-0"), Some(reason)));
             a.leave_modes();
         }
-        std::fs::remove_dir_all(dir).ok();
     }
 
     /// The draw offer, the question before a running game is left, and the result that stays in the game
     #[cfg(unix)]
     #[test]
     fn a_running_game_is_not_left_by_accident() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.s.engine_path = "/bin/cat".into();
         let ctx = Context::default();
         a.ctx = Some(ctx.clone());
@@ -889,14 +895,13 @@ mod tests {
         a.play_act(&ctx, "back");
         assert!(a.md.mode.is_analysis());
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A game that was running when the program ended goes on with its moves, clocks and opponent, in its own tab.
     #[cfg(unix)]
     #[test]
     fn a_running_game_can_be_continued_after_a_restart() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         let restart = |a: &mut RsApp| {
             a.quit_mode_engines();
@@ -969,7 +974,6 @@ mod tests {
         // a stored text that cannot be used offers nothing
         for bad in ["", "{", "{}", &text.replace("1. d4", "1. d5")] { assert!(SavedPlay::read(Some(bad)).is_none(), "{bad}"); }
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

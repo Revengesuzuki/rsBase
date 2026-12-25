@@ -15,7 +15,8 @@ Thanks for looking. rsBase has two parts that talk only over UCI: [`engine/`](en
   already declares, no code copied from AGPL projects such as lichess-puzzler). Ideas are fine; write the code
   yourself.
 - **Local only.** No cloud sync, no accounts, no telemetry, no mobile app. Network access only when the user presses
-  a button, through the existing download path.
+  a button, through the existing download path. The daily look for a new version, which can be switched off, is the only
+  exception.
 - **Live analysis follows tournament broadcasts only.** Anything that would let rsBase help during an online game in
   progress is refused.
 

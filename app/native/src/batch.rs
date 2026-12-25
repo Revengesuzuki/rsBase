@@ -35,6 +35,12 @@ pub fn already_analysed(g: &Game) -> bool {
     ml.iter().filter(|&&n| g.node(n).eval.is_some()).count() as f64 >= ml.len() as f64 * 0.8
 }
 
+/// The evaluation before a move of `mover` that led to `e`: a mate that the mover gives is one move further away.
+pub fn one_move_earlier(e: Ev, mover: Side) -> Ev {
+    let s = if mover == Side::W { 1 } else { -1 };
+    Ev { mate: e.mate.map(|m| if m * s > 0 { m + s } else { m }), ..e }
+}
+
 /// Corrects evaluations that contradict each other. The mover could have played the move, so the position before it
 /// is at least as good for the mover as the one after it. Works from the end of the game back to the start.
 pub fn make_consistent(g: &Game, nodes: &[NodeId], found: &mut HashMap<NodeId, Found>) {
@@ -45,7 +51,7 @@ pub fn make_consistent(g: &Game, nodes: &[NodeId], found: &mut HashMap<NodeId, F
         let mut pv = vec![g.node(n).uci.clone()];
         pv.extend(nf.pv.iter().cloned());
         pv.truncate(24);
-        let (ev, wdl) = (nf.ev, nf.wdl);
+        let (ev, wdl) = (one_move_earlier(nf.ev, g.node(p).pos.turn), nf.wdl);
         found.insert(p, Found { ev, pv, wdl });
     }
 }
@@ -247,6 +253,11 @@ mod tests {
         f.insert(nodes[7], outcome_ev(&g, nodes[7]).map(|ev| Found { ev, pv: vec![], wdl: None }).unwrap());
         // an evaluation that is worse for the mover before a move than after it is raised
         f.insert(nodes[2], Found { ev: Ev::cp(-200), pv: vec!["g1f3".into()], wdl: None });
+        // 3.Bc4 leads to a mate in 2 that the search before it had missed
+        let mut m = f.clone();
+        m.insert(nodes[5], Found { ev: Ev { cp: None, mate: Some(2) }, pv: vec![], wdl: None });
+        make_consistent(&g, &nodes, &mut m);
+        assert_eq!(m[&nodes[4]].ev.mate, Some(3));
         make_consistent(&g, &nodes, &mut f);
         assert_eq!(f[&nodes[2]].ev, Ev::cp(30));
         assert_eq!(f[&nodes[2]].pv[0], g.node(nodes[3]).uci);

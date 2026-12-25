@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn late_answers_and_a_lost_core() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.open_book_view();
         let old = a.book_view.as_ref().unwrap().serial;
         // the dialog is closed while a ChessBase book is read, and opened again
@@ -345,7 +345,6 @@ mod tests {
         a.book_answer(BookReq::New, new, Ok(rep()));
         assert_eq!(a.book_view.as_ref().unwrap().entries, 0);
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

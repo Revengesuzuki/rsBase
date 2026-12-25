@@ -18,8 +18,9 @@ Written in Rust with egui. There is no browser inside.</p>
 </picture>
 
 On start the app looks for the folder `engine` beside itself and runs rsengine in the background. Other UCI engines
-(Stockfish, Lc0 and so on) are added under Settings → Engines. The internet is used only when you ask for it: to
-download games from Lichess or Chess.com, to follow a broadcast, to update the titled players' games.
+(Stockfish, Lc0 and so on) are added under Settings → Engines. The internet is used only when you ask for it (to
+download games from Lichess or Chess.com, to follow a broadcast, to update the titled players' games) and once a day to
+look for a new version of rsBase, which Settings → Your data switches off.
 
 ## Features
 
@@ -470,8 +471,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Error log** (Settings → Your data): errors of the app, and rsengine or the database core closing by themselves,
   are kept on this computer (file paths cut to the file name, no games). After such an error the next start offers to
   show the log or copy a ready issue text for GitHub.
-- **Updates:** rsBase never checks for updates by itself. "Check for updates" (Settings → Your data) asks GitHub for the
-  newest version number, and a button then opens the download page. Nothing is installed.
+- **Updates:** once a day rsBase asks GitHub for the newest version and shows what is new in it. *Update* downloads the
+  small package, checks it, puts it in the place of the old version and starts rsBase again; your data stays. Settings →
+  Your data has a switch for the daily check and the button "Check for updates". Where rsBase may not write in its own
+  folder, it opens the download page (see the [README](../README.md#install)).
 - **Settings:** engine file, Threads, Hash, evaluation mode (the app always searches with alpha-beta), NNUE net, Syzygy folder, Polyglot book.
 - The last game is saved on exit and restored on start.
 - **Extras:** recent databases, drag and drop a PGN or FEN file, board diagram (SVG file or image copied to the clipboard),
@@ -488,9 +491,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   options are checked against the engine's own option list (type, range, allowed values, printable text) before they
   are sent. The engine starts without a window and no process is left behind when the app closes.
 - The app goes online only for a game download, the puzzle file ("Download puzzles"), the Syzygy tables ("Download the
-  tablebases" in the settings; every file is checked by SHA-256), "Check for updates" (api.github.com), the update of the titled
+  tablebases" in the settings; every file is checked by SHA-256), the updates of rsBase (the daily check and "Check for
+  updates" ask api.github.com, "Update" downloads from github.com), the update of the titled
   players' games ("Update now"), the amateur games ("Download"), Live analysis (opening it loads the list of broadcasts) and the online tablebase when
-  it is turned on: only the official Lichess and Chess.com API addresses and the broadcast, puzzle and rated games files on
+  it is turned on: apart from the updates only the official Lichess and Chess.com API addresses and the broadcast, puzzle and rated games files on
   database.lichess.org, with a validated user name, an 8-character Lichess id or a checked year and month; the
   address is built by the app. The request is made with the operating system's own `curl` (bundled
   with Windows 10/11, macOS and Linux; no shell, https only, size and time limited).

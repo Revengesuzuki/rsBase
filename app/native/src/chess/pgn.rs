@@ -214,7 +214,7 @@ fn tokenize(s: &str) -> Vec<Tok> {
             }
             _ => {
                 let mut j = i;
-                while j < n && !b" \t\n\r{}();[".contains(&b[j]) { j += 1; }
+                while j < n && !b" \t\n\r{}();[$".contains(&b[j]) { j += 1; }
                 if j == i { i += 1; continue; }
                 // advance to the next UTF-8 character boundary
                 while j < n && !s.is_char_boundary(j) { j += 1; }
@@ -475,10 +475,10 @@ fn read_game(tokens: Vec<Tok>) -> Result<Game, String> {
         if skip_depth > 0 {
             match tk {
                 Tok::Open => skip_depth += 1,
-                Tok::Close => { skip_depth -= 1; if skip_depth == 0 { if let Some((p, l)) = stack.pop() { parent = p; last = l; } } }
+                Tok::Close => skip_depth -= 1,
                 _ => {}
             }
-            continue;
+            if skip_depth > 0 { continue; }
         }
         if !marked.is_empty() {
             match tk {
@@ -673,6 +673,18 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_sign_right_behind_its_move() {
+        let g = super::parse_game("1. e4$1 e5!$14 2. Nf3$2 *").unwrap();
+        assert_eq!(g.mainline().iter().map(|&n| g.node(n).nags.clone()).collect::<Vec<_>>(), [vec![1], vec![1, 14], vec![2]]);
+    }
+
+    #[test]
+    fn a_comment_after_an_unreadable_variation_stays_with_its_move() {
+        let g = super::parse_game("1. e4 ({bad} 1. Kd5 (1. d4) c5) {good} 1-0").unwrap();
+        assert_eq!((g.warnings, g.node(g.mainline()[0]).comment.as_str()), (1, "good"));
+    }
+
+    #[test]
     fn a_broken_tag_does_not_lose_the_game() {
         for (tag, want) in [("[Event \"Club night", "Club night"), ("[Event \"Club night]", "Club night"), ("[Event \"Club night\"", "Club night"),
             ("[Event \"The \"big\" open\"]", "The \"big\" open"), ("[Event \"a [b] c\"]", "a [b] c"), ("[Event \"Club\nnight\"]", "Club\nnight"), ("[Event \"a \\\"b\\\" \\\\\"]", "a \"b\" \\")] {
@@ -713,8 +725,10 @@ mod tests {
         assert_eq!((g.mainline().len(), g.warnings), (14, 0));
         let nags = |k: usize| g.node(g.mainline()[k]).nags.clone();
         assert_eq!((nags(2), nags(4), nags(6), nags(8)), (vec![18], vec![10], vec![146], vec![16]));
-        let g = parse_game("1. e4 a6 2. e5 d5 3. exd6 e.p. cxd6 4. Nf3 *").unwrap();
-        assert_eq!((g.mainline().len(), g.warnings), (7, 0));
+        for ep in [" e.p.", "e.p.", "ep"] {
+            let g = parse_game(&format!("1. e4 a6 2. e5 d5 3. exd6{ep} cxd6 4. Nf3 *")).unwrap();
+            assert_eq!((g.mainline().len(), g.warnings), (7, 0));
+        }
         assert_eq!(parse_game("1. e4 e5 2. Nf3 +- Nc6 3. Ke4 a6 *").unwrap().warnings, 1);
     }
 

@@ -907,7 +907,23 @@ bool king_catches(const Position& pos, Square s) {
     int steps = 7 - int(relative_rank(att, s));
     if (relative_rank(att, s) == RANK_2) --steps;
     const int d = distance(pos.king_square(def), promo);
-    return pos.side_to_move() == def ? d <= steps : d < steps;
+    return pos.side_to_move() == def ? d <= steps + 1 : d <= steps;   // it may also take the new queen
+}
+
+// With only the kings and the pawn on s left, does the pawn promote? Its own king may help it.
+bool promotes_alone(const Position& pos, Square s) {
+    std::string fen;
+    for (int r = 7; r >= 0; --r) {
+        for (int f = 0; f < 8; ++f) {
+            const Square x = make_square(File(f), Rank(r));
+            const Piece pc = pos.piece_on(x);
+            fen += x == s ? (color_of(pc) == WHITE ? 'P' : 'p') : pc == W_KING ? 'K' : pc == B_KING ? 'k' : '1';
+        }
+        if (r) fen += '/';
+    }
+    Position alone;
+    bool win = false;
+    return alone.set_fen(fen + (pos.side_to_move() == WHITE ? " w - - 0 1" : " b - - 0 1")) && KPK::probe(alone, win) && win;
 }
 
 // A passed pawn of side c that is at least three files away from every other pawn
@@ -3196,7 +3212,9 @@ Effects raw_effects(const Position& pos, Move m, const Position& after, Phrases&
                         sq(vs) + " का " + piece_name(victim),
                         std::string(piece_name(victim)) + " di " + sq(vs),
                         std::string(piece_name(victim)) + " sa " + sq(vs)) g_tr ? sqc(vs, LOC) + "ki " + pn(victim, ACC) : std::string(piece_name(victim)) + " on " + sq(vs);
-        bool free_piece = !(pos.attackers_to(to) & pos.pieces(them)) || VAL[victim] > VAL[pt] + 50;   // a knight for a guarded bishop is a trade
+        // A knight for a guarded bishop is a trade. The guards are counted after the capture, because a rook behind the
+        // capturing piece guards the square too.
+        bool free_piece = !(after.attackers_to(to) & after.pieces(them)) || VAL[victim] > VAL[pt] + 50;
         if (to == recapture_sq) {
             // Name the recaptured piece, and say so when the trade leaves material level: "recaptures the bishop on
             // c5, and material is level again".
@@ -3264,7 +3282,7 @@ Effects raw_effects(const Position& pos, Move m, const Position& after, Phrases&
     }
     bool check = after.in_check();
     // no fork when the forking piece is simply taken: 10.Nxg6 fxg6 is a trade, although g6 attacks f8 and h8
-    if (!check && tg.size() >= 2) {
+    if (tg.size() >= 2) {
         MoveList rl;
         MoveGen::generate_legal(after, rl, true);
         for (Move x : rl) if (x.to_sq() == land && after.see(x) >= -20) { tg.clear(); break; }
@@ -4468,20 +4486,21 @@ static bool hollow_gain(const Position& pos, Color us, const Score& s, int delta
     return delta >= 80 && s.known && !s.mate && ((s.v < 40 && ahead >= 80) || s.v < ahead - 300);
 }
 
-static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms);
+static constexpr int PRIO_SACRIFICE = 85;   // the weight of the sentence about a sound sacrifice
+static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms, bool* sacrifice = nullptr);
 std::string explain_move(const MoveInput& in) { return explain_move_impl(in, nullptr); }
 
 // The comment with every wording of its first clause, the default one first, as (frame, text) pairs. The frame
 // encodes the kind of clause, the phrase family and the wording, so the app can tell when two texts open the same
 // way. A text with only one wording comes back alone with frame "-".
-std::vector<std::pair<std::string, std::string>> explain_move_forms(const MoveInput& in) {
+std::vector<std::pair<std::string, std::string>> explain_move_forms(const MoveInput& in, bool* sacrifice) {
     std::vector<std::pair<std::string, std::string>> f;
-    const std::string t = explain_move_impl(in, &f);
+    const std::string t = explain_move_impl(in, &f, sacrifice);
     if (f.empty()) f.push_back({"-", t});
     return f;
 }
 
-static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms) {
+static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<std::string, std::string>>* forms, bool* sacrifice) {
     Position pos;
     if (!pos.set_fen(in.fen)) return "";
     Move m = parse(pos, in.played);
@@ -4818,7 +4837,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
                         std::string(piece_name(mv)) + (i == 0 ? " मात निकालने के लिए दे दिया जाता है." : " का मात वाले हमले के लिए बलिदान किया जाता है."),
                         capitalize(std::string(piece_name(mv))) + (i == 0 ? " ditawarkan untuk memaksakan mat." : " dikorbankan demi serangan mat."),
                         "Ang " + std::string(piece_name(mv)) + (i == 0 ? " ay inaalok para ipilit ang mate." : " ay isinasakripisyo para sa atakeng mate.")) g_tr ? capitalize(pn(mv)) + (i == 0 ? " mat için feda ediliyor." : " matlı saldırı için feda ediliyor.")
-                                   : std::string("The ") + piece_name(mv) + (i == 0 ? " is offered to force mate." : " is sacrificed for a mating attack.")); P(85); }
+                                   : std::string("The ") + piece_name(mv) + (i == 0 ? " is offered to force mate." : " is sacrificed for a mating attack.")); P(PRIO_SACRIFICE); }
             } else {
                 const int i = int(ph.pick({"0", "1"})[0] - '0');
                 const int j = int(ph.pick({"0", "1"})[0] - '0');
@@ -4834,13 +4853,13 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
                                      (i == 0 ? "Sacrifica " : "Entrega ") + pc + (j == 0 ? ", e segundo o motor isso compensa." : ", e o motor aprova."),
                         "यह चाल " + sq(land) + " पर " + hn(mv, 1) + (i == 0 ? " का बलिदान करती है" : " को दे देती है") + (j == 0 ? ", और इंजन के अनुसार यह फ़ायदेमंद है." : ", और इंजन इसे सही मानता है."),
                         (i == 0 ? "Langkah ini mengorbankan " : "Langkah ini menyerahkan ") + pc + (j == 0 ? ", dan menurut engine itu sepadan." : ", dan engine menyetujuinya."),
-                        (i == 0 ? "Isinasakripisyo ng tirang ito ang " : "Ibinibigay ng tirang ito ang ") + pc + (j == 0 ? ", at ayon sa engine ay sulit ito." : ", at sang-ayon ang engine.")) std::string()); P(85); }
+                        (i == 0 ? "Isinasakripisyo ng tirang ito ang " : "Ibinibigay ng tirang ito ang ") + pc + (j == 0 ? ", at ayon sa engine ay sulit ito." : ", at sang-ayon ang engine.")) std::string()); P(PRIO_SACRIFICE); }
                 } else if (g_tr)
                     { out.push_back("Bu hamle " + sqc(land, LOC) + "ki " + pn(mv, ACC) + (i == 0 ? " feda eder" : " ortaya koyar") +
-                                  (j == 0 ? "; motora göre bu karşılığını veriyor." : "; motor bu fedayı doğru buluyor.")); P(85); }
+                                  (j == 0 ? "; motora göre bu karşılığını veriyor." : "; motor bu fedayı doğru buluyor.")); P(PRIO_SACRIFICE); }
                 else
                     { out.push_back(std::string(i == 0 ? "It sacrifices the " : "It offers the ") + piece_name(mv) + " on " + sq(land) +
-                                  (j == 0 ? ", and the engine says it pays off." : ", and the engine backs it.")); P(85); }
+                                  (j == 0 ? ", and the engine says it pays off." : ", and the engine backs it.")); P(PRIO_SACRIFICE); }
             }
         }
     }
@@ -5305,6 +5324,8 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         if (best.size() >= 2) s += " (" + line_san(pos, fm, best, 4) + ")";
         out.push_back(s + ".");
     }
+    // Before anything is left out, because the length of the sentences depends on the language
+    if (sacrifice) *sacrifice = std::any_of(prio_of.begin(), prio_of.end(), [](const auto& x) { return x.second == PRIO_SACRIFICE; });
     if (out.size() >= 2) {
         std::vector<size_t> idx(out.size());
         for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
@@ -5526,8 +5547,8 @@ Move fork_threat(const Position& q, Square& t1, Square& t2) {
 }
 
 // A discovered attack ready for `c`: one of its pieces (not a pawn) stands alone between its slider and the enemy
-// king or queen and has a legal move off the line. With `c` to move this can be played at once. Returns the slider,
-// with the piece in between in `mid` and the king or queen in `target`.
+// king or queen and can move, and every legal move of it leaves the line. With `c` to move this can be played at once.
+// Returns the slider, with the piece in between in `mid` and the king or queen in `target`.
 Square discovery_ready(const Position& pos, Color c, Square& mid, Square& target) {
     if (pos.side_to_move() != c || pos.in_check()) return SQ_NONE;
     MoveList ml;
@@ -5546,9 +5567,9 @@ Square discovery_ready(const Position& pos, Color c, Square& mid, Square& target
                 if (popcount(btw) != 1) continue;
                 const Square m = lsb(btw);
                 if (color_of(pos.piece_on(m)) != c || type_of(pos.piece_on(m)) == PAWN) continue;
-                bool off = false;
-                for (Move x : ml) if (x.from_sq() == m && !(line_bb(s, t) & square_bb(x.to_sq()))) off = true;
-                if (!off) continue;
+                bool off = false, on = false;   // "any move" is not true of a king or rook that can stay on the line
+                for (Move x : ml) if (x.from_sq() == m) ((line_bb(s, t) & square_bb(x.to_sq())) ? on : off) = true;
+                if (!off || on) continue;
                 mid = m; target = t;
                 return s;
             }
@@ -6261,7 +6282,7 @@ static std::string describe_impl(const std::string& fen, const Score& eval_white
                         "Panalo agad ang " + std::string(side_name(stm)) + ".") g_tr ? side(stm) + " hemen kazanır." : std::string(side_name(stm)) + " wins at once.");
         std::string text;
         for (auto& s : out) {
-            if (s == level_text && !full) continue;
+            if (s.empty() || (s == level_text && !full)) continue;
             if (!text.empty()) text += keys_out ? '\x1e' : ' ';
             text += s;
             if (keys_out) keys_out->push_back("mate:" + sq(mate.to_sq()));
@@ -6766,9 +6787,8 @@ pins_done:
     std::vector<std::string> notes_said, structure_said, development_said;
     // structure details that the evaluation terms do not name (a rook on the 7th, a backward pawn, a majority)
     for (auto& n : structure_notes(pos)) {
-        bool dup = false;
-        for (auto& o : out) if (o.find(n.substr(0, 24)) != std::string::npos) dup = true;
-        if (!dup) { out.push_back(capitalize(n) + "."); structure_said.push_back(out.back()); }
+        out.push_back(capitalize(n) + ".");
+        structure_said.push_back(out.back());
     }
     sync(45, 0, "structure");
 
@@ -6920,7 +6940,7 @@ pins_done:
             if (far == SQ_NONE || relative_rank(c, far) < RANK_4) continue;
             const Square dk = pos.king_square(~c);
             const bool catches = king_catches(pos, far);
-            if (kpk.is && catches == kpk.win) break;   // the race alone does not decide it; the exact result is given
+            if (catches == (kpk.is ? kpk.win : promotes_alone(pos, far))) break;   // the race alone does not decide it
             out.push_back(X8("El rey " + sides(~c) + " en " + sq(dk) + (catches ? " puede alcanzar" : " no puede alcanzar") + " el peón pasado de " + sq(far) + ".", std::string("Der ") + (~c == WHITE ? "weiße" : "schwarze") + " König auf " + sq(dk) + " holt den Freibauern auf " + sq(far) + (catches ? " ein." : " nicht mehr ein."), "Le roi " + sides(~c) + " en " + sq(dk) + (catches ? " peut rattraper" : " ne peut pas rattraper") + " le pion passé en " + sq(far) + ".", "Король " + sides(~c) + " на " + sq(dk) + (catches ? " успевает" : " не успевает") + " догнать проходную на " + sq(far) + ".", "O rei " + sides(~c) + " em " + sq(dk) + (catches ? " consegue alcançar" : " não consegue alcançar") + " o peão passado de " + sq(far) + ".",
                         sq(dk) + " पर " + hs(~c) + " का राजा " + sq(far) + " के पास्ड प्यादे को " + (catches ? "पकड़ सकता है." : "नहीं पकड़ सकता."),
                         "Raja " + sides(~c) + " di " + sq(dk) + (catches ? " bisa mengejar bidak bebas di " : " tidak bisa mengejar bidak bebas di ") + sq(far) + ".",
@@ -7334,13 +7354,15 @@ std::string handle_command(const std::string& cmd, const std::string& args) {
     if (!parse_move_input(args, in)) return head;
     auto flat = [](std::string x) { for (char& c : x) if (c == '\n' || c == '\r' || c == '\t' || c == '\x1d') c = ' '; return x; };
     if (in.forms) {
-        // "forms 1": every wording of the first clause, U+001D between them, then a tab and their frames
+        // "forms 1": every wording of the first clause, U+001D between them, then a tab and their frames, and a tab
+        // and "sacrifice" when the move gives up a piece and that is sound
         std::string text, fr;
-        for (auto& [f, t] : explain_move_forms(in)) {
+        bool sacrifice = false;
+        for (auto& [f, t] : explain_move_forms(in, &sacrifice)) {
             if (!fr.empty()) { text += '\x1d'; fr += ' '; }
             text += flat(t); fr += f;
         }
-        return head + " " + text + "\t" + fr;
+        return head + " " + text + "\t" + fr + (sacrifice ? "\tsacrifice" : "");
     }
     return head + " " + flat(explain_move(in));
 }

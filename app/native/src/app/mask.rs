@@ -91,8 +91,8 @@ impl MaskForm {
 
     /// Puts a saved search into the fields
     fn fill(&mut self, s: &SavedSearch) {
-        let saved = std::mem::take(&mut self.saved);
-        *self = MaskForm { saved, picked: s.name.clone(), focus: false, content_h: self.content_h,
+        let (saved, before) = (std::mem::take(&mut self.saved), std::mem::take(&mut self.before));
+        *self = MaskForm { saved, before, picked: s.name.clone(), focus: false, content_h: self.content_h,
             ..MaskForm::new(s.mask.as_ref(), s.pattern.as_ref(), s.moves.as_ref(), s.position) };
     }
 
@@ -880,4 +880,18 @@ impl RsApp {
     }
 
     pub(super) fn mask_any(&self) -> bool { self.db.typed.has_terms() || self.db.term_err.is_some() || self.db.mask.is_some() || self.db.pattern.is_some() || self.db.mq.is_some() || self.db.pos_filter.is_some() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_to_the_fields_of_the_start_is_no_change() {
+        let mut f = MaskForm::new(None, None, None, false);
+        f.before = f.typed();
+        f.white = "Carlsen".into();
+        f.reset();
+        assert_eq!(f.typed(), f.before);
+    }
 }

@@ -211,6 +211,17 @@ impl RsApp {
         self.deep_tick();
     }
 
+    /// A move of the tree was played in the game: the next report must not take it away.
+    pub(super) fn deep_release(&mut self, n: NodeId) {
+        let Some(d) = &mut self.deep else { return };
+        if d.track.created.remove(&n) && d.track.comments.remove(&n).as_ref() == Some(&self.game.node(n).comment) { self.game.node_mut(n).comment.clear(); }
+    }
+
+    #[cfg(test)]
+    pub(super) fn deep_for_test(&mut self) {
+        self.deep = Some(DeepRun { root: self.game.current, ms: 0, tag: 0, t0: Instant::now(), was_on: false, stopped: false, reader: DeepReader::default(), track: Track::default(), last: None, lines: vec![], stats: String::new(), pending: None });
+    }
+
     /// Starts the search when the engine is ready.
     pub(super) fn deep_tick(&mut self) {
         let Some(d) = &mut self.deep else { return };

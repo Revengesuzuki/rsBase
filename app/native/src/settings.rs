@@ -469,7 +469,6 @@ fn path_from_stored(p: &str) -> String {
 mod path_tests {
     use super::*;
 
-    /// A setting that the user can change but nothing reads looks like it works and does nothing.
     /// A backup from a larger computer, with files of its rsBase folder
     #[test]
     fn settings_of_a_backup_fit_this_computer() {
@@ -482,6 +481,7 @@ mod path_tests {
         assert!(Settings::from_backup("[]").is_none() && Settings::from_backup("x").is_none());
     }
 
+    /// A setting that the user can change but nothing reads looks like it works and does nothing.
     #[test]
     fn every_setting_is_read_somewhere() {
         let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");

@@ -22,6 +22,8 @@ use crate::rsdb::{dec, enc};
 const LATEST: &str = "https://api.github.com/repos/Revengesuzuki/rsBase/releases/latest";
 const FILES: &str = "https://github.com/Revengesuzuki/rsBase/releases/download/";
 const SUMS: &str = "SHA256SUMS-app.txt";
+/// api.github.com answers 60 requests an hour from one address without an account, and then refuses like a firewall.
+const LIMIT: &str = "GitHub refused the request. It answers only a limited number of requests an hour from one network, so try again later. A firewall can also be the reason.";
 const NO_CURL: &str = "curl was not found. It normally ships with Windows 10/11, macOS and Linux.";
 /// The work folder: beside the files on Windows and Linux, beside the app on the Mac
 const WORK: &str = "update.tmp";
@@ -78,7 +80,7 @@ fn get(url: &str, out: &Path) -> Result<(), String> {
 
 /// What curl's message means here
 fn why(err: &str) -> String {
-    if err.contains("404") { return format!("Download failed: {}", err.trim()); }
+    if crate::online::answered(err, 404) { return format!("Download failed: {}", err.trim()); }
     if err.contains("curl: (18)") || err.contains("curl: (56)") { return "The download stopped before the end; try again".into(); }
     crate::online::curl_error(err)
 }
@@ -90,7 +92,7 @@ pub fn check() -> Result<Option<Release>, String> {
     let dir = folder();
     std::fs::create_dir_all(&dir).map_err(|e| crate::i18n::io_err(&e))?;
     let file = dir.join("latest.json");
-    get(&latest_url(), &file)?;
+    get(&latest_url(), &file).map_err(|e| if e == crate::online::REFUSED { LIMIT.into() } else { e })?;
     let a = core(&installed_engine()?, &["newest", &own_version(), SYSTEM, text(&file)?]);
     let _ = std::fs::remove_file(&file);
     read_release(&a?)

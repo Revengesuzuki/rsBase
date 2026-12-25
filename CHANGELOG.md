@@ -2,6 +2,111 @@
 
 # Changelog
 
+## 2.9.1
+
+- Opening report: a line of the report that was clicked during a game against the engine, or during an exercise, was
+  played into that game, with the moves of both sides. It says now that the game has to end first. On the analysis board
+  Ctrl+Z takes such a line back as one step.
+- Player dossier and crosstable: a click that lists games kept an earlier search, such as a position or a word in the
+  search field, so fewer games came up than the dossier had counted. It starts from the whole database now. The note
+  under the dossier says that a weak spot takes at least 5 games; it said 3.
+- Comments on a plan ("3...Nf6 stops the plan White has had since 1...e5") wrote the moves with English piece letters in
+  every language, beside sentences with the letters of the language.
+- Searches in a database take Cyrillic letters without regard to capitals, as they do Latin ones: "карпов" found nothing
+  when the games had "Карпов".
+- A large database that another program changed right after rsBase had opened it could show its former games the next
+  time it was opened, from the quick-open cache.
+- Copying games to the end of a UTF-16 file made them unreadable there. rsBase now refuses, as it does when opening one.
+- The opening lines of a player's dossier no longer count games that begin from another position.
+- The preparation for an opponent left out weak and strong spots that the games had reached after different numbers of
+  moves.
+- rsengine in other chess programs: "go ponder" answers only after "ponderhit" or "stop", also with a node limit and
+  in the MCTS and Hybrid modes, and an empty BookFile option takes the opening book away again.
+- The titled players' database is named "since 2020": with the games of 2027 the name "2020–2026" would be wrong.
+- The medal for a good defence stood as its key "defence" in the list of games, not as the short form of the others.
+- Check for updates: when GitHub refuses because too many requests have come from one network, the message says so. It
+  named only a firewall.
+- A puzzle download whose import could not start left the unpacked file of about 1 GB in the data folder.
+- Comments in Turkish left out that a rook stands on the seventh rank, or that a pawn is backward, when the sentence
+  before it had named the same piece.
+- Game report: a game entered by hand that ends in mate or stalemate showed "*" as its result, and the summary did not
+  say who won. The report takes the result from the last position now.
+- A game of more than about 400 moves ended the engine as soon as it was analysed: the list of moves was longer than
+  rsBase let through.
+- Game against the engine: when another message took the place of the coach's question, the game stood still until it
+  was resigned.
+- A download that broke off could be reported as "not found" or "too many requests" when its size in bytes began with
+  such a number, and the update of the titled players' games then left out that month.
+- The label "Brilliant" for a sound sacrifice depended on the words of the comment: in German, French, Russian, Hindi,
+  Indonesian and Filipino it never came, and in the other languages only with some of the wordings.
+- An impossible move of the king onto its own rook, typed or sent by another engine (such as "e1e2" with a rook on e2),
+  was played as castling.
+- Opening report in German: the name of the most frequent endgame keeps its capital letter inside a sentence.
+- Training: a Streak of puzzles that was left before a wrong move did not count for the best streak.
+- Medals of a game without player names: the title of the dialog had the English word "game" in every language.
+- Search by pieces: the line above the list said "vs" and "empty" in English in every language. In German, sacrifices,
+  themes and "Weiß" lost their capital letters there and in the opening report.
+- Adding the engine's line to a game (Ctrl+Space) could write the evaluation over a comment, where the line ran along the
+  game first and then left it. A comment that is there stays.
+- Merging games lost a training question on a move that both games have.
+- A match or tournament that could not start because an engine's file is missing gave the reason in English in every
+  language.
+- Repertoire: a line added from the analysis board ends before a null move ("--"), as an imported one does, and *Remove
+  this move from the repertoire* is offered only for a move that is in it. It was offered for any other move in a
+  prepared position too, and then said that the move had been removed.
+- Pasting a PGN that holds only a position (a FEN tag and no moves) opens it. The message said that it was no PGN.
+- While the player or tournament index is open, Enter, Delete, Ctrl+A and Ctrl+C no longer act on the games of the list
+  behind it. Delete deleted the game that was picked there.
+- The number beside the heading *Databases* left out the amateur games and a list that has no file yet.
+- Game analysis and batch analysis: where the move played led to a mate that the search before it had missed, the
+  position before the move shows the mate one move further away. It had the same number as the position after it.
+- A move that overwrites the next one (Shift, or "Overwrite" in the question) came behind the variations when the game had
+  some at that place, so the first variation became the main line. The new move is the main line now.
+- PGN: a comment behind a variation with an unreadable first move was moved to the next move, or lost at the end of the
+  game. It stays with the move before the variation.
+- PGN: a move with its sign right behind it, such as `Nf3$1`, ended the game there: the moves after it were missing on the
+  board, in the opening tree and in searches.
+- Player dossier and preparation: a part of a name counts as a whole word in every alphabet. "Иванов" could show the games
+  of "Иванова", and "Ko" those of "Košťál", when they had more games.
+- Windows: the puzzle file of an import stored a wrong number for how often a puzzle was played.
+- Move comments: a capture was called a win of the piece, and a check with it a fork, when a rook, bishop or queen behind
+  the capturing piece could take back.
+- Training from PGN Mentor files: a download that broke off left its first part in the cache, and the next run read that
+  part as the whole file.
+- AlphaZero-style training: a net that was saved and loaded again answered differently, because the running statistics of
+  its normalization were not in the file. Older files can still be read.
+- Match tools: `match.py`, `match_sum.py` and `gauntlet.py` left games lost on time out when they read a file of finished
+  games, `match.py` gave a game to the last mover when both engines claimed to be winning, and `spsa.py --status` could
+  put the state of a run aside.
+- Unsaved changes to a database that rsBase takes back after a crash: when the crash had cut the last one short, the
+  first change after that was lost if rsBase crashed again before it was saved.
+- Update of the titled players' games: when a comment in that database lacked its closing brace, the games behind it were
+  not recognised and could be added a second time.
+- An engine that ended just when it was sent the next position left its search waiting for ever. rsBase now says that the
+  engine closed.
+- Live tab: a Deep Analysis of the newest position took the next live move out of the game when its own lines had shown
+  that move already, and the moves after it did not come any more.
+- Live tab: rsBase crashed when the broadcast took back a move whose comment was just being written.
+- Set up a position: a pasted game lost its moves when the FEN field was only clicked, for example to copy the FEN.
+- Search games: closing the window after "Reset" warned about unsaved changes although nothing had been changed.
+- "Merge into the game on the board" added moves to a running game, match or exercise. It now waits until that is over.
+- Training: a theme with too few puzzles in the set was in use but shown as "All themes".
+- A game with "e.p." or "ep" written against the move ("exd6e.p.") ended there for the database: searches, the opening tree
+  and the length of the game did not see the moves behind it.
+- Puzzles from your own games: a game with the one-character ellipsis against the move ("2…Nc6") was read only up to there.
+- Searches for a word or a sign opened a game some moves too late when its text writes "1. ... e5" with a space.
+- Player dossier: the same opening written "Bb4", "Bb4+" or "Bf8-b4" stood there as several lines. Deleting duplicates
+  missed games with an own start position that differ only in this.
+- Player dossier and preparation: the last rating could come from a game of which only the year is known, although a
+  later one with its day was there.
+- Opening report: a player whose name is spelled in two ways ("Doe, J." and "Doe,J") had two rows with a part of the
+  games each. Among the latest games, one of which only the year is known no longer stands before those with a day.
+- rsengine in other chess programs: with limited strength, "go ponder" answered before "ponderhit" when the position had
+  no legal move.
+- Comments on pawn endings: the king was said not to catch a passed pawn when it arrives in time to take the new queen.
+- Comments on a position: "Any move of the king uncovers the rook" was also written when the king could step along the
+  line, where it uncovers nothing.
+
 ## 2.9.0
 
 - Updates: rsBase looks for a new version once a day and shows what is new in it. *Update* downloads the package for your

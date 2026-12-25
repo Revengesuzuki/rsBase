@@ -17,7 +17,7 @@ use crate::wheel::DialogScroll as _;
 use crate::chess::game::{Shape, ShapeColor};
 use crate::chess::position::Position;
 use crate::gfx;
-use crate::i18n::{format_int, local_san, t, tn, tv};
+use crate::i18n::{mid_sentence, format_int, local_san, t, tn, tv};
 use crate::theme::{self, Palette};
 use crate::widgets::Kit;
 
@@ -260,7 +260,7 @@ pub fn summary_lines(r: &Report) -> Vec<String> {
     let egn: u64 = egs.iter().map(|e| e.r.n).sum();
     if egn >= 5 {
         out.push(tv("{pct} of the games reached an endgame, most often {kind} ({share} of them).", &[("pct", &pct0(egn as f64 / tt.n as f64 * 100.0)),
-            ("kind", &endgame_label(&egs[0].kind).to_lowercase()), ("share", &pct0(egs[0].r.n as f64 / egn as f64 * 100.0))]));
+            ("kind", &mid_sentence(&endgame_label(&egs[0].kind))), ("share", &pct0(egs[0].r.n as f64 / egn as f64 * 100.0))]));
     }
     out
 }
@@ -478,7 +478,7 @@ fn report_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32,
             Col { head: t("Share"), w: 60.0, right: true, tip: String::new() },
             Col { head: t("Results"), w: 90.0, right: false, tip: String::new() },
             Col { head: side.clone(), w: 70.0, right: true, tip: tv("{sideName}’s score after the move", &[("sideName", &side)]) },
-            Col { head: t("Elo"), w: 60.0, right: true, tip: tv("Average Elo of the {sideName} players who chose it", &[("sideName", &side.to_lowercase())]) },
+            Col { head: t("Elo"), w: 60.0, right: true, tip: tv("Average Elo of the {sideName} players who chose it", &[("sideName", &mid_sentence(&side))]) },
             Col { head: t("Years"), w: text_w(p, &years, &f).max(70.0), right: true, tip: String::new() },
             Col { head: String::new(), w: 0.0, right: false, tip: String::new() },
         ], w);
@@ -553,7 +553,7 @@ fn report_body(kit: &mut Kit, p: &egui::Painter, pal: &Palette, x0: f32, w: f32,
     }
     if !r.bands.is_empty() {
         y += h3(p, pal, x0, y, &t("By rating"));
-        let note = tv("{sideName}’s score after each move, by the Elo of the {side} player; games in brackets.", &[("sideName", &side), ("side", &side.to_lowercase())]);
+        let note = tv("{sideName}’s score after each move, by the Elo of the {side} player; games in brackets.", &[("sideName", &side), ("side", &mid_sentence(&side))]);
         let g = gfx::galley_lines(p, &note, gfx::font(12.0, 400), pal.muted, w, 17.4);
         let nh = g.rows.len() as f32 * 17.4;
         gfx::paint_lines(p, x0, y, 17.4, 12.0, g, pal.muted);
@@ -783,8 +783,18 @@ impl RsApp {
     /// Plays UCI moves from the position of the report, but only while the board still shows it.
     fn openrep_play(&mut self, fen: &str, ucis: &[String]) -> bool {
         if self.game.pos().to_fen() != fen { self.show_toast(&t("The board has moved on; go back to the report’s position first"), false); return false; }
-        let mut any = false;
-        for u in ucis { let at = self.game.current; if self.game.play_uci(u, at).is_none() { break; } any = true; }
+        // a running game, match or exercise takes its moves only from its players
+        let over = matches!(&self.md.mode, super::modes::Mode::Play(p) if p.over);
+        if self.run.is_some() || !self.in_analysis() && !over {
+            let why = self.busy_reason().unwrap_or_else(|| t("Analysis is off during a game or match"));
+            self.show_toast(&why, false);
+            return false;
+        }
+        let (start, had) = (self.game.current, self.game.nodes.len());
+        self.snapshot();
+        for u in ucis { let at = self.game.current; if self.game.play_uci(u, at).is_none() { break; } }
+        if self.game.nodes.len() == had { self.ed.undo.pop(); }
+        let any = self.game.current != start;
         if any { self.changed_struct_pub(); }
         any
     }
@@ -795,6 +805,7 @@ impl RsApp {
         if self.game.pos().to_fen() != fen { self.show_toast(&t("The board has moved on; go back to the report’s position first"), false); return false; }
         let color = if white { ShapeColor::Green } else { ShapeColor::Blue };
         let at = self.game.current;
+        if self.in_analysis() { self.snapshot(); }
         let shapes = &mut self.game.node_mut(at).shapes;
         for w in way.windows(2) {
             let sh = Shape { from: w[0].0, to: w[1].0, color };
@@ -956,5 +967,22 @@ mod tests {
         let s = summary_lines(&r);
         assert!(s[0].starts_with("100 games from 2025 to 2026"));
         assert!(report_text(&r, "Test").contains("2...d6 3.d4 cxd4 4.Nxd4"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_of_the_report_is_played_on_the_analysis_board_only() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        let line: Vec<String> = ["e2e4", "e7e5", "g1f3"].iter().map(|s| s.to_string()).collect();
+        a.reset_board();
+        let start = a.game.pos().to_fen();
+        assert!(a.openrep_play(&start, &line) && a.game.mainline().len() == 3);
+        // Ctrl+Z takes the line back as one step
+        a.undo();
+        assert!(a.game.mainline().is_empty());
+        a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
+        a.start_play(&egui::Context::default(), crate::chess::position::Color::W, 60000.0, 0.0, 0, 0, (start.clone(), vec![]), false, crate::engines::BUILTIN, None);
+        assert!(!a.in_analysis() && a.game.pos().to_fen() == start);
+        assert!(!a.openrep_play(&start, &line) && a.game.mainline().is_empty());
     }
 }

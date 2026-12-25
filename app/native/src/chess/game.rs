@@ -295,7 +295,7 @@ impl Game {
         if how == AddHow::Overwrite && !self.nodes[at].children.is_empty() { self.nodes[at].children.remove(0); }
         let old = self.nodes[at].children.first().copied();
         let n = self.play(m, at);
-        if how == AddHow::Main || how == AddHow::Insert {
+        if how != AddHow::Variation {
             let ch = &mut self.nodes[at].children;
             ch.retain(|&c| c != n);
             ch.insert(0, n);
@@ -414,6 +414,15 @@ mod tests {
         let mut g = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 Nc6 *").unwrap();
         assert!(g.cut_before(ids[1]));
         assert!(!g.contains(ids[0]) && g.contains(ids[1]) && g.contains(ids[3]));
+    }
+
+    #[test]
+    fn an_overwriting_move_comes_before_the_variations() {
+        let mut g = crate::chess::pgn::parse_game("1. e4 e5 (1... c5) 2. Nf3 *").unwrap();
+        let at = g.mainline()[0];
+        let m = g.node(at).pos.move_from_san("e6").unwrap();
+        g.add_move(&m, super::AddHow::Overwrite, at);
+        assert!(crate::chess::pgn::write_pgn(&g, true, true).contains("1. e4 e6 (1... c5) *"));
     }
 
     #[test]

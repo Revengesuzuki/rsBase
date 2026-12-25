@@ -359,10 +359,10 @@ impl RsApp {
                 let (bad, msg) = match (&a, &b) { (Err(e), _) => (ei.name.clone(), e.clone()), (_, Err(e)) => (ej.name.clone(), e.clone()), _ => unreachable!() };
                 if let Ok(mut x) = a { x.quit(); }
                 if tour {
-                    self.show_toast(&tv("Could not start {name}: {message}. Its games are skipped.", &[("name", &bad), ("message", &msg)]), true);
+                    self.show_toast(&tv("Could not start {name}: {message}. Its games are skipped.", &[("name", &bad), ("message", &crate::i18n::t_err(&msg))]), true);
                     self.next_pair(ctx);
                 } else {
-                    self.show_toast(&tv("Could not start the engine: {message}", &[("message", &msg)]), true);
+                    self.show_toast(&tv("Could not start the engine: {message}", &[("message", &crate::i18n::t_err(&msg))]), true);
                     self.md.mode = Mode::Analysis;
                 }
             }

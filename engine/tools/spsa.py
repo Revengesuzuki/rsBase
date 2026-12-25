@@ -56,7 +56,7 @@ def load_params(path):
 
 
 class Spsa:
-    def __init__(self, params, pairs, state_path):
+    def __init__(self, params, pairs, state_path, status=False):
         self.params = params
         self.N = pairs
         self.A = 0.1 * pairs
@@ -67,7 +67,12 @@ class Spsa:
         if os.path.isfile(state_path):
             with open(state_path) as f:
                 st = json.load(f)
-            same = st.get("names") == [p["name"] for p in params] and st.get("pairs") == pairs
+            same = st.get("names") == [p["name"] for p in params]
+            if status:                 # only looks at the run, so --pairs is not needed and the file stays
+                if not same:
+                    raise SystemExit(f"{state_path} belongs to another parameter list (--params)")
+                self.N = pairs = st["pairs"]
+            same = same and st.get("pairs") == pairs
             if same:
                 self.k, self.theta, self.score = st["k"], st["theta"], st.get("score", [0, 0, 0])
                 print(f"resuming at pair {self.k}/{pairs}", flush=True)
@@ -140,7 +145,7 @@ def main():
     args.base_ms, args.inc_ms, args.movetime = int(float(base) * 1000), int(float(inc) * 1000), 0
 
     params = load_params(args.params)
-    spsa = Spsa(params, args.pairs, args.state)
+    spsa = Spsa(params, args.pairs, args.state, args.status)
     if args.status:
         report(spsa, params)
         return

@@ -46,8 +46,9 @@ pub struct NodeEngine {
 /// The repeat rule compares keys, so the same fact in other words counts as said.
 /// `forms`: the move text in every wording of its first clause, as (frame, text) with rsengine's choice first (empty
 /// with an older rsengine). `move_text` is the first of them.
+/// `sac`: the move gives up a piece and that is sound, in whatever words and language the text says it.
 #[derive(Clone, Debug, Default)]
-pub struct Cm { pub key: String, pub move_text: String, pub pos_text: String, pub pos_facts: Vec<(String, String)>, pub forms: Vec<(String, String)> }
+pub struct Cm { pub key: String, pub move_text: String, pub pos_text: String, pub pos_facts: Vec<(String, String)>, pub forms: Vec<(String, String)>, pub sac: bool }
 
 /// The verdict of a node and the score for which it was written. The whole screen uses one score: the score of the
 /// node (`eval_of`), which the evaluation bar and the move label use too, is sent to rsengine, and rsengine picks the
@@ -218,8 +219,10 @@ impl Commentary {
             if m.is_none() && p.is_none() { self.unsupported = true; return true; }
             self.unsupported = false;
             let (pos_text, pos_facts) = split_keyed(&p.unwrap_or_default());
-            let (move_text, forms) = split_forms(&m.unwrap_or_default());
-            self.cache.insert(pd.node, Cm { key: pd.key, move_text, pos_text, pos_facts, forms });
+            let m = m.unwrap_or_default();
+            let (m, sac) = m.strip_suffix("\tsacrifice").map_or((m.as_str(), false), |m| (m, true));
+            let (move_text, forms) = split_forms(m);
+            self.cache.insert(pd.node, Cm { key: pd.key, move_text, pos_text, pos_facts, forms, sac });
         }
         true
     }
@@ -511,7 +514,7 @@ fn move_label(game: &Game, n: NodeId) -> Option<String> {
     let p = game.node(node.parent?);
     if node.san.is_empty() { return None; }
     let white = p.pos.turn == Side::W;
-    Some(format!("{}{}{}", p.pos.fullmove, if white { "." } else { "..." }, node.san))
+    Some(format!("{}{}{}", p.pos.fullmove, if white { "." } else { "..." }, crate::i18n::local_san(&node.san)))
 }
 
 // ---------------------------------------------------------------------- following the plans
@@ -818,7 +821,7 @@ pub fn label_class(label: &str) -> &'static str {
 pub fn label_text(label: &str) -> String { t(label) }
 
 /// The label of a move: a symbol in the notation wins, otherwise the engine's current judgement
-pub fn label_of(game: &Game, eng: &HashMap<NodeId, NodeEngine>, n: NodeId, book: bool, move_text: &str) -> Option<(&'static str, &'static str)> {
+pub fn label_of(game: &Game, eng: &HashMap<NodeId, NodeEngine>, n: NodeId, book: bool, sac: bool) -> Option<(&'static str, &'static str)> {
     let nd = game.node(n);
     let p = nd.parent?;
     nd.mv?;
@@ -833,10 +836,9 @@ pub fn label_of(game: &Game, eng: &HashMap<NodeId, NodeEngine>, n: NodeId, book:
     let top = eng.get(&p).and_then(|e| e.pv.first()).is_some_and(|u| *u == nd.uci);
     // The engine's own first choice is never called a mistake, because a drop then only reflects search noise.
     let great = top && nd.nags.contains(&1);
-    let sacrifice = top && (move_text.contains("sacrific") || move_text.contains("is offered") || move_text.contains("feda"));
     // rsengine's WDL if both nodes have one (mates do not), otherwise the win-chance curve
     let loss = loss_between(be, ae, wdl_of(game, eng, p), wdl_of(game, eng, n), game.node(p).pos.turn);
-    let (cls, l) = classify(loss, top, sacrifice, great);
+    let (cls, l) = classify(loss, top, sac, great);
     // ?! only when the move stands out. A move that is also among the engine's other lines, within 15 cp of its first
     // choice, is one of several good moves, and the drop is search noise.
     if l == "Inaccuracy" && near_best(eng.get(&p), &nd.uci) { return Some(("good", "Good")); }
@@ -977,7 +979,7 @@ mod tests {
         }
         for (i, &n) in ids.iter().enumerate() {
             let pos = if i == 2 { "The e5 pawn is attacked. White leads in development." } else { "White leads in development." };
-            cache.insert(n, super::Cm { forms: vec![], key: String::new(), move_text: if i == 3 { "It attacks the e5 pawn. The e5 pawn is attacked.".into() } else { String::new() }, pos_text: pos.into(), pos_facts: vec![] });
+            cache.insert(n, super::Cm { sac: false, forms: vec![], key: String::new(), move_text: if i == 3 { "It attacks the e5 pawn. The e5 pawn is attacked.".into() } else { String::new() }, pos_text: pos.into(), pos_facts: vec![] });
         }
         let f = |k: usize| super::fresh_pos_text(&g, &cache, ids[k]);
         assert_eq!(f(0), "White leads in development.");
@@ -998,7 +1000,7 @@ mod tests {
         let mut cache = std::collections::HashMap::new();
         let facts = vec![("The knight on c5 is attacked and must be defended.".to_string(), "tactic:c5".to_string()),
                          ("Black's pawn on d5 is isolated.".to_string(), "structure:d5".to_string())];
-        cache.insert(n, super::Cm { forms: vec![], key: String::new(), move_text: "12.b4 attacks the knight on c5.".into(), pos_text: String::new(), pos_facts: facts });
+        cache.insert(n, super::Cm { sac: false, forms: vec![], key: String::new(), move_text: "12.b4 attacks the knight on c5.".into(), pos_text: String::new(), pos_facts: facts });
         assert_eq!(super::fresh_pos_text(&g, &cache, n), "Black's pawn on d5 is isolated.");
         assert_eq!(super::squares_in("12...Nc5 and 13.a3 c5'teki at, ka5 no"), vec!["c5", "a3", "c5"]);
     }
@@ -1020,7 +1022,7 @@ mod tests {
                      "The c7 pawn is weak.\tstructure:c7"];
         for (i, &n) in ids.iter().enumerate() {
             let (pos_text, pos_facts) = super::split_keyed(texts[i]);
-            cache.insert(n, super::Cm { forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
+            cache.insert(n, super::Cm { sac: false, forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
         }
         let f = |k: usize| super::fresh_pos_text(&g, &cache, ids[k]);
         assert_eq!(f(0), "The pawn on c7 is backward. White wants to play Nc3.");
@@ -1054,7 +1056,7 @@ mod tests {
                      "The pawn on d5 is passed and isolated.\tstructure:d5=Pip"];
         for (i, &n) in ids.iter().enumerate() {
             let (pos_text, pos_facts) = super::split_keyed(texts[i]);
-            cache.insert(n, super::Cm { forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
+            cache.insert(n, super::Cm { sac: false, forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
         }
         let f = |k: usize| super::fresh_pos_text(&g, &cache, ids[k]);
         assert_eq!(f(0), "White has a knight for a bishop.");
@@ -1085,14 +1087,14 @@ mod tests {
         for (i, &n) in ids.iter().enumerate() {
             let text = if i == 1 || i == 16 { "White wants to play d4.\tplan:d4" } else { "" };
             let (pos_text, pos_facts) = super::split_keyed(text);
-            cache.insert(n, super::Cm { forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
+            cache.insert(n, super::Cm { sac: false, forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
         }
         let f = |k: usize| super::fresh_pos_text(&g, &cache, ids[k]);
         assert_eq!(f(1), "White wants to play d4.");
         assert_eq!(f(16), "White wants to play d4 (the plan since 1.Nf3).");
         // shown at the start position, where there is no move to name: the plain sentence
         let mut c2 = cache.clone();
-        c2.insert(ids[0], super::Cm { forms: vec![], key: String::new(), move_text: String::new(), pos_text: "White wants to play d4.".into(), pos_facts: vec![("White wants to play d4.".into(), "plan:d4".into())] });
+        c2.insert(ids[0], super::Cm { sac: false, forms: vec![], key: String::new(), move_text: String::new(), pos_text: "White wants to play d4.".into(), pos_facts: vec![("White wants to play d4.".into(), "plan:d4".into())] });
         c2.remove(&ids[1]);
         assert_eq!(super::fresh_pos_text(&g, &c2, ids[16]), "White wants to play d4.");
     }
@@ -1110,7 +1112,7 @@ mod tests {
         let mut cache = std::collections::HashMap::new();
         for (i, &n) in ids.iter().enumerate() {
             let (pos_text, pos_facts) = super::split_keyed(facts(i));
-            cache.insert(n, super::Cm { forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
+            cache.insert(n, super::Cm { sac: false, forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
         }
         (g, cache, ids)
     }
@@ -1264,7 +1266,7 @@ mod tests {
                 let Some(t) = texts.get(i) else { break };
                 let (pos_text, pos_facts) = super::split_keyed(t);
                 *stats.entry("plan facts sent").or_default() += pos_facts.iter().filter(|(_, k)| k.starts_with("plan:")).count();
-                cache.insert(n, super::Cm { forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
+                cache.insert(n, super::Cm { sac: false, forms: vec![], key: String::new(), move_text: String::new(), pos_text, pos_facts });
             }
             for (i, &n) in ids.iter().enumerate().skip(1) {
                 *stats.entry("plies").or_default() += 1;
@@ -1315,7 +1317,7 @@ mod tests {
                 let (pos_text, pos_facts) = super::split_keyed(t);
                 let raw = if i > 0 { move_texts.get(i - 1).cloned().unwrap_or_default() } else { String::new() };
                 let (move_text, forms) = super::split_forms(&raw);
-                cache.insert(n, super::Cm { forms, key: String::new(), move_text, pos_text, pos_facts });
+                cache.insert(n, super::Cm { sac: false, forms, key: String::new(), move_text, pos_text, pos_facts });
             }
             let mut last: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
             for (ply, &n) in ids.iter().enumerate().skip(1) {
@@ -1378,7 +1380,7 @@ mod tests {
                 let (pos_text, pos_facts) = super::split_keyed(t);
                 let raw = if i > 0 { move_texts.get(i - 1).cloned().unwrap_or_default() } else { String::new() };
                 let (move_text, forms) = super::split_forms(&raw);
-                cache.insert(n, super::Cm { forms, key: String::new(), move_text, pos_text, pos_facts });
+                cache.insert(n, super::Cm { sac: false, forms, key: String::new(), move_text, pos_text, pos_facts });
             }
             for &n in ids.iter().skip(1) {
                 let Some(c) = cache.get(&n) else { break };
@@ -1434,7 +1436,7 @@ mod tests {
             let mut cache = std::collections::HashMap::new();
             for (i, raw) in move_texts.iter().enumerate() {
                 let (move_text, forms) = super::split_forms(raw);
-                cache.insert(ids[i + 1], super::Cm { forms, key: String::new(), move_text, pos_text: String::new(), pos_facts: vec![] });
+                cache.insert(ids[i + 1], super::Cm { sac: false, forms, key: String::new(), move_text, pos_text: String::new(), pos_facts: vec![] });
             }
             let (mut first_hist, mut shown_hist): (Vec<String>, Vec<String>) = (vec![], vec![]);
             for &n in ids.iter().skip(1) {
@@ -1684,6 +1686,17 @@ mod tests {
         assert_eq!(classify(0.5, true, true, false).1, "Brilliant");
         assert_eq!(score_arg(Some(Ev::cp(35)), Side::B).as_deref(), Some("cp -35"));
         assert_eq!(score_arg(Some(Ev { cp: None, mate: Some(0) }), Side::W), None);
+    }
+
+    #[test]
+    fn a_sacrifice_is_brilliant_in_every_language() {
+        for (text, sac) in [("Der Läufer wird geopfert.\t-\tsacrifice", true), ("a\u{1d}b\tx y\tsacrifice", true), ("a\u{1d}b\tx y", false)] {
+            let pd = super::Pending { node: 1, key: String::new(), ids: [1, 2], move_text: None, pos_text: Some(None) };
+            let mut c = super::Commentary { pending: Some(pd), ..Default::default() };
+            assert!(c.on_answer(1, super::EXPLAIN_PREFIX, Some(text.into())));
+            let cm = &c.cache[&1];
+            assert!(cm.sac == sac && !cm.move_text.contains('\t') && cm.forms.len() == if text.contains('x') { 2 } else { 0 }, "{cm:?}");
+        }
     }
 
     #[test]

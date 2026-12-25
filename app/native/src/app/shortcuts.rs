@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn redo_can_have_a_key_of_its_own() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = Context::default();
         assert!(a.load_pgn_text("1. d4 d5 *"));
         a.view = View::Analysis;
@@ -161,7 +161,6 @@ mod tests {
         assert!(a.game.node(d5).comment.is_empty());
         assert!(a.run_user_key(&ctx, Key::U, Modifiers::CTRL | Modifiers::ALT));
         assert_eq!(a.game.node(d5).comment, "solid");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

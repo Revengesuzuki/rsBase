@@ -61,9 +61,7 @@ fn save(path: &std::path::Path, pgn_text: &str, id: &str) -> Result<(), String> 
 }
 
 fn write(path: &std::path::Path, text: &str) -> Result<(), String> {
-    let tmp = path.with_extension("pgn.tmp");
-    std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("Could not save: {e}"))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("Could not save: {e}"))
+    crate::settings::write_atomic(path, text).map_err(|e| format!("Could not save: {e}"))
 }
 
 /// Takes a game out of the file. True when it was there. A file without games is deleted.
@@ -152,7 +150,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_finished_game_is_kept_until_it_is_analysed() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
         let ctx = egui::Context::default();
         let game = |a: &mut RsApp, moves: &[&str]| {
@@ -183,6 +181,5 @@ mod tests {
         assert!(!played_path().exists() && a.db.total == 0 && a.db.at_home && !a.db.reopen_mine);
         assert_eq!(count("mine"), 2);
         a.quit_mode_engines();
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

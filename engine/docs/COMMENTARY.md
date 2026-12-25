@@ -22,7 +22,7 @@ The move commentary uses the same roles: a capture that removes the only piece s
 that piece away and allows the mate, and a capture whose only defender is pinned and cannot take back.
 ```
 explain fen <FEN> played <uci> [forms 1] [prev <uci> [prevscore cp|mate N]] [was <uci>] [before cp|mate N] [after cp|mate N] [alt <uci> altscore cp|mate N]
-        [best <uci>...] [reply <uci>...]
+        [best <uci>...] [reply <uci>...] [line2 <uci>... score2 cp|mate N] [line3 <uci>... score3 cp|mate N]
 describe fen <FEN> [eval cp|mate N] [prev <FEN>] [keys 1] [pv <uci>...]
 ```
 `prev` is the position before the last move: the description then says what the move changed, once ("Material is
@@ -37,7 +37,8 @@ any piece but a pawn on e5, `Rd` a rook on the d-file, `xd5` a capture on d5. Th
 values over the game line, and from the goals it says when a plan is carried out or stopped.
 `forms 1` sends the move text in every wording of its first clause ("recaptures the pawn on d4" and "takes back the
 pawn on d4"), rsengine's own first, separated by U+001D, then a tab and one frame per wording (`1.5acfbf44.0`: clause
-kind, phrase family, wording; `-` when the clause has one wording). The app picks the wording that no move text of
+kind, phrase family, wording; `-` when the clause has one wording), and then a tab and `sacrifice` when the move gives
+up a piece and that is sound, which the app needs for the label Brilliant in every language. The app picks the wording that no move text of
 the last ten plies used, so the box does not open three moves in a row with the same verb. Without `forms 1` the
 answer is the plain text, as before.
 `before`/`after` are engine scores from the mover's point of view, `best` the engine line before the move, `reply` the

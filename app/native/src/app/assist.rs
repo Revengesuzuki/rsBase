@@ -192,7 +192,7 @@ impl RsApp {
         if !self.engine_on { if let Some(Some(best)) = self.blunders.get(&n) {
             return Some(("??".into(), "blunder", tv("Blunder check: {bestSan} was better", &[("bestSan", &local_san(best))]), false));
         } }
-        let mt = self.cm.cache.get(&n).map(|c| c.move_text.as_str()).unwrap_or("");
+        let mt = self.cm.cache.get(&n).is_some_and(|c| c.sac);
         let (_, k) = cmt::label_of(&self.game, &self.cm.engine, n, self.is_book(n), mt)?;
         let (sym, class, icon) = match k {
             "Book move" => ("", "book", true), "Brilliant" => ("!!", "brilliant", false), "Great move" => ("!", "great", false), "Best move" => ("★", "best", false),
@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn a_piece_in_the_hand_leaves_the_engine_to_a_longer_job() {
         use std::os::unix::fs::PermissionsExt;
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let exe = dir.join("rsengine");
         std::fs::write(&exe, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo id name rsengine 1; echo option name MultiPV type spin default 1 min 1 max 9; echo uciok;; isready) echo readyok;; stop) echo bestmove e2e4;; quit) exit;; esac; done\n").unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -282,6 +282,5 @@ mod tests {
         assert!(a.hint_job.is_some() && a.engine.state == engine::State::Stopping);
         a.engine.quit();
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

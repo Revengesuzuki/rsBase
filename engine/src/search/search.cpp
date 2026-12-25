@@ -1566,7 +1566,8 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
     workers_[0]->iterative_deepening(limits, opts, silent);
 
     // a ponder search must not answer before "stop" or "ponderhit"
-    while (pondering_.load(std::memory_order_relaxed) && !stop_flag_.load(std::memory_order_relaxed)) {
+    // (stop_flag_ alone does not say so: the node limit sets it too)
+    while (pondering_.load(std::memory_order_relaxed) && !stop_asked_.load() && !(limits.abort && limits.abort->load(std::memory_order_relaxed))) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 

@@ -227,6 +227,10 @@ impl RsApp {
     /// step.
     fn merge_texts(&mut self, texts: &[String], into: bool) {
         use crate::chess::merge::{game_label, merge_into};
+        // a running game, match or exercise keeps its board; its next move would become a variation of what is added here
+        let over = matches!(&self.md.mode, super::modes::Mode::Play(p) if p.over);
+        let why = self.busy_reason().or_else(|| (into && !over && !self.in_analysis()).then(|| t("Analysis is off during a game or match")));
+        if let Some(why) = why { self.show_toast(&why, false); return; }
         let mut games = vec![];
         let mut broken = 0usize;
         for x in texts { match crate::chess::pgn::parse_game(x) { Ok(g) => games.push(g), Err(_) => broken += 1 } }
@@ -290,7 +294,7 @@ impl RsApp {
         let Some(r) = self.db.rows.get(&i) else { return };
         let have: Vec<&str> = r.medals().split([' ', ',']).filter(|s| !s.is_empty()).collect();
         let who = [r.white(), r.black()].iter().filter(|x| !x.is_empty() && **x != "?").cloned().collect::<Vec<_>>().join(" – ");
-        let who = if who.is_empty() { format!("game {}", r.n()) } else { who };
+        let who = if who.is_empty() { format!("#{}", r.n()) } else { who };
         self.db.medals = Some(MedalsDlg { row: i, gid: r.gid(), who, on: MEDALS.iter().map(|m| have.contains(&m.0)).collect() });
     }
 
@@ -336,5 +340,24 @@ impl RsApp {
             return;
         }
         if close || clicked == Some(0) { self.db.medals = None; } else { self.db.medals = Some(d); }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #[test]
+    fn games_are_not_merged_into_a_running_game() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
+        let ctx = egui::Context::default();
+        let start = crate::chess::position::START_FEN.to_string();
+        a.start_play(&ctx, crate::chess::position::Color::W, 60000.0, 0.0, 0, 0, (start, vec!["e2e4".into()]), false, crate::engines::BUILTIN, None);
+        let other = vec!["1. e4 e5 2. Nf3 *".to_string(); 2];
+        a.merge_texts(&other, true);
+        a.merge_texts(&other, false);
+        assert_eq!((a.game.mainline().len(), a.in_analysis()), (1, false));
+        a.md.mode = Default::default();
+        a.merge_texts(&other, true);
+        assert_eq!(a.game.mainline().len(), 3);
     }
 }

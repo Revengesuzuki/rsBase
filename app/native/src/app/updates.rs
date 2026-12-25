@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn a_version_that_was_skipped_comes_back_only_when_asked_for() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.store.set(SKIP_KEY, "9.1.0");
         a.update_answer(Ok(Some(release("9.1.0"))), false);
         assert!(a.upd.found.is_none() && !a.upd.offer);
@@ -257,12 +257,11 @@ mod tests {
         a.update_answer(Ok(Some(release("9.1.0"))), true);
         assert!(a.upd.found.is_some() && a.upd.open);
         assert!(!due(a.store.get(CHECKED_KEY), now()));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn an_error_is_shown_only_when_asked_for() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.update_answer(Err("No internet connection, or the site cannot be reached".into()), false);
         assert!(a.upd.answer.is_none() && a.upd.found.is_none() && a.store.get(CHECKED_KEY).is_none());
         a.update_answer(Err("No internet connection, or the site cannot be reached".into()), true);
@@ -273,6 +272,5 @@ mod tests {
         a.upd.asking = Some((channel().1, false));
         a.update_check(&egui::Context::default(), true);
         assert!(a.upd.asking.as_ref().is_some_and(|x| x.1));
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

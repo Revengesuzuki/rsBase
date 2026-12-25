@@ -238,8 +238,8 @@ enum Get { Done, Missing, Busy, Failed(String) }
 
 /// What curl's error text means: 404 is a file that does not exist (yet), 429 is Lichess asking to slow down.
 fn curl_error(err: &str) -> Get {
-    if err.contains(" 404") { Get::Missing }
-    else if err.contains(" 429") { Get::Busy }
+    if crate::online::answered(err, 404) { Get::Missing }
+    else if crate::online::answered(err, 429) { Get::Busy }
     else if crate::online::refused(err) { Get::Failed(crate::online::REFUSED.into()) }
     else if crate::online::no_connection(err) { Get::Failed("No internet connection, or Lichess cannot be reached".into()) }
     else { Get::Failed(format!("Download failed: {}", err.trim())) }

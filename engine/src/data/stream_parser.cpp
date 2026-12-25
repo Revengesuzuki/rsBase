@@ -314,7 +314,7 @@ void stream_pgn(ILineReader& reader,
             if (c == ')') { if (rav_depth > 0) rav_depth--; ++i; continue; }
 
             size_t start = i;
-            while (i < n && !std::isspace(static_cast<unsigned char>(line[i]))
+            while (i < n && !std::isspace(static_cast<unsigned char>(line[i])) && (i == start || line[i] != '$')
                    && line[i] != '{' && line[i] != '}' && line[i] != '(' && line[i] != ')' && line[i] != ';')
                 ++i;
 

@@ -31,7 +31,7 @@ def main():
         games = {}
         with open(path) as f:
             for line in f:
-                parts = line.split()
+                parts = line.strip().split(None, 2)
                 if len(parts) != 3:
                     continue
                 games[int(parts[0])] = float(parts[1])

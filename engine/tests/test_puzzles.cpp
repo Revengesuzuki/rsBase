@@ -86,6 +86,7 @@ int main() {
     std::set<std::string> ids;
     for (const auto& it : items) {
         ids.insert(it.id);
+        CHECK(it.plays == (it.id < "aaaa4" ? 5000u : 900u), "times played: " + std::to_string(it.plays));
         rs::Position p;
         bool fen_ok = p.set_fen(it.fen);
         CHECK(fen_ok, "fen readable: " + it.fen);

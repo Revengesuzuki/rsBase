@@ -52,7 +52,7 @@ const std::string& language();
 std::string explain_move(const MoveInput& in);
 // The same comment with every available wording of its first clause, the default choice first, as (frame, text)
 // pairs. Two texts with the same frame open the same way; the frame is "-" when the clause has only one wording.
-std::vector<std::pair<std::string, std::string>> explain_move_forms(const MoveInput& in);
+std::vector<std::pair<std::string, std::string>> explain_move_forms(const MoveInput& in, bool* sacrifice = nullptr);
 
 // A short description of a position: material, tactics, weaknesses, threats, plans. eval_white: the engine's score
 // from White's point of view, if known. It is never printed. It decides which evaluation terms may be mentioned (no
@@ -70,6 +70,8 @@ std::string describe_position(const std::string& fen, const Score& eval_white = 
 // UCI front end:
 //   explain fen <FEN> played <uci> [forms 1] before <cp N|mate N> after <cp N|mate N> [prev <uci> [prevscore <cp N|mate N>]] [was <uci>] [alt <uci> altscore <cp N|mate N>]
 //           [best <uci>...] [reply <uci>...] [line2 <uci>... score2 <cp N|mate N>] [line3 <uci>... score3 <cp N|mate N>]
+//           forms 1: the wordings separated by U+001D, then a tab and their frames, then a tab and "sacrifice" when the
+//           move gives up a piece and that is sound
 //   describe fen <FEN> [eval <cp N|mate N>] [prev <FEN>] [keys 1] [pv <uci>...]
 //           keys 1: sentences separated by U+001E, then a tab and one "key" or "key=value" per sentence
 // Prints one line: "explanation <text>" or "description <text>".

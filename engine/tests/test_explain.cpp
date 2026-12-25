@@ -184,6 +184,9 @@ int main() {
         // a discovered check is ready
         d = D("8/6k1/8/4N3/8/8/1B3PPP/6K1 w - - 0 30");
         CHECK(has(d, "Any move of the knight on e5 uncovers the bishop on b2 against the king on g7, a discovered check"), "discovery: " + d);
+        // a king that can step along the line uncovers nothing by that
+        d = D("4k3/pp6/8/8/4K3/8/PP6/4R3 w - - 0 1");
+        CHECK(!has(d, "Any move of the king"), "no discovery: " + d);
         // the dark squares in front of Black's king, without a dark-squared bishop
         d = D("6k1/pp1q1p1p/6p1/8/8/2B1Q3/PP3PPP/6K1 w - - 0 25");
         CHECK(has(d, "dark squares f6, g7 and h6 in front of Black's king"), "weak colour: " + d);
@@ -321,6 +324,9 @@ int main() {
             }
             CHECK(plain == a, "keyed text is the same text: " + plain + " | " + a);
         }
+        // a mate on the board in the middle of an exchange: the unsaid material count has no key either
+        const std::string km = rs::Explain::handle_command("describe", "fen r5k1/5ppp/4p3/3B4/8/8/5PPP/6K1 b - - 0 20 keys 1 prev r5k1/5ppp/4p3/3n4/8/5B2/5PPP/6K1 w - - 0 20");
+        CHECK(km.size() > 8 && km.ends_with("\tmate:a1 mate:a1"), "one key per sentence with a mate: " + km);
     }
     // The text measures the loss on rsengine's WDL scale, like the move label. Black's ...Nc6 from -0.44 to -0.93 is
     // ?! on that scale, so the text names the better move and does not praise the knight move without its price.
@@ -552,6 +558,22 @@ int main() {
         CHECK(has(d, "schlägt den Bauern auf d4 zurück") && has(d, "holt sich den Bauern auf d4 zurück"), "German recapture forms: " + d);
         rs::Explain::set_language("en");
     }
+    // A sound sacrifice is marked behind the frames, whatever words the text has for it: the app's label "Brilliant"
+    // hangs on it.
+    {
+        const std::string greek = "fen r1bq1rk1/pppnbppp/4pn2/3p4/2PP4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 ";
+        const std::string scores = " played d3h7 forms 1 before cp 90 after cp 90 best d3h7 g8h7 f3g5 h7g8 reply g8h7 f3g5 h7g8 d1h5";
+        const std::string mark = "\tsacrifice";
+        for (const char* l : {"en", "tr", "es", "de", "fr", "ru", "pt-BR", "hi", "id", "fil"}) {
+            rs::Explain::set_language(l);
+            for (int no = 8; no < 16; ++no) {
+                const std::string a = ex(greek + std::to_string(no) + scores);
+                CHECK(a.size() > mark.size() && a.compare(a.size() - mark.size(), mark.size(), mark) == 0, std::string("sacrifice marked in ") + l + ": " + a);
+            }
+            CHECK(!has(ex(greek + "8 played d3h7 forms 1 before cp 90 after cp -200 best a2a3 a7a6 reply g8h7"), mark), std::string("a blunder is no sacrifice in ") + l);
+        }
+        rs::Explain::set_language("en");
+    }
     // Hindi, Indonesian and Filipino: the code is accepted, the text is in that language, and a clause after the move
     // keeps its word order (Hindi ends with the verb, Filipino joins the move and the clause with "ay")
     {
@@ -659,6 +681,10 @@ int main() {
              "recaptures the pawn on e4", "wins a pawn", "8.Nxe4: the pawn was taken back, then the knights are traded"},
             {"explain", "fen 1nN1n1k1/p4rb1/2p3pp/2P1pp2/1P6/Pb2PN2/3R1PPP/2B1R1K1 b - - 2 22 played f7c7 prev d1e1 prevscore cp -415 before cp -397 after cp -455 best b8d7 c8d6 e8d6 d2d6 b3d5 c1b2 g6g5 b4b5 g7f8 b5c6 reply d2d8 g8f7 e3e4 f5e4 c1h6 e4f3 h6g7 e8g7 c8d6 f7e6",
              "22...Rc7", "Black wins", "22...Rc7: at -4.55 no piece is won, 28.Rxb8 follows"},
+            {"explain", "fen 3r2k1/5ppp/8/8/3R4/8/3r1PPP/6K1 w - - 0 1 played d4d8",
+             "takes the rook on d8 and gives check", "forks", "1.Rxd8+: the rook on d2, behind the capturing one, takes back"},
+            {"explain", "fen 4k3/8/8/4n3/4R3/8/K7/4r3 w - - 0 1 played e4e5",
+             "takes the knight on e5", "collects", "1.Rxe5+: the rook on e1 takes back"},
         };
         for (const Real& r : kReal) {
             const std::string a = rs::Explain::handle_command(r.cmd, r.args);
@@ -708,6 +734,19 @@ int main() {
         CHECK(has(de("8/8/4k3/8/3b4/8/8/4K3 w - - 0 1 eval cp 0"), "a lone bishop cannot mate"), "the draw is still named");
         // with pieces on the board and an attack it stays
         CHECK(has(de("2q2n2/1r3k1p/1Rp1p1p1/p1PpQp2/P2P3P/6P1/4BP2/6K1 b - - 1 34 eval cp -47"), "White is a pawn down but has compensation: the more exposed black king."), "real compensation");
+    }
+
+    // The notes on the structure are given in every language. In Turkish "Siyahın f2'deki kalesi" begins two different
+    // sentences, and the second one was once dropped as a repeat.
+    {
+        auto de = [](const char* f) { return rs::Explain::handle_command("describe", std::string("fen ") + f + " full 1"); };
+        const char* rook = "8/1k6/4p3/3p4/RNbB1P2/2K5/2P2r2/8 w - - 3 51";
+        const char* pawn = "rn1k4/3p4/p1p2p2/4p3/pP2P2B/P3P3/N6R/5K2 w - - 0 34";
+        CHECK(has(de(rook), "is on the seventh rank") && has(de(pawn), "is backward"), "structure notes, English");
+        rs::Explain::set_language("tr");
+        CHECK(has(de(rook), "Siyahın f2'deki kalesi yedinci yatayda."), "rook on the seventh, Turkish: " + de(rook));
+        CHECK(has(de(pawn), "Siyahın f6'daki piyonu geri kalmış"), "backward pawn, Turkish: " + de(pawn));
+        rs::Explain::set_language("en");
     }
 
     std::cout << "Explain tests: " << g_pass << " passed, " << g_fail << " failed.\n";

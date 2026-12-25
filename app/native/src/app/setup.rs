@@ -111,6 +111,11 @@ impl SetupDlg {
         }
     }
 
+    /// The keyboard leaves the field. A FEN that was only looked at or copied leaves a pasted game as it is.
+    fn fen_done(&mut self, f: &str) {
+        if f.trim() == self.fen_of() { self.sync(self.pgn_text.is_some()); } else { self.set_fen(f); }
+    }
+
     fn paint(&mut self, s: usize, erase: bool, toggle: bool) {
         let b = self.brush as u8;
         if erase || self.brush == 'x' { self.board[s] = 0; } else { self.board[s] = if self.board[s] == b && toggle { 0 } else { b }; }
@@ -263,7 +268,7 @@ impl RsApp {
                 let er = fr.shrink2(Vec2::new(11.0, 7.0));
                 let mut iu = c.kit.ui.new_child(egui::UiBuilder::new().max_rect(er));
                 let r = iu.add_sized(er.size(), egui::TextEdit::singleline(&mut f).id(eid).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(gfx::mono(11.5)).text_color(pal.text).char_limit(120));
-                if r.lost_focus() { d.set_fen(&f); } else if r.changed() { d.fen = f; }
+                if r.lost_focus() { d.fen_done(&f); } else if r.changed() { d.fen = f; }
             }
             y += 55.0 + 14.0;
             c.label(x, y, &t("PGN"));
@@ -354,6 +359,23 @@ mod tests {
         let f = crate::app::edit::chess960_fen(100);
         let d = SetupDlg::new(&f, false);
         assert_eq!(Position::from_fen(&d.fen, false).unwrap().to_fen(), Position::from_fen(&f, false).unwrap().to_fen());
+    }
+
+    #[test]
+    fn a_pasted_game_survives_a_look_at_the_fen() {
+        let mut d = SetupDlg::new(START_FEN, false);
+        d.pgn = "1. e4 e5".into();
+        d.pgn_changed();
+        let f = d.fen.clone();
+        d.fen_done(&f);
+        assert!(d.pgn_text.is_some() && !d.pgn_info.is_empty() && d.err.is_empty());
+        d.fen_done("8/5k2/8/8/8/3K4/4P3/8 b - - 12 57");
+        assert!(d.pgn_text.is_none());
+        d.set_fen("x");
+        assert!(!d.err.is_empty());
+        let f = d.fen_of();
+        d.fen_done(&f);
+        assert!(d.err.is_empty());
     }
 
     #[test]

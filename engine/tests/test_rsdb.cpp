@@ -107,6 +107,107 @@ int main() {
     for (auto& r : reply_of(o1, 11).rows) if (r.size() > 2 && r[2].find("[%clk") != std::string::npos) has_comment = true;
     CHECK(has_comment, "[%clk inside a multi-line comment did not split the game");
 
+    // Cyrillic capitals are folded as well: Карпов, карпов and КАРПОВ find the same games
+    {
+        const fs::path ru = dir / "ru.pgn";
+        std::ofstream(ru, std::ios::binary) << "[Event \"Матч\"]\n[White \"Карпов, Анатолий\"]\n[Black \"Ёлкин, Иван\"]\n[Result \"1-0\"]\n\n"
+                                               "1. e4 {Хороший ход} e5 1-0\n";
+        std::stringstream in, out;
+        in << "1 open " << ru.string() << "\n2 filter q=карпов\n3 filter q=КАРПОВ\n4 filter black=ёлкин\n5 filter text=хороший\n6 filter q=каспаров\nquit\n";
+        rs::db::run(in, out);
+        for (int k : {2, 3, 4, 5}) CHECK(reply_of(out.str(), k).end[3] == "1", "Cyrillic search " + std::to_string(k));
+        CHECK(reply_of(out.str(), 6).end[3] == "0", "another Cyrillic name");
+    }
+
+    // The same moves in other notations are one line of the dossier and one game; a day that is known counts as later
+    // than a year alone; and "1. ... e5" is one move for the place of a comment
+    {
+        const fs::path f = dir / "notation.pgn";
+        std::ofstream o(f, std::ios::binary);
+        auto game = [&](const char* date, const char* elo, const char* more, const char* moves) {
+            o << "[White \"X\"]\n[Black \"Y\"]\n[Date \"" << date << "\"]\n[WhiteElo \"" << elo << "\"]\n" << more << "[Result \"1-0\"]\n\n" << moves << " 1-0\n\n";
+        };
+        game("2020.05.01", "2500", "", "1. d4 e6 2. c4 Bb4+ 3. Nc3");
+        game("2020.??.??", "2300", "", "1. d4 e6 2. c4 Bb4 3. Nd2");
+        game("2020.04.01", "2400", "", "1. d2-d4 1. ... e7-e6 2. c2-c4 2. \u2026 Bf8-b4 3. Nf3 {word}");
+        const char* fen = "[SetUp \"1\"]\n[FEN \"6k1/8/8/8/8/8/8/K6R w - - 0 1\"]\n";
+        o << "[White \"Doe, J.\"]\n[Black \"Y\"]\n\n1. e4 *\n\n[White \"Doe,J\"]\n[Black \"Y\"]\n\n1. e4 *\n\n";
+        game("2020.01.01", "", fen, "1. Rh8+ Kxh8");
+        game("2020.01.01", "", fen, "1. Rh8 Kxh8");
+        o.close();
+        std::stringstream in, out;
+        in << "1 open " << f.string() << "\n2 report X\n3 prep b X\n4 dups count\n5 filter text=word\n6 rows 0 5\n"
+              "7 filter\n8 openrep rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20-%200%201\n"
+              "9 openrep rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR%20b%20KQkq%20-%200%201\nquit\n";
+        rs::db::run(in, out);
+        const auto o8 = reply_of(out.str(), 8), o9 = reply_of(out.str(), 9);
+        for (const auto& r : o8.rows) if (r[1] == "pl" && r[2] == "w") CHECK(r[4] == "2", "two spellings, one player in the report: " + r[3] + ' ' + r[4]);
+        std::string recent;
+        for (const auto& r : o9.rows) if (r[1] == "gm") recent += r[9] + ' ';
+        CHECK(recent == "2020.05.01 2020.04.01 2020.??.?? ", "games of the report: " + recent);
+        std::vector<std::vector<std::string>> lines;
+        const auto o2 = reply_of(out.str(), 2);
+        for (const auto& r : o2.rows) {
+            if (r[1] == "line") lines.push_back(r);
+            if (r[1] == "year") CHECK(r[6] == "2500", "last rating of the year: " + r[6]);
+        }
+        CHECK(lines.size() == 1 && lines[0][3] == "d4 e6 c4 Bb4+" && lines[0][4] == "3", "one line in three notations");
+        CHECK(reply_of(out.str(), 3).end[10] == "2500", "rating in the preparation: " + reply_of(out.str(), 3).end[10]);
+        CHECK(reply_of(out.str(), 4).end[3] == "1", "a duplicate that differs in the sign of check");
+        CHECK(reply_of(out.str(), 6).rows.at(0).at(13) == "5", "the comment after 3. Nf3: " + reply_of(out.str(), 6).rows.at(0).at(13));
+    }
+
+    // A part of a name counts as a whole word in every alphabet: "Иванов" is not "Иванова", "Ko" not "Košťál"
+    {
+        const fs::path f = dir / "words.pgn";
+        std::ofstream o(f, std::ios::binary);
+        for (const char* white : {"Иванова, Анна", "Иванова, Анна", "Иванов, Пётр", "Košťál, Jan", "Košťál, Jan", "Ko, Ann", "O’Kelly, Al"})
+            o << "[White \"" << white << "\"]\n[Black \"?\"]\n[Result \"1-0\"]\n\n1. e4$1 e5 2. Nf3 1-0\n\n";
+        o.close();
+        std::stringstream in, out;
+        in << "1 open " << f.string() << "\n2 report Иванов\n3 report ko\n4 report kelly\n5 report ivan\n6 filter nag=1\n7 filter moves1=2\nquit\n";
+        rs::db::run(in, out);
+        const char* want[] = {"Иванов, Пётр", "Ko, Ann", "O’Kelly, Al", ""};
+        for (int k = 2; k < 6; ++k) CHECK(reply_of(out.str(), k).end[3] == want[k - 2], "whole words in names " + std::to_string(k) + " [" + reply_of(out.str(), k).end[3] + "]");
+        // a sign right behind its move, without a space
+        CHECK(reply_of(out.str(), 6).end[3] == "7", "$1 behind the move is found");
+        CHECK(reply_of(out.str(), 7).end[3] == "7", "the moves before and behind $1 are read");
+    }
+
+    // Games are not copied to the end of a UTF-16 file: their UTF-8 text would be unreadable there
+    {
+        const fs::path wide = dir / "wide.pgn";
+        const std::string before("\xFF\xFE[\0E\0", 6);
+        std::ofstream(wide, std::ios::binary) << before;
+        std::stringstream in, out;
+        in << "1 open " << (dir / "ru.pgn").string() << "\n2 append " << wide.string() << " 0\nquit\n";
+        rs::db::run(in, out);
+        CHECK(reply_of(out.str(), 2).end[2] == "err", "a UTF-16 file takes no games");
+        std::ifstream f(wide, std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(f), {}) == before, "and is not changed");
+    }
+
+    // Preparation finds a weak spot that the games reach after different numbers of moves
+    {
+        const fs::path roads = dir / "roads.pgn";
+        {
+            std::ofstream f(roads, std::ios::binary);
+            auto game = [&](const std::string& moves, const char* result) {
+                f << "[White \"Me\"]\n[Black \"Opp\"]\n[Result \"" << result << "\"]\n\n" << moves << ' ' << result << "\n\n";
+            };
+            for (int i = 0; i < 5; ++i) game("1. Nf3 Nf6 2. g3", "0-1");
+            for (const char* w : {"Nc3", "Na3"}) for (const char* b : {"Nc6", "Na6"})
+                game(std::string("1. ") + w + " Nf6 2. Nb1 " + b + " 3. Nf3 Nb8 4. a4", "1-0");
+            game("1. Nf3 Nc6 2. Nc3 Nf6 3. Nb1 Nb8 4. a4", "1-0");
+        }
+        std::stringstream in, out;
+        in << "1 open " << roads.string() << "\n2 prep w Opp\nquit\n";
+        rs::db::run(in, out);
+        const std::string o = out.str();
+        const size_t at = o.find("\tweak\t");
+        CHECK(at != std::string::npos && o.find("\tg1f3 g8f6 a2a4\t5\t0\t0\t5\t", at) != std::string::npos, "weak spot over several move orders");
+    }
+
     // Round 2: adding a game and saving
     std::stringstream in2, out2;
     in2 << "1 open " << enc << "\n";
@@ -1279,7 +1380,7 @@ int main() {
         // changes are counted in games (2 deleted, 1 back, a medal, a new game, a name), the journal in commands
         CHECK(info(o, 1, 4) == "0" && o.find("0\tchanges\t6\n") != std::string::npos, "six changed games counted, none pending at first");
         // a line cut short by the crash is not carried out
-        { std::ofstream j; for (auto& f : fs::directory_iterator(sdir / "cache")) if (f.path().filename().string().rfind("rsjournal-", 0) == 0) j.open(f.path(), std::ios::app); j << "delete 0"; }
+        { std::ofstream j; for (auto& f : fs::directory_iterator(sdir / "cache")) if (f.path().filename().string().rfind("rsjournal-", 0) == 0) j.open(f.path(), std::ios::app); j << "put 3 %5BEv"; }
         o = session("1 open " + je + "\n2 filter\n3 recover apply\n4 filter\n5 filter medal=best\n6 filter white=Wx\n7 game 4\n8 recover apply\n", false);
         CHECK(info(o, 1) == "4" && info(o, 1, 4) == "5", "open reports the 5 commands of the crashed session [" + info(o, 1, 4) + "]");
         CHECK(info(o, 2) == "4" && info(o, 3) == "5" && info(o, 4) == "4", "recover apply: one game deleted, one added [" + info(o, 4) + "]");
@@ -1288,7 +1389,7 @@ int main() {
         for (auto& r : reply_of(o, 7).rows) if (r.size() > 2 && r[2].find("1. d4 *") != std::string::npos) has_new = true;
         CHECK(has_new, "recover apply: the added game has its moves");
         CHECK(info(o, 8) == "0" && o.find("0\tchanges\t6\n") != std::string::npos, "a second recover does nothing; the 6 changes are unsaved again");
-        // that session ended without quit too: the journal is still whole, and one more change is added to it
+        // that session ended without quit too: the journal is still there, and one more change is added to it, not to the cut line
         o = session("1 open " + je + "\n2 recover apply\n3 delete 0\n", false);
         CHECK(info(o, 1, 4) == "5" && info(o, 2) == "5", "after a second crash the same 5 changes are there");
         o = session("1 open " + je + "\n2 recover apply\n3 filter\n4 save " + je + " backup 1\n");
@@ -1726,7 +1827,7 @@ int main() {
             std::fstream f(e.path(), std::ios::in | std::ios::out | std::ios::binary);
             char magic[9] = {};
             f.read(magic, 8);
-            CHECK(std::string(magic) == "RSIDX006", std::string("index cache version [") + magic + "]");
+            CHECK(std::string(magic) == "RSIDX007", std::string("index cache version [") + magic + "]");
             f.seekp(7);
             f.put('4');
         }

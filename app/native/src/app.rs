@@ -504,8 +504,9 @@ impl RsApp {
     }
 
     /// Another game came to the board: what the engines still send belongs to the old one, whose node numbers mean
-    /// nothing here.
+    /// nothing here. Dialogs about a move of the old game close.
     fn forget_searches(&mut self) {
+        (self.dialog, self.ed.comment, self.md.quiz_edit) = (None, None, None);
         self.search_node = None;
         self.lines.clear();
         self.hint_job = None;
@@ -705,7 +706,7 @@ impl RsApp {
                     self.view = View::Database;
                     self.db_open_text(ctx, t("Pasted games"), txt);
                     self.show_toast(&crate::i18n::tn("{n} game pasted", "{n} games pasted", n, &[]), false);
-                } else if games.len() == 1 && !games[0].mainline().is_empty() {
+                } else if games.len() == 1 && (!games[0].mainline().is_empty() || games[0].start_fen != START_FEN) {
                     self.open_pgn_text(&txt, &t("PGN loaded"));
                 } else { self.show_toast(&t("The clipboard text is neither FEN nor PGN"), true); }
             }
@@ -2211,7 +2212,7 @@ impl RsApp {
         // what to show: the texts of this node, or a message for engines that cannot write comments
         let cm = self.cm.cache.get(&n).cloned();
         if cm.is_none() && !self.cm.unsupported { return top; }   // nothing to say yet, so keep the panel calm
-        let label = cm.as_ref().and_then(|c| cmt::label_of(&self.game, &self.cm.engine, n, self.is_book(n), &c.move_text));
+        let label = cm.as_ref().and_then(|c| cmt::label_of(&self.game, &self.cm.engine, n, self.is_book(n), c.sac));
         let fill = theme::mix(pal.panel2, pal.panel, 0.45);
         // ---- measure the content
         struct Part { kind: u8, h: f32 }
@@ -2252,7 +2253,7 @@ impl RsApp {
             // the verdict is shown only when something happened (cmt::verdict_line); the number is always on the bar
             // and the label
             let book = |x| self.is_book(x);
-            let lab = |x| cmt::label_of(&self.game, &self.cm.engine, x, self.is_book(x), self.cm.cache.get(&x).map_or("", |c| c.move_text.as_str())).map(|(_, l)| l);
+            let lab = |x| cmt::label_of(&self.game, &self.cm.engine, x, self.is_book(x), self.cm.cache.get(&x).is_some_and(|c| c.sac)).map(|(_, l)| l);
             pos_text = cmt::position_text(&cmt::fresh_pos_text(&self.game, &self.cm.cache, n), cmt::verdict_line(&self.game, &self.cm, n, &book, &lab));
             if !pos_text.is_empty() {
                 let f = gfx::font(14.5, 400);
@@ -2687,6 +2688,19 @@ fn save_png(path: &str, img: &egui::ColorImage) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pasted_position_opens_without_moves() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        let fen = "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1";
+        let paste = |a: &mut RsApp, s: &str| {
+            crate::app::tabs::tests::draw(vec![egui::Event::Paste(s.into())], (900.0, 600.0), |ui| a.keyboard(ui.ctx()));
+        };
+        paste(&mut a, "neither of them");
+        assert_eq!(a.game.start_fen, START_FEN);
+        paste(&mut a, &format!("[White \"Study\"]\n[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n*\n"));
+        assert_eq!((a.game.start_fen.as_str(), a.game.header("White")), (fen, Some("Study")));
+    }
 
     #[test]
     fn move_annotations_on_other_keyboards() {

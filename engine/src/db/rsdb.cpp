@@ -277,7 +277,7 @@ std::string to_utf8(std::string_view s) {
     return out;
 }
 
-// Case folding for searches: ASCII and Latin capitals to lower case, Turkish I/İ/ı to i
+// Case folding for searches: ASCII, Latin and Cyrillic capitals to lower case, Turkish I/İ/ı to i
 std::string fold(std::string_view s) {
     std::string out;
     out.reserve(s.size());
@@ -298,6 +298,15 @@ std::string fold(std::string_view s) {
             ++i;
             continue;
         }
+        if (i + 1 < s.size() && (c == 0xD0 || c == 0xD2)) {                                     // Cyrillic capitals
+            unsigned cp = ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(s[i + 1]) & 0x3Fu);
+            if (cp >= 0x400 && cp <= 0x40F) cp += 0x50;
+            else if (cp >= 0x410 && cp <= 0x42F) cp += 0x20;
+            else if (cp == 0x490) cp = 0x491;                                                   // Ukrainian Ґ
+            out += char(0xC0 | (cp >> 6)); out += char(0x80 | (cp & 0x3F));
+            ++i;
+            continue;
+        }
         out += char(c);
     }
     return out;
@@ -314,6 +323,14 @@ std::string same_player(std::string_view folded) {
     }
     while (!out.empty() && out.back() == ' ') out.pop_back();
     return out.empty() ? std::string(folded) : out;
+}
+
+// Is the character that the byte at `at` belongs to a letter or digit? Outside ASCII that is everything but the signs
+// that begin with the bytes C2 and E2, such as the no-break space, the apostrophe ’ and the dash –.
+bool letter_at(std::string_view s, size_t at) {
+    while (at && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80) --at;
+    const unsigned char c = static_cast<unsigned char>(s[at]);
+    return std::isalnum(c) || (c >= 0xC3 && c != 0xE2);
 }
 
 std::string clean_field(std::string_view s) {
@@ -580,8 +597,10 @@ void plies_from(const MoveCache& mc, std::vector<Game>& games) {
 }
 constexpr size_t MOVE_CACHE_MAX = size_t(256) << 20;
 // MOVE_CACHE_MAX: 256 M moves (512 MB). Searches in bigger databases read the file instead.
+// Size and modification time of a file: enough to tell whether it is still the file that was read
+struct FileStamp { uint64_t size = 0; int64_t mtime = 0; };
 bool save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
-                      const std::vector<std::string>& pool, const MoveCache& mc);
+                      const std::vector<std::string>& pool, const MoveCache& mc, const FileStamp& read);
 
 unsigned worker_count() {
     unsigned hc = std::thread::hardware_concurrency();
@@ -1059,11 +1078,8 @@ int scan_annotations(std::string_view text, const MoveQuery& q) {
         t.swap(tok);
         if (t[0] == '$') { note_nag(to_int(std::string_view(t).substr(1), 0)); return true; }
         if (int g = glyph_nag(t)) { note_nag(g); return true; }
-        size_t p = 0;
-        while (p < t.size() && std::isdigit(static_cast<unsigned char>(t[p]))) ++p;
-        if (p && p < t.size() && t[p] == '.') { while (p < t.size() && t[p] == '.') ++p; t = t.substr(p); }
-        else if (p == t.size()) return true;
-        if (t.empty()) return true;
+        drop_number(t);
+        if (t.find_first_not_of("0123456789") == std::string::npos) return true;   // also an empty rest
         if (t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*") return depth > 0;
         size_t g = t.size();
         while (g > 0 && (t[g - 1] == '!' || t[g - 1] == '?')) --g;
@@ -1094,6 +1110,7 @@ int scan_annotations(std::string_view text, const MoveQuery& q) {
         if (c == '(') { if (!flush()) break; ++depth; continue; }
         if (c == ')') { if (!flush()) break; if (depth) --depth; continue; }
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { if (!flush()) break; continue; }
+        if (c == '$' && !flush()) break;   // "Nf3$1"
         tok += c;
     }
     flush();
@@ -1244,8 +1261,6 @@ struct StyleCount {
     double pct(uint32_t x) const { return n ? 100.0 * x / n : 0; }
 };
 
-// Size and modification time of a file: enough to tell whether it is still the file that was read
-struct FileStamp { uint64_t size = 0; int64_t mtime = 0; };
 
 // Reads the texts of games that follow each other in a file. One read fetches the next 64 KB, where a stream that is
 // moved to every game fetches the same parts again and again. A text is valid until the next call.
@@ -1461,6 +1476,7 @@ private:
         std::unordered_map<uint32_t, std::string> fens;
         std::shared_ptr<MoveCache> cache;   // the main lines, when they are known
         std::string path, save_to;
+        FileStamp read;                     // the file when it was read
         int plies = 0;
     };
     void build_tree(TreeJob& job);
@@ -1520,14 +1536,20 @@ bool Database::index_headers(Game& g, std::string_view text) {
     return medals_tag;
 }
 
+constexpr const char* UTF16_FILE = "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again.";
+
+static bool starts_as_utf16(std::istream& f) {
+    const int b0 = f.get(), b1 = f.get();
+    return (b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF);
+}
+
 // A tag block (lines that start with "[" and a letter) after move text starts a new game. Lines inside a multi-line
 // comment ({ ... }) do not count as tags.
 bool Database::index_file(const std::string& path, std::string& err) {
     std::ifstream f(upath(path), std::ios::binary);
     if (!f) { err = "Could not open the file"; return false; }
     // Every second byte of such a file is zero, so it would show as one game without names.
-    const int b0 = f.get(), b1 = f.get();
-    if ((b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF)) { err = "This file is saved as UTF-16. Save it as UTF-8 in a text editor, then open it again."; return false; }
+    if (starts_as_utf16(f)) { err = UTF16_FILE; return false; }
     f.clear();
     f.seekg(0, std::ios::end);
     const uint64_t total = uint64_t(f.tellg());
@@ -2203,7 +2225,7 @@ void Database::start_tree() {
     TreeJob job;
     job.plies = tree_plies_;
     job.path = path_;
-    if (plain && !index_written_) { job.save_to = cache_file_; job.pool = pool_.str; }
+    if (plain && !index_written_) { job.save_to = cache_file_; job.pool = pool_.str; job.read = opened_; }
     if (!own || !job.save_to.empty()) job.games = games_;
     if (!own) {
         job.overlays = overlays_;
@@ -2315,7 +2337,7 @@ void Database::build_tree(TreeJob& job) {
     if (cache->mv.size() <= MOVE_CACHE_MAX) { std::lock_guard<std::mutex> lk(tree_mx_); cache_ = cache; }
     lines_read_ = true;   // searches need not wait for the tree
     }
-    if (!job.save_to.empty() && save_index_cache(job.save_to, job.path, job.games, job.pool, *cache)) index_written_ = true;
+    if (!job.save_to.empty() && save_index_cache(job.save_to, job.path, job.games, job.pool, *cache, job.read)) index_written_ = true;
     std::vector<Game>().swap(job.games);
     std::vector<std::string>().swap(job.pool);
     std::vector<std::string>().swap(job.overlays);
@@ -2483,7 +2505,7 @@ void Database::build_tree(TreeJob& job) {
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '6'};   // 006: dots apart from the move number, and moves written as two squares
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '7'};   // 007: a move ends at the $ of a sign right behind it
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;
@@ -2521,9 +2543,10 @@ std::string cache_name(const std::string& dir, const std::string& path) {
 // Written by the tree thread after pass 1, to a temporary file that is renamed when complete, so a crash leaves no
 // half-written cache. A failed write is not an error; the next open reads the PGN again.
 bool save_index_cache(const std::string& file, const std::string& path, const std::vector<Game>& games,
-                      const std::vector<std::string>& pool, const MoveCache& mc) {
+                      const std::vector<std::string>& pool, const MoveCache& mc, const FileStamp& read) {
+    // `read`: the file as it was read. When another program has written to it since, these are not its games.
     FileStamp st;
-    if (file.empty() || games.size() < 20000 || !stamp_of(path, st)) return false;
+    if (file.empty() || games.size() < 20000 || !stamp_of(path, st) || st.size != read.size || st.mtime != read.mtime) return false;
     std::error_code ec;
     const fs::path target = upath(file), tmp = upath(file + ".tmp");
     fs::create_directories(target.parent_path(), ec);
@@ -2654,11 +2677,11 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
         new_list();
         throw;
     }
+    opened_ = before;
     rebuild_view();
     start_tree();
     journal_look();
     no_changes();
-    opened_ = before;
     new_list();
     end_ok(id, std::to_string(games_.size()) + '\t' + std::to_string(journal_pending_));
 }
@@ -3026,8 +3049,8 @@ std::vector<char> Database::match_names(const std::string& query) const {
         if (f == q) { m[i] = 1; continue; }
         size_t p = f.find(q);
         while (p != std::string::npos) {
-            const bool l = p == 0 || !std::isalnum(static_cast<unsigned char>(f[p - 1]));
-            const bool r = p + q.size() >= f.size() || !std::isalnum(static_cast<unsigned char>(f[p + q.size()]));
+            const bool l = p == 0 || !letter_at(f, p - 1);
+            const bool r = p + q.size() >= f.size() || !letter_at(f, p + q.size());
             if (l && r) { m[i] = 1; break; }
             p = f.find(q, p + 1);
         }
@@ -3072,6 +3095,25 @@ void Database::reply_names(long id, const std::vector<NameHit>& hits) {
     for (size_t i = 0; i < hits.size() && i < 12; ++i) reply(id, "name", {clean_field(pool_.str[hits[i].pool]), std::to_string(hits[i].games)});
 }
 
+// Writes the first `most` moves the way rsBase does, so that "Bb4", "Bb4+" and "Bf8-b4" are one move
+static void same_notation(const std::string& fen, std::vector<std::string>& sans, size_t most) {
+    Position pos;
+    if (sans.empty() || !set_normalized(pos, fen)) return;
+    std::deque<StateInfo> st;
+    for (size_t k = 0; k < std::min(most, sans.size()); ++k) {
+        const Move m = read_san(pos, sans[k]);
+        if (m == MOVE_NONE) return;
+        sans[k] = PGN::move_to_san(pos, m);
+        pos.do_move(m, st.emplace_back());
+    }
+}
+
+// A date to compare with others: what is unknown of it counts as the start of the year or month
+static std::string known_date(std::string d) {
+    std::replace(d.begin(), d.end(), '?', '0');
+    return d;
+}
+
 // Player dossier: every game of one player in the whole database (the filter is ignored), from that player's side
 void Database::cmd_report(long id, const std::vector<std::string>& a) {
     if (a.empty()) { end_err(id, "no player"); return; }
@@ -3101,7 +3143,7 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
         {
             const uint16_t own = side ? g.belo : g.welo, opp = side ? g.welo : g.belo;
             const int sc = g.result == R_DRAW ? 1 : g.result == R_NONE ? -1 : (g.result == R_WHITE) == (side == 0) ? 2 : 0;
-            const std::string& date = pool_.str[g.date];
+            const std::string date = known_date(pool_.str[g.date]);
             auto count = [&](Perf& p) {
                 if (sc < 0) return;
                 p.n++; p.score2 += uint32_t(sc);
@@ -3130,7 +3172,9 @@ void Database::cmd_report(long id, const std::vector<std::string>& a) {
         add(tot[side]);
         std::string e = pool_.str[g.eco];
         add(eco[side][e.empty() ? "?" : e.substr(0, 3)]);
-        mainline_sans(game_text(g, &f), sans);
+        if (g.fen) sans.clear();   // the first moves from another start position are no opening
+        else mainline_sans(game_text(g, &f), sans);
+        same_notation(Position::START_FEN, sans, 4);
         if (sans.size() >= 2) add(line[side][sans[0] + " " + sans[1] + (sans.size() >= 4 ? " " + sans[2] + " " + sans[3] : "")]);
         else if (sans.size() == 1) add(line[side][sans[0]]);
         if (g.year) { first = first ? std::min<int>(first, g.year) : g.year; last = std::max<int>(last, g.year); }
@@ -3289,6 +3333,7 @@ void Database::cmd_dups(long id, const std::vector<std::string>& a) {
             for (int field = 0; field < 4 && to < fen.size(); ++field) to = std::min(fen.find(' ', to), fen.size() - 1) + 1;
             key.append(fen, 0, to) += '|';
         }
+        same_notation(g.fen ? pool_.str[g.fen] : std::string(Position::START_FEN), sans, sans.size());
         for (const auto& s : sans) { key += s; key += ' '; }
         if (!seen.emplace(std::move(key), gi).second) dups.push_back(gi);
     }
@@ -3374,6 +3419,7 @@ void Database::cmd_append(long id, const std::vector<std::string>& a) {
         i = j + 1;
     }
     if (pick.empty()) { end_ok(id, "0"); return; }
+    if (std::ifstream in(tp, std::ios::binary); in && starts_as_utf16(in)) { end_err(id, UTF16_FILE); return; }
     // From here on a note beside the file says how long it was. If the program dies during the append, the next
     // open cuts the file back to that length, so no half game stays at its end.
     if (!append_begin(tp)) { end_err(id, "Could not write the file"); return; }
@@ -3679,7 +3725,7 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
         auto add = [&](Stat& s) { ++s.n; s.w += sc == 2; s.d += sc == 1; s.l += sc == 0; s.year = std::max<int>(s.year, g.year); };
         add(tot);
         if (g.year) first = first ? std::min<int>(first, g.year) : g.year;
-        if (const int e = me == WHITE ? g.belo : g.welo; e && pool_.str[g.date] >= elo_date) { elo = e; elo_date = pool_.str[g.date]; }
+        if (const int e = me == WHITE ? g.belo : g.welo; e && known_date(pool_.str[g.date]) >= elo_date) { elo = e; elo_date = known_date(pool_.str[g.date]); }
         Position pos;
         if (g.fen) { if (!set_normalized(pos, pool_.str[g.fen])) continue; }
         else pos.set_fen(Position::START_FEN);
@@ -3856,7 +3902,13 @@ void Database::cmd_prep(long id, const std::vector<std::string>& a) {
         }
         for (Spot& x : v) {
             Key k = x.key;
-            for (int i = x.s->ply; i > 0; --i) { const Stat& s = stats[k]; x.path.push_back(s.by); k = s.from; }
+            // not counted by plies: games can come to the same position after more or fewer moves
+            while (k != start.key()) {
+                const Stat& s = stats[k];
+                if (!s.from) break;
+                x.path.push_back(s.by);
+                k = s.from;
+            }
             std::reverse(x.path.begin(), x.path.end());
             if (k != start.key()) x.path.clear();   // from another start position
         }
@@ -4199,11 +4251,11 @@ bool Database::reopen_after_write(const std::string& target, std::string& err, b
     filter_ = keep_filter;
     pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear();
     for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "man", "sac"}) filter_.erase(k);
+    opened_ = before;
     rebuild_view();
     start_tree();
     journal_look();
     no_changes();
-    opened_ = before;
     return true;
 }
 
@@ -4566,7 +4618,11 @@ void Database::cmd_recover(long id, const std::vector<std::string>& a) {
         } catch (const std::exception&) {}
     }
     mute_ = false;
-    // the journal stays and takes the changes that follow
+    // the journal stays and takes the changes that follow, but not behind a line that the crash cut short
+    uint64_t whole = journal_header(st).size() + 1;
+    for (const std::string& line : lines) whole += line.size() + 3;
+    std::error_code ec;
+    fs::resize_file(upath(journal_file_), whole, ec);
     journal_.open(upath(journal_file_), std::ios::binary | std::ios::app);
     journal_open_ = journal_.is_open() && bool(journal_);
     if (!journal_open_) { journal_.close(); journal_.clear(); journal_file_.clear(); }
@@ -5348,10 +5404,21 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
         if (eg[t].n) reply(id, "eg", {EG_NAMES[t], std::to_string(eg[t].n), std::to_string(eg[t].w), std::to_string(eg[t].d), std::to_string(eg[t].b)});
     if (eg_none.n) reply(id, "eg", {"none", std::to_string(eg_none.n), std::to_string(eg_none.w), std::to_string(eg_none.d), std::to_string(eg_none.b)});
     for (int c = 0; c < 2; ++c) {
-        std::vector<std::pair<uint32_t, const Pl*>> v;
+        std::vector<std::pair<uint32_t, Pl*>> v;
         for (uint32_t nm = 1; nm < players[c].size(); ++nm) if (players[c][nm].n && !pool_.str[nm].empty() && pool_.str[nm] != "?") v.push_back({nm, &players[c][nm]});
-        std::sort(v.begin(), v.end(), [&](const auto& x, const auto& y) {
-            return x.second->n != y.second->n ? x.second->n > y.second->n : pool_.str[x.first] < pool_.str[y.first]; });
+        const auto more = [&](const auto& x, const auto& y) {
+            return x.second->n != y.second->n ? x.second->n > y.second->n : pool_.str[x.first] < pool_.str[y.first]; };
+        std::sort(v.begin(), v.end(), more);
+        // the spellings of one player are one row, as in the list of players
+        std::unordered_map<std::string, Pl*> row;
+        std::erase_if(v, [&](const auto& x) {
+            const auto [it, fresh] = row.try_emplace(same_player(pool_.folded[x.first]), x.second);
+            if (fresh) return false;
+            Pl& p = *it->second;
+            p.n += x.second->n; p.score2 += x.second->score2; p.elo += x.second->elo; p.elo_n += x.second->elo_n;
+            return true;
+        });
+        std::sort(v.begin(), v.end(), more);
         for (size_t i = 0; i < std::min<size_t>(8, v.size()); ++i) {
             const Pl& p = *v[i].second;
             reply(id, "pl", {c == 0 ? "w" : "b", clean_field(pool_.str[v[i].first]), std::to_string(p.n), std::to_string(p.score2),
@@ -5392,7 +5459,7 @@ void Database::cmd_openrep(long id, const std::vector<std::string>& a) {
         // the date texts of these games, latest first
         std::vector<uint32_t> rank(pool_.str.size(), 0), used;
         for (const OrHit* h : recent) if (uint32_t& r = rank[games_[h->gi].date]; !r) { r = 1; used.push_back(games_[h->gi].date); }
-        std::sort(used.begin(), used.end(), [&](uint32_t x, uint32_t y) { return pool_.str[x] > pool_.str[y]; });
+        std::sort(used.begin(), used.end(), [&](uint32_t x, uint32_t y) { return known_date(pool_.str[x]) > known_date(pool_.str[y]); });
         for (uint32_t i = 0; i < used.size(); ++i) rank[used[i]] = i;
         stable_by_number(recent, [&](const OrHit* h) -> uint64_t {
             const Game& g = games_[h->gi];

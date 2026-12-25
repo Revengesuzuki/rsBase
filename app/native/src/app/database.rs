@@ -1278,7 +1278,9 @@ impl RsApp {
             let clip_n = self.db.clip_count.unwrap_or(0);
             if self.db.mine_count.is_none() { self.db.mine_count = Some((super::mygames::count("mine"), super::mygames::count("played"))); }
             let (mine_n, played_n) = self.db.mine_count.unwrap_or((0, 0));
-            let n_db = lib.len() as i64 + gm_games.is_some() as i64 + (clip_n > 0) as i64 + (mine_n > 0) as i64 + (played_n > 0) as i64;
+            // one for each row below that can be opened
+            let rows = [gm_games.is_some(), am.is_some(), clip_n > 0, mine_n > 0, played_n > 0, self.db_in_memory()];
+            let n_db = (lib.len() + rows.iter().filter(|&&x| x).count()) as i64;
             gfx::text_in_line(&p, hr.right() + 12.0, y + 7.0, 18.125, &tn("{n} database", "{n} databases", n_db, &[]), gfx::font(12.5, 400), pal.faint);
             if let Some(s) = &opening {
                 let bl = t("Cancel");
@@ -1456,7 +1458,7 @@ impl RsApp {
             let gm_open = self.db.total > 0 && self.db.kind == "gm";
             let gm_export = [("save", t("Export as a PGN file"), "export-gm")];
             let (gm_detail, gm_acts) = if gm_games.is_some() { (t("Over-the-board games, both players titled · feeds the opening tree"), &gm_export[..]) } else { (t("The file is missing. Unpack or install rsBase again to get it back."), &[][..]) };
-            item(&mut kit, &mut y, "gm", "trophy", &t("Titled players, 2020–2026"), &gm_detail, gm_games, gm_open, gm_acts, &mut act, "open-gm");
+            item(&mut kit, &mut y, "gm", "trophy", &t("Titled players, since 2020"), &gm_detail, gm_games, gm_open, gm_acts, &mut act, "open-gm");
             y += 20.0;
             // 4. amateur games
             group_head(&mut kit, &mut y, &t("Amateur games"), &[("download", &am_button, "am-dialog")], &mut act);
@@ -1481,7 +1483,7 @@ impl RsApp {
             Some(("export-mine", _)) => { let mp = super::mygames::my_games_path().to_string_lossy().to_string(); self.export_db_file(&mp, &t("My analysed games")); }
             Some(("export-played", _)) => { let pp = super::mygames::played_path().to_string_lossy().to_string(); self.export_db_file(&pp, &t("Games against the engine")); }
             Some(("export-clip", _)) => { let cp = super::rowmenu::clip_path(); self.export_db_file(&cp, &t("Clip database")); }
-            Some(("export-gm", _)) => { match self.gm_db_path() { Some(p) => self.export_db_file(&p, &t("Titled players 2020-2026")), None => self.show_toast(&t("The titled players' games need the rsengine database core"), true) } }
+            Some(("export-gm", _)) => { match self.gm_db_path() { Some(p) => self.export_db_file(&p, &t("Titled players since 2020")), None => self.show_toast(&t("The titled players' games need the rsengine database core"), true) } }
             Some(("open-user", p)) => {
                 if self.db.total > 0 && self.db.kind == "user" && self.db.path == p { self.db.at_home = false; } else { self.db_open(ctx, &p, "user"); }
             }
@@ -1806,9 +1808,11 @@ impl RsApp {
         if self.db.focus_list && !super::typing(ctx) && !crate::wheel::dialog_open(ctx) && !menu_was_open && !self.db.result_open && !self.db.speed_open && self.db.term_help.is_none() && self.db.form.is_none() && self.db.confirm.is_none() && self.db.copy_to.is_none() && self.db.names.is_none() && self.menu.is_none() && self.db.dossier.is_none() && self.db.dossier_ask.is_none() && !self.jobs.any() {
             super::free_keys(ctx);
             // Ctrl+C arrives as a copy event and never as a key
-            if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) { self.pick_start("copy"); }
+            // the games are not on the screen while the players or tournaments are listed
+            let shown = self.db.index.is_none();
+            if shown && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) { self.pick_start("copy"); }
             let keys: Vec<(Key, egui::Modifiers)> = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None }).collect());
-            for (k, m) in keys {
+            for (k, m) in keys.into_iter().filter(|k| shown || !matches!(k.0, Key::Enter | Key::A | Key::Delete)) {
                 let cur = self.db.selected;
                 match k {
                     Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Home | Key::End if view > 0 => {
@@ -1839,10 +1843,10 @@ impl RsApp {
         }
     }
 
-    /// Back to the list of databases. The changes go into the file now.
     /// Is the open list one that has no file?
     fn db_in_memory(&self) -> bool { self.db.total > 0 && self.db.path.is_empty() }
 
+    /// Back to the list of databases. The changes go into the file now.
     fn db_go_home(&mut self) {
         self.db.at_home = true;
         self.db.clip_count = None;
@@ -2372,9 +2376,7 @@ fn col_xs(cols: &[Col], x0: f32, width: f32) -> Vec<f32> {
 
 /// The short forms of medal keys (separated by commas or spaces)
 fn medal_short(v: &str) -> String {
-    const M: [(&str, &str); 14] = [("best", "Best"), ("novelty", "Nov"), ("opening", "Opn"), ("strategy", "Str"), ("tactics", "Tac"), ("attack", "Att"),
-        ("sacrifice", "Sac"), ("defense", "Def"), ("material", "Mat"), ("endgame", "End"), ("swing", "Swi"), ("blunder", "Bln"), ("user", "Usr"), ("pawn", "Pwn")];
-    v.split([',', ' ']).filter(|s| !s.is_empty()).map(|k| M.iter().find(|m| m.0 == k).map(|m| t(m.1)).unwrap_or_else(|| k.to_string())).collect::<Vec<_>>().join(" ")
+    v.split([',', ' ']).filter(|s| !s.is_empty()).map(|k| crate::pattern::MEDALS.iter().find(|m| m.0 == k).map_or_else(|| k.to_string(), |m| t(m.2))).collect::<Vec<_>>().join(" ")
 }
 
 /// Places items (key, basic width, share of free width, maximum) from `left` to `right` and starts a new row of
@@ -2414,10 +2416,44 @@ fn flex_wrap(items: &[(&'static str, f32, f32, f32)], left: f32, right: f32, top
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::tabs::tests::draw;
+    const SIZE: (f32, f32) = (1200.0, 900.0);
+
+    #[test]
+    fn keys_leave_the_games_behind_the_player_index_alone() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        (a.db.total, a.db.view, a.db.selected, a.db.focus_list) = (2, 2, Some(0), true);
+        // how many games are picked after Ctrl+A; Enter and Delete pass the same place
+        let mut all = |index| {
+            (a.db.index, a.db.marked) = (index, [0].into_iter().collect());
+            let key = egui::Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::CTRL };
+            draw(vec![key], SIZE, |ui| { let c = ui.ctx().clone(); a.db_list(ui, ui.max_rect(), &c) });
+            a.db.marked.len()
+        };
+        assert_eq!((all(None), all(Some("players"))), (2, 1));
+    }
+
+    #[test]
+    fn the_start_page_counts_every_database_it_lists() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        let count = |a: &mut RsApp| {
+            a.db.at_home = true;
+            let texts = draw(vec![], SIZE, |ui| a.database_view(ui, ui.max_rect()));
+            texts.iter().find_map(|t| t.strip_suffix(" databases").or(t.strip_suffix(" database")).and_then(|n| n.parse::<i32>().ok())).unwrap()
+        };
+        let before = count(&mut a);
+        // a pasted list has a row of its own
+        (a.db.total, a.db.kind, a.db.title) = (3, "online", "Pasted games".into());
+        assert_eq!(count(&mut a), before + 1);
+    }
+
+    #[test]
+    fn every_medal_has_a_short_form() { assert_eq!(medal_short("defence,user best"), "Def Mine Best"); }
+
     /// A list without a file asks before it goes, unless it was saved, was given up, or can be had again.
     #[test]
     fn another_database_waits_for_the_games_that_are_copied() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.db.be.state = crate::rsdb::State::Ready;
         a.db.job = Some(crate::app::rowmenu::PickJob { kind: "copyto", idx: vec![0], gids: (0..900).collect(), texts: vec![], done: 400, chunks: 1, busy: true, target: "x.pgn".into(), label: String::new() });
         a.db.want_open = Some(("other.pgn".into(), "user"));
@@ -2427,14 +2463,13 @@ mod tests {
         a.db_pump(&egui::Context::default());
         assert!(a.db.want_open.is_none());
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_scan_ends_with_the_core_that_reads_for_it() {
         use crate::app::repscan::{From, RepScanJob};
         use crate::chess::position::Color as Side;
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = egui::Context::default();
         let sent = |a: &mut crate::app::RsApp| {
             a.db.wait = Some(("Repertoire scan".into(), "Reading the games…".into()));
@@ -2452,12 +2487,11 @@ mod tests {
         a.db_report_cancel();
         assert!(a.db.wait.is_none() && a.db.rs_job.is_none());
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn nothing_waits_for_a_core_that_has_closed() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.db.wait = Some(("Similar positions".into(), "Reading the games…".into()));
         a.db.reqs.insert(5, super::Req::Similar(70, false));
         a.db.reqs.insert(6, super::Req::Tree("x".into()));
@@ -2470,12 +2504,11 @@ mod tests {
         assert!(a.db.wait.is_none(), "the box has no button to close it");
         assert!(a.db.reqs.is_empty() && a.tree.waiting.is_empty());
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_saved_game_is_not_taken_for_the_one_that_came_after() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         let ctx = egui::Context::default();
         let put = |a: &mut crate::app::RsApp, id: u64| {
             a.db.reqs.insert(id, super::Req::Put(super::PutGame { new: true, text: "1. e4 *".into(), board: a.db.board_no }));
@@ -2493,12 +2526,11 @@ mod tests {
         answer(&mut a, 2);
         assert_eq!(a.db.cur, None);
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_list_without_a_file_is_not_lost() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let ctx = egui::Context::default();
         let fresh = |a: &mut crate::app::RsApp, again: bool| {
             a.db.unsaved = 0;
@@ -2536,7 +2568,7 @@ mod tests {
     /// no longer tied to a number in it.
     #[test]
     fn a_changed_file_is_opened_again() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, dir) = crate::app::tabs::tests::app();
         let path = dir.join("list.pgn").to_string_lossy().to_string();
         a.db_opened(path.clone(), "user", "list.pgn".into(), 6, Instant::now());
         a.db_file_changed();

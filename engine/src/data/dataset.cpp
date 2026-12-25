@@ -104,8 +104,12 @@ bool http_download_file(const std::string& url, const std::string& out_path, int
         << " -o " << shell_quote(out_path) << " " << shell_quote(url) << " 2>/dev/null";
 #endif
     int rc = std::system(cmd.str().c_str());
-    if (rc != 0) return false;
     std::error_code ec;
+    if (rc != 0) {
+        // the start of a file whose transfer broke off would be taken for the whole file in the next run
+        fs::remove(out_path, ec);
+        return false;
+    }
     return fs::exists(out_path, ec) && fs::file_size(out_path, ec) > 0;
 }
 

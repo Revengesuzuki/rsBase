@@ -464,7 +464,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_move_before_a_playout_can_be_taken_back() {
-        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        let (mut a, _dir) = crate::app::tabs::tests::app();
         a.s.engine_path = "/bin/cat".into(); // stands in for an engine that never answers
         let ctx = Context::default();
         a.reset_board();
@@ -480,7 +480,6 @@ mod tests {
         assert_eq!(a.md.po_results.as_ref().unwrap().at_fen, fen);
         a.quit_mode_engines();
         drop(a);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

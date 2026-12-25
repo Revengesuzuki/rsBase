@@ -121,7 +121,7 @@ fn run(dir: &Path, choice: Choice, now_ms: i64, st: &Arc<Mutex<Stage>>, cancel: 
             return Ok(Have { path, choice: Choice { games: kept, ..choice }, month });
         }
         let _ = std::fs::remove_file(&part);
-        if text.contains(" 404") { continue; }
+        if crate::online::answered(&text, 404) { continue; }
         return Err(if crate::online::refused(&text) { crate::online::REFUSED.into() }
             else if crate::online::no_connection(&text) { "No internet connection, or Lichess cannot be reached".into() }
             else if !text.trim().is_empty() { format!("Download failed: {}", text.trim()) }

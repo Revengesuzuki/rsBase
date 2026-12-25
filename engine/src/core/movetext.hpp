@@ -89,6 +89,24 @@ inline bool between_moves(std::string_view t) {
     return false;
 }
 
+// Takes the move number and its dots off a word: "12.", "12...Nf6". The dots may also stand alone ("2. ... Nc6") or be
+// one character (U+2026).
+inline void drop_number(std::string& t) {
+    size_t p = 0;
+    while (p < t.size() && std::isdigit(static_cast<unsigned char>(t[p]))) ++p;
+    size_t d = p;
+    while (d < t.size() && (t[d] == '.' || t.compare(d, 3, "\xE2\x80\xA6") == 0)) d += t[d] == '.' ? 1 : 3;
+    if (d > p) t.erase(0, d);
+}
+
+// Takes "ep", "e.p" or "e.p." off a pawn capture that is written with it in one word: "exd6e.p.", "exd6ep+"
+inline void drop_en_passant(std::string& t) {
+    if (t.size() < 6) return;
+    const size_t end = t.find_last_not_of("+#") + 1;
+    for (const std::string_view w : {"e.p.", "e.p", "ep"})
+        if (end > w.size() && t.compare(end - w.size(), w.size(), w) == 0) { t.erase(end - w.size(), w.size()); return; }
+}
+
 // Goes through the move text and calls on(kind, move, class) for every move ('m'), without comments, move numbers and
 // NAGs and with figurines as letters. ALL: also inside variations, for their brackets and for null moves ('0');
 // otherwise only the main line up to a null move. The result ends the game.
@@ -115,14 +133,12 @@ template <bool ALL, class F> void walk_moves(std::string_view text, F on) {
         size_t p = 0;
         while (p < t.size() && std::isdigit(static_cast<unsigned char>(t[p]))) ++p;
         if (p == t.size() && t != "0000") return true;    // just a number; 0000 is a null move
-        // the dots after it, which also stand alone ("2. ... Nc6") and as one character ("2… Nc6")
-        size_t d = p;
-        while (d < t.size() && (t[d] == '.' || t.compare(d, 3, "\xE2\x80\xA6") == 0)) d += t[d] == '.' ? 1 : 3;
-        if (d > p) t = t.substr(d);
+        drop_number(t);
         if (t.empty() || t[0] == '$') return true;
         if (t == "1-0" || t == "0-1" || t == "1/2-1/2" || t == "*") return depth > 0;
         if (t == "--" || t == "Z0" || t == "0000") { if (ALL) on('0', t, k); return ALL; }
         while (!t.empty() && (t.back() == '!' || t.back() == '?')) t.pop_back();
+        drop_en_passant(t);
         if (!t.empty() && !between_moves(t)) on('m', t, k);
         return true;
     };
@@ -137,6 +153,7 @@ template <bool ALL, class F> void walk_moves(std::string_view text, F on) {
             continue;
         }
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { if (!flush()) return; continue; }
+        if (c == '$' && !flush()) return;   // "Nf3$1"
         tok += c;
         cls |= SAN_CLASS[static_cast<unsigned char>(c)];
     }

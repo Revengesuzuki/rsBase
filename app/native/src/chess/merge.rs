@@ -3,8 +3,8 @@
 // Additional terms: see NOTICE
 //! Merges games: the moves of one game are added to another as variations.
 //!
-//! - Moves that both games share are walked together. Comments, symbols and evaluations that the target lacks are
-//!   taken over.
+//! - Moves that both games share are walked together. Comments, symbols, evaluations and training questions that the
+//!   target lacks are taken over.
 //! - Where the source leaves the target's moves, its continuation becomes a new variation. If that continuation
 //!   reaches a position that the target already has (a transposition), only the moves up to it are added and merging
 //!   goes on from the target's node for that position, so the same moves are not stored twice.
@@ -36,6 +36,8 @@ fn take_annotations(dst: &mut Node, src: &Node) {
     if dst.eval.is_none() && src.eval.is_some() { dst.eval = src.eval; }
     if dst.shapes.is_empty() && !src.shapes.is_empty() { dst.shapes = src.shapes.clone(); }
     if dst.clock.is_empty() && !src.clock.is_empty() { dst.clock = src.clock.clone(); }
+    if dst.quiz.is_none() { dst.quiz = src.quiz.clone(); }
+    if dst.other.is_empty() { dst.other = src.other.clone(); }
 }
 
 /// Copies the source node under `parent`, without linking it yet.
@@ -138,6 +140,15 @@ pub fn merge_into(target: &mut Game, source: &Game, label: &str) -> Stats {
 mod tests {
     use super::*;
     use crate::chess::pgn;
+
+    #[test]
+    fn a_training_question_on_a_shared_move_comes_along() {
+        let mut a = pgn::parse_game("1. e4 e5 2. Nf3 *").unwrap();
+        let b = pgn::parse_game("1. e4 e5 {[%quiz 2 30 What now?][%emt 0:00:12]} 2. Bc4 *").unwrap();
+        merge_into(&mut a, &b, "");
+        let pgn = pgn::write_pgn(&a, true, true);
+        assert!(pgn.contains("[%quiz 2 30 What now?]") && pgn.contains("[%emt 0:00:12]"), "{pgn}");
+    }
 
     #[test]
     fn merge_variations_and_transpositions() {
