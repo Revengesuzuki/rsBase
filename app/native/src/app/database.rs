@@ -467,7 +467,7 @@ impl RsApp {
 
     fn db_pick_file(&mut self, ctx: &egui::Context) {
         let all: Vec<String> = ["pgn"].iter().chain(&super::cbimport::FOREIGN).flat_map(|x| [x.to_string(), x.to_uppercase()]).collect();
-        if let Some(p) = rfd::FileDialog::new().add_filter(t("Chess databases"), &all).add_filter("PGN", &all[..10]).add_filter("ChessBase", &all[10..18]).add_filter("Scid", &all[18..]).pick_file() {
+        if let Some(p) = rfd::FileDialog::new().add_filter(t("Chess databases"), &all).add_filter("PGN", &all[..10]).add_filter("ChessBase", &all[10..18]).add_filter("Scid", &all[18..24]).add_filter("EPD", &all[24..]).pick_file() {
             let s = p.to_string_lossy().to_string();
             if super::cbimport::is_foreign(&s) { self.cb_import(ctx, &s); } else { self.db_open(ctx, &s, "user"); }
         }
@@ -939,6 +939,7 @@ impl RsApp {
                 Some("clip") => { self.db.selected = Some(0); self.db.marked = [0, 1, 2].into_iter().collect(); self.pick_start("clip"); }
                 Some("simask") => self.open_similar(),
                 Some("batchask") => self.open_batch_ask(),
+                Some("testask") => self.open_test_ask(),
                 Some("confask") => { self.db.selected = Some(0); self.open_conf_ask(); }
                 Some("online") => self.open_online(),
                 Some("batchrun") => self.shot_job(ctx, true),

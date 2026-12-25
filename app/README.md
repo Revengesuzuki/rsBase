@@ -199,6 +199,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   adds only the new games to that PGN. The ChessBase files are only read.
 - **Packed PGN files** (`.zip`, `.gz`, `.bz2`, `.zst`) need no unpacking: open or drop the download, and its games become a
   PGN file in rsBase's data folder. A `.zip` may also hold a ChessBase or Scid database.
+- **Test positions** (`.epd`, and `.fen` with one position on each line): every position becomes a game that starts from
+  it, with the best moves as moves marked `!`, the moves to avoid marked `?`, and the notes, line and evaluation that are
+  given. *Engine test* under Database → Tools lets an engine solve them.
 - **Scid databases** are opened the same way: pick the `.si4`, `.si5` or `.si3` file, with its other two files in the same
   folder. Moves, variations, symbols, comments, arrows, tags and flags come across; games marked as deleted do not.
 - **PGN from ChessBase:** `[%evp]` gives the main-line moves their evaluations, `[%mdl]` becomes the `[Medals]` tag,
@@ -292,6 +295,10 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   evaluation after every move (`[%eval]`), ?! ? ?? on the mistakes with its own line as a variation, the Annotator tag
   and, if chosen, rsengine's commentary. Your own comments and symbols stay; games that already carry an engine's
   evaluations can be skipped. The games change in the open database; they are in the file when you leave the database.
+- **Engine test** (Database → Tools): an engine gets the start position of every game in the list, for 0.2–30 s each,
+  and has to find its first move, or one of the moves marked `!` when there are any; a move marked `?` is wrong. The result
+  lists what was asked for, what the engine played, its evaluation, and how many it solved. A click opens the position.
+  With a list from an `.epd` file this is a test suite, with your own studies a check of the solutions.
 - **Engine conformity** (Database → Tools): for one player in the list's games, how often the move played was the
   engine's first choice and among its first three, and the average loss in centipawns, with the opponents in the same
   games counted the same way for comparison. Moves 1–8, forced moves and positions already decided (±3) are not

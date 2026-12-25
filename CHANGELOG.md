@@ -15,6 +15,10 @@
 - Packed PGN files open as they were downloaded: `.zip` (as from The Week in Chess), `.gz`, `.bz2` and `.zst`. The games
   become a PGN file in rsBase's own folder. Importing a newer download under the same name adds only its new games. A
   `.zip` with a ChessBase or Scid database in it works too, and a damaged or half-loaded file is refused.
+- Test positions open directly: `.epd` files such as the usual engine test suites, and `.fen` files with many positions.
+  Each position becomes a game that starts from it. Best moves, moves to avoid, lines, notes and evaluations come along.
+- Engine test (Database → Tools): rsengine or any engine of your list gets the start position of each game and has to
+  find the best move. The result shows how many it solved, and a click opens a position on the board.
 - A second import of the same ChessBase database adds only its new games to the first one again. Since 1.0 the app did
   not recognise its earlier import and wrote all games into a second file, "name (2).pgn".
 - A long import can be stopped. It then leaves no file behind, and the games of an earlier import stay as they were. The same

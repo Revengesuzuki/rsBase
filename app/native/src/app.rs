@@ -59,6 +59,7 @@ mod welcome;
 mod whynot;
 mod live;
 mod engine2;
+mod enginetest;
 mod tbnote;
 mod terms;
 mod tour;
@@ -903,6 +904,7 @@ impl eframe::App for RsApp {
             self.conf_ask_modal(ui, full);
             self.job_modal(ui, full);
             self.conf_report_modal(ui, full);
+            self.test_report_modal(ui, full);
             self.settings_modals(ui, full);
             self.update_modal(ui, full);
             self.setup_modal(ui, full);

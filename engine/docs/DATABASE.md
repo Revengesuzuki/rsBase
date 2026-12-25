@@ -183,6 +183,14 @@ games are written as they stand in the file. With `update`, only the games that 
 data that gzip, bzip2 and zstd had packed at all levels, and gave back every one. On one core of a 2.3 GHz Xeon 30 MB of
 games take 0.3 s from `.gz` or `.zst` and 1.4 s from `.bz2`.
 
+### Lists of positions
+
+`.epd` and `.fen` files hold one position on each line. `src/db/epdimport.cpp` makes a game of each: `bm` gives the first
+move and variations with `!`, `am` variations with `?`, `pv` the moves behind, `ce` and `dm` an evaluation, `c0` to `c9` a
+comment, `id` the name in the place of White, and the number of the line becomes the round. Other fields and lines
+without a legal position are counted in the report. With `update`, only positions that are not there yet are added.
+`tests/test_epd.cpp` reads 20,000 damaged lines and checks that each game written starts from a legal position.
+
 ## Puzzles from your own games (pzmine)
 
 `rsengine pzmine games.pgn puzzles.csv 100000` searches every position after move 6 with that many nodes. Where one move

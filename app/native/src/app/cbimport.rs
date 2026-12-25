@@ -49,7 +49,7 @@ pub struct CbState {
 }
 
 /// The extensions of what the core turns into a PGN file of its own: packed PGN, ChessBase, Scid
-pub const FOREIGN: [&str; 11] = ["zip", "gz", "bz2", "zst", "cbh", "2cbh", "cbv", "cbz", "si4", "si5", "si3"];
+pub const FOREIGN: [&str; 12] = ["zip", "gz", "bz2", "zst", "cbh", "2cbh", "cbv", "cbz", "si4", "si5", "si3", "epd"];
 
 pub fn is_foreign(name: &str) -> bool { name.rsplit_once('.').is_some_and(|(_, x)| FOREIGN.contains(&x.to_lowercase().as_str())) }
 
@@ -122,6 +122,7 @@ fn lost_text(key: &str) -> String {
         "correspondence move data" => t("Correspondence move data"),
         "annotations of an unknown kind" => t("Annotations of an unknown kind"),
         "other files in the archive" => t("Other files in the archive"),
+        "lines that hold no position" => t("Lines that hold no position"),
         "analysis records" => t("Analysis records"),
         "games whose notes stop at one this reader cannot measure (video and newer kinds)" => t("Games whose notes stop at a video or a newer kind of note"),
         "training questions on the first move of a variation" => t("Training questions on the first move of a variation"),
@@ -430,7 +431,7 @@ mod tests {
 
     #[test]
     fn foreign_databases_are_told_by_their_extension() {
-        for name in ["Mega Database 2026.CBH", "my.2cbh", "twic1675.cbv", "Club.SI4", "new.si5", "old.si3", "twic1675g.zip", "mine.pgn.gz"] { assert!(is_foreign(name), "{name}"); }
+        for name in ["Mega Database 2026.CBH", "my.2cbh", "twic1675.cbv", "Club.SI4", "new.si5", "old.si3", "twic1675g.zip", "mine.pgn.gz", "WAC.epd"] { assert!(is_foreign(name), "{name}"); }
         for name in ["games.pgn", "book.ctg", "club.sg4", "cbh"] { assert!(!is_foreign(name), "{name}"); }
     }
 }

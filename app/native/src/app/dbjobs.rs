@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use egui::{Key, Pos2, Rect, Vec2};
 
+use super::enginetest::{TestReport, TestRow};
 use super::form::{self, cell, lcell, Cell};
 use super::RsApp;
 use crate::batch::{self, Choices, ConfRow, Found, Tally};
@@ -32,6 +33,7 @@ use crate::widgets::Kit;
 const BATCH_COUNTS: [usize; 7] = [10, 25, 50, 100, 250, 500, 1000];
 const CONF_COUNTS: [usize; 7] = [25, 50, 100, 250, 500, 1000, 2000];
 const TIMES: [u64; 4] = [200, 500, 1000, 2000];
+const TEST_TIMES: [u64; 7] = [200, 500, 1000, 2000, 5000, 10_000, 30_000];
 
 #[derive(Default)]
 pub struct Jobs {
@@ -44,16 +46,17 @@ pub struct Jobs {
     pub conf_ask: Option<ConfAsk>,
     pub run: Option<JobRun>,
     pub conf_report: Option<ConfReport>,
+    pub test_report: Option<TestReport>,
     pub report_scroll: f32,
 }
 
 impl Jobs {
     /// is a dialog of these jobs open? The keys of the board are then off.
-    pub fn any(&self) -> bool { self.online.is_some() || self.batch_ask.is_some() || self.conf_ask.is_some() || self.run.is_some() || self.conf_report.is_some() }
+    pub fn any(&self) -> bool { self.online.is_some() || self.batch_ask.is_some() || self.conf_ask.is_some() || self.run.is_some() || self.conf_report.is_some() || self.test_report.is_some() }
 }
 
 #[derive(Clone, Debug)]
-pub struct BatchAsk { count: usize, ms: u64, marks: bool, skip: bool, words: bool, engine: String, steps: Vec<usize>, open: Option<&'static str> }
+pub struct BatchAsk { test: bool, count: usize, ms: u64, marks: bool, skip: bool, words: bool, engine: String, steps: Vec<usize>, open: Option<&'static str> }
 
 #[derive(Clone, Debug)]
 pub struct ConfAsk { name: String, count: usize, ms: u64, quick: Vec<String>, steps: Vec<usize>, open: Option<&'static str>, focus: bool }
@@ -63,6 +66,8 @@ pub struct ConfReport { name: String, rows: Vec<ConfRow>, total: Tally, opp: Tal
 
 enum Kind {
     Batch { marks: bool, skip: bool, words: bool, done: u32, skipped: u32, failed: u32, marked: u32, commented: u32, no_words: bool },
+    /// Engine test: only the start position of each game
+    Test { moves: (Vec<NodeId>, Vec<NodeId>), rows: Vec<TestRow>, skipped: u32 },
     Conf { name: String, total: Tally, opp: Tally, rows: Vec<ConfRow>, not_in: u32, failed: u32 },
     /// Find mistakes for training / Error report: only positions around the player's moves
     Mistakes { report: bool, names: Vec<String>, sides: Vec<Side>, puzzles: bool, rep: crate::trainlogic::ErrorReport, added: usize, analysed: u32, failed: u32,
@@ -154,7 +159,7 @@ fn steps_for(counts: &[usize], n: usize) -> Vec<usize> {
 fn count_opts(steps: &[usize], n: usize) -> Vec<(String, String)> {
     steps.iter().map(|&c| (c.to_string(), if c == n { tv("All {count} of the list", &[("count", &tn("{n} game", "{n} games", n as i64, &[]))]) } else { tv("First {n} games of the list", &[("n", &c.to_string())]) })).collect()
 }
-fn time_opts() -> Vec<(String, String)> { TIMES.iter().map(|&v| (v.to_string(), tv("{t} per position", &[("t", &crate::i18n::seconds(v))]))).collect() }
+fn time_opts(times: &[u64]) -> Vec<(String, String)> { times.iter().map(|&v| (v.to_string(), tv("{t} per position", &[("t", &crate::i18n::seconds(v))]))).collect() }
 fn label_of(opts: &[(String, String)], v: &str) -> String { opts.iter().find(|o| o.0 == v).map(|o| o.1.clone()).unwrap_or_default() }
 /// Why no game of a report could be used: `others` have another player, `short` are over too early, `failed` cannot be read
 fn nothing_analysed(all: u32, name: &str, others: u32, short: u32, failed: u32) -> String {
@@ -187,8 +192,20 @@ impl RsApp {
         let count = match sc { Some(c) if steps.contains(&c) => c, _ => steps.iter().copied().find(|&c| c >= 25).unwrap_or(*steps.last().unwrap()) };
         let ms = saved["ms"].as_u64().filter(|m| TIMES.contains(m)).unwrap_or(500);
         let engine = self.engine_jobs().get("batch").cloned().unwrap_or_else(|| el::BUILTIN.to_string());
-        self.jobs.batch_ask = Some(BatchAsk { count, ms, marks: saved["marks"].as_bool().unwrap_or(true), skip: saved["skip"].as_bool().unwrap_or(true),
+        self.jobs.batch_ask = Some(BatchAsk { test: false, count, ms, marks: saved["marks"].as_bool().unwrap_or(true), skip: saved["skip"].as_bool().unwrap_or(true),
             words: saved["words"].as_bool().unwrap_or(false), engine, steps, open: None });
+    }
+
+    /// The dialog "Engine test" is the one of "Analyze games" without its options.
+    pub(super) fn open_test_ask(&mut self) {
+        self.open_batch_ask();
+        let Some(a) = self.jobs.batch_ask.as_mut() else { return };
+        let saved: serde_json::Value = serde_json::from_str(self.store.get("rs.enginetest.v1").unwrap_or("{}")).unwrap_or_default();
+        a.test = true;
+        a.words = false;
+        a.ms = saved["ms"].as_u64().filter(|m| TEST_TIMES.contains(m)).unwrap_or(1000);
+        a.count = saved["count"].as_u64().map(|c| c as usize).filter(|c| a.steps.contains(c)).unwrap_or(*a.steps.last().unwrap());
+        if let Some(e) = saved["engine"].as_str() { a.engine = e.to_string(); }
     }
 
     pub(super) fn open_conf_ask(&mut self) {
@@ -222,12 +239,14 @@ impl RsApp {
             tn("Roughly {time} for {n} game of 40 moves.", "Roughly {time} for {n} games of 40 moves.", n as i64, &[("time", &duration(min))]),
             t("Your own comments and symbols are kept."));
         // a list in memory has no file that could change
-        let est = if self.db_can_save() { format!("{est} {}", t("The changes are written to the file when you leave the database.")) } else { est };
-        let checks = [t("Mark mistakes (?! ? ??) and add the engine’s line"), t("Skip games that were already analysed"), t("Write rsengine’s commentary for every move (slower)")];
+        let est = if a.test { format!("{} {} {}", t("The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong."), t("Uses the current filter and sort."), tv("At most {time}.", &[("time", &duration((n * a.ms).div_ceil(60000)))])) }
+            else if self.db_can_save() { format!("{est} {}", t("The changes are written to the file when you leave the database.")) } else { est };
+        let checks = if a.test { vec![] } else { vec![t("Mark mistakes (?! ? ??) and add the engine’s line"), t("Skip games that were already analysed"), t("Write rsengine’s commentary for every move (slower)")] };
+        let times = time_opts(if a.test { &TEST_TIMES } else { &TIMES });
         let grid_rows = if list.is_empty() { 1.0 } else { 2.0 };
         let checks_h: f32 = checks.iter().map(|c| form::check_height(&p0, &pal, c, iw)).sum::<f32>();
-        let body_h = grid_rows * form::FIELD_H + (grid_rows - 1.0) * 14.0 + 12.0 + checks_h + 3.0 * 8.0 + form::small_para_height(&p0, &pal, iw, &est);
-        let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "batch-ask", &t("Analyze games"), w, body_h, &[t("Cancel"), t("Start")]);
+        let body_h = grid_rows * form::FIELD_H + (grid_rows - 1.0) * 14.0 + 12.0 + checks_h + checks.len() as f32 * 8.0 + form::small_para_height(&p0, &pal, iw, &est);
+        let (body, layer, clicked, mut close) = self.modal_frame(ui, full, "batch-ask", &(if a.test { t("Engine test") } else { t("Analyze games") }), w, body_h, &[t("Cancel"), t("Start")]);
         if close && a.open.is_some() { close = false; a.open = None; }
         let p = ui.painter().clone().with_layer_id(layer);
         let counts = count_opts(&a.steps, self.db.view);
@@ -240,7 +259,7 @@ impl RsApp {
             let mut kit = Kit { ui: &mut cui, pal: &pal, svg: &mut svg };
             let (x, mut y) = (body.left(), body.top());
             let (c1, r1) = form::select_field(&mut kit, &p, x, y, col, "batch-count", &t("Games"), &label_of(&counts, &a.count.to_string()), a.open == Some("count"));
-            let (c2, r2) = form::select_field(&mut kit, &p, x + col + 16.0, y, col, "batch-time", &t("Engine time"), &label_of(&time_opts(), &a.ms.to_string()), a.open == Some("time"));
+            let (c2, r2) = form::select_field(&mut kit, &p, x + col + 16.0, y, col, "batch-time", &t("Engine time"), &label_of(&times, &a.ms.to_string()), a.open == Some("time"));
             anchors.insert("count", r1); anchors.insert("time", r2);
             if c1 { a.open = Some("count"); }
             if c2 { a.open = Some("time"); }
@@ -267,7 +286,7 @@ impl RsApp {
         }
         self.svg = svg;
         if let Some(which) = a.open {
-            let (opts, cur) = match which { "count" => (counts.clone(), a.count.to_string()), "time" => (time_opts(), a.ms.to_string()), _ => (engines.clone(), a.engine.clone()) };
+            let (opts, cur) = match which { "count" => (counts.clone(), a.count.to_string()), "time" => (times.clone(), a.ms.to_string()), _ => (engines.clone(), a.engine.clone()) };
             let mut shut = false;
             if let Some(v) = form::select_popup(ui, full, &pal, anchors[which], &opts, &cur, "batch-pop", &mut shut) {
                 match which { "count" => a.count = v.parse().unwrap_or(a.count), "time" => a.ms = v.parse().unwrap_or(a.ms), _ => a.engine = v }
@@ -276,6 +295,7 @@ impl RsApp {
         }
         let enter = a.open.is_none() && ui.ctx().input(|i| i.key_pressed(Key::Enter));
         if clicked == Some(1) || enter {
+            if a.test { let v = serde_json::json!({ "count": a.count, "ms": a.ms, "engine": a.engine }); self.store.set("rs.enginetest.v1", &v.to_string()); let c = ui.ctx().clone(); self.start_batch(&c, &a); return; }
             let v = serde_json::json!({ "count": a.count, "ms": a.ms, "marks": a.marks, "skip": a.skip, "words": a.words });
             self.store.set("rs.batch.v1", &v.to_string());
             if !list.is_empty() { self.set_job("batch", &a.engine.clone()); }
@@ -338,7 +358,7 @@ impl RsApp {
             }
             y += 14.0;
             let (c1, r1) = form::select_field(&mut kit, &p, x, y, col, "conf-count", &t("Games"), &label_of(&counts, &a.count.to_string()), a.open == Some("count"));
-            let (c2, r2) = form::select_field(&mut kit, &p, x + col + 16.0, y, col, "conf-time", &t("Engine time"), &label_of(&time_opts(), &a.ms.to_string()), a.open == Some("time"));
+            let (c2, r2) = form::select_field(&mut kit, &p, x + col + 16.0, y, col, "conf-time", &t("Engine time"), &label_of(&time_opts(&TIMES), &a.ms.to_string()), a.open == Some("time"));
             anchors.insert("count", r1); anchors.insert("time", r2);
             if c1 { a.open = Some("count"); }
             if c2 { a.open = Some("time"); }
@@ -348,7 +368,7 @@ impl RsApp {
         }
         self.svg = svg;
         if let Some(which) = a.open {
-            let (opts, cur) = if which == "count" { (counts.clone(), a.count.to_string()) } else { (time_opts(), a.ms.to_string()) };
+            let (opts, cur) = if which == "count" { (counts.clone(), a.count.to_string()) } else { (time_opts(&TIMES), a.ms.to_string()) };
             let mut shut = false;
             if let Some(v) = form::select_popup(ui, full, &pal, anchors[which], &opts, &cur, "conf-pop", &mut shut) {
                 if which == "count" { a.count = v.parse().unwrap_or(a.count); } else { a.ms = v.parse().unwrap_or(a.ms); }
@@ -371,7 +391,7 @@ impl RsApp {
         let ms = std::env::var("RSBASE_JOB_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
         let count = std::env::var("RSBASE_JOB_N").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
         let words = std::env::var("RSBASE_JOB_WORDS").is_ok();
-        if batch { self.start_batch(ctx, &BatchAsk { count, ms, marks: true, skip: false, words, engine: el::BUILTIN.into(), steps: vec![], open: None }); }
+        if batch { self.start_batch(ctx, &BatchAsk { test: false, count, ms, marks: true, skip: false, words, engine: el::BUILTIN.into(), steps: vec![], open: None }); }
         else {
             let name = self.db.rows.get(&0).map(|r| r.white().to_string()).unwrap_or_default();
             self.start_conf(ctx, &ConfAsk { name, count, ms, quick: vec![], steps: vec![], open: None, focus: false });
@@ -409,7 +429,7 @@ impl RsApp {
     }
 
     fn start_batch(&mut self, ctx: &egui::Context, a: &BatchAsk) {
-        let entry = self.job_engine("batch").unwrap_or_else(|| el::resolve_id(&[], el::BUILTIN, &self.main_engine_path()).unwrap());
+        let entry = if a.test { el::resolve_id(&self.engine_list(), &a.engine, &self.main_engine_path()) } else { self.job_engine("batch") }.unwrap_or_else(|| el::resolve_id(&[], el::BUILTIN, &self.main_engine_path()).unwrap());
         let use_main = entry.builtin || !self.engine_list().iter().any(|e| e.id == a.engine);
         let Some(was_on) = self.job_common(ctx, use_main || a.words) else { return };
         let mut own = None;
@@ -427,7 +447,7 @@ impl RsApp {
             own = Some(e);
             entry.name.clone()
         };
-        let kind = Kind::Batch { marks: a.marks, skip: a.skip, words: a.words, done: 0, skipped: 0, failed: 0, marked: 0, commented: 0, no_words: false };
+        let kind = if a.test { Kind::Test { moves: Default::default(), rows: vec![], skipped: 0 } } else { Kind::Batch { marks: a.marks, skip: a.skip, words: a.words, done: 0, skipped: 0, failed: 0, marked: 0, commented: 0, no_words: false } };
         self.new_run(kind, a.count, a.ms, own, eng_name, was_on);
     }
 
@@ -489,7 +509,7 @@ impl RsApp {
         let r = self.jobs.run.as_mut().unwrap();
         let g = pgn::parse_game(text).ok().filter(|_| !text.trim().is_empty());
         let Some(g) = g else {
-            match &mut r.kind { Kind::Batch { failed, .. } | Kind::Conf { failed, .. } | Kind::Mistakes { failed, .. } => *failed += 1 }
+            match &mut r.kind { Kind::Batch { failed, .. } | Kind::Conf { failed, .. } | Kind::Mistakes { failed, .. } => *failed += 1, Kind::Test { skipped, .. } => *skipped += 1 }
             r.gi += 1; r.phase = Phase::Start; return;
         };
         // a game that was not read to its end must not be written over the whole one
@@ -497,6 +517,7 @@ impl RsApp {
         let ml = g.mainline();
         let ok = match &mut r.kind {
             Kind::Batch { skip, skipped, .. } => { if ml.is_empty() || (*skip && batch::already_analysed(&g)) { *skipped += 1; false } else { true } }
+            Kind::Test { moves, skipped, .. } => match batch::test_moves(&g) { Some(m) => { *moves = m; true } None => { *skipped += 1; false } },
             Kind::Conf { name, not_in, .. } => match batch::player_side(g.header("White").unwrap_or(""), g.header("Black").unwrap_or(""), name) {
                 Some(s) if !ml.is_empty() => { r.side = s; true }
                 _ => { *not_in += 1; false }
@@ -523,6 +544,7 @@ impl RsApp {
                 let prev = if i > 0 { Some(g.node(nodes[i - 1]).pos.turn) } else { None };
                 sides.contains(&before) || prev.is_some_and(|p| sides.contains(&p))
             }).collect(),
+            Kind::Test { .. } => vec![0],
             _ => (0..nodes.len()).rev().collect(),
         };
         r.quick = matches!(r.kind, Kind::Mistakes { .. });
@@ -594,8 +616,9 @@ impl RsApp {
                     let i = r.order[r.k];
                     let n = r.nodes[i];
                     let g = r.game.as_ref().unwrap();
+                    let test = matches!(r.kind, Kind::Test { .. });
                     let step = if matches!(r.kind, Kind::Mistakes { .. }) && !r.quick { format!(" · {}", t("second look")) } else { String::new() };
-                    r.detail = format!("{} – {}: {}{step}", g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"), tv("position {n} / {length}", &[("n", &(r.k + 1).to_string()), ("length", &len.to_string())]));
+                    r.detail = if test { super::enginetest::name_of(g) } else { format!("{} – {}: {}{step}", g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"), tv("position {n} / {length}", &[("n", &(r.k + 1).to_string()), ("length", &len.to_string())])) };
                     // the bar moves with every position; the quick look at a game counts as half of it
                     let part = r.k as f32 / len as f32 * if r.quick { 0.5 } else { 1.0 };
                     r.progress = r.progress.max((r.gi as f32 + part) / r.gids.len() as f32);
@@ -622,6 +645,8 @@ impl RsApp {
                     let ms = if r.quick { quick_ms(r.ms) } else { r.ms };
                     let job = Job { tag, fen, moves, go: Go::Limits(vec![("movetime", ms)]), multipv: Some(multipv), searchmoves: vec![] };
                     let mut ev = vec![];
+                    // each position of a test starts from an empty memory: a second run finds no more than the first
+                    if test && eng_state == engine::State::Idle { match r.own.as_mut() { Some(e) => e.send("ucinewgame"), None => self.engine.send("ucinewgame") } }
                     match r.own.as_mut() { Some(e) => e.search(job, &mut ev), None => self.engine.search(job, &mut ev) }
                     for e in ev { if let engine::Event::Cancelled { tag } = e { self.job_cancelled(tag); } }
                     return;
@@ -717,6 +742,21 @@ impl RsApp {
                     let n = self.add_puzzles(list);
                     if let Some(JobRun { kind: Kind::Mistakes { added, .. }, .. }) = self.jobs.run.as_mut() { *added += n; }
                 }
+            }
+            Kind::Test { moves, rows, skipped } => {
+                let found = r.found.get(&g.root).cloned();
+                let pos = &g.node(g.root).pos;
+                let played = found.as_ref().and_then(|f| f.pv.first()).cloned().unwrap_or_default();
+                let san = |uci: &str| pos.legal_moves().iter().find(|m| pos.to_uci(m) == uci).map(|m| pos.to_san(m)).unwrap_or_else(|| uci.to_string());
+                let list = |v: &[NodeId], sign: &str| v.iter().map(|&n| format!("{}{sign}", g.node(n).san)).collect::<Vec<_>>().join(", ");
+                let want = if moves.0.is_empty() { list(&moves.1, "?") } else { list(&moves.0, "") };
+                let name = super::enginetest::name_of(g);
+                match found.filter(|_| !played.is_empty()) {
+                    Some(f) => rows.push(TestRow { gid: r.gids[r.gi].unwrap_or(0), name, want, got: san(&played), ev: f.ev, ok: batch::test_solved(g, moves, &played) }),
+                    None => *skipped += 1,   // the game is over in this position
+                }
+                r.gi += 1;
+                r.phase = Phase::Start;
             }
             Kind::Conf { total, opp, rows, .. } => {
                 let (me, them) = batch::tally_game(g, &r.nodes, r.side, &r.choices);
@@ -836,6 +876,10 @@ impl RsApp {
                     if added > 0 { if r.was_on { self.engine_on = false; } let c = self.ctx.clone(); if let Some(c) = c { self.start_training(&c, None); } return; }
                 }
             }
+            Kind::Test { rows, skipped, .. } => {
+                if !rows.is_empty() { self.jobs.report_scroll = 0.0; self.jobs.test_report = Some(TestReport { rows, eng_name: r.eng_name.clone(), ms: r.ms, skipped, partial }); }
+                else if !r.gids.is_empty() { self.show_toast(&t(if partial { "Stopped before the first game was done" } else { "No game of the list has a first move to find" }), !partial); }
+            }
             Kind::Conf { name, total, opp, rows, not_in, failed } => {
                 if rows.is_empty() {
                     if !r.gids.is_empty() {
@@ -857,7 +901,7 @@ impl RsApp {
     pub(super) fn job_modal(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some(r) = &self.jobs.run else { return };
         let pal = self.pal;
-        let title = match &r.kind { Kind::Batch { .. } => t("Analyzing games"), Kind::Conf { .. } => t("Engine conformity"), Kind::Mistakes { report: true, .. } => t("Building the error report"), Kind::Mistakes { .. } => t("Finding mistakes") };
+        let title = match &r.kind { Kind::Batch { .. } => t("Analyzing games"), Kind::Conf { .. } => t("Engine conformity"), Kind::Test { .. } => t("Engine test"), Kind::Mistakes { report: true, .. } => t("Building the error report"), Kind::Mistakes { .. } => t("Finding mistakes") };
         let (status, detail, prog) = (if r.status.is_empty() { t("Reading the games…") } else { r.status.clone() }, r.detail.clone(), r.progress);
         let body_h = form::LH + 10.0 + 4.0 + 10.0 + 12.0 * 1.45;
         let (body, layer, clicked, _close) = self.modal_frame(ui, full, "db-job", &title, 460.0, body_h, &[t("Stop")]);

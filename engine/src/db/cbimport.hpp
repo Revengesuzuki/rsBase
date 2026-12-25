@@ -10,6 +10,7 @@
 //   .cbz   the same archive protected by a password (des.hpp); it is deciphered into that folder, then unpacked
 //   .si4   Scid 4 (with .sg4 and .sn4 beside it), .si5 Scid 5 (.sg5, .sn5) and .si3 (.sg3, .sn3); see scidimport.cpp
 //   .zip   PGN files in an archive, or one of the databases above; .gz, .bz2 and .zst: a packed PGN file (pgnpack.cpp)
+//   .epd   a list of positions with their best moves, .fen: a list of positions (epdimport.cpp)
 //
 // The source files are only ever read. What a database holds that PGN or rsBase has no place for is counted in the
 // report, so the person importing sees what did not come across instead of finding out later.
@@ -41,7 +42,7 @@ inline const char* const CBZ_NEEDS_PASSWORD = "This archive is protected by a pa
 inline const char* const CBZ_WRONG_PASSWORD = "The password is not the one this archive was protected with";
 
 struct CbReport {
-    std::string format;          // "CBH", "2CBH", "SCID3" to "SCID5", "ZIP", "GZ", "BZ2" or "ZST"; with "CBV " or "ZIP " in front when it came out of an archive
+    std::string format;          // "CBH", "2CBH", "SCID3" to "SCID5", "ZIP", "GZ", "BZ2", "ZST", "EPD" or "FEN"; with "CBV " or "ZIP " in front when it came out of an archive
     std::string encoding;        // the code page used for text that was not UTF-8
     uint64_t records = 0;        // records in the header file
     bool update = false;         // the games were added to the PGN of an earlier import

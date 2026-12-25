@@ -104,6 +104,7 @@ impl RsApp {
         let one = text.trim();
         if !one.contains('\n') && crate::chess::position::Position::from_fen(one, false).is_ok() { if self.open_new_game(one) { self.view = super::View::Analysis; self.show_toast(&t("FEN loaded"), false); } return; }
         match pgn::count_games(&text) {
+            0 if name.ends_with(".fen") => self.cb_import(ctx, &p),
             0 => self.show_toast(&t("No games found in this file"), true),
             1 => { if self.open_pgn_text(&text, "") { self.mark_clean(); self.view = super::View::Analysis; } }
             n => {

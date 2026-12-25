@@ -2850,5 +2850,11 @@
  "Query: {q}": "Requête : {q}",
  "Search all databases": "Chercher dans toutes les bases de données",
  "New search": "Nouvelle recherche",
- "not searched": "pas parcourue"
+ "not searched": "pas parcourue",
+ "Lines that hold no position": "Lignes sans position",
+ "Engine test: find the best moves…": "Test de moteur : trouver les meilleurs coups…",
+ "Engine test": "Test de moteur",
+ "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Le moteur reçoit la position de départ de chaque partie et doit trouver le premier coup ou, s’il y en a, l’un des coups marqués d’un !. Un coup marqué d’un ? est faux.",
+ "{n} game without a move to find was skipped.": ["{n} partie sans coup à trouver a été ignorée.", "{n} parties sans coup à trouver ont été ignorées."],
+ "No game of the list has a first move to find": "Aucune partie de la liste n’a de premier coup à trouver"
 }

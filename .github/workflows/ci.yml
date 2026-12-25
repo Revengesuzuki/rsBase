@@ -48,7 +48,7 @@ jobs:
         run: |
           obj=$(ls src/*/*.o | grep -v '/main\.')
           fail=0
-          for t in test_rsdb test_cbimport test_scidimport test_pgnpack test_titled test_names test_charset test_posquery test_ctg test_san test_keys test_deep test_dgt test_kbnk \
+          for t in test_rsdb test_cbimport test_scidimport test_pgnpack test_epd test_titled test_names test_charset test_posquery test_ctg test_san test_keys test_deep test_dgt test_kbnk \
                    test_puzzles test_pv_expand test_explain test_explain_ref test_explain_claims test_explain_compare \
                    test_complexity test_score test_facts test_motif test_positional test_threats test_buckets \
                    test_data_pipeline test_fuzz_parsers test_uci test_pgn test_evalcache test_update; do
@@ -104,6 +104,8 @@ jobs:
           UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_scid
           g++ $F -o fuzz_pack tests/test_pgnpack.cpp asan/*.o -ldl
           UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_pack
+          g++ $F -o fuzz_epd tests/test_epd.cpp asan/*.o -ldl
+          UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ./fuzz_epd
           # files packed here by the usual programs, at several levels
           cat docs/*.md src/db/*.cpp src/tb/*.cpp > plain
           for l in 1 6 9; do gzip -$l -c plain > p$l.gz; bzip2 -$l -c plain > p$l.bz2; done

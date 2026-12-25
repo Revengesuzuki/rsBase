@@ -2786,5 +2786,11 @@
  "Query: {q}": "Sorgu: {q}",
  "Search all databases": "Tüm veritabanlarında ara",
  "New search": "Yeni arama",
- "not searched": "aranmadı"
+ "not searched": "aranmadı",
+ "Lines that hold no position": "Konum içermeyen satırlar",
+ "Engine test: find the best moves…": "Motor testi: en iyi hamleleri bul…",
+ "Engine test": "Motor testi",
+ "The engine gets the start position of each game and has to find the first move, or the moves marked with ! when there are any. A move marked with ? is wrong.": "Motor her oyunun başlangıç konumunu alır ve ilk hamleyi, ! işaretli hamleler varsa onlardan birini bulmalıdır. ? işaretli hamle yanlıştır.",
+ "{n} game without a move to find was skipped.": ["Bulunacak hamlesi olmayan {n} oyun atlandı."],
+ "No game of the list has a first move to find": "Listedeki hiçbir oyunda bulunacak bir ilk hamle yok"
 }

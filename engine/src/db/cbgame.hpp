@@ -260,6 +260,10 @@ public:
 // A Scid database: main is the index file (.si4, .si5 or .si3). See scidimport.cpp.
 bool import_scid(const fs::path& main, GameTaker& sink, const CbOptions& opt, CbReport& rep, std::string& err, const CbProgress& progress);
 
+// A list of positions, one on each line (.epd, .fen). See epdimport.cpp.
+bool is_positions(const std::string& ext);
+bool import_positions(const fs::path& main, GameTaker& sink, CbReport& rep, std::string& err, const CbProgress& progress);
+
 // PGN in a .zip, .gz, .bz2 or .zst file, for the PGN file target. See pgnpack.cpp.
 bool is_packed(const std::string& ext);
 bool import_packed(const fs::path& main, const fs::path& target, GameTaker& sink, CbReport& rep, std::string& err, const CbProgress& progress);

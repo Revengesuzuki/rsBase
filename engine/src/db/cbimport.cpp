@@ -2125,7 +2125,7 @@ const char* cb_medal_name(int bit) { return bit >= 0 && bit < 16 ? MEDAL_OF_BIT[
 
 bool cb_is_database(const std::string& path) {
     const std::string ext = lower(u8(upath(path).extension()));
-    return ext == ".cbh" || ext == ".2cbh" || ext == ".cbv" || ext == ".cbz" || ext == ".si4" || ext == ".si5" || ext == ".si3" || cb::is_packed(ext);
+    return ext == ".cbh" || ext == ".2cbh" || ext == ".cbv" || ext == ".cbz" || ext == ".si4" || ext == ".si5" || ext == ".si3" || cb::is_packed(ext) || cb::is_positions(ext);
 }
 
 bool cbv_unpack(const std::string& archive, const std::string& dir, std::string& main_file, std::string& err,
@@ -2261,6 +2261,7 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
             GameSink sink(out, list, update ? &known : nullptr, rep);
             const bool scid = ext.compare(0, 3, ".si") == 0;
             ok = is_packed(ext) ? import_packed(main, target, sink, rep, err, progress)
+                : is_positions(ext) ? import_positions(main, sink, rep, err, progress)
                 : scid ? import_scid(main, sink, opt, rep, err, progress) : ext == ".2cbh" ? import_v2(main, sink, opt, rep, err, progress) : import_classic(main, sink, opt, rep, err, progress);
         }
         if (ok) { out.flush(); if (!out) { ok = false; err = "Writing the PGN file failed (is the disk full?)."; } }
