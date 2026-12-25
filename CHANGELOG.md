@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 2.11.0
 
 - Updates without a click: rsBase downloads a new version in the background, checks it, and puts it in place when you
   close rsBase. A game, an analysis or an engine match is never interrupted. If the computer was switched off first, the
