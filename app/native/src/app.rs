@@ -483,8 +483,14 @@ impl RsApp {
         }
     }
 
+    /// A long job has the main engine. A search started now would cut its own short.
+    fn engine_taken(&self) -> bool { self.long_job() || self.md.mq_busy() }
+
+    /// The analysis of a game, a Deep Analysis or a job over many games. Only one of them runs at a time.
+    fn long_job(&self) -> bool { self.run.is_some() || self.deep.is_some() || self.jobs.run.is_some() }
+
     fn start_analysis(&mut self) {
-        if !self.engine_on || !self.engine.running() || self.explain.is_some() || self.run.is_some() || self.deep.is_some() || self.jobs.run.is_some() || self.md.mq_busy() { return; }
+        if !self.engine_on || !self.engine.running() || self.explain.is_some() || self.engine_taken() { return; }
         let node = self.game.current;
         self.lines.clear();
         if self.game.outcome(node).is_some() { let mut ev = vec![]; self.engine.stop(&mut ev); return; }
@@ -2400,6 +2406,7 @@ impl RsApp {
 
     fn explain_current(&mut self, ctx: &Context) {
         if self.explain.is_some() || self.dialog.is_some() || self.view != View::Analysis { return; }
+        if self.engine_taken() { self.show_toast(&t("An analysis is running; stop it first"), false); return; }
         self.why_pick = false;
         self.explain_start(ctx, self.game.clone(), self.game.current, None);
     }

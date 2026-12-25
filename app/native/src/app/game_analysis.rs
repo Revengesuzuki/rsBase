@@ -266,6 +266,7 @@ impl RsApp {
     pub(super) fn analyze_game_click(&mut self) {
         if let Some(r) = &mut self.run { r.step = Step::Done; let mut ev = vec![]; self.engine.stop(&mut ev); self.finish_run(true); return; }
         if self.deep.is_some() { self.deep_click(); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         if self.game.mainline().is_empty() { self.show_toast(&t("Enter some moves or open a game first"), false); return; }
         let ms = ANALYSIS_TIMES.iter().min_by_key(|(m, _)| (*m as i64 - self.s.analysis_ms as i64).abs()).map(|x| x.0).unwrap_or(1500);
         let eng = self.engine_jobs().get("analysis").cloned().unwrap_or_else(|| crate::engines::BUILTIN.to_string());
@@ -273,7 +274,7 @@ impl RsApp {
     }
 
     pub(super) fn start_run(&mut self, ctx: &Context, ms: u64, verify: bool, eng_id: &str) {
-        if self.run.is_some() { return; }
+        if self.long_job() { return; }
         if !self.ensure_engine(ctx) { if let Some(e) = self.engine_error.clone() { self.show_toast(&e, true); } return; }
         // rsengine runs as the main engine. Any other engine of the list is started for this analysis only, and the
         // second engine is closed, so that nothing else uses the cores.

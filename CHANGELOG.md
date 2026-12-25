@@ -83,6 +83,11 @@
   buttons wait now until the book is read, and a dialog whose core has closed saves nothing.
 - Opening book: moves with weight 0, such as those a ChessBase book marks red or with "?", were played now and then,
   although the book viewer shows 0 % for them. The engine leaves them out now.
+- Picking up a piece ended a running Deep Analysis, because the coloured target squares asked the same engine. In
+  "Analyze games" it cut the search for one position short. "Explain" (E) and the threat arrow (X) did the same during
+  a longer analysis.
+- The analysis of one game, a Deep Analysis and a job over many games could run at once and cut each other's searches
+  short. Now only one of them runs at a time, and the coach in a game takes turns with a job over many games.
 - DGT board: castling with the rook first, or a piece put right after the wrong square, was taken for an illegal
   position. The first move is now replaced.
 - DGT board: "Connect", pressed while the list of ports was still being read, waited for ever.

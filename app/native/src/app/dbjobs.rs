@@ -169,12 +169,17 @@ fn nothing_analysed(all: u32, name: &str, others: u32, short: u32, failed: u32) 
 fn duration(min: u64) -> String { if min < 60 { tn("{n} minute", "{n} minutes", min as i64, &[]) } else { tv("{n} hours", &[("n", &crate::i18n::num(min as f64 / 60.0, 1))]) } }
 fn short_name(n: &str) -> String { match n.rfind(" (") { Some(i) if n.ends_with(')') => n[..i].trim_end().to_string(), _ => n.trim().to_string() } }
 
+impl JobRun {
+    /// Is the main engine working on a position for this job?
+    pub fn searches(&self) -> bool { self.own.is_none() && self.tag != 0 }
+}
+
 impl RsApp {
     // ------------------------------------------------------------------ dialogs that start a job
 
     pub(super) fn open_batch_ask(&mut self) {
         if self.db.view == 0 { self.show_toast(&t("Open a database first"), false); return; }
-        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         let saved: serde_json::Value = serde_json::from_str(self.store.get("rs.batch.v1").unwrap_or("{}")).unwrap_or_default();
         let n = self.db.view;
         let steps = steps_for(&BATCH_COUNTS, n);
@@ -188,7 +193,7 @@ impl RsApp {
 
     pub(super) fn open_conf_ask(&mut self) {
         if self.db.view == 0 { self.show_toast(&t("Open a database first"), false); return; }
-        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         let saved: serde_json::Value = serde_json::from_str(self.store.get("rs.conformity.v1").unwrap_or("{}")).unwrap_or_default();
         let n = self.db.view;
         let steps = steps_for(&CONF_COUNTS, n);
@@ -561,6 +566,8 @@ impl RsApp {
                 }
             }
         }
+        // the coach of a game asks the same engine between two positions of the job
+        if self.md.mq_busy() && self.jobs.run.as_ref().is_some_and(|r| r.own.is_none()) { return; }
         loop {
             let Some(r) = self.jobs.run.as_mut() else { return };
             if r.tag != 0 || r.waiting.is_some() { return; }

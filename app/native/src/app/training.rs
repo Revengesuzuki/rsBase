@@ -2219,7 +2219,7 @@ impl RsApp {
 
     pub(super) fn open_mistakes_ask(&mut self, report: bool) {
         if self.db.view == 0 { self.show_toast(&t("Open a database first (for example your own games from Lichess or Chess.com)"), false); self.view = View::Database; return; }
-        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         self.md.tr.ask = Some(MistakesAsk { report, mine: false, names: self.s.my_names.clone(), count: 25, ms: 150, puzzles: true, open: None, focus: true, leave: None });
     }
 

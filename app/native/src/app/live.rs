@@ -487,7 +487,7 @@ impl RsApp {
     /// Opens the games of a finished round as a database and then the dialog "Analyze games".
     fn live_analyze_round(&mut self, ctx: &Context) {
         if !round_over(&self.md.live.games) { return; }
-        if self.jobs.run.is_some() || self.run.is_some() { self.show_toast(&t("An analysis is already running"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         let text: String = self.md.live.games.iter().filter(|g| !g.game.mainline().is_empty()).map(|g| g.text.trim()).collect::<Vec<_>>().join("\n\n") + "\n";
         let label = format!("{}.pgn", self.md.live.title);
         self.live_stop();

@@ -318,6 +318,8 @@ impl RsApp {
         if self.md.mq.is_empty() { return; }
         if !self.engine.running() { for m in self.md.mq.values_mut() { if m.done.is_none() { m.done = Some(None); m.job = None; } } return; }
         if matches!(self.engine.state, engine::State::Starting | engine::State::Off) { return; }
+        // a job over many games gets the answer for its position first
+        if self.engine.state == engine::State::Searching && self.jobs.run.as_ref().is_some_and(|r| r.searches()) { return; }
         // one after another, in their order
         if self.md.mq.values().any(|m| m.job.is_none() && m.done.is_none()) { return; }
         let next = self.md.mq.iter().filter(|(_, m)| m.job.is_some()).map(|(k, _)| *k).min();

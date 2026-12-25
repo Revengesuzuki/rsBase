@@ -183,6 +183,7 @@ impl RsApp {
     pub(super) fn deep_click(&mut self) {
         if let Some(d) = &mut self.deep { d.stopped = true; if d.pending.is_some() { self.deep_finish(false); return; } let mut ev = vec![]; self.engine.stop(&mut ev); return; }
         if self.run.is_some() { self.show_toast(&t("A game analysis is running; stop it first"), false); return; }
+        if self.long_job() { self.show_toast(&t("An analysis is already running"), false); return; }
         if self.game.outcome(self.game.current).is_some() { self.show_toast(&t("The game is over in this position"), false); return; }
         let ms = if DEEP_TIMES.iter().any(|x| x.0 == self.s.deep_ms) { self.s.deep_ms } else { 300000 };
         let lines = if (2..=4).contains(&self.s.deep_lines) { self.s.deep_lines } else { 3 };
@@ -190,7 +191,7 @@ impl RsApp {
     }
 
     pub(super) fn deep_start(&mut self, ctx: &egui::Context, ms: u64, lines: u32) {
-        if self.run.is_some() || self.deep.is_some() { return; }
+        if self.long_job() { return; }
         if !self.ensure_engine(ctx) { if let Some(e) = self.engine_error.clone() { self.show_toast(&e, true); } return; }
         if !self.engine.name.is_empty() && !self.engine.name.to_lowercase().starts_with("rsengine") {
             self.show_toast(&t("Deep Analysis needs rsengine as the main engine (Settings → Engine file)"), true);
