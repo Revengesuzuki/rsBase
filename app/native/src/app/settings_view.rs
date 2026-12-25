@@ -95,6 +95,8 @@ pub struct SetUi {
     tables_error: Option<String>,
     pub dgt: crate::dgt::Dgt,
     dgt_started: bool,
+    /// the move that the DGT board has just added to the game
+    dgt_new: Option<crate::chess::game::NodeId>,
 }
 
 impl SetUi {
@@ -459,24 +461,39 @@ impl RsApp {
             if self.s.dgt_connect { let p = self.dgt_paths(); let c = ctx.clone(); self.set_ui.dgt.connect(&p, &self.s.dgt_port.clone(), move || c.request_repaint()); }
         }
         if !self.set_ui.dgt.active() { return; }
-        for ev in self.set_ui.dgt.poll() {
+        let events = self.set_ui.dgt.poll();
+        self.dgt_events(events);
+        let moves: Vec<String> = self.game.path(self.game.current).iter().map(|&n| self.game.node(n).uci.clone()).collect();
+        let fen = self.game.start_fen.clone();
+        self.set_ui.dgt.position(&fen, &moves);
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+    }
+
+    fn dgt_events(&mut self, events: Vec<DgtEvent>) {
+        let mut events = events.into_iter().peekable();
+        while let Some(ev) = events.next() {
             match ev {
                 DgtEvent::Move(uci) => {
+                    let had = self.game.nodes.len();
                     if let Some(m) = self.game.pos().move_from_uci(&uci) { self.play_move(m, false); }
+                    self.set_ui.dgt_new = Some(self.game.current).filter(|_| self.game.nodes.len() > had);
                     self.set_ui.dgt.resync();
                 }
-                DgtEvent::Takeback => { if self.game.node(self.game.current).parent.is_some() { self.step(false); } else { self.set_ui.dgt.resync(); } }
-                DgtEvent::NewGame => { self.open_new_game(crate::chess::position::START_FEN); }
+                DgtEvent::Takeback => {
+                    let n = self.game.current;
+                    // The rook came first in castling, or a piece was put right: the first move was none, so it goes.
+                    let wrong = matches!(events.peek(), Some(DgtEvent::Move(_))) && self.set_ui.dgt_new == Some(n) && self.in_analysis() && self.can_edit() && self.game.node(n).children.is_empty();
+                    if self.game.node(n).parent.is_none() { self.set_ui.dgt.resync(); }
+                    else if wrong { self.game.delete_from(n); self.changed(true); }
+                    else { self.step(false); }
+                }
+                DgtEvent::NewGame => { self.set_ui.dgt_new = None; self.open_new_game(crate::chess::position::START_FEN); }
                 DgtEvent::Connected(port) => self.show_toast(&tv("DGT board connected on {port}", &[("port", &port)]), false),
                 DgtEvent::Failed(e) => self.show_toast(&tv("Not connected: {error}", &[("error", &e)]), true),
                 DgtEvent::Closed(why) => if !why.is_empty() { self.show_toast(&t("The DGT board was unplugged or no longer answers"), true) },
                 DgtEvent::Ports(_) => {}
             }
         }
-        let moves: Vec<String> = self.game.path(self.game.current).iter().map(|&n| self.game.node(n).uci.clone()).collect();
-        let fen = self.game.start_fen.clone();
-        self.set_ui.dgt.position(&fen, &moves);
-        ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
 
     /// The state of the DGT board for the top bar, None when no board is connected
@@ -1468,4 +1485,30 @@ pub fn paint_shortcut_list(c: &mut Ctx, x: f32, y: f32, w: f32, mine: &[(String,
         row_h = row_h.max(gy - row_top);
     }
     row_top + row_h - y
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn castling_on_the_dgt_board_with_the_rook_first_leaves_one_move() {
+        let (mut a, dir, _one) = crate::app::tabs::tests::app();
+        a.game = crate::chess::pgn::parse_game("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 *").unwrap();
+        let end = *a.game.mainline().last().unwrap();
+        a.game.go_to(end);
+        let line = |a: &RsApp| (a.game.node(end).children.iter().map(|&n| a.game.node(n).uci.clone()).collect::<Vec<_>>(), a.game.node(a.game.current).uci.clone());
+        let mv = |s: &str| DgtEvent::Move(s.into());
+        a.dgt_events(vec![mv("h1f1")]);
+        a.dgt_events(vec![DgtEvent::Takeback, mv("e1g1")]);
+        assert_eq!(line(&a), (vec!["e1g1".to_string()], "e1g1".to_string()));
+        // a move that is only taken back stays in the game, and so does one that was there before
+        a.dgt_events(vec![DgtEvent::Takeback]);
+        assert_eq!(line(&a).0, ["e1g1"]);
+        a.dgt_events(vec![mv("e1g1")]);
+        a.dgt_events(vec![DgtEvent::Takeback, mv("d2d3")]);
+        assert_eq!(line(&a).0[0], "e1g1");
+        drop(a);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -365,6 +365,12 @@ int main(int argc, char** argv) {
         std::map<std::string, int> wt;
         for (const auto& [m, weight] : poly.probe_all(p)) wt[PGN::move_to_san(p, m)] = weight;
         CHECK(wt.size() == 4 && wt["Nf3"] == 50 && wt["f4"] == 0 && wt["Qh5"] == 0 && wt["Ke2"] == 0, "with a green move only that one is played; red and ? moves stay with weight 0");
+        bool only = true;
+        for (int i = 0; i < 400; ++i) only = only && PGN::move_to_san(p, poly.probe(p)) == "Nf3";
+        CHECK(only, "the engine never plays a move with weight 0");
+        Book::PolyglotBook red = poly;
+        for (const auto& [m, weight] : poly.probe_all(p)) red.set_move(p, m, 0);
+        CHECK(red.probe(p) == MOVE_NONE && red.probe(p, true) == MOVE_NONE, "with nothing but such moves the book has no answer");
         Position start;
         start.set_fen(Position::START_FEN);
         wt.clear();

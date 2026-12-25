@@ -103,6 +103,14 @@ int main() {
         CHECK(join(t.on_board(after(base + " h1f1"))) == "move h1f1", "rook first");
         CHECK(join(t.on_board(after(base + " e1g1"))) == "takeback | move e1g1", "then the king: castling");
 
+        // the same in the app, which sends the game back after every move
+        t.set_position(base);
+        t.on_board(after(base + " h1f1"));
+        t.set_position(base + " h1f1");
+        CHECK(join(t.on_board(after(base + " e1g1"))) == "takeback | move e1g1 | state in-sync", "castling after the app's answer");
+        t.set_position(base + " h1f1");
+        CHECK(join(t.on_board(after(base + " e1g1"))) == "state differs", "a move of the app is not replaced");
+
         // a move that the app made is not reported again when it is copied on the board
         t.set_position(base + " e1g1 f6e4");
         CHECK(join(t.on_board(after(base + " e1g1"), false)) == "state differs", "app move not on the board yet");

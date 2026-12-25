@@ -81,6 +81,12 @@
 - Opening book viewer: Save, pressed while a ChessBase book was still being read, wrote the Polyglot book over the `.ctg`
   file. After the database core had closed and started again, Save could write an empty book over the open one. The
   buttons wait now until the book is read, and a dialog whose core has closed saves nothing.
+- Opening book: moves with weight 0, such as those a ChessBase book marks red or with "?", were played now and then,
+  although the book viewer shows 0 % for them. The engine leaves them out now.
+- DGT board: castling with the rook first, or a piece put right after the wrong square, was taken for an illegal
+  position. The first move is now replaced.
+- DGT board: "Connect", pressed while the list of ports was still being read, waited for ever.
+- Live: a link that cannot be followed was refused without a word while a round was being followed.
 - A game copied into My analysed games could disappear when another game was analysed, if its first tag was not `Event`.
 
 ## 2.8.2

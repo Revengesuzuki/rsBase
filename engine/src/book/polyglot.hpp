@@ -47,7 +47,7 @@ public:
     static bool save(const std::filesystem::path& path, std::vector<PolyglotEntry> entries);
 
     // A move from the book, or MOVE_NONE. With best_move the one with the highest weight, otherwise a random one by
-    // weight.
+    // weight. A move with weight 0 is never played.
     Move probe(const Position& pos, bool best_move = false) const;
 
     // All book moves for a position, with their weights
