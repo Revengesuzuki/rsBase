@@ -907,7 +907,23 @@ bool king_catches(const Position& pos, Square s) {
     int steps = 7 - int(relative_rank(att, s));
     if (relative_rank(att, s) == RANK_2) --steps;
     const int d = distance(pos.king_square(def), promo);
-    return pos.side_to_move() == def ? d <= steps : d < steps;
+    return pos.side_to_move() == def ? d <= steps + 1 : d <= steps;   // it may also take the new queen
+}
+
+// With only the kings and the pawn on s left, does the pawn promote? Its own king may help it.
+bool promotes_alone(const Position& pos, Square s) {
+    std::string fen;
+    for (int r = 7; r >= 0; --r) {
+        for (int f = 0; f < 8; ++f) {
+            const Square x = make_square(File(f), Rank(r));
+            const Piece pc = pos.piece_on(x);
+            fen += x == s ? (color_of(pc) == WHITE ? 'P' : 'p') : pc == W_KING ? 'K' : pc == B_KING ? 'k' : '1';
+        }
+        if (r) fen += '/';
+    }
+    Position alone;
+    bool win = false;
+    return alone.set_fen(fen + (pos.side_to_move() == WHITE ? " w - - 0 1" : " b - - 0 1")) && KPK::probe(alone, win) && win;
 }
 
 // A passed pawn of side c that is at least three files away from every other pawn
@@ -5531,8 +5547,8 @@ Move fork_threat(const Position& q, Square& t1, Square& t2) {
 }
 
 // A discovered attack ready for `c`: one of its pieces (not a pawn) stands alone between its slider and the enemy
-// king or queen and has a legal move off the line. With `c` to move this can be played at once. Returns the slider,
-// with the piece in between in `mid` and the king or queen in `target`.
+// king or queen and can move, and every legal move of it leaves the line. With `c` to move this can be played at once.
+// Returns the slider, with the piece in between in `mid` and the king or queen in `target`.
 Square discovery_ready(const Position& pos, Color c, Square& mid, Square& target) {
     if (pos.side_to_move() != c || pos.in_check()) return SQ_NONE;
     MoveList ml;
@@ -5551,9 +5567,9 @@ Square discovery_ready(const Position& pos, Color c, Square& mid, Square& target
                 if (popcount(btw) != 1) continue;
                 const Square m = lsb(btw);
                 if (color_of(pos.piece_on(m)) != c || type_of(pos.piece_on(m)) == PAWN) continue;
-                bool off = false;
-                for (Move x : ml) if (x.from_sq() == m && !(line_bb(s, t) & square_bb(x.to_sq()))) off = true;
-                if (!off) continue;
+                bool off = false, on = false;   // "any move" is not true of a king or rook that can stay on the line
+                for (Move x : ml) if (x.from_sq() == m) ((line_bb(s, t) & square_bb(x.to_sq())) ? on : off) = true;
+                if (!off || on) continue;
                 mid = m; target = t;
                 return s;
             }
@@ -6266,7 +6282,7 @@ static std::string describe_impl(const std::string& fen, const Score& eval_white
                         "Panalo agad ang " + std::string(side_name(stm)) + ".") g_tr ? side(stm) + " hemen kazanır." : std::string(side_name(stm)) + " wins at once.");
         std::string text;
         for (auto& s : out) {
-            if (s == level_text && !full) continue;
+            if (s.empty() || (s == level_text && !full)) continue;
             if (!text.empty()) text += keys_out ? '\x1e' : ' ';
             text += s;
             if (keys_out) keys_out->push_back("mate:" + sq(mate.to_sq()));
@@ -6924,7 +6940,7 @@ pins_done:
             if (far == SQ_NONE || relative_rank(c, far) < RANK_4) continue;
             const Square dk = pos.king_square(~c);
             const bool catches = king_catches(pos, far);
-            if (kpk.is && catches == kpk.win) break;   // the race alone does not decide it; the exact result is given
+            if (catches == (kpk.is ? kpk.win : promotes_alone(pos, far))) break;   // the race alone does not decide it
             out.push_back(X8("El rey " + sides(~c) + " en " + sq(dk) + (catches ? " puede alcanzar" : " no puede alcanzar") + " el peón pasado de " + sq(far) + ".", std::string("Der ") + (~c == WHITE ? "weiße" : "schwarze") + " König auf " + sq(dk) + " holt den Freibauern auf " + sq(far) + (catches ? " ein." : " nicht mehr ein."), "Le roi " + sides(~c) + " en " + sq(dk) + (catches ? " peut rattraper" : " ne peut pas rattraper") + " le pion passé en " + sq(far) + ".", "Король " + sides(~c) + " на " + sq(dk) + (catches ? " успевает" : " не успевает") + " догнать проходную на " + sq(far) + ".", "O rei " + sides(~c) + " em " + sq(dk) + (catches ? " consegue alcançar" : " não consegue alcançar") + " o peão passado de " + sq(far) + ".",
                         sq(dk) + " पर " + hs(~c) + " का राजा " + sq(far) + " के पास्ड प्यादे को " + (catches ? "पकड़ सकता है." : "नहीं पकड़ सकता."),
                         "Raja " + sides(~c) + " di " + sq(dk) + (catches ? " bisa mengejar bidak bebas di " : " tidak bisa mengejar bidak bebas di ") + sq(far) + ".",

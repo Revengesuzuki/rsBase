@@ -103,6 +103,9 @@
   games each. Among the latest games, one of which only the year is known no longer stands before those with a day.
 - rsengine in other chess programs: with limited strength, "go ponder" answered before "ponderhit" when the position had
   no legal move.
+- Comments on pawn endings: the king was said not to catch a passed pawn when it arrives in time to take the new queen.
+- Comments on a position: "Any move of the king uncovers the rook" was also written when the king could step along the
+  line, where it uncovers nothing.
 
 ## 2.9.0
 

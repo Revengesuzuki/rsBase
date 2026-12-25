@@ -184,6 +184,9 @@ int main() {
         // a discovered check is ready
         d = D("8/6k1/8/4N3/8/8/1B3PPP/6K1 w - - 0 30");
         CHECK(has(d, "Any move of the knight on e5 uncovers the bishop on b2 against the king on g7, a discovered check"), "discovery: " + d);
+        // a king that can step along the line uncovers nothing by that
+        d = D("4k3/pp6/8/8/4K3/8/PP6/4R3 w - - 0 1");
+        CHECK(!has(d, "Any move of the king"), "no discovery: " + d);
         // the dark squares in front of Black's king, without a dark-squared bishop
         d = D("6k1/pp1q1p1p/6p1/8/8/2B1Q3/PP3PPP/6K1 w - - 0 25");
         CHECK(has(d, "dark squares f6, g7 and h6 in front of Black's king"), "weak colour: " + d);
@@ -321,6 +324,9 @@ int main() {
             }
             CHECK(plain == a, "keyed text is the same text: " + plain + " | " + a);
         }
+        // a mate on the board in the middle of an exchange: the unsaid material count has no key either
+        const std::string km = rs::Explain::handle_command("describe", "fen r5k1/5ppp/4p3/3B4/8/8/5PPP/6K1 b - - 0 20 keys 1 prev r5k1/5ppp/4p3/3n4/8/5B2/5PPP/6K1 w - - 0 20");
+        CHECK(km.size() > 8 && km.ends_with("\tmate:a1 mate:a1"), "one key per sentence with a mate: " + km);
     }
     // The text measures the loss on rsengine's WDL scale, like the move label. Black's ...Nc6 from -0.44 to -0.93 is
     // ?! on that scale, so the text names the better move and does not praise the knight move without its price.

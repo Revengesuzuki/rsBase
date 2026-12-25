@@ -310,6 +310,9 @@ const std::vector<Case> kCases = {
     {"king_cannot_catch", "8/1P3k2/8/8/8/8/5K2/8 w - - 0 1",
      {"passed pawn on b7", "cannot catch"},
      {"a piece on", "blockade", "outside passed pawn"}},
+    {"king_takes_the_new_queen", "8/7p/8/4P2k/8/8/8/K7 w - - 0 1",
+     {"can catch the passed pawn on e5"},
+     {"a piece on", "cannot catch"}},   // 1.e6 Kg6 2.e7 Kf7 3.e8=Q+ Kxe8
     {"king_catches", "8/8/8/P2k4/8/8/8/6K1 b - - 0 1",
      {"passed pawn on a5"},
      {"a piece on", "cannot catch", "should be winning"}},
