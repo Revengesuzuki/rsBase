@@ -157,8 +157,12 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | net_scale | the output of the new net at 80 percent in the search, at 3+0.03 | 8000 | -7.9 +/- 5.1 | loses; the search keeps the full numbers, only the shown scores are scaled (ShownScale=86) | 2026-12-26 |
 | net_scale_115 | the output of the new net at 115 percent in the search, at 3+0.03 | 6400 | +0.3 +/- 5.8 | no difference; 100 stays | 2026-12-26 |
 | nnueweight_85 | new net, NNUEWeight=85 vs 70, at 3+0.03 | 6400 | -1.2 +/- 6.0 | no difference; 70 stays | 2026-12-26 |
-| net rs_sp45_full | the whole net trained further on the 45.6M positions (one epoch, lr 0.002, QAT; the next two epochs overfitted), at 3+0.03, against 2.12.0 | 6400 | +10.8 +/- 6.2 | gain, LLR +4.21; more games and a falling learning rate come next | 2026-12-26 |
+| net rs_sp45_full | the whole net trained further on the 45.6M positions (one epoch, lr 0.002, QAT; the next two epochs overfitted), at 3+0.03, against 2.12.0 | 6400 | +10.8 +/- 6.2 | gain, LLR +4.21; much more with a falling learning rate, see below | 2026-12-26 |
 | net rs_sp45_threats128 | the same with threat inputs for 128 neurons, at 3+0.03, against 2.12.0 | 6400 | -40.2 +/- 6.3 | loses: a lower loss (0.00849 against 0.00855) does not pay for the slower evaluation | 2026-12-26 |
+| net rs_sp93_heads8 | the output layers trained further on 92.8M positions of the new net's own games (lr 0.003, 2 epochs, QAT), at 3+0.03, against 2.12.0 | 6400 | -11.3 +/- 5.9 | loses, although the loss fell from 0.00971 to 0.00934 | 2026-12-26 |
+| net rs_sp45_full_e1 | the whole net on the 45.6M positions with a falling learning rate: 1 epoch, 0.002 -> 0.0001, QAT, at 3+0.03, against 2.12.0 | 6400 | +35.6 +/- 6.0 | gain, LLR +18.09 | 2026-12-26 |
+| net rs_sp45_full_e2 | the same with 2 epochs, 0.001 -> 0.0001 | 6400 | +39.5 +/- 6.0 | gain, LLR +20.39 | 2026-12-26 |
+| net rs_sp45_full_e1_l50 | 1 epoch, 0.002 -> 0.0001, half of the target is the result of the game (eval_lambda 0.5) | 6400 | +36.2 +/- 6.2 | gain, LLR +17.17 | 2026-12-26 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail
