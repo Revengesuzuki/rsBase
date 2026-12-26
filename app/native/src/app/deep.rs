@@ -353,6 +353,7 @@ impl RsApp {
         items.push(None);
         items.push(Some((if self.deep.is_some() { t("Stop Deep Analysis") } else { t("Deep Analysis…") }, String::new(), "deep")));
         items.push(Some((t("Why not this move?"), "Shift+E".to_string(), "gm-why")));
+        items.push(Some((t("Explain the engine’s line"), String::new(), if self.live_lines().is_empty() { "" } else { "gm-walk" })));
         items.push(Some((t("Practical chances…"), String::new(), "gm-practical")));
         items.push(Some((if self.md.playout.is_some() { t("Stop playing out") } else { t("Play out the position…") }, String::new(), "gm-playout")));
         items.push(Some((t("Repertoire…"), String::new(), "gm-rep")));

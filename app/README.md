@@ -106,7 +106,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **ChessBase keyboard shortcuts:** Space and → go to the next move (ChessBase uses Space for the engine's move; rsBase
   keeps it for stepping), Enter plays the engine's best move, arrows/Home/End navigate, Ctrl+Y deletes a variation,
   F10/Ctrl+F10 go to the next/previous game, Alt+F2/Alt+F3 toggle the main/second engine, F1 lists every shortcut.
-- **Your own shortcuts** (Settings → Your shortcuts): 44 actions (moving through the game, engine, Deep Analysis, game
+- **Your own shortcuts** (Settings → Your shortcuts): 45 actions (moving through the game, engine, Deep Analysis, game
   analysis, comment, diagram, save, copy, the screens…) can each get a key of your choice. They come before the
   built-in ChessBase keys, and F1 lists them first.
 
@@ -136,6 +136,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Why not the played move**: when a mistake has no tactical refutation in the reply, the commentary compares the
   played line with the engine's line at their quiet points: the material each leaves, or with equal material what
   gets worse (king position, pawn structure, piece activity). Worked out in rsengine (C++).
+- **Explain the engine's line** (⋯ menu, or the right mouse button on a move of the line): rsengine goes through its line
+  and says of each move what it does: what it attacks, protects or takes, where a piece is heading, which move it makes
+  possible. At the end it says what the line has won and describes the position. The board shows the position after the
+  chosen move (arrow keys or a click). A button puts the line into the game with the texts as comments. A move without
+  a purpose that rsengine can prove from the board gets no sentence.
 - **Why not this move?** (Shift+E, the ⋯ menu, or the right mouse button on a move in the engine lines or the opening
   tree): play any legal move on the board and read what rsengine says about it, with its score and that of the best move.
   The answer says what the move costs, and the board shows the position with the reply. The game stays as it is unless

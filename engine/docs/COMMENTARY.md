@@ -182,6 +182,23 @@ compensation and trade material), on random games and on random endgames of the 
 changed, these must pass; a new idea gets a new case first. Keys, cuckoo tables, upcoming repetition and the fifty-move rule: `tests/test_keys.cpp`
 (`g++ -std=c++20 -O2 -Isrc tests/test_keys.cpp $(ls src/*/*.cpp | grep -v main.cpp) -o test_keys -pthread`).
 
+## A line in words (walk)
+
+```
+walk fen <FEN> [score cp|mate N] [prev <uci>] [plies N] line <uci>...
+```
+The engine's line, move by move, for "Explain the engine's line" in the app. The score is that of the line, from the side
+to move. The answer is one line: `walkthrough `, then for each move the move, U+001F and its text, separated by
+U+001E, and after a tab the text about the end. A line that breaks off on a check or in an exchange is cut before it, and
+`plies` (12 if it is missing) limits its length.
+
+A move gets the text of `explain`, without the remark that the engine agrees and without what the rest of the line wins.
+When `explain` has nothing to say, the moves after it can give a reason: the piece goes on to another square ("45.Kd3
+heads for b6 (Kd3-c4-b5-b6)"), the next move was not legal without it ("makes 46...Kf7 possible") or would have lost
+material ("12...a6 supports 13...b5"), or a pawn takes a square from a knight or bishop that would have attacked
+something there ("13.a3 keeps the knight on c6 out of b4"). Otherwise the text stays empty. The end says what one side has won
+in the line, and then what `describe` says about the last position.
+
 ## Complexity (complexity)
 
 How hard each position of a game is for the side to move (`src/explain/complexity.cpp`), for the complexity strip of

@@ -18,6 +18,7 @@ pub const EXPLAIN_PREFIX: &str = "explanation ";
 pub const DESCRIBE_PREFIX: &str = "description ";
 /// The answer to rsengine's "verdict" command, a sentence such as "Equal (+0.28)." above the position text
 pub const VERDICT_PREFIX: &str = "verdict ";
+pub const WALK_PREFIX: &str = "walkthrough ";
 /// how long to wait for an answer
 pub const ANSWER_MS: u64 = 4000;
 

@@ -15,7 +15,7 @@ const STOPS: &[&str] = &[
     "welcome-go_welcome",
     "analysis-notation-ply_20-wait_1500", "fulltext-ply_20-full-wait_1200", "opening-ply_6-tree-wait_4000", "gameinfo-info", "explained-ply_24-explain-wait_2500",
     "movemenu-ply_20-mvmenu", "commentdlg-ply_20-comment", "newmovedlg-ply_4-newmove", "gamemenu-menu", "typeddlg-typed", "typedambdlg-typed-typedamb",
-    "setupdlg-setup", "num960dlg-num960", "analyzedlg-ask", "deepdlg-go_deep", "practicaldlg-ply_20-go_practical", "practicalrows-go_practicalrows", "bookdlg-go_book-wait_500", "printdlg-printgame", "closetab-go_closetab", "updatedlg-go_update", "updateready-go_updready", "updatenews-go_updnews",
+    "setupdlg-setup", "num960dlg-num960", "analyzedlg-ask", "deepdlg-go_deep", "practicaldlg-ply_20-go_practical", "practicalrows-go_practicalrows", "walkdlg-go_walk", "bookdlg-go_book-wait_500", "printdlg-printgame", "closetab-go_closetab", "updatedlg-go_update", "updateready-go_updready", "updatenews-go_updnews",
     "dgmenu-go_diagram", "engineon-ply_20-engon-wait_2500", "engineoff-go_engoff", "twoengines-ply_20-engon-engine2-wait_2500", "threatened-ply_20-threat-wait_1500",
     "playdlg-playmenu", "playing-playmenu-press-wait_800", "resigned-go_keep-act_play+resign-wait_300", "resigndone-go_keep-press-wait_300",
     "matchdlg-act_match+dialog", "matching-act_match+dialog-press-wait_2000", "tourdlg-tourask", "replaydlg-ply_10-act_replay+dialog", "replaying-ply_10-act_replay+dialog-press-wait_800",
@@ -89,6 +89,7 @@ impl RsApp {
         self.report = None;
         self.deep_ask = None;
         self.practical_close();
+        self.walk = None;
         self.menu = None;
         self.book_view = None;
         self.xt = None;
@@ -136,6 +137,7 @@ impl RsApp {
             "deep" => self.deep_click(),
             "practical" => self.practical_open(),
             "practicalrows" => self.tour_practical(),
+            "walk" => self.tour_walk(),
             "book" => self.open_book_view(),
             "update" => self.upd.show_sample(false, false),
             "updready" => self.upd.show_sample(true, false),
