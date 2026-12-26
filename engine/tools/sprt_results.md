@@ -163,6 +163,9 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | net rs_sp45_full_e1 | the whole net on the 45.6M positions with a falling learning rate: 1 epoch, 0.002 -> 0.0001, QAT, at 3+0.03, against 2.12.0 | 6400 | +35.6 +/- 6.0 | gain, LLR +18.09 | 2026-12-26 |
 | net rs_sp45_full_e2 | the same with 2 epochs, 0.001 -> 0.0001 | 6400 | +39.5 +/- 6.0 | gain, LLR +20.39 | 2026-12-26 |
 | net rs_sp45_full_e1_l50 | 1 epoch, 0.002 -> 0.0001, half of the target is the result of the game (eval_lambda 0.5) | 6400 | +36.2 +/- 6.2 | gain, LLR +17.17 | 2026-12-26 |
+| net rs_sp45_full_e2 | the same net at 10+0.1, against 2.12.0 | 4000 | +25.1 +/- 7.1 | gain, LLR +8.72 | 2026-12-26 |
+| net rs_sp138_full | the whole net on 138.4M positions, 2 epochs, 0.002 -> 0.0001, QAT, at 3+0.03, against 2.12.0 | 6400 | +49.6 +/- 6.2 | gain, LLR +24.17; default since 2.13.0 | 2026-12-26 |
+| spsa_1 | the 18 values of the tuning below, on rs_sp45_full_e2, at 3+0.03 | 6400 | +6.3 +/- 5.7 | gain, LLR +2.22; default since 2.13.0, bench 25767 -> 27598 with the net | 2026-12-26 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail
@@ -176,6 +179,13 @@ search without them, as with FailLowTt and CutFirst.
 The four machines ended close to the values they started from (RazorBase 220 -> 213, LmrDiv 225 -> 220, the others within
 2 %), so no match was played and the defaults stay. With 5000 pairs the learning rate of 0.002 is too low to move far:
 the next run uses 0.01 and adds LdFutBase, LdFutMult and QuietSeeMult, which came with LdPrune.
+
+## 26 December 2026: SPSA tuning of the search for the new nets
+The average of four GitHub machines (Actions run 51881085531), started from the defaults of 2.12.0: RfpMargin 89 -> 84, FutBase 107 -> 104, FutMult 111 -> 109,
+RazorBase 154 -> 135, RazorMult 120 -> 117, NmpEvalDiv 200 -> 203, LmrBase 108 -> 106, LmrHistDiv 9216 -> 9343,
+QsDeltaMargin 287 -> 316, ProbCutMargin 222 -> 218, LdFutBase 103 -> 104, LdFutMult 114 -> 113, QuietSeeMult 24 -> 22,
+HistBonusMult 26 -> 29, CorrHistMax 60 -> 58, LesserOrderMult 20 -> 18, CapFutBase 200 -> 210, CapFutMult 200 -> 205.
+SeeCapMargin, LmrDiv and AspDelta stayed where they were.
 
 ## 24 December 2026: SPSA tuning of the time management (four GitHub machines, 2+0.02, 5000 pairs each)
 Ten numbers (`spsa_time.txt`), the average of the four machines: TmMoves 45 -> 39, TmMovesMin 20 -> 15, TmInc 75 -> 84,

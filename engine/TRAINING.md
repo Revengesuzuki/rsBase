@@ -28,6 +28,8 @@ data generation took the CPU to 89–96 °C. So:
    with the game result (25%). On a small data set, training only the output layers (option `heads_only`) worked
    better than the whole net (net B in `NETS.md`); with tens of millions of positions the whole net can be trained.
    `lr_end 0.0001` lets the learning rate fall from `lr` to that value in the course of the training.
+   The net of 2.13.0 was made with `epochs 2 lr 0.002 lr_end 0.0001 qat` on 138 million positions. On the same data as
+   before, the falling learning rate alone was worth about 25 Elo.
 3. **Test.** A new net replaces the default only after it wins an SPRT against it:
    ```
    python tools/match.py --a ./rsengine --a-opt EvalFile=rs_selfplay_1.rsnnue --b ./rsengine --sprt 0 5 \

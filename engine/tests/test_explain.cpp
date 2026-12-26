@@ -379,8 +379,8 @@ int main() {
         CHECK(!has(d, "key defender"), "the bishop on d1 only stands between two rooks: " + d);
         d = D("fen r2qkb1r/2pb1ppp/p1n1pn2/1p6/3P4/1N2P1P1/P4PBP/RNBQ1RK1 b kq - 0 10 full 1");
         CHECK(has(d, "Black's bishop on d7 is the key defender: without it, 11.Bxc6+"), "key defender, the opponent's number: " + d);
-        d = D("fen r1r3k1/pb1q1pbp/1p3Bp1/3pP3/7Q/1B4R1/PP3PPP/3R2K1 b - - 3 22 full 1");
-        CHECK(has(d, "Black's bishop on g7 is the key defender: without it, 23.Qh6"), "key defender that guards the square of a quiet move: " + d);
+        d = D("fen r2qk2r/5pp1/p1n1p1b1/1p1pn3/6P1/2N1P1B1/PP2BP2/R2Q1RK1 w kq - 0 21 full 1");
+        CHECK(has(d, "White's bishop on g3 is the key defender: without it, 21...Qh4"), "key defender that guards the square of a quiet move: " + d);
         d = D("fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 full 1");
         CHECK(!has(d, "key defender"), "no key defender in the first position: " + d);
         d = D("fen r5k1/p4ppp/8/8/R7/8/P4PPP/6K1 w - - 0 1");

@@ -114,6 +114,7 @@ int main() {
     {
         const std::string fen = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
         cfg.elo = 1200;
+        cfg.lines = 8;   // enough that 4.Ng5 is always among them
         const Run weak = run(eng, fen, cfg, go_on);
         check_report(weak, fen, "two knights 1200");
         check(weak.r->moves().size() >= 2, "two knights: several moves are close");
@@ -131,6 +132,7 @@ int main() {
         check_report(beginner, fen, "two knights 600");
         const auto gain = [](const Run& r) { double s = 0; for (const auto& m : r.r->moves()) s += m.against - m.best; return s / double(r.r->moves().size()); };
         check(gain(beginner) > gain(strong), "a beginner gives away more than a strong player");
+        cfg.lines = PracticalConfig().lines;
     }
 
     // 2. mate in one: only mates are compared, and nothing can be answered

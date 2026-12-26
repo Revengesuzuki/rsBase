@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- rsengine is stronger: a new network. All its layers were trained further on 138 million positions from 1.5 million games
+  that rsengine played against itself, with a learning rate that falls to the end, and 18 numbers of the search were tuned
+  for it. The network alone won by 49.6 ± 6.2 Elo against version 2.12.0 (6,400 games at 3+0.03).
 - Commentary: rsengine names a pawn break as a plan only when its own best lines play it, and of several breaks the one
   they play most often. Checked with Stockfish on 1,500 positions from master games: before, half of the breaks came up
   in one of Stockfish's three best lines, now three out of four do.

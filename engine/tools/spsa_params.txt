@@ -4,26 +4,26 @@
 #   r_end = learning rate at the end (Fishtest usually takes 0.002, for runs with far more games than ours).
 # Only numbers that change smoothly are tuned here; on/off switches go through the SPRT queue.
 # Remove the "#" at the start of a line to tune it too. Fewer parameters settle faster.
-RfpMargin      89    20   300   8    0.01
-FutBase       107     0   600   10   0.01
-FutMult       111    20   600   10   0.01
-RazorBase     154     0  1000   20   0.01
-RazorMult     120     0   600   12   0.01
-NmpEvalDiv    200    50  1000   15   0.01
+RfpMargin      84    20   300   8    0.01
+FutBase       104     0   600   10   0.01
+FutMult       109    20   600   10   0.01
+RazorBase     135     0  1000   20   0.01
+RazorMult     117     0   600   12   0.01
+NmpEvalDiv    203    50  1000   15   0.01
 SeeCapMargin   44     0   300   6    0.01
-LmrBase       108     0   300   8    0.01
+LmrBase       106     0   300   8    0.01
 LmrDiv        181   100   600   15   0.01
-LmrHistDiv   9216  1000 50000   600  0.01
+LmrHistDiv   9343  1000 50000   600  0.01
 AspDelta       19     5   200   3    0.01
-QsDeltaMargin 287     0  1000   20   0.01
-ProbCutMargin 222    50   600   15   0.01
-LdFutBase     103     0   600   12   0.01
-LdFutMult     114    20   600   12   0.01
-QuietSeeMult   24     5   200   3    0.01
-HistBonusMult  26     1    64   2    0.01
-CorrHistMax    60     8   128   4    0.01
-LesserOrderMult 20    0    60   3    0.01
-CapFutBase    200     0  1000   20   0.01
-CapFutMult    200     0  1000   20   0.01
+QsDeltaMargin 316     0  1000   20   0.01
+ProbCutMargin 218    50   600   15   0.01
+LdFutBase     104     0   600   12   0.01
+LdFutMult     113    20   600   12   0.01
+QuietSeeMult   22     5   200   3    0.01
+HistBonusMult  29     1    64   2    0.01
+CorrHistMax    58     8   128   4    0.01
+LesserOrderMult 18    0    60   3    0.01
+CapFutBase    210     0  1000   20   0.01
+CapFutMult    205     0  1000   20   0.01
 # TmEffortBase   53   0   200   6    0.002
 # TmEffortMult  161   0   400   12   0.002
