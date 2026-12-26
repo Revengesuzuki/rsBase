@@ -1819,8 +1819,9 @@ impl RsApp {
                 let f = gfx::font(14.5 * zoom, if current { 600 } else { 500 });
                 let mut x = r.left() + if text { 4.0 } else { 10.0 };
                 let san = local_san(&n.san);
+                critical_frame(&p, &pal, Rect::from_min_size(Pos2::new(x - 4.0, r.top() + 3.0), Vec2::new(gfx::text_width(&p, &san, f.clone()) + 8.0, r.height() - 6.0)), n.critical, &resp);
                 let sr = gfx::text_in_line(&p, x, r.top(), r.height(), &san, f, pal.text);
-                x = sr.right() + 2.0;
+                x = sr.right() + if n.critical > 0 { 5.0 } else { 2.0 };
                 for &g in &n.nags {
                     if let Some(sym) = crate::chess::game::nag_symbol(g) {
                         // annotation symbols: bold, 1px further to the right
@@ -2031,6 +2032,7 @@ impl RsApp {
                 if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
                 if resp.clicked() { *goto = Some(nid); }
                 if resp.secondary_clicked() { let at = resp.interact_pointer_pos().unwrap_or(r.center()); self.open_move_menu(nid, at); }
+                critical_frame(p, &pal, r, self.game.node(nid).critical, &resp);
                 if current { self.scroll_hint(r); }
                 let col = if current || resp.hovered() { pal.text } else { c };
                 let f2 = if current { gfx::font(f.size, 500) } else { f };
@@ -2664,6 +2666,17 @@ fn t_event(ev: &str) -> String {
         "Training" | "Puzzle set" | "Endgame practice" | "rsBase game" | "rsBase play-out" | "My White repertoire" | "My Black repertoire" => t(ev),
         _ => ev.to_string(),
     }
+}
+
+/// Critical positions of the opening are blue, of the middlegame red and of the endgame green, as in ChessBase.
+fn critical_color(pal: &Palette, kind: u8) -> Color32 { match kind { 1 => pal.great, 2 => pal.blunder, _ => pal.good } }
+
+/// A frame around a move that is marked as a critical position, and what it means
+fn critical_frame(p: &egui::Painter, pal: &Palette, r: Rect, kind: u8, resp: &egui::Response) {
+    let Some((_, name)) = (kind as usize).checked_sub(1).and_then(|i| crate::chess::game::CRITICAL.get(i)) else { return };
+    let c = critical_color(pal, kind);
+    gfx::box_rect(p, r, 4.0, theme::with_alpha(c, 0.16), c);
+    resp.clone().on_hover_text(format!("{}: {}", t("Critical position"), t(name)));
 }
 
 fn nag_color(pal: &Palette, g: u8) -> Color32 {

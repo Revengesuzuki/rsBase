@@ -18,6 +18,10 @@ const CSS: &str = r#"body { line-height: 1.45; }
 .pd-meta { margin: 0; font-size: 0.9em; text-indent: 0; }
 .pd-moves p { margin: 0 0 0.6em; text-indent: 0; }
 .pd-main .pd-m, .pd-end { font-weight: bold; }
+.pd-crit { border: 1px solid; border-radius: 3px; }
+.pd-crit-o { border-color: #2c6fbb; }
+.pd-crit-m { border-color: #c0392b; }
+.pd-crit-e { border-color: #2f8f3f; }
 .pd-var { margin: 0 0 0.6em 1.2em; font-size: 0.93em; }
 .pd-sub { display: inline; }
 .pd-c { font-style: italic; }

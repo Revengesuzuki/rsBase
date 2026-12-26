@@ -2851,5 +2851,7 @@
  "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase, en yeni sürümü GitHub’a sorar ve hakkınızda hiçbir şey göndermez.",
  "rsBase {version} is being downloaded in the background.": "rsBase {version} arka planda indiriliyor.",
  "Your databases, settings and games are as they were.": "Veritabanlarınız, ayarlarınız ve oyunlarınız olduğu gibi duruyor.",
- "The new version did not open its window": "Yeni sürüm penceresini açamadı"
+ "The new version did not open its window": "Yeni sürüm penceresini açamadı",
+ "Critical position": "Kritik konum",
+ "Games with a move marked as a critical position": "Bir hamlesi kritik konum olarak işaretlenmiş oyunlar"
 }

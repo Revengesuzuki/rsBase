@@ -167,8 +167,9 @@ static fs::path write_classic(const fs::path& dir) {
         {0, 0x04, {4, 36}},                     // a red square e4
         {0, 0x21, {35, 0, 0, 0, 20, 0}},        // +0.35
         {1, 0x07, {0, 1, 30, 0}},               // one and a half minutes
-        {2, 0x18, {2}},                         // a critical position, which has no place in PGN
+        {2, 0x18, {2}},                         // a critical position in the middlegame
         {3, 0x1c, link},
+        {3, 0x18, {4}},                         // a kind that does not exist
         {4, 0x82, sicilian},
         {4, 0x22, {0, 0, 0, 0x40}},             // the tactics medal
     });
@@ -400,8 +401,8 @@ int main(int argc, char** argv) {
     CHECK(has(pgn, "[Medals \"tactics\"]"), "classic: the medal set on a move becomes a medal of the game");
     CHECK(rep.lost["medals rsBase has no counterpart for"] == 1, "classic: the medal without a counterpart is reported");
     CHECK(has(one_line(pgn), "{A model game} 1. e4 $1 {[%csl Re4][%cal Ge2e4][%eval 0.35] EN: Best by test} {DE: Bester Zug}"), "classic: game text, symbol, shapes, evaluation, comments in two languages");
-    CHECK(has(one_line(pgn), "1... e5 {[%emt 0:01:30]} ( {Sicilian, with Nf6 next} 1... c5 2. Nf3 ) 2. Nf3 Nc6 {https://example.org} 1-0"), "classic: time spent, variation with a comment before its move, web link");
-    CHECK(rep.lost["critical position marks"] == 1, "classic: the critical position mark is reported as not carried over");
+    CHECK(has(one_line(pgn), "1... e5 {[%emt 0:01:30]} ( {Sicilian, with Nf6 next} 1... c5 2. Nf3 ) 2. Nf3 {[%crit middlegame]} Nc6 {https://example.org} 1-0"), "classic: time spent, variation with a comment before its move, web link");
+    CHECK(rep.critical == 1 && rep.lost["critical position marks"] == 1, "classic: a critical position comes across, an unknown kind of it is reported");
     CHECK(has(pgn, "[SetUp \"1\"]") && has(pgn, "[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]") && has(one_line(pgn), "1. e4 Kd7 1/2-1/2"), "classic: the set-up position and its moves");
     CHECK(rep.comments == 5 && rep.symbols == 1 && rep.shapes == 1 && rep.evals == 1 && rep.times == 1, "classic: report counters");
     CHECK(fs::exists(cbh) && fs::file_size(cbh) == 46 * 6, "classic: the source file is untouched");
@@ -616,7 +617,7 @@ int main(int argc, char** argv) {
         in << "1 cbimport " << arg(db) << ' ' << arg(out) << "\n2 cbimport " << arg(db) << ' ' << arg(out) << " auto update\n3 cbimport " << arg(db) << ' ' << arg(out) << "\nquit\n";
         rs::db::run(in, answer);
         const std::string a = answer.str();
-        CHECK(has(a, "1\tcb\tformat\tCBH\n") && has(a, "1\tcb\tupdate\t0\n") && has(a, "1\tcb\tgames\t3\n") && has(a, "1\tcb\tknown\t0\n") && has(a, "1\tend\tok\t3\n"), "cbimport reports its counters");
+        CHECK(has(a, "1\tcb\tformat\tCBH\n") && has(a, "1\tcb\tupdate\t0\n") && has(a, "1\tcb\tgames\t3\n") && has(a, "1\tcb\tknown\t0\n") && has(a, "1\tcb\tcritical\t1\n") && has(a, "1\tend\tok\t3\n"), "cbimport reports its counters");
         CHECK(has(a, "1\tlost\tcritical position marks\t1\n") && has(a, "1\texample\tcritical position marks\t1\n") && has(a, "1\texample\tunreadable\t5\n"), "and where the losses were");
         CHECK(has(a, "2\tcb\tupdate\t1\n") && has(a, "2\tcb\tgames\t0\n") && has(a, "2\tcb\tknown\t3\n") && has(a, "2\tend\tok\t0\n"), "cbimport ... update adds nothing the second time");
         CHECK(has(a, "3\tend\terr\t") && has(a, "already exists"), "without update an existing file is still refused");

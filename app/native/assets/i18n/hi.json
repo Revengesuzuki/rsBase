@@ -2771,5 +2771,7 @@
  "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase GitHub से नवीनतम संस्करण पूछता है और आपके बारे में कुछ नहीं भेजता।",
  "rsBase {version} is being downloaded in the background.": "rsBase {version} पृष्ठभूमि में डाउनलोड हो रहा है।",
  "Your databases, settings and games are as they were.": "आपके डेटाबेस, सेटिंग और गेम पहले जैसे ही हैं।",
- "The new version did not open its window": "नए संस्करण ने अपनी विंडो नहीं खोली"
+ "The new version did not open its window": "नए संस्करण ने अपनी विंडो नहीं खोली",
+ "Critical position": "निर्णायक स्थिति",
+ "Games with a move marked as a critical position": "वे खेल जिनमें कोई चाल निर्णायक स्थिति के रूप में चिह्नित है"
 }

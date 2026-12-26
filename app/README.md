@@ -89,6 +89,9 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   Diagram after this move; saved as NAG `$220`) shows a small board in the notation. Ctrl+mouse wheel over the moves
   changes the notation's text size (80–170%), also in Settings → Appearance. There you can also have the moves run on as text
   (ChessBase style) instead of one pair to a row; clock times and book marks are left out in that style.
+- **Critical positions** (right-click a move): marks the move as a critical position of the opening, the middlegame or the
+  endgame. It gets a blue, red or green frame in the notation, in print and in the e-book, and the search mask finds
+  the games (Annotations and moves). Saved in the PGN as `[%crit opening]`; the marks of ChessBase databases come across.
 - **Set up position:** piece palette, side to move, castling rights, FEN entry and validation, or paste a PGN to load a
   whole game. The reset button (first under the moves) returns to the starting position; Ctrl+Z brings the game back.
 - **Chess960:** “⋯” menu in the side panel header (random or numbered start position), full castling rules (king takes rook, or drop the king

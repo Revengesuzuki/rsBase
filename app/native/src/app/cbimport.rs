@@ -237,8 +237,8 @@ impl RsApp {
     pub(super) fn cb_report_sample(&mut self) {
         let mut st = CbState { name: "Meine Partien 2012-2026.cbh".into(), done: true, ..Default::default() };
         for (k, v) in [("games", 12840u64), ("variations", 31255), ("comments", 9412), ("symbols", 22310), ("shapes", 1764), ("medals", 318), ("evals", 5120), ("times", 20411),
-                       ("training", 96), ("setups", 212), ("chess960", 14), ("deleted", 37), ("texts", 9), ("damaged", 2), ("unreadable", 1)] { st.count.insert(k.into(), v); }
-        for k in ["critical position marks", "medals rsBase has no counterpart for", "moves of games quoted inside a comment", "pawn structure and piece path marks", "sound, pictures and video",
+                       ("training", 96), ("critical", 1420), ("setups", 212), ("chess960", 14), ("deleted", 37), ("texts", 9), ("damaged", 2), ("unreadable", 1)] { st.count.insert(k.into(), v); }
+        for k in ["medals rsBase has no counterpart for", "moves of games quoted inside a comment", "pawn structure and piece path marks", "sound, pictures and video",
                   "variation colours", "text of training questions (classic format)", "games whose notes stop at one this reader cannot measure (video and newer kinds)",
                   "training questions on the first move of a variation"] { st.lost.push((k.into(), 128)); }
         (st.update, st.known, st.report) = (true, 1_204_318, "Meine Partien 2012-2026.import.txt".into());
@@ -334,7 +334,7 @@ fn kept_rows(st: &CbState) -> Vec<(String, u64)> {
     [
         (t("Variations"), n("variations")), (t("Comments"), n("comments")), (t("Moves with symbols"), n("symbols")),
         (t("Moves with arrows or coloured squares"), n("shapes")), (t("Games with medals"), n("medals")), (t("Engine evaluations"), n("evals")),
-        (t("Move times"), n("times")), (t("Training questions"), n("training")), (t("Games from a set-up position"), n("setups")), (t("Chess960 games"), n("chess960")),
+        (t("Move times"), n("times")), (t("Training questions"), n("training")), (t("Critical position marks"), n("critical")), (t("Games from a set-up position"), n("setups")), (t("Chess960 games"), n("chess960")),
     ].into_iter().filter(|x| x.1 > 0).collect()
 }
 

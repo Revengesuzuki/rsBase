@@ -2915,5 +2915,7 @@
  "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase fragt GitHub nach der neuesten Version und sendet nichts über Sie.",
  "rsBase {version} is being downloaded in the background.": "rsBase {version} wird im Hintergrund heruntergeladen.",
  "Your databases, settings and games are as they were.": "Ihre Datenbanken, Einstellungen und Partien sind unverändert.",
- "The new version did not open its window": "Die neue Version hat ihr Fenster nicht geöffnet"
+ "The new version did not open its window": "Die neue Version hat ihr Fenster nicht geöffnet",
+ "Critical position": "Kritische Stellung",
+ "Games with a move marked as a critical position": "Partien mit einem Zug, der als kritische Stellung markiert ist"
 }

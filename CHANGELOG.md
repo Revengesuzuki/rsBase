@@ -2,6 +2,12 @@
 
 # Changelog
 
+## Unreleased
+
+- Critical positions: right-click a move to mark it as a critical position of the opening, the middlegame or the endgame.
+  The move gets a blue, red or green frame in the notation and in print, and the search mask finds the games. The marks
+  of ChessBase databases, which the import used to leave out, now come across.
+
 ## 2.13.0
 
 - rsengine is stronger: a new network. All its layers were trained further on 138 million positions from 1.5 million games

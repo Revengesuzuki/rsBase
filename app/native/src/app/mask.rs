@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use egui::{Color32, Key, Pos2, Rect, Vec2};
 
 use super::RsApp;
+use crate::chess::game::CRITICAL;
 use crate::gfx;
 use crate::i18n::{t, tn, tv};
 use crate::pattern::{self as pat, Mask, MoveQuery, Pattern, SavedSearch};
@@ -32,7 +33,7 @@ pub struct MaskForm {
     pawns: [char; 64], pexact: bool, preset: Option<usize>,
     pcs: [char; 64], brush: char,
     rev: bool, hold: String,
-    text: String, nags: BTreeSet<u8>, man_color: char, man_piece: char, man_sq: String, sac: u32, theme: String, tside: String, beauty: u32,
+    text: String, nags: BTreeSet<u8>, critical: [bool; 3], man_color: char, man_piece: char, man_sq: String, sac: u32, theme: String, tside: String, beauty: u32,
     /// the position query, the text that the core was asked about last, and what is wrong with it
     query: String, query_sent: String, query_err: String,
     /// the names of the saved searches, the one that was picked last, and the name typed for a new one
@@ -73,7 +74,7 @@ impl MaskForm {
             pawns: if p.pawns.is_empty() { [' '; 64] } else { pat::parse_pawns(&p.pawns).unwrap_or([' '; 64]) }, pexact: p.pexact, preset: None,
             pcs: if p.pcs.is_empty() { [' '; 64] } else { pat::parse_pieces(&p.pcs).unwrap_or([' '; 64]) }, brush: 'N',
             rev: p.rev, hold: if p.hold > 1 { p.hold.to_string() } else { String::new() },
-            text: q.text.clone(), nags: q.nags.iter().copied().collect(), man_color, man_piece,
+            text: q.text.clone(), nags: q.nags.iter().copied().collect(), critical: std::array::from_fn(|i| q.critical.iter().any(|x| x == CRITICAL[i].0)), man_color, man_piece,
             man_sq: q.man.chars().skip(1).collect::<String>().replace('-', " "), sac: q.sac, theme: q.theme.clone(), tside: q.tside.clone(), beauty: q.beauty,
             query: q.query.clone(), query_sent: String::new(), query_err: String::new(),
             saved: vec![], picked: String::new(), naming: None, naming_shown: false, renaming: false, all: false,
@@ -85,7 +86,7 @@ impl MaskForm {
     fn typed(&self) -> String {
         let board = |b: &[char; 64]| b.iter().collect::<String>();
         format!("{:?}", ((&self.white, &self.black, self.any, &self.event, &self.elo, &self.elo2, self.elo_both, &self.mv1, &self.mv2), (&self.y1, &self.y2, &self.e1, &self.e2, &self.medal, self.speeds, self.use_pos),
-            (&self.mat, board(&self.pawns), self.pexact, board(&self.pcs), self.rev, &self.hold), (&self.text, &self.nags, self.man_color, self.man_piece, &self.man_sq, self.sac, &self.theme, &self.tside, self.beauty, &self.query)))
+            (&self.mat, board(&self.pawns), self.pexact, board(&self.pcs), self.rev, &self.hold), (&self.text, (&self.nags, self.critical), self.man_color, self.man_piece, &self.man_sq, self.sac, &self.theme, &self.tside, self.beauty, &self.query)))
     }
 
     fn reset(&mut self) {
@@ -411,13 +412,13 @@ impl RsApp {
                 f.mat[0][0] = "0".into(); f.mat[1][0] = "0".into(); f.mat[0][4] = "4-6".into();
                 f.set("preset", "0");
                 f.pcs[5] = 'N'; f.pcs[62] = 'k'; f.pcs[27] = 'o'; f.brush = 'B';
-                f.nags.insert(3); f.nags.insert(16); f.man_sq = "d2 f1 g3".into(); f.theme = "kingside".into(); f.tside = "w".into();
+                f.nags.insert(3); f.nags.insert(16); f.critical[1] = true; f.man_sq = "d2 f1 g3".into(); f.theme = "kingside".into(); f.tside = "w".into();
                 if tab == 5 { f.query = pat::QUERIES[2].1.into(); }
             }
         }
     }
 
-    pub(super) fn shot_mask_apply(&mut self, f: &mut MaskForm) { f.pawns = [' '; 64]; f.pcs = [' '; 64]; f.man_sq.clear(); f.theme.clear(); f.nags.clear(); f.medal.clear(); f.speeds = [false; 6]; f.white.clear(); f.mat[0][4].clear(); self.mask_apply(f); }
+    pub(super) fn shot_mask_apply(&mut self, f: &mut MaskForm) { f.pawns = [' '; 64]; f.pcs = [' '; 64]; f.man_sq.clear(); f.theme.clear(); f.nags.clear(); f.critical = [false; 3]; f.medal.clear(); f.speeds = [false; 6]; f.white.clear(); f.mat[0][4].clear(); self.mask_apply(f); }
 
     /// Reads the dialog. Returns None and shows a message when a field is not valid.
     fn mask_read(&mut self, f: &mut MaskForm) -> Option<SavedSearch> {
@@ -455,7 +456,7 @@ impl RsApp {
         }
         let query = f.query.trim().to_string();
         if !query.is_empty() && f.query_sent == f.query && !f.query_err.is_empty() { f.tab = 5; self.show_toast(&f.query_err, true); return None; }
-        let q = MoveQuery { text: f.text.trim().into(), nags: f.nags.iter().copied().collect(), man, sac: f.sac, theme: f.theme.clone(), tside: f.tside.clone(), beauty: f.beauty, query };
+        let q = MoveQuery { text: f.text.trim().into(), nags: f.nags.iter().copied().collect(), critical: CRITICAL.iter().zip(f.critical).filter(|x| x.1).map(|x| x.0.0.to_string()).collect(), man, sac: f.sac, theme: f.theme.clone(), tside: f.tside.clone(), beauty: f.beauty, query };
         Some(SavedSearch { name: String::new(), mask: if mk.is_empty() { None } else { Some(mk) }, pattern, moves: if q.is_empty() { None } else { Some(q) }, position: f.use_pos })
     }
 
@@ -769,6 +770,17 @@ impl RsApp {
                         y += 30.0;
                     }
                     y += 10.0;
+                    c.label(x0, y, &t("Critical position"));
+                    y += 23.0 + 4.0;
+                    let mut bx = x0;
+                    for (i, (key, name)) in CRITICAL.iter().enumerate() {
+                        let name = t(name);
+                        let bw = gfx::text_width(&p, &name, gfx::font(14.0, 600)) + 22.0;
+                        if bx > x0 && bx + bw > x0 + w { bx = x0; y += 34.0; }
+                        if c.toggle(Rect::from_min_size(Pos2::new(bx, y), Vec2::new(bw, 30.0)), &format!("crit-{key}"), &name, f.critical[i], &t("Games with a move marked as a critical position")) { f.critical[i] = !f.critical[i]; }
+                        bx += bw + 4.0;
+                    }
+                    y += 30.0 + 10.0;
                     c.label(x0, y, &t("Manoeuvre: one piece along these squares"));
                     y += 23.0 + 4.0;
                     let w1 = c.select_w(&f.options("mancolor"));

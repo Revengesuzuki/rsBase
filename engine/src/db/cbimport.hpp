@@ -62,6 +62,7 @@ struct CbReport {
     uint64_t evals = 0;          // moves with an engine evaluation
     uint64_t times = 0;          // moves with the time spent
     uint64_t training = 0;       // training questions
+    uint64_t critical = 0;       // moves marked as a critical position
     uint64_t setups = 0;         // games that start from a set-up position
     uint64_t chess960 = 0;
     std::map<std::string, uint64_t> lost;   // what was not carried over, by kind

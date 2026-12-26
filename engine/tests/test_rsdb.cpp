@@ -495,7 +495,7 @@ int main() {
         {
             std::ofstream o(ann_pgn, std::ios::binary);
             o << "[Event \"A\"]\n[White \"Ann\"]\n[Black \"Otto\"]\n[Result \"1-0\"]\n\n"
-                 "1. e4 e5 2. Nf3 $1 { The KNIGHT develops with tempo [%clk 0:01:00] } Nc6 3. Bb5 a6?! (3... Nf6 $14 { Berlin wall }) 4. Ba4 Nf6 1-0\n\n"
+                 "1. e4 e5 2. Nf3 $1 { The KNIGHT develops with tempo [%clk 0:01:00] } Nc6 3. Bb5 a6?! (3... Nf6 $14 { Berlin wall [%crit endgame] }) 4. Ba4 {[%crit opening]} Nf6 1-0\n\n"
                  "[Event \"B\"]\n[White \"Man\"]\n[Black \"Oeuvre\"]\n[Result \"1/2-1/2\"]\n\n"
                  "1. d4 d5 2. Nf3 Nf6 3. e3 e6 4. Bd3 Be7 5. Nbd2 O-O 6. O-O c5 7. c3 Nc6 8. Re1 b6 9. Nf1 Bb7 10. Ng3 Qc7 1/2-1/2\n\n"
                  "[Event \"C\"]\n[White \"Greek\"]\n[Black \"Gift\"]\n[Result \"1-0\"]\n\n"
@@ -509,7 +509,8 @@ int main() {
                         "15 filter man=nd7-f8\n16 filter sac=2\n17 rows 0 5\n18 filter sac=5\n19 filter man=Nd2-f1-g3 text=knight\n20 filter nag=4\n"
                         "21 filter man=Xd2-f1\n22 filter text=wall nag=14\n23 filter man=nf6-d7\n"
                         "24 filter man=Ke1-g1\n25 filter man=ke8-g8\n26 filter man=Rh1-f1-e1\n27 rows 0 5\n28 filter man=Ke1-c1\n"
-                        "29 filter cql=mate\n31 filter cql=Bh7%20check\n32 rows 0 5\n33 filter cql=Bh7%20chek\n34 query K%20attacks\n35 query K%0AQ\n36 filter cql=player%20%22MAN%22 man=Nd2-f1-g3\n";
+                        "29 filter cql=mate\n31 filter cql=Bh7%20check\n32 rows 0 5\n33 filter cql=Bh7%20chek\n34 query K%20attacks\n35 query K%0AQ\n36 filter cql=player%20%22MAN%22 man=Nd2-f1-g3\n"
+                        "37 filter crit=opening\n38 rows 0 5\n39 filter crit=middlegame\n40 filter crit=middlegame,endgame\n41 rows 0 5\n42 filter crit=late\n";
         for (int round = 0; round < 2; ++round) {
             std::stringstream in7, out7;
             in7 << "1 open " << ae << "\n" << (round ? "30 waittree 20000\n" : "") << Q << "quit\n";
@@ -536,6 +537,8 @@ int main() {
             CHECK(n7(20) == "1", "?? found" + tag);
             CHECK(reply_of(o7, 21).end.size() > 2 && reply_of(o7, 21).end[2] == "err", "bad piece letter is an error" + tag);
             CHECK(n7(22) == "1", "text and symbol together" + tag);
+            CHECK(n7(37) == "1" && ply7(38) == "7@Ann" && n7(39) == "0" && n7(40) == "1" && ply7(41) == "5@Ann" && reply_of(o7, 42).end[2] == "err",
+                  "critical positions" + tag + " [" + ply7(38) + " " + ply7(41) + "]");
             CHECK(n7(23) == "1", "black manoeuvre Nf6-d7 (4...Nfd7)" + tag);
             CHECK(n7(24) == "1" && n7(25) == "2" && n7(28) == "0", "castling moves the king" + tag + " [" + n7(24) + " " + n7(25) + " " + n7(28) + "]");
             CHECK(n7(26) == "1" && ply7(27) == "10@Man", "castling is the first move of the rook in Rh1-f1-e1" + tag + " [" + ply7(27) + "]");

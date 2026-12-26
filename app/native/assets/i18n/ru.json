@@ -2979,5 +2979,7 @@
  "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase спрашивает у GitHub о последней версии и ничего о вас не отправляет.",
  "rsBase {version} is being downloaded in the background.": "rsBase {version} загружается в фоне.",
  "Your databases, settings and games are as they were.": "Ваши базы, настройки и партии остались без изменений.",
- "The new version did not open its window": "Новая версия не открыла своё окно"
+ "The new version did not open its window": "Новая версия не открыла своё окно",
+ "Critical position": "Критическая позиция",
+ "Games with a move marked as a critical position": "Партии, где ход отмечен как критическая позиция"
 }

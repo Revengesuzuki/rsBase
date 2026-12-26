@@ -2,8 +2,7 @@
 
 # Coming from ChessBase
 
-Written in December 2026 for rsBase 1.0.0-rc.1. This page says what you can bring with you, what stays behind and what
-works differently.
+This page says what you can bring with you, what stays behind and what works differently.
 
 ## Your databases
 
@@ -44,7 +43,7 @@ were already there.
 
 **Comes across:** players, tournament, site, date, round, result, ratings, ECO, annotator, source, teams, time control;
 the moves with all variations; comments before and after a move, in every language they were written in; move and
-position symbols; coloured arrows and squares; engine evaluations; time spent on a move; medals; training questions;
+position symbols; coloured arrows and squares; critical positions of the opening, middlegame and endgame; engine evaluations; time spent on a move; medals; training questions;
 set-up positions and Chess960 games; web links (as a comment); the players and event of a game quoted in a comment.
 
 Null moves (a move passed to show a threat) are written to the PGN as `--`, and the board in rsBase plays them.
@@ -52,7 +51,7 @@ Null moves (a move passed to show a threat) are written to the PGN as `--`, and 
 **Does not come across**, because PGN or rsBase has no place for it:
 
 - sound, pictures, video and the database texts (the pages that are not games)
-- critical-position marks, pawn-structure and piece-path marks, variation colours
+- pawn-structure and piece-path marks, variation colours
 - the moves of a game quoted inside a comment (its players and event are kept)
 - three medals rsBase has no counterpart for: "decided the tournament", "material" and "piece play"
 - the text of training questions in classic `.cbh` databases. The question keeps its points and time; in `.2cbh`

@@ -46,6 +46,7 @@ rsdb
 | Theme | `theme=kingside`, `minority`, `space`, `oppcastle` | kingside attack, minority attack, space advantage, kings on opposite wings; `tside=w` or `b` for one side |
 | Comment | `text=` | words in the comments |
 | Symbols | `nag=` | moves and positions marked !!, ??, ± and so on |
+| Critical positions | `crit=opening`, `middlegame`, `endgame` | moves marked as a critical position, `[%crit opening]` in the PGN |
 | Manoeuvre | `man=` | a piece's route, such as Nd2-f1-g3. Castling moves the king and the rook: Ke1-g1, Rh1-f1-e1 |
 | Position query | `cql=` | a description in a part of CQL, see [Position queries](QUERY.md) |
 | Sacrifice | `sac=` | material given up, in pawns, by a side that did not lose. A rule of thumb, no engine |

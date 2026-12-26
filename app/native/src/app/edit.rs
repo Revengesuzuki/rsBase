@@ -9,7 +9,7 @@ use egui::{Color32, Key, Modifiers, Pos2, Rect, Vec2};
 
 use super::RsApp;
 use crate::wheel::DialogScroll as _;
-use crate::chess::game::{AddHow, Game, NodeId, MOVE_NAGS, POS_NAGS};
+use crate::chess::game::{AddHow, Game, NodeId, CRITICAL, MOVE_NAGS, POS_NAGS};
 use crate::chess::position::Move;
 use crate::gfx;
 use crate::i18n::{keys, t, tv, local_san};
@@ -25,7 +25,7 @@ const UNDO_MAX: usize = 60;
 pub struct UndoStep { pub(super) game: Game, pub(super) whole: bool, pub(super) db_cur: Option<(usize, u32)> }
 
 #[derive(Clone)]
-enum Item { Sep, Row(Vec<u8>, &'static [u8]), Act(String, &'static str, bool, &'static str) }
+enum Item { Sep, Critical, Row(Vec<u8>, &'static [u8]), Act(String, &'static str, bool, &'static str) }
 
 #[derive(Clone)]
 pub struct MoveMenu { node: NodeId, at: Pos2, items: Vec<Item> }
@@ -193,6 +193,12 @@ impl RsApp {
         }, None);
     }
 
+    /// Marks the move as a critical position of one kind. The same kind again removes the mark.
+    pub(super) fn set_critical(&mut self, n: NodeId, kind: u8) {
+        if self.game.node(n).parent.is_none() { return; }
+        self.edit(|g| { let nd = g.node_mut(n); nd.critical = if nd.critical == kind { 0 } else { kind }; true }, None);
+    }
+
     pub(super) fn toggle_diagram(&mut self, n: NodeId) {
         if self.game.node(n).parent.is_none() { self.show_toast(&t("Go to a move first; the diagram shows the position after it"), false); return; }
         self.edit(|g| { let nd = g.node_mut(n); if let Some(i) = nd.nags.iter().position(|&k| k == DIAGRAM_NAG) { nd.nags.remove(i); } else { nd.nags.push(DIAGRAM_NAG); } true }, None);
@@ -200,7 +206,7 @@ impl RsApp {
 
     fn clear_annotations(&mut self) {
         self.snapshot();
-        for nd in &mut self.game.nodes { nd.comment.clear(); nd.pre_comment.clear(); nd.nags.clear(); nd.shapes.clear(); nd.eval = None; }
+        for nd in &mut self.game.nodes { nd.comment.clear(); nd.pre_comment.clear(); nd.nags.clear(); nd.critical = 0; nd.shapes.clear(); nd.eval = None; }
         self.changed(true);
     }
 
@@ -326,7 +332,7 @@ impl RsApp {
         let head = g.variation_start(n);
         let heads = g.foldable();
         let any_folded = heads.iter().any(|&h| g.node(h).folded);
-        let mut items = vec![Item::Row(MOVE_NAGS.to_vec(), &MOVE_NAGS), Item::Row(POS_NAGS.to_vec(), &POS_NAGS), Item::Sep,
+        let mut items = vec![Item::Row(MOVE_NAGS.to_vec(), &MOVE_NAGS), Item::Row(POS_NAGS.to_vec(), &POS_NAGS), Item::Critical, Item::Sep,
             Item::Act(t("Add comment"), "", false, "comment"),
             Item::Act(t("Add comment before move"), "Ctrl+Shift+A", false, "precomment"),
             Item::Act(if nd.nags.contains(&DIAGRAM_NAG) { t("Remove diagram") } else { t("Diagram after this move") }, "", false, "diagram"),
@@ -345,7 +351,7 @@ impl RsApp {
             Item::Act(t("Undo"), "Ctrl+Z", self.ed.undo.is_empty(), "undo"),
             Item::Act(t("Redo"), "Ctrl+Shift+Z", self.ed.redo.is_empty(), "redo"),
         ];
-        if nd.parent.is_none() { items.drain(0..3); }
+        if nd.parent.is_none() { items.drain(0..4); }
         self.ed.menu = Some(MoveMenu { node: n, at, items });
     }
 
@@ -361,14 +367,16 @@ impl RsApp {
         let row_h = 3.0 + 28.0 + 3.0;
         // the items get lower when the menu would not fit into the window
         let count = m.items.iter().filter(|x| matches!(x, Item::Act(..))).count() as f32;
-        let others: f32 = m.items.iter().map(|x| match x { Item::Act(..) => 0.0, Item::Row(..) => row_h, Item::Sep => 11.0 }).sum();
+        let others: f32 = m.items.iter().map(|x| match x { Item::Act(..) => 0.0, Item::Row(..) => row_h, Item::Critical => 20.0 + row_h, Item::Sep => 11.0 }).sum();
         let item_h = (7.0 + 13.0f32 * 1.45 + 7.0).min((full.height() - 12.0 - 12.0 - others) / count.max(1.0)).max(19.0);
+        let phases = CRITICAL.map(|c| t(c.1));
         let w = m.items.iter().map(|it| match it {
             Item::Act(l, k, _, _) => 10.0 + gfx::text_width(&p, l, f.clone()) + if k.is_empty() { 0.0 } else { 16.0 + gfx::text_width(&p, &keys(k.to_string()), kf.clone()) } + 10.0,
             Item::Row(v, _) => 8.0 + v.len() as f32 * 26.0 + (v.len() as f32 - 1.0) * 3.0,
+            Item::Critical => 8.0 + phases.iter().map(|l| gfx::text_width(&p, l, gfx::font(12.5, 600)) + 16.0).sum::<f32>() + 6.0,
             Item::Sep => 0.0,
         }).fold(236.0f32 - 12.0, f32::max) + 12.0;
-        let h: f32 = 12.0 + m.items.iter().map(|x| match x { Item::Act(..) => item_h, Item::Row(..) => row_h, Item::Sep => 11.0 }).sum::<f32>();
+        let h: f32 = 12.0 + m.items.iter().map(|x| match x { Item::Act(..) => item_h, Item::Row(..) => row_h, Item::Critical => 20.0 + row_h, Item::Sep => 11.0 }).sum::<f32>();
         let x = m.at.x.min(full.right() - w - 8.0).max(full.left() + 4.0);
         let y0 = m.at.y.min(full.bottom() - h - 8.0).max(full.top() + 4.0);
         let r = Rect::from_min_size(Pos2::new(x, y0), Vec2::new(w, h));
@@ -376,7 +384,8 @@ impl RsApp {
         let mut close = (back.clicked() || back.secondary_clicked()) && !r.contains(back.interact_pointer_pos().unwrap_or(r.center())) || ui.ctx().input(|i| i.key_pressed(Key::Escape));
         gfx::shadow(&p, r, 8.0, pal.shadow_a);
         gfx::box_rect(&p, r, 8.0, if pal.dark { theme::rgb(0x26, 0x24, 0x1f) } else { pal.menu_bg }, pal.line);
-        let nags = self.game.node(m.node).nags.clone();
+        let (nags, critical) = (self.game.node(m.node).nags.clone(), self.game.node(m.node).critical);
+        let mut mark: Option<u8> = None;
         let mut act: Option<&'static str> = None;
         let mut nag: Option<(u8, &'static [u8])> = None;
         let mut svg = std::mem::take(&mut self.svg);
@@ -405,6 +414,24 @@ impl RsApp {
                         }
                         y += row_h;
                     }
+                    Item::Critical => {
+                        gfx::text_vcenter(&p, r.left() + 6.0 + 4.0, y, 20.0, &t("Critical position"), gfx::font(12.0, 400), pal.muted);
+                        y += 20.0;
+                        let widths = phases.each_ref().map(|l| gfx::text_width(&p, l, gfx::font(12.5, 600)) + 16.0);
+                        let more = (w - 12.0 - 8.0 - 6.0 - widths.iter().sum::<f32>()) / 3.0;
+                        let mut cx = r.left() + 6.0 + 4.0;
+                        for (k, label) in phases.iter().enumerate() {
+                            let cr = Rect::from_min_size(Pos2::new(cx, y + 3.0), Vec2::new(widths[k] + more, 28.0));
+                            let resp = kit.hit(cr, ("critical", k), true);
+                            let c = super::critical_color(&pal, k as u8 + 1);
+                            let border = if critical == k as u8 + 1 { c } else if resp.hovered() { pal.line } else { Color32::TRANSPARENT };
+                            gfx::box_rect(&p, cr, 6.0, if critical == k as u8 + 1 { theme::with_alpha(c, 0.18) } else { pal.panel2 }, border);
+                            gfx::text_center(&p, cr.center(), label, gfx::font(12.5, 600), c);
+                            if resp.clicked() { mark = Some(k as u8 + 1); }
+                            cx += widths[k] + more + 3.0;
+                        }
+                        y += row_h;
+                    }
                     Item::Act(label, kbd, disabled, key) => {
                         let ir = Rect::from_min_size(Pos2::new(r.left() + 6.0, y), Vec2::new(w - 12.0, item_h));
                         let resp = kit.hit(ir, ("mitem", i), !*disabled);
@@ -421,6 +448,7 @@ impl RsApp {
         self.svg = svg;
         let n = m.node;
         if let Some((v, group)) = nag { close = true; self.ed.menu = None; self.set_nag(n, v, group); }
+        if let Some(k) = mark { close = true; self.ed.menu = None; self.set_critical(n, k); }
         if let Some(a) = act {
             close = true;
             self.ed.menu = None;
@@ -786,6 +814,16 @@ mod tests {
         for _ in 0..3 { a.redo(); }
         assert_eq!(text(&a), full);
         assert_eq!(text(&a), crate::chess::pgn::write_pgn(&crate::chess::pgn::parse_game(&full).unwrap(), true, true));
+        // a critical position: one kind at a time, the same again takes it off, and it stays with its variation
+        let nc3 = a.game.nodes.iter().position(|n| n.san == "Nc3").unwrap();
+        a.set_critical(nc3, 1);
+        a.set_critical(nc3, 3);
+        assert!(text(&a).replace('\n', " ").contains("2. Nc3 {closed [%crit endgame]}"), "{}", text(&a));
+        assert_eq!(crate::chess::pgn::parse_game(&text(&a)).unwrap().nodes.iter().find(|n| n.san == "Nc3").unwrap().critical, 3);
+        a.set_critical(nc3, 3);
+        assert_eq!(text(&a), full);
+        for _ in 0..3 { a.undo(); }
+        assert_eq!(text(&a), full);
         // a change after an undo ends the redo
         a.undo();
         a.set_nag(e4, 3, &MOVE_NAGS);
