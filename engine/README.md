@@ -17,21 +17,20 @@ It plays, explains its moves in words and reads the databases. It also runs in a
 | | |
 |---|---|
 | **Search** | Alpha-beta on any number of threads: principal variation search, null-move pruning, late move reductions, singular extensions. A Monte Carlo search with a residual network is there for experiments |
-| **Evaluation** | An efficiently updatable network with HalfKAv2_hm inputs, 512 neurons wide, with eight output heads chosen by the number of pieces (70%), blended with a classical evaluation (30%) whose terms the commentary talks about |
+| **Evaluation** | An efficiently updatable network with HalfKAv2_hm inputs, 512 neurons wide, with eight output heads chosen by the number of pieces. A classical evaluation gives the commentary the terms it talks about |
 | **Endgames** | Syzygy tables, an exact table for king and pawn against king, exact play with bishop and knight against king |
 | **Systems** | Windows, macOS (Intel and Apple Silicon), Linux; AVX2, AVX-512 or NEON |
 
-rsengine plays at about 3410 on the scale of the CCRL Blitz list, give or take 50. That is a measurement of its own, not a
-rating by CCRL: 4,000 games at 10+0.1 on one thread against four engines from the list of 22 December 2026
-([`rating.yml`](../.github/workflows/rating.yml)). It was taken before the network of version 2.12.0, which gained about 46
-Elo against the one before it.
+rsengine 2.13.0 plays at about 3490 on the scale of the CCRL Blitz list, give or take 60. That is a measurement of its own,
+not a rating by CCRL: 4,000 games at 10+0.1 on one thread against four engines from the list of 22 December 2026
+([`rating.yml`](../.github/workflows/rating.yml)). The same test gave 3430 for version 2.12.0 and 3410 before version 2.9.0.
 
 | Opponent | Its rating | Won, drawn, lost | Difference | Gives |
 |---|---|---|---|---|
-| Stash 35 | 3345 | 457, 356, 187 | +96 ± 17 | 3441 |
-| Stash 37 | 3421 | 321, 395, 284 | +13 ± 16 | 3434 |
-| Frozenight 6.0.0 | 3362 | 304, 414, 282 | +8 ± 16 | 3370 |
-| BlackCore 6.0 | 3437 | 279, 375, 346 | -23 ± 16 | 3414 |
+| Stash 35 | 3345 | 582, 327, 91 | +187 ± 19 | 3532 |
+| Stash 37 | 3421 | 382, 416, 202 | +63 ± 16 | 3484 |
+| Frozenight 6.0.0 | 3362 | 376, 497, 127 | +88 ± 15 | 3450 |
+| BlackCore 6.0 | 3437 | 393, 461, 146 | +88 ± 16 | 3525 |
 
 ## Try it
 
@@ -215,7 +214,7 @@ The board may stand either way round. `open auto` tries only USB serial ports. O
 
 | Page | What is in it |
 |---|---|
-| [docs/COMMENTARY.md](docs/COMMENTARY.md) | `explain`, `describe` and `complexity`: how the sentences are made and checked |
+| [docs/COMMENTARY.md](docs/COMMENTARY.md) | `explain`, `describe`, `walk` and `complexity`: how the sentences are made and checked |
 | [docs/DATABASE.md](docs/DATABASE.md) | `rsdb`, the database core: search, trees, reports, saving, import from ChessBase and Scid, puzzles |
 | [docs/QUERY.md](docs/QUERY.md) | Position queries, a search of the database written as text |
 | [docs/NNUE.md](docs/NNUE.md) | Training the network, its data and options, match tests |

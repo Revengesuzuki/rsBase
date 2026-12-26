@@ -157,6 +157,25 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | net_scale | the output of the new net at 80 percent in the search, at 3+0.03 | 8000 | -7.9 +/- 5.1 | loses; the search keeps the full numbers, only the shown scores are scaled (ShownScale=86) | 2026-12-26 |
 | net_scale_115 | the output of the new net at 115 percent in the search, at 3+0.03 | 6400 | +0.3 +/- 5.8 | no difference; 100 stays | 2026-12-26 |
 | nnueweight_85 | new net, NNUEWeight=85 vs 70, at 3+0.03 | 6400 | -1.2 +/- 6.0 | no difference; 70 stays | 2026-12-26 |
+| net rs_sp45_full | the whole net trained further on the 45.6M positions (one epoch, lr 0.002, QAT; the next two epochs overfitted), at 3+0.03, against 2.12.0 | 6400 | +10.8 +/- 6.2 | gain, LLR +4.21; much more with a falling learning rate, see below | 2026-12-26 |
+| net rs_sp45_threats128 | the same with threat inputs for 128 neurons, at 3+0.03, against 2.12.0 | 6400 | -40.2 +/- 6.3 | loses: a lower loss (0.00849 against 0.00855) does not pay for the slower evaluation | 2026-12-26 |
+| net rs_sp93_heads8 | the output layers trained further on 92.8M positions of the new net's own games (lr 0.003, 2 epochs, QAT), at 3+0.03, against 2.12.0 | 6400 | -11.3 +/- 5.9 | loses, although the loss fell from 0.00971 to 0.00934 | 2026-12-26 |
+| net rs_sp45_full_e1 | the whole net on the 45.6M positions with a falling learning rate: 1 epoch, 0.002 -> 0.0001, QAT, at 3+0.03, against 2.12.0 | 6400 | +35.6 +/- 6.0 | gain, LLR +18.09 | 2026-12-26 |
+| net rs_sp45_full_e2 | the same with 2 epochs, 0.001 -> 0.0001 | 6400 | +39.5 +/- 6.0 | gain, LLR +20.39 | 2026-12-26 |
+| net rs_sp45_full_e1_l50 | 1 epoch, 0.002 -> 0.0001, half of the target is the result of the game (eval_lambda 0.5) | 6400 | +36.2 +/- 6.2 | gain, LLR +17.17 | 2026-12-26 |
+| net rs_sp45_full_e2 | the same net at 10+0.1, against 2.12.0 | 4000 | +25.1 +/- 7.1 | gain, LLR +8.72 | 2026-12-26 |
+| net rs_sp138_full | the whole net on 138.4M positions, 2 epochs, 0.002 -> 0.0001, QAT, at 3+0.03, against 2.12.0 | 6400 | +49.6 +/- 6.2 | gain, LLR +24.17; default since 2.13.0 | 2026-12-26 |
+| spsa_1 | the 18 values of the tuning below, on rs_sp45_full_e2, at 3+0.03 | 6400 | +6.3 +/- 5.7 | gain, LLR +2.22; default since 2.13.0, bench 25767 -> 27598 with the net | 2026-12-26 |
+| net + spsa_1 | rs_sp138_full and the 18 values together, at 10+0.1, against 2.12.0 | 4000 | +42.1 +/- 7.3 | gain, LLR +14.54 | 2026-12-26 |
+| nnue_only | EvalMode=NNUE against Hybrid with rs_sp138_full, at 3+0.03 | 6400 | +56.7 +/- 6.1 | gain, LLR +29.41; the net alone is the default since 2.13.0, bench 27598 -> 23235, ShownScale 81 -> 72 | 2026-12-26 |
+| v2130 | the net, the tuned values and the net alone together, at 10+0.1, against 2.12.0 | 4000 | +97.1 +/- 7.6 | gain, LLR +35.45 | 2026-12-26 |
+| corr_tables | CorrMinor=1 CorrNonPawn=1 CorrCont=1 with the net alone, at 3+0.03 | 6400 | +0.4 +/- 5.7 | no gain; stays off | 2026-12-26 |
+| corr_raw | the correction history learns from the uncorrected eval, so that it reaches the whole error instead of half of it, at 3+0.03 | 6400 | -10.3 +/- 5.7 | loses; taken out of the code | 2026-12-26 |
+| mat_scale | MatScale=15: the net counts 8% more with all pieces on the board and up to 15% less with few, at 3+0.03 | 6400 | +6.6 +/- 5.6 | gain, LLR +2.47 | 2026-12-26 |
+| mat_scale_30 | MatScale=30 against MatScale=15, at 3+0.03 | 6400 | +10.9 +/- 5.5 | gain, LLR +5.31 | 2026-12-26 |
+| check_ext_0 | CheckExt=0, no extension for a side in check, at 3+0.03 | 6400 | +14.0 +/- 5.7 | gain, LLR +6.80 | 2026-12-26 |
+| nmp_base | NmpBase=4, at 3+0.03 | 6400 | +2.3 +/- 5.7 | not clear; stays at 3 | 2026-12-26 |
+| rfp_depth | RfpDepth=10, at 3+0.03 | 6400 | -4.6 +/- 5.7 | no gain; stays at 7 | 2026-12-26 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail
@@ -170,6 +189,13 @@ search without them, as with FailLowTt and CutFirst.
 The four machines ended close to the values they started from (RazorBase 220 -> 213, LmrDiv 225 -> 220, the others within
 2 %), so no match was played and the defaults stay. With 5000 pairs the learning rate of 0.002 is too low to move far:
 the next run uses 0.01 and adds LdFutBase, LdFutMult and QuietSeeMult, which came with LdPrune.
+
+## 26 December 2026: SPSA tuning of the search for the new nets
+The average of four GitHub machines (Actions run 51881085531), started from the defaults of 2.12.0: RfpMargin 89 -> 84, FutBase 107 -> 104, FutMult 111 -> 109,
+RazorBase 154 -> 135, RazorMult 120 -> 117, NmpEvalDiv 200 -> 203, LmrBase 108 -> 106, LmrHistDiv 9216 -> 9343,
+QsDeltaMargin 287 -> 316, ProbCutMargin 222 -> 218, LdFutBase 103 -> 104, LdFutMult 114 -> 113, QuietSeeMult 24 -> 22,
+HistBonusMult 26 -> 29, CorrHistMax 60 -> 58, LesserOrderMult 20 -> 18, CapFutBase 200 -> 210, CapFutMult 200 -> 205.
+SeeCapMargin, LmrDiv and AspDelta stayed where they were.
 
 ## 24 December 2026: SPSA tuning of the time management (four GitHub machines, 2+0.02, 5000 pairs each)
 Ten numbers (`spsa_time.txt`), the average of the four machines: TmMoves 45 -> 39, TmMovesMin 20 -> 15, TmInc 75 -> 84,
@@ -219,3 +245,18 @@ The new scale, checked against the level of the same number:
 
 Neighbouring new levels against each other, 200 games each: 800 against 600 +171 +/- 54, 1000 against 800 +238 +/- 59,
 1200 against 1000 +115 +/- 50.
+
+26 December 2026: the same levels of 2.13.0 (new net, the net alone) against those of 2.11.0, 8+0.08, book off. The scale
+stays as it is.
+
+| level | games | Elo difference |
+|---|---|---|
+| 600 | 1000 | -59 +/- 21 |
+| 955 | 1000 | -36 +/- 21 |
+| 1225 | 1000 | -21 +/- 21 |
+| 1480 | 1000 | +13 +/- 21 |
+| 1655 | 1000 | -10 +/- 21 |
+| 1960 | 1000 | -5 +/- 20 |
+| 2150 | 600 | -21 +/- 26 |
+| 2290 | 600 | -4 +/- 26 |
+| 2560 | 600 | +2 +/- 26 |

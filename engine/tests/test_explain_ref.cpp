@@ -179,7 +179,7 @@ const std::vector<Case> kCases = {
     {"outpost_long_route", "r1bq1rk1/pp3ppp/2pb1n2/3p4/1P1P4/NQPB1N2/P4PPP/R4RK1 w - - 0 12",
      // c4 is attacked by Na3, Bd3 and Qb3 and held by the pawn on d5 alone. A knight there loses a pawn (Bxc4 dxc4
      // Qxc4), so the route fails the exchange check.
-     {"prepare the ...a7-a5 break"}, {"(Nf6-d7-b6-c4)", "outpost on c4"}},
+     {"prepare the ...a7-a5 break"}, {"(Nf6-d7-b6-c4)", "outpost on c4"}, "plangate 0"},
     {"rim_knight", "r2q1rk1/pbp1bppp/1pnp1n2/4p3/2B1P3/2NP3N/PPP2PPP/R1BQ1RK1 w - - 0 9",
      {"improve the knight on h3, which has only 1 safe square (Nh3-g5-f3)"}, {}, "plangate 0 pv h3g5 h7h6 g5f3 d8d7"},
     {"no_rim_knight", "r2q1rk1/pbp1bppp/1pnp1n2/4p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 9", {}, {"improve the knight"}},
@@ -189,7 +189,7 @@ const std::vector<Case> kCases = {
     {"rook_to_open", "r2q1rk1/1p1bbppp/p1n1pn2/3p4/3P1B2/P1NB1N2/1P3PPP/R2Q1RK1 w - - 0 12",
      {"bring the rook on a1 to the open c-file (Ra1-c1)"}, {}, "plangate 0"},
     {"rook_already_on_file", "r2q1rk1/1p1bbppp/p1n1pn2/3p4/3P1B2/P1NB1N2/1P3PPP/2RQ1RK1 w - - 0 12",
-     {"bring the rook on a8 to the open c-file (Ra8-c8)"}, {"bring the rook on f1", "bring the rook on c1"}},
+     {"bring the rook on a8 to the open c-file (Ra8-c8)"}, {"bring the rook on f1", "bring the rook on c1"}, "plangate 0"},
     {"rook_not_while_capture", "r4rk1/1b2bppp/p2ppn2/1p6/3NP3/1BN5/PPP2PPP/R4RK1 w - - 0 14", {"Black threatens Nxe4"}, {"bring the rook on a1"}, "plangate 0"},
     {"rook_castling_pending", "r3k2r/pp1bbppp/2n1pn2/q2p4/3P1B2/2NBPN2/PP3PPP/R2QK2R w KQkq - 0 10", {}, {"bring the rook"}},
     // The worst bishop is mentioned only with an engine line that moves it. The line gives the square and the text

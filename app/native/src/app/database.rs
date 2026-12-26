@@ -2422,7 +2422,7 @@ impl RsApp {
             items.extend([None, item(if am { t("Choose other amateur games…") } else { t("Amateur games from Lichess…") }, "gm-src-new")]);
             self.menu = Some(super::deep::Menu { at, items });
         }
-        if let Some((u, at)) = ask_at { self.why_menu(vec![u], at); }
+        if let Some((u, at)) = ask_at { self.why_menu(vec![u], at, false); }
         if let Some(u) = play { if let Some(m) = self.game.pos().move_from_uci(&u) { if self.play_move(m, false) { self.ed.bc_pending = true; } } }
     }
 }

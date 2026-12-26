@@ -54,6 +54,8 @@ extern int SmpVote;                         // Lazy SMP: choose the move by a th
 extern int CorrHist, CorrHistMax;          // correction of the static eval by pawn structure (0 = off), and its maximum
                                            // in cp
 // Draws and checks, and more correction histories:
+extern int MatScale;                        // the net counts more with much material on the board and less with little (percent at full board / 2)
+extern int R50From;                         // number of half moves without progress after which the eval shrinks towards 0
 extern int ShownScale;                      // the scores that leave the search in percent of the scores inside it, when the
                                             // net is in use: it keeps a net on the centipawns that the WDL model and the
                                             // commentary were set for. Shrinking the net itself cost 7.9 +/- 5.1 Elo.

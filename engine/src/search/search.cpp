@@ -190,9 +190,9 @@ Value Engine::Worker::corrected_eval(Value raw, int ply) const {
                             int(VALUE_MATED_IN_MAX_PLY) + 1, int(VALUE_MATE_IN_MAX_PLY) - 1));
 }
 
-void Engine::Worker::update_correction(Value best, Value static_eval, Depth depth, int ply) {
+void Engine::Worker::update_correction(Value best, Value from, Depth depth, int ply) {
     const int lim    = CORR_GRAIN * mg.CorrHistMax;
-    const int diff   = (int(best) - int(static_eval)) * CORR_GRAIN;
+    const int diff   = (int(best) - int(from)) * CORR_GRAIN;
     const int weight = std::min(depth * depth + 2 * depth + 1, 128);
     auto next = [&](int e) { return std::clamp((e * (CORR_SCALE - weight) + diff * weight) / CORR_SCALE, -lim, lim); };
     auto upd = [&](int& e) { corr_st(e, next(corr_ld(e))); };
@@ -1181,7 +1181,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         && !(best_move.is_ok() && pos.is_capture_or_promo(best_move))
         && !(best_val >= beta && best_val <= static_eval)
         && !(best_val <= orig_alpha && best_val >= static_eval)) {
-        update_correction(best_val, static_eval, depth, ply);
+        update_correction(best_val, static_eval, depth, ply);   // the corrected eval: from the raw one it lost 10 Elo
     }
 
     return best_val;

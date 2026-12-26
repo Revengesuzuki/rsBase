@@ -480,6 +480,8 @@ impl RsApp {
             "gm-scratch" => self.open_scratch(),
             "gm-why" => { if let Some(c) = self.ctx.clone() { self.why_start(&c); } }
             "gm-why-line" => { if let Some(a) = self.why_line.take() { self.why_ask(a.at, a.line); } }
+            "gm-walk" => self.walk_open(&[]),
+            "gm-walk-line" => { if let Some(a) = self.why_line.take() { self.walk_open(&a.line); } }
             "gm-practical" => self.practical_open(),
             "gm-save" => self.save_to_db(),
             "gm-playout" => { if self.md.playout.is_some() { self.mode_act_str("playout-stop"); } else { self.start_playout_dialog(); } }

@@ -111,8 +111,8 @@ otherwise the built-in net). The loaded file shows up as the default of the `Eva
 The rsBase app uses this net too.
 
 If a new net beats the current one in a match, copy it to `rsengine.rsnnue`.
-The current `rsengine.rsnnue` is `rs_sp45_heads8_qat.rsnnue`: 512 neurons wide, eight output heads chosen by the number of
-pieces, trained further on 45.6 million positions of rsengine's own games (default since 26 December 2026, see
+The current `rsengine.rsnnue` is `rs_sp138_full_qat.rsnnue`: 512 neurons wide, eight output heads chosen by the number of
+pieces, all layers trained further on 138.4 million positions of rsengine's own games (default since version 2.13.0, see
 [NETS.md](../NETS.md)).
 
 To pick another net by hand or go back to the built-in net:
@@ -121,7 +121,10 @@ setoption name EvalFile value rs_lichess_40m_q.rsnnue
 setoption name EvalFile value <builtin>
 ```
 A partial or broken net file is not loaded; the engine prints `Failed to load` and falls back to the built-in net.
-`EvalMode` defaults to `Hybrid` (70% NNUE + 30% classical evaluation).
+`EvalMode` defaults to `NNUE`, the net alone, since version 2.13.0. `Hybrid` blends it with the classical evaluation
+(70% and 30%, option `NNUEWeight`), `Positional` is the classical evaluation alone. Without a net file all three use the
+classical evaluation. The scores shown in `Hybrid` are about 11% lower than those of the net alone, because `ShownScale`
+is set for the net alone.
 
 ## Training on a GPU (Kaggle, free 2 x T4)
 

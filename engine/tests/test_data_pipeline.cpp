@@ -322,6 +322,14 @@ static void test_nnue_trainer() {
     CHECK(sum.final_train_loss < sum.initial_train_loss * 0.5f, "NNUE training loss decreased by >50%");
     CHECK(sum.final_val_loss < sum.initial_val_loss * 0.5f, "NNUE validation loss decreased by >50%");
 
+    // with a rate that falls to almost nothing the net learns as well and ends elsewhere
+    NNUETrainer falling;
+    falling.init_random(123);
+    tcfg.lr_end = 0.001f;
+    auto fsum = falling.train(samples, tcfg, false);
+    CHECK(fsum.final_val_loss < fsum.initial_val_loss * 0.5f, "NNUE validation loss decreased by >50% with lr_end");
+    CHECK(fsum.final_train_loss != sum.final_train_loss, "lr_end changes the training");
+
     // 3. export, save, reload: the evaluation must stay the same
     NNUE::Network exported;
     scratch.export_to_network(exported);

@@ -564,7 +564,7 @@ impl Engine {
             // If no comment arrives in time, the engine does not have these commands. The complexity and verdict
             // commands do not exist in older versions of rsengine, so a timeout there leaves the comments switched
             // on.
-            if p != SOFT_PREFIX && p != crate::commentary::VERDICT_PREFIX { self.no_commentary = self.proc.is_some(); }
+            if p != SOFT_PREFIX && p != crate::commentary::VERDICT_PREFIX && p != crate::commentary::WALK_PREFIX { self.no_commentary = self.proc.is_some(); }
             out.push(Event::Answer { id, prefix: p, text: None });
         }
         out
@@ -582,9 +582,10 @@ impl Engine {
         if line.is_empty() { return; }
         self.log.push(line.to_string());
         if self.log.len() > 400 { self.log.drain(0..100); }
-        // an older rsengine without the "complexity" or "verdict" command says so at once
+        // an older rsengine without the "complexity", "verdict" or "walk" command says so at once
         let soft = if line == "info string Unknown command: complexity" { Some(SOFT_PREFIX) }
-                   else if line == "info string Unknown command: verdict" { Some(crate::commentary::VERDICT_PREFIX) } else { None };
+                   else if line == "info string Unknown command: verdict" { Some(crate::commentary::VERDICT_PREFIX) }
+                   else if line == "info string Unknown command: walk" { Some(crate::commentary::WALK_PREFIX) } else { None };
         if let Some(sp) = soft {
             if let Some(i) = self.waiting_answer.iter().position(|(_, p, _)| p == sp) {
                 let (id, p, _) = self.waiting_answer.remove(i);
@@ -778,7 +779,7 @@ mod tests {
         assert_eq!(i.pv, vec!["e2e4", "e7e5", "g1f3"]);
         let o = parse_option("option name Hash type spin default 16 min 1 max 33554432").unwrap();
         assert_eq!((o.name.as_str(), o.kind.as_str(), o.default.as_deref(), o.min, o.max), ("Hash", "spin", Some("16"), Some(1), Some(33554432)));
-        let o = parse_option("option name EvalMode type combo default Hybrid var NNUE var Classic var Hybrid").unwrap();
+        let o = parse_option("option name EvalMode type combo default NNUE var NNUE var Classic var Hybrid").unwrap();
         assert_eq!(o.vars, vec!["NNUE", "Classic", "Hybrid"]);
         assert_eq!(format_score(Some(35), None), "+0.35");
         assert_eq!(format_score(Some(-120), None), "−1.20");

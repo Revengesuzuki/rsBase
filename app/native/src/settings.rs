@@ -63,7 +63,11 @@ pub struct Settings {
     pub own_book: bool,
     pub play_book: bool,
     pub search_mode: String,
+    /// saved as "evaluation": the old name held "Hybrid", the default until 2.12, for everyone who never chose
+    #[serde(rename = "evaluation")]
     pub eval_mode: String,
+    #[serde(rename = "evalMode", skip_serializing)]
+    pub(crate) old_eval_mode: String,
     pub multipv: u32,
     /// the analysis beside the board stops at this depth (0 = no limit)
     pub live_depth: u32,
@@ -136,7 +140,8 @@ impl Default for Settings {
             own_book: false,
             play_book: true,
             search_mode: "AlphaBeta".into(),
-            eval_mode: "Hybrid".into(),
+            eval_mode: "NNUE".into(),
+            old_eval_mode: String::new(),
             multipv: 3,
             live_depth: 0,
             analysis_ms: 1500,
@@ -222,6 +227,8 @@ impl Settings {
         for p in self.paths_mut() { *p = path_from_stored(p); }
         // the app always analyses with alpha-beta search, whatever an old settings file says
         self.search_mode = "AlphaBeta".into();
+        let old = std::mem::take(&mut self.old_eval_mode);
+        if old == "Positional" { self.eval_mode = old; }
         self.multipv = self.multipv.clamp(1, 5);
         // the file may come from a computer with more cores
         self.threads = self.threads.clamp(1, cores());
@@ -519,6 +526,16 @@ mod path_tests {
         let off = Settings { last_move: false, legal_moves: false, check_glow: false, ..Default::default() };
         let m = serde_json::from_str::<Settings>(&serde_json::to_string(&off).unwrap()).unwrap().marks();
         assert!(!m.last_move && !m.legal_moves && !m.check);
+    }
+
+    #[test]
+    fn the_old_default_evaluation_gives_way_to_the_net_alone() {
+        let read = |text: &str| { let mut s = Settings::parse(text).0; s.tidy(); s };
+        assert_eq!(read(r#"{"evalMode": "Hybrid"}"#).eval_mode, "NNUE");
+        let own = read(r#"{"evalMode": "Positional"}"#);
+        assert_eq!(own.eval_mode, "Positional");
+        assert_eq!(read(&serde_json::to_string(&own).unwrap()).eval_mode, "Positional");
+        assert_eq!(read(r#"{"evaluation": "Hybrid"}"#).eval_mode, "Hybrid");
     }
 
     #[test]

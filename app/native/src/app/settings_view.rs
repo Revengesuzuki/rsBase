@@ -128,7 +128,7 @@ pub fn shortcut_groups() -> Vec<(String, Vec<(String, String)>)> {
 fn options(key: &str, list: &[Entry]) -> Vec<(String, String)> {
     let p = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), t(b))).collect::<Vec<_>>();
     match key {
-        "evalMode" => p(&[("Hybrid", "Hybrid (NNUE + classical)"), ("NNUE", "NNUE only"), ("Positional", "Classical")]),
+        "evalMode" => p(&[("NNUE", "NNUE only"), ("Hybrid", "Hybrid (NNUE + classical)"), ("Positional", "Classical")]),
         "lang" => {
             let mut v = vec![(String::new(), t("System language"))];
             for l in crate::i18n::LANGUAGES { v.push((l.code.into(), if l.review { l.name.into() } else { tv("{name} (community review wanted)", &[("name", l.name)]) })); }

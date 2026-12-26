@@ -79,7 +79,7 @@ void Interface::cmd_uci() {
     rs::out() << "option name UCI_Elo type spin default " << Search::ELO_MAX
               << " min " << Search::ELO_MIN << " max " << Search::ELO_MAX << "\n";
     rs::out() << "option name SearchMode type combo default AlphaBeta var AlphaBeta var MCTS var Hybrid\n";
-    rs::out() << "option name EvalMode type combo default Hybrid var Positional var Hybrid var NNUE\n";
+    rs::out() << "option name EvalMode type combo default NNUE var NNUE var Hybrid var Positional\n";
     rs::out() << "option name UseNNUE type check default true\n";
     rs::out() << "option name NNUEWeight type spin default 70 min 0 max 100\n";
     rs::out() << "option name EvalFile type string default "
@@ -154,8 +154,8 @@ void Interface::cmd_setoption(std::istringstream& is) {
         else search_mode_ = SearchMode::ALPHA_BETA;
     } else if (name == "EvalMode") {
         if (value == "Positional" || value == "Classical") Eval::eval_mode = Eval::EvalMode::CLASSICAL;
-        else if (value == "NNUE") Eval::eval_mode = Eval::EvalMode::NNUE;
-        else Eval::eval_mode = Eval::EvalMode::HYBRID;
+        else if (value == "Hybrid") Eval::eval_mode = Eval::EvalMode::HYBRID;
+        else Eval::eval_mode = Eval::EvalMode::NNUE;
         ab_engine_.clear_hash();
     } else if (name == "NNUEWeight") {
         Eval::nnue_weight = std::clamp(std::stoi(value), 0, 100);
@@ -572,6 +572,7 @@ void Interface::cmd_ingest(std::istringstream& is) {
         else if (tok == "epochs")         is >> cfg.nnue_cfg.epochs;
         else if (tok == "batch_size")     is >> cfg.nnue_cfg.batch_size;
         else if (tok == "lr")             is >> cfg.nnue_cfg.learning_rate;
+        else if (tok == "lr_end")         is >> cfg.nnue_cfg.lr_end;    // let the rate fall to this value (0 = constant)
         else if (tok == "eval_lambda")    is >> cfg.nnue_cfg.eval_lambda;
         else if (tok == "threads")        is >> cfg.nnue_cfg.threads;   // training threads (0 = automatic)
         else if (tok == "ft_dim")         is >> cfg.nnue_cfg.ft_dim;    // width of the net: 256, 512, 768 or 1024
@@ -660,6 +661,11 @@ void Interface::process_line_unchecked(const std::string& line) {
         std::string rest;
         std::getline(is, rest);
         rs::out() << Explain::handle_command(cmd, rest) << std::endl;
+    } else if (cmd == "walk") {
+        // the engine's line in words, move by move (src/explain), as one line
+        std::string rest;
+        std::getline(is, rest);
+        rs::out() << Explain::walk_line(rest) << std::endl;
     } else if (cmd == "verdict") {
         // the verdict on a score (src/explain/score): its band and a sentence, without a search
         std::string rest;

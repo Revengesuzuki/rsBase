@@ -29,7 +29,7 @@ const REPLY_MOVES: usize = 8;
 fn number(p: &Position) -> String { format!("{}{}", p.fullmove, if p.turn == Side::W { "." } else { "..." }) }
 
 /// A line in SAN with move numbers: "2...Nc6 3.Bb5 a6"
-fn line_text(pos: &Position, line: &[String]) -> String {
+pub(super) fn line_text(pos: &Position, line: &[String]) -> String {
     let mut p = *pos;
     let mut out: Vec<String> = vec![];
     for (i, u) in line.iter().enumerate() {
@@ -182,10 +182,13 @@ impl RsApp {
     }
 
     /// The menu of a move in the engine lines or the opening tree (right-click)
-    pub(super) fn why_menu(&mut self, line: Vec<String>, at: Pos2) {
+    pub(super) fn why_menu(&mut self, line: Vec<String>, at: Pos2, engine_line: bool) {
         if !self.in_analysis() { return; }
         self.why_line = Some(WhyAsk { at: self.game.current, line });
-        self.menu = Some(super::deep::Menu { at, items: vec![Some((t("Why not this move?"), String::new(), "gm-why-line"))] });
+        let mut items = vec![Some((t("Why not this move?"), String::new(), "gm-why-line"))];
+        // a move of the opening tree belongs to no engine line
+        if engine_line { items.push(Some((t("Explain the engine’s line"), String::new(), "gm-walk-line"))); }
+        self.menu = Some(super::deep::Menu { at, items });
     }
 
     /// The texts are there: opens the Explain dialog with the scores of both moves

@@ -8,9 +8,10 @@ Newest first. The default net is `rsengine.rsnnue`; the engine loads it from its
 The first nets were trained on the Lichess evaluation database (<https://database.lichess.org/#evals>, CC0).
 Lichess describes those evaluations as positions "evaluated with Stockfish", so the labels of the first generation are
 Stockfish's output, even though the file itself is Lichess's and public domain. Every later net in this list starts
-from one of those weights. The self-play nets (B, `rs_sp36_*`, `rs_sp45_*`) were then trained further on positions scored
-by rsengine's own search. The default since 26 December 2026 is one of them: its output layers were trained only on
-rsengine's own games, its feature layer is still that of the Lichess net it started from.
+from one of those weights. The self-play nets (B, `rs_sp36_*`, `rs_sp45_*`, `rs_sp93_*`, `rs_sp138_*`) were then trained further on positions scored
+by rsengine's own search. The default since 26 December 2026 is one of them: since version 2.13.0
+all its layers have been trained further on 138 million positions of rsengine's own games, but it still grew out of the
+Lichess net.
 
 There is no net trained from rsengine's own data only (generation 0 labelled by the classical evaluation, then
 self-play), and none is in training. Each generation needs 100 million positions or more. A two-core machine labels
@@ -29,25 +30,33 @@ the engine is checked with a 4 GB hash. The old default is renamed, never delete
 
 | File | SHA-256 (first 16) | Since |
 |---|---|---|
-| `rsengine.rsnnue` = copy of `rs_sp45_heads8_qat.rsnnue` | `581db05be57c4686` | 26 Dec 2026, version 2.12.0 |
+| `rsengine.rsnnue` = copy of `rs_sp138_full_qat.rsnnue` | `30bd32a65b9b9a8a` | 26 Dec 2026, version 2.13.0 |
+| before: `rs_sp45_heads8_qat.rsnnue` | `581db05be57c4686` | 26 Dec 2026, version 2.12.0 |
 | before: `rs_lichess_all_512.rsnnue` | `34884b0cc9b1e336` | 4 Dec 2026, up to version 2.11.0 |
 
-The net before is `engine/rsengine.rsnnue` of the tag [v2.11.0](https://github.com/Revengesuzuki/rsBase/tree/v2.11.0/engine).
+The nets before are `engine/rsengine.rsnnue` of the tags [v2.12.0](https://github.com/Revengesuzuki/rsBase/tree/v2.12.0/engine)
+and [v2.11.0](https://github.com/Revengesuzuki/rsBase/tree/v2.11.0/engine).
 
-`bench` with the defaults: 25767 nodes since version 2.12.0 (23888 from 2.8.0 to 2.11.0). The number changes with the
+`bench` with the defaults: 23235 nodes since version 2.13.0 (25767 in 2.12.0, 23888 from 2.8.0 to 2.11.0). The number changes with the
 search too; its changes are in `tools/sprt_results.md`.
 
 **Scale.** A net can be stronger and still give larger numbers for the same position. The win/draw/loss model, the
 words of the commentary and the numbers in the app were set with the net before, so the scores that leave the search are
-multiplied by `ShownScale` in `src/search/tune.cpp` (86 percent for the present net, whose scores in searches of 900
-positions from master games were about 16 percent larger). The search itself works with the full numbers: shrinking the
+multiplied by `ShownScale` in `src/search/tune.cpp` (72 percent for the present net on its own, whose scores in searches of 900
+positions from master games were about 39 percent larger than those of the net of 2.11.0). The search itself works with the full numbers: shrinking the
 output of the net to 80 percent cost 7.9 ± 5.1 Elo in 8000 games. Check the scale again for every new net.
 
 ## All nets
 
 | Net | Width | Data | Start | Training | Result | SHA-256 (first 16) |
 |---|---|---|---|---|---|---|
-| `rs_sp45_heads8_qat.rsnnue` | 512, 8 heads by material | 45,617,042 self-play positions (516,374 games, all from GitHub Actions run 51804358025, 5000 nodes a move) | `rs_lichess_all_512` | heads only, QAT, lr 0.003, 4 epochs | vs `rs_lichess_all_512`: **+55.4 ± 6.5, 6400 games** (3+0.03), +46.0 ± 7.8, 4000 games (10+0.1). Default since 26 Dec | `581db05be57c4686` |
+| `rs_sp138_full_qat.rsnnue` | 512, 8 heads | 138.4M self-play positions (1,534,219 games: the 45.6M of `rs_sp45_heads8_qat` and the 92.8M of `rs_sp93_heads8_qat`) | `rs_sp45_heads8_qat` | whole net, QAT, lr 0.002 falling to 0.0001, 2 epochs; val 0.00859 | vs `rs_sp45_heads8_qat`: **+49.6 ± 6.2, 6400 games** (3+0.03), +42.1 ± 7.3, 4000 games (10+0.1, with the tuned margins). Default since 2.13.0 | `30bd32a65b9b9a8a` |
+| `rs_sp45_full_e2_qat.rsnnue` | 512, 8 heads | same 45.6M positions as `rs_sp45_heads8_qat` | `rs_sp45_heads8_qat` | whole net, QAT, lr 0.001 falling to 0.0001, 2 epochs | vs `rs_sp45_heads8_qat`: +39.5 ± 6.0, 6400 games (3+0.03), +25.1 ± 7.1, 4000 games (10+0.1) | `98a64a9c6597ce04` |
+| `rs_sp45_full_e1_qat.rsnnue` | 512, 8 heads | same 45.6M positions | `rs_sp45_heads8_qat` | whole net, QAT, lr 0.002 falling to 0.0001, 1 epoch (with `eval_lambda 0.5`: +36.2 ± 6.2) | vs `rs_sp45_heads8_qat`: +35.6 ± 6.0, 6400 games (3+0.03) | |
+| `rs_sp93_heads8_qat.rsnnue` | 512, 8 heads | 92,794,062 self-play positions (1,017,845 games of `rs_sp45_heads8_qat`, GitHub Actions run 51847095130, 5000 nodes a move) | `rs_sp45_heads8_qat` | heads only, QAT, lr 0.003, 2 epochs; val 0.00971 → 0.00934 | vs `rs_sp45_heads8_qat`: -11.3 ± 5.9, 6400 games (3+0.03) | |
+| `rs_sp45_full_qat.rsnnue` | 512, 8 heads | same 45.6M positions as `rs_sp45_heads8_qat` | `rs_sp45_heads8_qat` | whole net, QAT, lr 0.002, best of 3 epochs (the first); val 0.00894 → 0.00855 | vs `rs_sp45_heads8_qat`: +10.8 ± 6.2, 6400 games (3+0.03) | |
+| `rs_sp45_threats128_qat.rsnnue` | 512, 8 heads, threat inputs for 128 neurons | same 45.6M positions | `rs_sp45_heads8_qat` | whole net, QAT, lr 0.002, best of 3 epochs (the first); val 0.00894 → 0.00849 | vs `rs_sp45_heads8_qat`: -40.2 ± 6.3, 6400 games (3+0.03) | |
+| `rs_sp45_heads8_qat.rsnnue` | 512, 8 heads by material | 45,617,042 self-play positions (516,374 games, all from GitHub Actions run 51804358025, 5000 nodes a move) | `rs_lichess_all_512` | heads only, QAT, lr 0.003, 4 epochs | vs `rs_lichess_all_512`: **+55.4 ± 6.5, 6400 games** (3+0.03), +46.0 ± 7.8, 4000 games (10+0.1). Default of 2.12.0 | `581db05be57c4686` |
 | `rs_sp45_heads_qat.rsnnue` | 512 | same 45.6M positions | `rs_lichess_all_512` | heads only, QAT, lr 0.003, 4 epochs | vs `rs_lichess_all_512`: +50.7 ± 6.5, 6400 games (3+0.03) | |
 | `rs_sp36_full.rsnnue` | 512 | 13,001,866 self-play positions (294,137 games from three Kaggle runs, every second position) | B | whole net, no QAT, lr 0.001, 4 epochs; val 0.00985 → 0.00919 | vs B (1+0.01): +11.3 ± 15.0 after 1292 games, LLR +0.76, not decided yet. Earlier: +16.5 ± 22.5 after 591 games | `b382537c03a304b9` |
 | `rs_sp36_heads_qat.rsnnue` | 512 | same 13.0M positions | `rsengine.rsnnue` | heads only, QAT, lr 0.003, 4 epochs; val 0.01189 → 0.00969 | vs B: -0.8 ± 18.4 after 844 games, stopped (no gain) | |

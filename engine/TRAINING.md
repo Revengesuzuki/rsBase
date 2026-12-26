@@ -27,6 +27,9 @@ data generation took the CPU to 89–96 °C. So:
    (`ingest file selfplay.pgn ... nnue rs_selfplay_1.rsnnue epochs 4`). The target mixes rsengine's evaluation (75%)
    with the game result (25%). On a small data set, training only the output layers (option `heads_only`) worked
    better than the whole net (net B in `NETS.md`); with tens of millions of positions the whole net can be trained.
+   `lr_end 0.0001` lets the learning rate fall from `lr` to that value in the course of the training.
+   The net of 2.13.0 was made with `epochs 2 lr 0.002 lr_end 0.0001 qat` on 138 million positions. On the same data as
+   before, the falling learning rate alone was worth about 25 Elo.
 3. **Test.** A new net replaces the default only after it wins an SPRT against it:
    ```
    python tools/match.py --a ./rsengine --a-opt EvalFile=rs_selfplay_1.rsnnue --b ./rsengine --sprt 0 5 \
@@ -35,7 +38,7 @@ data generation took the CPU to 89–96 °C. So:
    H1 accepted: copy the net to `rsengine.rsnnue` (rename the old one first, never delete it), note the `bench` node
    count, and add a row to `NETS.md`.
    On GitHub, Actions > net does the three steps on its own machines: self-play, training from the current net, and a
-   match of 6,400 games at 3+0.03.
+   match of 6,400 games at 3+0.03. It can also train on the games of earlier runs (`data_run`).
 4. **Measure.** Now and then, `gauntlet.bat` (or `tools/gauntlet.py`) plays a fixed set of anchor engines and gives
    a rating estimate. Use the same anchors and time control each time, or the numbers cannot be compared.
 

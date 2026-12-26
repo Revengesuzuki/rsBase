@@ -2,11 +2,24 @@
 
 # Changelog
 
-## Unreleased
+## 2.13.0
 
+- rsengine is stronger: a new network. All its layers were trained further on 138 million positions from 1.5 million games
+  that rsengine played against itself, with a learning rate that falls to the end, and 18 numbers of the search were tuned
+  for it.
+- rsengine now judges positions with the network alone. Until 2.12 it mixed in 30% of its older, handwritten evaluation;
+  without it the search is about a quarter faster. The commentary still takes its words from the handwritten evaluation.
+  Settings → Engine → Evaluation has the old mix. If you had chosen the classical evaluation there, it stays.
+- Against version 2.12.0 it won by 97 ± 8 Elo (4,000 games at 10+0.1): 42 from the network and the tuned numbers, the
+  rest from the network alone.
+- Explain the engine's line (⋯ menu, or right-click on a move of the line): a sentence for each move of the line and a
+  few about the position at its end, in all ten languages. The board shows the position after the chosen move, and a
+  button puts the line into the game with the texts as comments.
 - Commentary: rsengine names a pawn break as a plan only when its own best lines play it, and of several breaks the one
   they play most often. Checked with Stockfish on 1,500 positions from master games: before, half of the breaks came up
   in one of Stockfish's three best lines, now three out of four do.
+- rsengine starts in about 50 milliseconds instead of 220 (Linux, one machine). It used to search for the same table
+  constants at every start; now they are in the source.
 - Fixed: when rsengine changed its mind in the last moment, the move it played was not the first move of the line it had
   shown last, so the line and the score on the screen belonged to another move. It now shows the line of the move it
   plays.
