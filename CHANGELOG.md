@@ -7,6 +7,9 @@
 - Commentary: rsengine names a pawn break as a plan only when its own best lines play it, and of several breaks the one
   they play most often. Checked with Stockfish on 1,500 positions from master games: before, half of the breaks came up
   in one of Stockfish's three best lines, now three out of four do.
+- Fixed: when rsengine changed its mind in the last moment, the move it played was not the first move of the line it had
+  shown last, so the line and the score on the screen belonged to another move. It now shows the line of the move it
+  plays.
 
 ## 2.12.0
 

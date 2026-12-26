@@ -162,8 +162,11 @@ private:
         int seldepth = 0;
         Move best_move = MOVE_NONE;
         Move ponder_move = MOVE_NONE;
-        Value best_score = VALUE_ZERO;
+        Value best_score = VALUE_ZERO;                    // of the last finished iteration
+        Value pv_score = VALUE_ZERO;                      // of root_pv, which can come from the unfinished one
+        Value root_raise = VALUE_ZERO;                    // the last value that raised alpha at the root
         Depth completed_depth = 0;
+        Move  printed_move = MOVE_NONE;                   // first move of the last line shown (line 1 of several)
         bool independent = false;          // SearchOptions::independent_lines of this search
         Tune::Margins mg = {};             // the margins and the LMR table that belong to it
         const int (*lmr_table)[MAX_MOVES] = nullptr;
@@ -206,6 +209,7 @@ private:
         Value qsearch(Value alpha, Value beta, int ply);
         Value alphabeta(Depth depth, Value alpha, Value beta, int ply, bool cut_node, PVLine& pv);
         void  iterative_deepening(const SearchLimits& limits, const SearchOptions& opts, bool silent);
+        void print_line(int multipv_idx, Value sc, const PVLine& line, Depth line_depth);
     };
 
     // Correction histories shared by all threads (Tune::CorrShared), as in Stockfish since December 2025
