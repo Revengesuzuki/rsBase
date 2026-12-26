@@ -228,8 +228,9 @@ void Engine::Worker::reset_for_search() {
     seldepth = 0;
     best_move = MOVE_NONE;
     ponder_move = MOVE_NONE;
-    best_score = VALUE_ZERO;
+    best_score = pv_score = VALUE_ZERO;
     completed_depth = 0;
+    printed_move = MOVE_NONE;
     root_pv = PVLine{};
 }
 
@@ -1079,6 +1080,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             if (val > alpha) {
                 alpha = val;
                 if (pv_node) pv.update(m, child_pv);
+                if (root_node) root_raise = val;
 
                 if (alpha >= beta) {
                     st_cur->cutoffs++;
@@ -1185,6 +1187,41 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     return best_val;
 }
 
+// One line of the analysis. `sc` is the score as it is shown (Engine::shown_score).
+void Engine::Worker::print_line(int multipv_idx, Value sc, const PVLine& line, Depth line_depth) {
+    if (multipv_idx == 1) printed_move = line.length > 0 ? line.moves[0] : MOVE_NONE;
+    std::lock_guard<std::recursive_mutex> io_line_(io_mutex());   // print the whole line in one piece
+    int64_t elapsed = std::max<int64_t>(1, engine->tm_.elapsed_ms());
+    uint64_t tot_nodes = engine->total_nodes();
+    uint64_t nps = (tot_nodes * 1000ULL) / static_cast<uint64_t>(elapsed);
+    rs::out() << "info depth " << line_depth << " seldepth " << seldepth;
+    if (engine->options_.multi_pv > 1) rs::out() << " multipv " << multipv_idx;
+    rs::out() << " score ";
+    if (sc >= VALUE_MATE_IN_MAX_PLY) {
+        rs::out() << "mate " << (VALUE_MATE - sc + 1) / 2;
+    } else if (sc <= VALUE_MATED_IN_MAX_PLY) {
+        rs::out() << "mate -" << (VALUE_MATE + sc + 1) / 2;
+    } else {
+        rs::out() << "cp " << sc;
+    }
+    if (engine->options_.show_wdl && std::abs(sc) < VALUE_MATE_IN_MAX_PLY) {
+        WDL wdl = Eval::score_to_wdl(sc, pos);
+        int w = static_cast<int>(std::round(wdl.win * 1000.0f));
+        int d = static_cast<int>(std::round(wdl.draw * 1000.0f));
+        int l = std::max(0, 1000 - w - d);
+        rs::out() << " wdl " << w << " " << d << " " << l;
+    }
+    rs::out() << " nodes " << tot_nodes << " nps " << nps
+              << " hashfull " << engine->tt_.hashfull()
+              << " tbhits " << engine->total_tb_hits()
+              << " time " << elapsed << " pv";
+    PVLine shown = line;
+    extend_kbnk_pv(pos, shown);
+    for (int i = 0; i < shown.length; ++i)
+        rs::out() << " " << move_to_uci(shown.moves[i]);
+    rs::out() << std::endl;
+}
+
 void Engine::Worker::iterative_deepening(const SearchLimits& limits, const SearchOptions& opts, bool silent) {
     independent = opts.independent_lines;
     mg = Tune::margins(independent);
@@ -1260,6 +1297,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                 best_move = got.moves[0];
                 ponder_move = got.length > 1 ? got.moves[1] : MOVE_NONE;
                 root_pv = got;
+                pv_score = root_raise;
             }
             break;
         }
@@ -1270,7 +1308,7 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
             best_move = pv.moves[0];
             ponder_move = (pv.length > 1) ? pv.moves[1] : MOVE_NONE;
             root_pv = pv;
-            best_score = score;
+            best_score = pv_score = score;
             completed_depth = depth;
 
             if (best_move == prev_best) best_move_stability++;
@@ -1280,41 +1318,8 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         // The main thread reports UCI info. MultiPV lines are also computed in silent searches, because Deep Analysis
         // uses them.
         if (id == 0 && (!silent || opts.multi_pv > 1)) {
-            auto print_line = [&](int multipv_idx, Value sc, const PVLine& line, Depth line_depth) {
-                sc = engine->shown_score(line.length > 0 ? line.moves[0] : MOVE_NONE, sc);
-                std::lock_guard<std::recursive_mutex> io_line_(io_mutex());   // print the whole line in one piece
-                int64_t elapsed = std::max<int64_t>(1, engine->tm_.elapsed_ms());
-                uint64_t tot_nodes = engine->total_nodes();
-                uint64_t nps = (tot_nodes * 1000ULL) / static_cast<uint64_t>(elapsed);
-                rs::out() << "info depth " << line_depth << " seldepth " << seldepth;
-                if (opts.multi_pv > 1) rs::out() << " multipv " << multipv_idx;
-                rs::out() << " score ";
-                if (sc >= VALUE_MATE_IN_MAX_PLY) {
-                    rs::out() << "mate " << (VALUE_MATE - sc + 1) / 2;
-                } else if (sc <= VALUE_MATED_IN_MAX_PLY) {
-                    rs::out() << "mate -" << (VALUE_MATE + sc + 1) / 2;
-                } else {
-                    rs::out() << "cp " << sc;
-                }
-                if (opts.show_wdl && std::abs(sc) < VALUE_MATE_IN_MAX_PLY) {
-                    WDL wdl = Eval::score_to_wdl(sc, pos);
-                    int w = static_cast<int>(std::round(wdl.win * 1000.0f));
-                    int d = static_cast<int>(std::round(wdl.draw * 1000.0f));
-                    int l = std::max(0, 1000 - w - d);
-                    rs::out() << " wdl " << w << " " << d << " " << l;
-                }
-                rs::out() << " nodes " << tot_nodes << " nps " << nps
-                          << " hashfull " << engine->tt_.hashfull()
-                          << " tbhits " << engine->total_tb_hits()
-                          << " time " << elapsed << " pv";
-                PVLine shown = line;
-                extend_kbnk_pv(pos, shown);
-                for (int i = 0; i < shown.length; ++i)
-                    rs::out() << " " << move_to_uci(shown.moves[i]);
-                rs::out() << std::endl;
-            };
             if (opts.multi_pv <= 1 || root_pv.length == 0) {
-                if (!silent) print_line(1, score, root_pv, depth);
+                if (!silent) print_line(1, engine->shown_score(best_move, score), root_pv, depth);
             } else {
                 // MultiPV: each further line excludes the first moves of the earlier ones. All lines are then sorted
                 // by score and reported; line 1 is the best and gives the bestmove. In a tablebase position the
@@ -1393,12 +1398,13 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
                     root_pv = lines[0].second;
                     best_move = root_pv.moves[0];
                     ponder_move = (root_pv.length > 1) ? root_pv.moves[1] : MOVE_NONE;
-                    best_score = lines[0].first;
+                    best_score = pv_score = lines[0].first;
                 }
                 root_lines.clear();
                 root_line_pvs.clear();
                 for (size_t k = 0; k < lines.size(); ++k) {
-                    if (!silent) print_line(int(k) + 1, lines[k].first, lines[k].second, k < fresh ? depth : depth - 1);
+                    if (!silent) print_line(int(k) + 1, engine->shown_score(lines[k].second.moves[0], lines[k].first),
+                                            lines[k].second, k < fresh ? depth : depth - 1);
                     root_lines.emplace_back(lines[k].first, lines[k].second.moves[0]);
                     root_line_pvs.emplace_back(lines[k].second.moves, lines[k].second.moves + lines[k].second.length);
                 }
@@ -1609,7 +1615,7 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
     SearchResult res;
     res.best_move   = chosen->best_move;
     res.ponder_move = chosen->ponder_move;
-    res.score       = Eval::shown(chosen->best_score);
+    res.score       = Eval::shown(chosen->pv_score);
     res.depth       = chosen->completed_depth;
     res.nodes       = total_nodes();
     res.tb_hits     = total_tb_hits();
@@ -1633,13 +1639,19 @@ SearchResult Engine::search(const Position& root_pos, const SearchLimits& limits
             res.pv.moves[0] = pick->move;
         }
         if (pick) {
-            res.score = shown_score(pick->move, chosen->best_score);
+            res.score = shown_score(pick->move, chosen->pv_score);
             if (!silent)
                 rs::out() << "info string Syzygy: playing " << move_to_uci(pick->move)
                           << " (dtz " << pick->dtz << ")" << std::endl;
         }
     }
     if (root_in_tb && tb_best_rank == 0) res.score = VALUE_DRAW;
+
+    // The move can differ from the last line shown: found in the iteration that the clock cut short, chosen by the vote
+    // of the threads, or taken from the tablebases. Its own line follows then, so that a program that shows the line and
+    // the score of a move does not show those of another one.
+    if (!silent && opts.multi_pv <= 1 && res.depth > 0 && res.pv.length > 0 && res.best_move != workers_[0]->printed_move)
+        workers_[0]->print_line(1, res.score, res.pv, res.depth);
     return res;
 }
 

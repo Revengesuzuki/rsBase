@@ -214,6 +214,22 @@ int main() {
             if (!lines.empty())
                 check(has(printed(), "bestmove " + first_move(lines[0])), std::string(go) + ": line 1 is the best move");
         }
+        // One line: the move played is the first of the last line shown, also when the limit cuts an iteration short or
+        // the threads vote for another move.
+        for (int threads : {1, 3}) {
+            send(uci, {"ucinewgame", "setoption name MultiPV value 1", "setoption name Threads value " + std::to_string(threads)});
+            for (int nodes = 2000; nodes <= 40000; nodes += 1000) {
+                const std::string go = "go nodes " + std::to_string(nodes);
+                send(uci, {"position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", go});
+                check(wait_for("bestmove ", 60000), go + " ends");
+                const std::string text = printed();
+                const size_t pv = text.rfind(" pv "), best = text.rfind("bestmove ");
+                check(pv != std::string::npos && text.substr(pv + 4, 4) == text.substr(best + 9, 4),
+                      go + ", threads " + std::to_string(threads) + ": the last line begins with the move played");
+            }
+        }
+        send(uci, {"setoption name Threads value 1"});
+
         // limited strength: the settings get stronger with the Elo, and each level plays a legal move
         {
             std::mt19937_64 rng(1);
