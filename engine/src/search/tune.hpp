@@ -196,6 +196,18 @@ extern int KillClear;                       // 1: a node forgets the killer move
 extern int PvHist;                          // 1: the histories also learn from a quiet move that raised alpha without a
                                             // cutoff (as in Stockfish)
 extern int TtAge;                           // 1: a deeper TT entry that is kept counts as used by the current search
+extern int HistMax;                         // the largest history bonus of one cutoff; 16384, the range of the table,
+                                            // means no limit
+extern int HistMalus;                       // the quiet moves tried before the one that cuts off lose this many percent
+                                            // of its bonus (Stockfish has two separate formulas)
+extern int Optimism;                        // up to this many cp are added to the eval of the side that was better in
+                                            // the last iteration, by how much better it was (as in Stockfish)
+extern int NmpStatic;                       // above 0: a null move also needs a static eval of at least beta +
+                                            // NmpStatic - 10 * depth (as in Stockfish)
+extern int SingPv;                          // above 0: PV nodes may extend a singular move twice too, when it beats the
+                                            // alternatives by this many cp more
+extern int SingTtPv;                        // 1: the singular margin is twice as large where the position was on a PV
+                                            // before, but is not now (as in Stockfish)
 
 // The margins that the tuning runs 2 to 4 changed (+10.4 +/- 4.6 and +14.2 +/- 4.6 Elo in 12000 games each, and +11.9
 // +/- 5.5 in 6400 games at 3+0.03, see tools/sprt_results.md). The searches of the commentary and of UCI_LimitStrength keep the values from before: their

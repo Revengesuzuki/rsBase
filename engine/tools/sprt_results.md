@@ -180,6 +180,7 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | spsa_2 | the 20 values of the second tuning below, both sides with MatScale=30 CheckExt=0, at 3+0.03 | 6400 | +11.3 +/- 5.8 | gain, LLR +5.11 | 2026-12-26 |
 | r50_from_0 | R50From=0: the score shrinks from the first quiet move on, at 3+0.03 | 6400 | +1.2 +/- 5.8 | no difference; stays as it is | 2026-12-26 |
 | sing_depth_6 | SingDepth=6, at 3+0.03 | 6400 | -0.0 +/- 5.7 | no difference; stays as it is | 2026-12-26 |
+| int8_rows | the net's first layer also in 8-bit numbers for the updates (3318353), against 33b0903 at 3+0.03 | 6400 | -0.9 +/- 5.7 | no difference; stays for now, because a wider net needs it | 2026-12-26 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail

@@ -169,6 +169,13 @@ private:
         bool independent = false;          // SearchOptions::independent_lines of this search
         Tune::Margins mg = {};             // the margins and the LMR table that belong to it
         const int (*lmr_table)[MAX_MOVES] = nullptr;
+        int  optimism = 0;                 // Tune::Optimism, for root_side
+        Color root_side = WHITE;
+        // The history bonus of a cutoff at this depth (Tune::HistMax caps it)
+        int hist_bonus(Depth d) const {
+            const int b = d * d * mg.HistBonusMult;
+            return independent ? b : std::min(b, Tune::HistMax);
+        }
         int  nmp_verify_ply = -1;          // Tune::NmpGuard: the ply of a running verification search
         PVLine root_pv;
         std::vector<std::pair<Value, Move>> root_lines;   // MultiPV lines of the last finished iteration
