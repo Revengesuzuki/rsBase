@@ -54,7 +54,6 @@ extern int SmpVote;                         // Lazy SMP: choose the move by a th
 extern int CorrHist, CorrHistMax;          // correction of the static eval by pawn structure (0 = off), and its maximum
                                            // in cp
 // Draws and checks, and more correction histories:
-extern int CorrRaw, CorrGain;               // CorrRaw=1: the correction history learns from the uncorrected eval; CorrGain: its weight in percent
 extern int MatScale;                        // the net counts more with much material on the board and less with little (percent at full board / 2)
 extern int R50From;                         // number of half moves without progress after which the eval shrinks towards 0
 extern int ShownScale;                      // the scores that leave the search in percent of the scores inside it, when the

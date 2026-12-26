@@ -180,7 +180,7 @@ int Engine::Worker::correction(int ply) const {
     }
     Piece p2, p1; Square t2, t1;
     if (Tune::CorrCont && cont_corr_keys(ss, ply, p2, t2, p1, t1)) { sum += corr_cont[p2][t2][p1][t1]; n++; }
-    return int(sum * Tune::CorrGain / (100 * n));
+    return int(sum / n);
 }
 
 Value Engine::Worker::corrected_eval(Value raw, int ply) const {
@@ -1181,8 +1181,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         && !(best_move.is_ok() && pos.is_capture_or_promo(best_move))
         && !(best_val >= beta && best_val <= static_eval)
         && !(best_val <= orig_alpha && best_val >= static_eval)) {
-        // measured from the corrected eval, a table settles at half of the error; from the raw one at all of it
-        update_correction(best_val, Tune::CorrRaw ? raw_eval : static_eval, depth, ply);
+        update_correction(best_val, static_eval, depth, ply);   // the corrected eval: from the raw one it lost 10 Elo
     }
 
     return best_val;

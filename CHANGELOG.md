@@ -6,11 +6,12 @@
 
 - rsengine is stronger: a new network. All its layers were trained further on 138 million positions from 1.5 million games
   that rsengine played against itself, with a learning rate that falls to the end, and 18 numbers of the search were tuned
-  for it. Against version 2.12.0 that won by 42.1 ± 7.3 Elo (4,000 games at 10+0.1).
+  for it.
 - rsengine now judges positions with the network alone. Until 2.12 it mixed in 30% of its older, handwritten evaluation;
-  without it the search is about a quarter faster and won by another 56.7 ± 6.1 Elo (6,400 games at 3+0.03). The
-  commentary still takes its words from the handwritten evaluation. Settings → Engine → Evaluation has the old mix. If
-  you had chosen the classical evaluation there, it stays.
+  without it the search is about a quarter faster. The commentary still takes its words from the handwritten evaluation.
+  Settings → Engine → Evaluation has the old mix. If you had chosen the classical evaluation there, it stays.
+- Against version 2.12.0 it won by 97 ± 8 Elo (4,000 games at 10+0.1): 42 from the network and the tuned numbers, the
+  rest from the network alone.
 - Explain the engine's line (⋯ menu, or right-click on a move of the line): a sentence for each move of the line and a
   few about the position at its end, in all ten languages. The board shows the position after the chosen move, and a
   button puts the line into the game with the texts as comments.
