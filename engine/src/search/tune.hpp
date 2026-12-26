@@ -43,7 +43,7 @@ extern int TmMoves, TmMovesMin, TmInc, TmHard;   // struct TimeShare in core/tim
 // for each, at least Min percent) and on a falling score (1 + drop / FallDiv).
 extern int TmStabBase, TmStabStep, TmStabMin, TmFallDiv;
 // Features that can be switched off for long tests. On by default, because they gained Elo in SPRT matches at 10+0.1
-// (tools/sprt_results.md): ProbCut, SingExt2, CorrHist (max 64), UpcomingRep, CheckExt=2, CapLmr, QuietSee. Off,
+// (tools/sprt_results.md): ProbCut, SingExt2, CorrHist (max 64), UpcomingRep, CapLmr, QuietSee. Off,
 // because they gained nothing: HistPrune, DrawJitter, CorrMinor, CorrNonPawn, CorrCont.
 extern int ProbCut, ProbCutMargin;
 extern int HistPrune, HistPruneMult;
@@ -69,9 +69,6 @@ extern int CorrShared;                      // 1: all threads share one set of c
                                             // non-pawn)
 extern int UpcomingRep;                     // 1: a node where a move repeats a position of the line raises alpha to a
                                             // draw (cuckoo tables, as in Stockfish)
-extern int CheckExtMax;                     // cap on the check extensions along one line (0 = none)
-extern int CheckExt;                        // check extension: 1 = always, 2 = only while ply < 2 x root depth
-                                            // (default), 0 = never (quiescence still searches the evasions)
 
 // Use of the transposition table. LmrTtCap is on, the other two are off.
 extern int TtEval;                          // 1: a TT score whose bound fits replaces the static eval for pruning (RFP,

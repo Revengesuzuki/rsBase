@@ -19,6 +19,7 @@ constexpr uint32_t NNUE_VERSION    = 2;   // the header carries the feature tran
 constexpr uint32_t NNUE_VERSION_V3 = 3;   // width and flags; flag 1: threat input rows follow the v2 blocks
 constexpr uint32_t NNUE_FLAG_THREATS = 1;
 constexpr uint32_t NNUE_FLAG_BUCKETS = 2;   // OUT_BUCKETS heads follow instead of a single one
+constexpr uint32_t NNUE_FLAG_SQUARES = 4;   // each head has a second block of layer 2 weights, for the squares
 
 // Squares as one side sees them: flipped for Black, and mirrored when its king is on files e-h
 inline Square orient(Color perspective, Square ksq, Square s) {
@@ -170,6 +171,7 @@ void Network::reset_to_dim(int d) {
     std::memset(ft_biases_, 0, sizeof(ft_biases_));
     std::memset(static_cast<void*>(heads_), 0, sizeof(heads_));   // plain integer arrays only
     buckets_ = false;
+    squares_ = false;
     threat_weights_.clear();
     threat_psqt_.clear();
     prepare_sparse();
@@ -283,7 +285,7 @@ bool Network::load(const std::filesystem::path& path) {
         if (ver == NNUE_VERSION_V3) {
             in.read(reinterpret_cast<char*>(&flags), sizeof(flags));
             // a newer format that this build cannot read
-            if (!in || (flags & ~(NNUE_FLAG_THREATS | NNUE_FLAG_BUCKETS))) return false;
+            if (!in || (flags & ~(NNUE_FLAG_THREATS | NNUE_FLAG_BUCKETS | NNUE_FLAG_SQUARES))) return false;
         }
     } else if (ver != NNUE_VERSION_V1) {
         return false;
@@ -303,6 +305,7 @@ bool Network::load(const std::filesystem::path& path) {
             in.read(reinterpret_cast<char*>(h.l1_weights_[r]), 2 * d);
         in.read(reinterpret_cast<char*>(h.l1_biases_), sizeof(h.l1_biases_));
         in.read(reinterpret_cast<char*>(h.l2_weights_), sizeof(h.l2_weights_));
+        if (flags & NNUE_FLAG_SQUARES) in.read(reinterpret_cast<char*>(h.sq_weights_), sizeof(h.sq_weights_));
         in.read(reinterpret_cast<char*>(h.l2_biases_), sizeof(h.l2_biases_));
         in.read(reinterpret_cast<char*>(h.out_weights_), sizeof(h.out_weights_));
         in.read(reinterpret_cast<char*>(&h.out_bias_), sizeof(h.out_bias_));
@@ -324,6 +327,7 @@ bool Network::load(const std::filesystem::path& path) {
     std::memcpy(ft_biases_, tmp->ft_biases_, sizeof(ft_biases_));
     std::memcpy(static_cast<void*>(heads_), tmp->heads_, sizeof(heads_));
     buckets_ = n_heads > 1;
+    squares_ = (flags & NNUE_FLAG_SQUARES) != 0;
     external_loaded_ = true;
     prepare_sparse();
     return true;
@@ -334,9 +338,10 @@ bool Network::save(const std::string& path) const {
     std::ofstream out(path, std::ios::binary);
     if (!out) return false;
     uint32_t magic = NNUE_MAGIC;
-    uint32_t ver = (has_threats() || buckets_) ? NNUE_VERSION_V3 : (ft_dim_ == FT_DIM) ? NNUE_VERSION_V1 : NNUE_VERSION;
+    uint32_t ver = (has_threats() || buckets_ || squares_) ? NNUE_VERSION_V3 : (ft_dim_ == FT_DIM) ? NNUE_VERSION_V1 : NNUE_VERSION;
     uint32_t dim = uint32_t(ft_dim_);
-    uint32_t flags = (has_threats() ? NNUE_FLAG_THREATS : 0) | (buckets_ ? NNUE_FLAG_BUCKETS : 0);
+    uint32_t flags = (has_threats() ? NNUE_FLAG_THREATS : 0) | (buckets_ ? NNUE_FLAG_BUCKETS : 0)
+                         | (squares_ ? NNUE_FLAG_SQUARES : 0);
     out.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
     out.write(reinterpret_cast<const char*>(&ver), sizeof(ver));
     if (ver != NNUE_VERSION_V1) out.write(reinterpret_cast<const char*>(&dim), sizeof(dim));
@@ -351,6 +356,7 @@ bool Network::save(const std::string& path) const {
             out.write(reinterpret_cast<const char*>(h.l1_weights_[r]), 2 * d);
         out.write(reinterpret_cast<const char*>(h.l1_biases_), sizeof(h.l1_biases_));
         out.write(reinterpret_cast<const char*>(h.l2_weights_), sizeof(h.l2_weights_));
+        if (squares_) out.write(reinterpret_cast<const char*>(h.sq_weights_), sizeof(h.sq_weights_));
         out.write(reinterpret_cast<const char*>(h.l2_biases_), sizeof(h.l2_biases_));
         out.write(reinterpret_cast<const char*>(h.out_weights_), sizeof(h.out_weights_));
         out.write(reinterpret_cast<const char*>(&h.out_bias_), sizeof(h.out_bias_));
@@ -534,8 +540,10 @@ void Network::prepare_sparse() {
                     h.l1_sparse_[g][o * 4 + k] = h.l1_weights_[o][4 * g + k];
         for (int g = 0; g < L1_DIM / 4; ++g)
             for (int o = 0; o < L2_DIM; ++o)
-                for (int k = 0; k < 4; ++k)
+                for (int k = 0; k < 4; ++k) {
                     h.l2_t_[g][o * 4 + k] = h.l2_weights_[o][4 * g + k];
+                    h.sq_t_[g][o * 4 + k] = h.sq_weights_[o][4 * g + k];
+                }
     }
     l1_batch4_ = l1_sums_fit_int16(groups);
     ft_w8_.clear();
@@ -677,19 +685,19 @@ Value Network::evaluate(const Position& pos, const Accumulator& acc) const {
     const Head& h = heads_[bucket];
 
     // 2. Layer 1: 2 * ft_dim_ -> 32
-    alignas(64) uint8_t l1_out[L1_DIM];
+    alignas(64) uint8_t l1_out[L1_DIM], l1_sq[L1_DIM];
     alignas(64) int32_t l1_sum[L1_DIM];
-    if (sparse_ready_ && l1_sparse_sums(ft_out, 2 * ft_dim_ / 4, h.l1_sparse_, l1_batch4_, l1_sum)) {
-        for (int i = 0; i < L1_DIM; ++i)
-            l1_out[i] = static_cast<uint8_t>(std::clamp((h.l1_biases_[i] + l1_sum[i]) >> 6, 0, 127));
-    } else {
+    if (!sparse_ready_ || !l1_sparse_sums(ft_out, 2 * ft_dim_ / 4, h.l1_sparse_, l1_batch4_, l1_sum))
+        for (int i = 0; i < L1_DIM; ++i) l1_sum[i] = simd::dot_u8_i8(ft_out, h.l1_weights_[i], 2 * size_t(ft_dim_));
+    for (int i = 0; i < L1_DIM; ++i) l1_sum[i] = (h.l1_biases_[i] + l1_sum[i]) >> 6;
+    for (int i = 0; i < L1_DIM; ++i) l1_out[i] = static_cast<uint8_t>(std::clamp(l1_sum[i], 0, 127));
+    if (squares_)
         for (int i = 0; i < L1_DIM; ++i) {
-            int32_t sum = h.l1_biases_[i] + simd::dot_u8_i8(ft_out, h.l1_weights_[i], 2 * size_t(ft_dim_));
-            l1_out[i] = static_cast<uint8_t>(std::clamp(sum >> 6, 0, 127));
+            const int32_t t = std::clamp(l1_sum[i], -127, 127);
+            l1_sq[i] = static_cast<uint8_t>((t * t) >> 7);
         }
-    }
 
-    // 3. Layer 2: 32 -> 32
+    // 3. Layer 2: 32 (64 with squares) -> 32
     alignas(64) uint8_t l2_out[L2_DIM];
 #if defined(RS_SIMD_AVX2) || defined(RS_SIMD_AVX512)
     if (sparse_ready_) {
@@ -700,15 +708,19 @@ Value Network::evaluate(const Position& pos, const Accumulator& acc) const {
         __m256i a2 = _mm256_load_si256(reinterpret_cast<const __m256i*>(h.l2_biases_ + 16));
         __m256i a3 = _mm256_load_si256(reinterpret_cast<const __m256i*>(h.l2_biases_ + 24));
         const __m256i ones = _mm256_set1_epi16(1);
-        const uint32_t* in32 = reinterpret_cast<const uint32_t*>(l1_out);
-        for (int g = 0; g < L1_DIM / 4; ++g) {
-            const __m256i b = _mm256_set1_epi32(int(in32[g]));
-            const __m256i* wg = reinterpret_cast<const __m256i*>(h.l2_t_[g]);
-            a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_maddubs_epi16(b, _mm256_load_si256(wg + 0)), ones));
-            a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(_mm256_maddubs_epi16(b, _mm256_load_si256(wg + 1)), ones));
-            a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(_mm256_maddubs_epi16(b, _mm256_load_si256(wg + 2)), ones));
-            a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(_mm256_maddubs_epi16(b, _mm256_load_si256(wg + 3)), ones));
-        }
+        auto add_inputs = [&](const uint8_t* in, const int8_t (*weights)[L2_DIM * 4]) {
+            const uint32_t* in32 = reinterpret_cast<const uint32_t*>(in);
+            for (int g = 0; g < L1_DIM / 4; ++g) {
+                const __m256i b = _mm256_set1_epi32(int(in32[g]));
+                const __m256i* wg = reinterpret_cast<const __m256i*>(weights[g]);
+                a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_maddubs_epi16(b, _mm256_load_si256(wg + 0)), ones));
+                a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(_mm256_maddubs_epi16(b, _mm256_load_si256(wg + 1)), ones));
+                a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(_mm256_maddubs_epi16(b, _mm256_load_si256(wg + 2)), ones));
+                a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(_mm256_maddubs_epi16(b, _mm256_load_si256(wg + 3)), ones));
+            }
+        };
+        add_inputs(l1_out, h.l2_t_);
+        if (squares_) add_inputs(l1_sq, h.sq_t_);
         // >> 6, clamp to 0..127 and pack to bytes, like the scalar code below
         const __m256i zero = _mm256_setzero_si256(), top = _mm256_set1_epi32(127);
         auto fin = [&](__m256i v) { return _mm256_min_epi32(_mm256_max_epi32(_mm256_srai_epi32(v, 6), zero), top); };
@@ -721,6 +733,7 @@ Value Network::evaluate(const Position& pos, const Accumulator& acc) const {
 #endif
     for (int i = 0; i < L2_DIM; ++i) {
         int32_t sum = h.l2_biases_[i] + simd::dot_u8_i8(l1_out, h.l2_weights_[i], L1_DIM);
+        if (squares_) sum += simd::dot_u8_i8(l1_sq, h.sq_weights_[i], L1_DIM);
         l2_out[i] = static_cast<uint8_t>(std::clamp(sum >> 6, 0, 127));
     }
 

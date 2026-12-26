@@ -11,7 +11,6 @@ draw_jitter: DrawJitter=1
 # Detection of upcoming repetitions as in Stockfish (cuckoo tables), and further correction histories
 upcoming_rep: UpcomingRep=1
 corr_extra: CorrMinor=1 CorrNonPawn=1 CorrCont=1
-checkext_limited: CheckExt=2
 
 # Search features
 histprune: HistPrune=1

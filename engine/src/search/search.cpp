@@ -572,16 +572,6 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         if (alpha >= beta) return alpha;
     }
 
-    // Check extension. Tune::CheckExt: 1 = always, 2 = only within twice the iteration depth, 0 = never.
-    // Tune::CheckExtMax caps the extensions along one line. Without the cap, long series of checks (K+Q vs K, queen
-    // endings, attempts at perpetual check) never shrink the tree.
-    {
-        const bool ext = in_chk && ply < MAX_PLY - 4 && (Tune::CheckExt == 1 || (Tune::CheckExt == 2 && ply < 2 * root_depth))
-                      && (Tune::CheckExtMax == 0 || ss[ply].check_exts < Tune::CheckExtMax);
-        if (ext) depth++;
-        ss[ply + 1].check_exts = ss[ply].check_exts + (ext ? 1 : 0);   // read by every child of this node
-    }
-
     if (depth <= 0)
         return qsearch(alpha, beta, ply);
 
@@ -1238,7 +1228,6 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
     int   best_move_stability = 0;
 
     for (Depth depth = 1; depth <= max_depth; ++depth) {
-        root_depth = depth;
         // Lazy SMP: helper threads skip every fourth depth, so that the threads do not all search the same thing
         if (id > 0 && depth > 1 && ((depth + id) % 4 == 0))
             continue;

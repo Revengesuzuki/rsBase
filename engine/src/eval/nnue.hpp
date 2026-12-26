@@ -98,6 +98,9 @@ public:
     // every bucket, which does not change the output, so that a trainer can then let the heads specialize.
     bool has_buckets() const { return buckets_; }
     void enable_buckets();
+    // Squares: layer 2 gets, next to the clipped layer 1 outputs c, the inputs t * t / 128, where t is the layer 1 sum
+    // / 64 within +-127. That lets it tell a sum far below zero from one just below, where the clipped output is 0.
+    bool has_squares() const { return squares_; }
     // Threat rows reach only the neurons [0, threat_cols()), see prepare_threats().
     int threat_cols() const { return threat_cols_; }
     void sort_neurons_by_threats();
@@ -191,12 +194,16 @@ private:
         // The same weights in input-major order, like l1_sparse_, so that L2 is one pass over its 32 inputs instead
         // of 32 separate dot products. Filled by prepare_sparse(); the integer result is identical.
         alignas(64) int8_t   l2_t_[L1_DIM / 4][L2_DIM * 4];
+        // Nets with squares: layer 2 also sees the square of each layer 1 sum, so it has L1_DIM more inputs.
+        alignas(64) int8_t   sq_weights_[L2_DIM][L1_DIM];
+        alignas(64) int8_t   sq_t_[L1_DIM / 4][L2_DIM * 4];
 
         // Output layer: L2_DIM -> 1
         alignas(64) int8_t   out_weights_[L2_DIM];
         int32_t              out_bias_ = 0;
     };
     Head heads_[OUT_BUCKETS];
+    bool squares_ = false;   // sq_weights_ are used, see has_squares()
     bool buckets_ = false;   // the heads differ, and the file stores OUT_BUCKETS of them
     bool                 sparse_ready_ = false;
     bool                 l1_batch4_ = false;   // the L1 pass may add 4 groups as int16, set by prepare_sparse()

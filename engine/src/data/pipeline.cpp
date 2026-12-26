@@ -557,8 +557,10 @@ IngestReport DataPipeline::run(const IngestConfig& cfg,
             if (verbose)
                 std::cout << "info string NNUE output buckets added (" << NNUE::OUT_BUCKETS << " heads, copies of the current one)" << std::endl;
         }
+        if (cfg.nnue_cfg.squares) trainer.enable_squares();
         if (verbose)
             std::cout << "info string NNUE ft_dim=" << trainer.ft_dim() << (trainer.has_threats() ? " +threats" : "")
+                      << (trainer.has_squares() ? " +squares" : "")
                       << (trainer.heads() > 1 ? " +buckets" : "") << (cfg.nnue_cfg.freeze_ft ? " (heads only)" : "") << std::endl;
 
         if (!cfg.pack_out.empty()) {   // for the GPU trainer: write the positions and train nothing here

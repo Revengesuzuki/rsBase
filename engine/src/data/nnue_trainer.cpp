@@ -53,7 +53,7 @@ void NNUETrainer::set_ft_dim(int d) {
     const size_t H = size_t(nh_);
     l1_weights_.assign(H * L1_DIM * 2 * ft_, 0.0f);
     l1_biases_.assign(H * L1_DIM, 0.0f);
-    l2_weights_.assign(H * L2_DIM * L1_DIM, 0.0f);
+    l2_weights_.assign(H * L2_DIM * l2_in_, 0.0f);
     l2_biases_.assign(H * L2_DIM, 0.0f);
     out_weights_.assign(H * L2_DIM, 0.0f);
     out_bias_.assign(H, 0.0f);
@@ -99,11 +99,23 @@ void NNUETrainer::enable_buckets() {
     reset_optimizer();
 }
 
+void NNUETrainer::enable_squares() {
+    using namespace NNUE;
+    if (has_squares()) return;
+    std::vector<float> w(l2_weights_.size() * 2, 0.0f);
+    for (size_t r = 0; r < l2_weights_.size() / L1_DIM; ++r)
+        std::copy_n(&l2_weights_[r * L1_DIM], L1_DIM, &w[r * 2 * L1_DIM]);
+    l2_weights_ = std::move(w);
+    l2_in_ = 2 * L1_DIM;
+    reset_optimizer();
+}
+
 void NNUETrainer::load_from_network(const NNUE::Network& net, bool break_symmetry, uint32_t seed) {
     using namespace NNUE;
     const int nh = net.has_buckets() ? OUT_BUCKETS : 1;
-    if (net.ft_dim() != ft_ || net.has_threats() != threats_ || nh != nh_) {
-        threats_ = net.has_threats(); nh_ = nh; set_ft_dim(net.ft_dim());
+    const int l2_in = net.has_squares() ? 2 * L1_DIM : L1_DIM;
+    if (net.ft_dim() != ft_ || net.has_threats() != threats_ || nh != nh_ || l2_in != l2_in_) {
+        threats_ = net.has_threats(); nh_ = nh; l2_in_ = l2_in; set_ft_dim(net.ft_dim());
     }
     for (size_t i = 0; i < net.ft_weights_.size(); ++i)
         ft_weights_[i] = static_cast<float>(net.ft_weights_[i]);
@@ -124,7 +136,7 @@ void NNUETrainer::load_from_network(const NNUE::Network& net, bool break_symmetr
     for (int h = 0; h < nh_; ++h) {
         const auto& hd = net.heads_[h];
         float* l1w = &l1_weights_[size_t(h) * L1_DIM * 2 * ft_];
-        float* l2w = &l2_weights_[size_t(h) * L2_DIM * L1_DIM];
+        float* l2w = &l2_weights_[size_t(h) * L2_DIM * l2_in_];
         for (int r = 0; r < L1_DIM; ++r) {
             l1_biases_[size_t(h) * L1_DIM + r] = static_cast<float>(hd.l1_biases_[r]);
             for (int c = 0; c < 2 * ft_; ++c)
@@ -132,8 +144,8 @@ void NNUETrainer::load_from_network(const NNUE::Network& net, bool break_symmetr
         }
         for (int r = 0; r < L2_DIM; ++r) {
             l2_biases_[size_t(h) * L2_DIM + r] = static_cast<float>(hd.l2_biases_[r]);
-            for (int c = 0; c < L1_DIM; ++c)
-                l2w[size_t(r) * L1_DIM + c] = static_cast<float>(hd.l2_weights_[r][c]);
+            for (int c = 0; c < l2_in_; ++c)
+                l2w[size_t(r) * l2_in_ + c] = static_cast<float>(c < L1_DIM ? hd.l2_weights_[r][c] : hd.sq_weights_[r][c - L1_DIM]);
         }
         for (int i = 0; i < L2_DIM; ++i)
             out_weights_[size_t(h) * L2_DIM + i] = static_cast<float>(hd.out_weights_[i]);
@@ -256,7 +268,7 @@ void NNUETrainer::export_to_network(NNUE::Network& net) const {
     for (int h = 0; h < nh_; ++h) {
         auto& hd = net.heads_[h];
         const float* l1w = &l1_weights_[size_t(h) * L1_DIM * 2 * ft_];
-        const float* l2w = &l2_weights_[size_t(h) * L2_DIM * L1_DIM];
+        const float* l2w = &l2_weights_[size_t(h) * L2_DIM * l2_in_];
         for (int r = 0; r < L1_DIM; ++r) {
             hd.l1_biases_[r] = static_cast<int32_t>(std::lround(l1_biases_[size_t(h) * L1_DIM + r]));
             for (int c = 0; c < 2 * ft_; ++c)
@@ -265,14 +277,15 @@ void NNUETrainer::export_to_network(NNUE::Network& net) const {
         }
         for (int r = 0; r < L2_DIM; ++r) {
             hd.l2_biases_[r] = static_cast<int32_t>(std::lround(l2_biases_[size_t(h) * L2_DIM + r]));
-            for (int c = 0; c < L1_DIM; ++c)
-                hd.l2_weights_[r][c] = static_cast<int8_t>(std::clamp(
-                    std::lround(l2w[size_t(r) * L1_DIM + c]), -127L, 127L));
+            for (int c = 0; c < l2_in_; ++c)
+                (c < L1_DIM ? hd.l2_weights_[r][c] : hd.sq_weights_[r][c - L1_DIM]) = static_cast<int8_t>(std::clamp(
+                    std::lround(l2w[size_t(r) * l2_in_ + c]), -127L, 127L));
         }
         for (int i = 0; i < L2_DIM; ++i)
             hd.out_weights_[i] = static_cast<int8_t>(std::clamp(std::lround(out_weights_[size_t(h) * L2_DIM + i]), -127L, 127L));
         hd.out_bias_ = static_cast<int32_t>(std::lround(out_bias_[size_t(h)]));
     }
+    net.squares_ = has_squares();
     if (nh_ > 1) net.buckets_ = true;
     else net.copy_head0_to_all();
     net.external_loaded_ = true;
@@ -304,11 +317,23 @@ bool NNUETrainer::extract_features(const Position& pos, SparseSample& out, bool 
     return true;
 }
 
+// Fills the clipped outputs and the squares from the sums (see L1_OUT). In quantization-aware training the squares are
+// rounded down as in the engine.
+void NNUETrainer::layer2_inputs(float* l1_out) const {
+    using namespace NNUE;
+    for (int r = 0; r < L1_DIM; ++r) {
+        const float t = l1_out[2 * L1_DIM + r];
+        const float sq = t * t / 128.0f;
+        l1_out[r] = std::max(t, 0.0f);
+        l1_out[L1_DIM + r] = qat_ ? std::floor(sq) : sq;
+    }
+}
+
 float NNUETrainer::forward_sample(const SparseSample& s,
                                   float acc_stm[NNUE::MAX_FT_DIM],
                                   float acc_opp[NNUE::MAX_FT_DIM],
                                   float ft_out[2 * NNUE::MAX_FT_DIM],
-                                  float l1_out[NNUE::L1_DIM],
+                                  float l1_out[L1_OUT],
                                   float l2_out[NNUE::L2_DIM]) const {
     using namespace NNUE;
     if (qat_) return forward_sample_q(s, ft_out, l1_out, l2_out);
@@ -350,13 +375,14 @@ float NNUETrainer::forward_sample(const SparseSample& s,
         const float* wrow = &l1_weights_[(h * L1_DIM + size_t(r)) * 2 * ft_];
         float sum = l1_biases_[h * L1_DIM + size_t(r)];
         for (int c = 0; c < 2 * ft_; ++c) sum += wrow[c] * ft_out[c];
-        l1_out[r] = std::clamp(sum / 64.0f, 0.0f, 127.0f);
+        l1_out[2 * L1_DIM + r] = std::clamp(sum / 64.0f, -127.0f, 127.0f);
     }
+    layer2_inputs(l1_out);
 
     for (int r = 0; r < L2_DIM; ++r) {
-        const float* wrow = &l2_weights_[(h * L2_DIM + size_t(r)) * L1_DIM];
+        const float* wrow = &l2_weights_[(h * L2_DIM + size_t(r)) * l2_in_];
         float sum = l2_biases_[h * L2_DIM + size_t(r)];
-        for (int c = 0; c < L1_DIM; ++c) sum += wrow[c] * l1_out[c];
+        for (int c = 0; c < l2_in_; ++c) sum += wrow[c] * l1_out[c];
         l2_out[r] = std::clamp(sum / 64.0f, 0.0f, 127.0f);
     }
 
@@ -409,7 +435,7 @@ void NNUETrainer::refresh_quantized() {
 // which treats the rounding as identity (straight-through) and updates the float weights.
 float NNUETrainer::forward_sample_q(const SparseSample& s,
                                     float ft_out[2 * NNUE::MAX_FT_DIM],
-                                    float l1_out[NNUE::L1_DIM],
+                                    float l1_out[L1_OUT],
                                     float l2_out[NNUE::L2_DIM]) const {
     using namespace NNUE;
     const uint16_t* stm_feats = (s.stm == 0) ? s.white_feats : s.black_feats;
@@ -443,12 +469,13 @@ float NNUETrainer::forward_sample_q(const SparseSample& s,
         const float* wrow = &q_l1_w_[(h * L1_DIM + size_t(r)) * 2 * ft_];
         float sum = q_l1_b_[h * L1_DIM + size_t(r)];
         for (int c = 0; c < 2 * ft_; ++c) sum += wrow[c] * ft_out[c];
-        l1_out[r] = std::clamp(std::floor(sum / 64.0f), 0.0f, 127.0f);
+        l1_out[2 * L1_DIM + r] = std::clamp(std::floor(sum / 64.0f), -127.0f, 127.0f);
     }
+    layer2_inputs(l1_out);
     for (int r = 0; r < L2_DIM; ++r) {
-        const float* wrow = &q_l2_w_[(h * L2_DIM + size_t(r)) * L1_DIM];
+        const float* wrow = &q_l2_w_[(h * L2_DIM + size_t(r)) * l2_in_];
         float sum = q_l2_b_[h * L2_DIM + size_t(r)];
-        for (int c = 0; c < L1_DIM; ++c) sum += wrow[c] * l1_out[c];
+        for (int c = 0; c < l2_in_; ++c) sum += wrow[c] * l1_out[c];
         l2_out[r] = std::clamp(std::floor(sum / 64.0f), 0.0f, 127.0f);
     }
     float pos_sum = q_out_b_[h];
@@ -459,6 +486,7 @@ float NNUETrainer::forward_sample_q(const SparseSample& s,
 }
 
 bool NNUETrainer::save_float(const std::string& path) const {
+    if (has_squares()) return false;   // the GPU trainer does not know them
     using namespace NNUE;
     std::ofstream out(path, std::ios::binary);
     if (!out) return false;
@@ -485,6 +513,7 @@ bool NNUETrainer::load_float(const std::string& path) {
     threats_ = hdr[1] != 0;
     threat_cols_ = hdr[2];
     nh_ = heads;
+    l2_in_ = NNUE::L1_DIM;
     set_ft_dim(ft);   // allocates all arrays, including the optimizer state, for ft_, threats_ and nh_
     auto get = [&](std::vector<float>& v) { in.read(reinterpret_cast<char*>(v.data()), std::streamsize(v.size() * sizeof(float))); };
     get(ft_weights_); get(ft_biases_); get(psqt_weights_);
@@ -502,7 +531,7 @@ float NNUETrainer::forward_packed(const PackedSample& p) const {
     SparseSample s;
     unpack_features(p, s, threats_);
     alignas(64) float acc_stm[MAX_FT_DIM], acc_opp[MAX_FT_DIM];
-    alignas(64) float ft_out[2 * MAX_FT_DIM], l1_out[L1_DIM], l2_out[L2_DIM];
+    alignas(64) float ft_out[2 * MAX_FT_DIM], l1_out[L1_OUT], l2_out[L2_DIM];
     return forward_sample(s, acc_stm, acc_opp, ft_out, l1_out, l2_out);
 }
 
@@ -510,7 +539,7 @@ float NNUETrainer::forward_float(const Position& pos) const {
     SparseSample s;
     if (!extract_features(pos, s, threats_)) return 0.0f;
     float acc_stm[NNUE::MAX_FT_DIM], acc_opp[NNUE::MAX_FT_DIM];
-    float ft_out[2 * NNUE::MAX_FT_DIM], l1_out[NNUE::L1_DIM], l2_out[NNUE::L2_DIM];
+    float ft_out[2 * NNUE::MAX_FT_DIM], l1_out[L1_OUT], l2_out[NNUE::L2_DIM];
     return forward_sample(s, acc_stm, acc_opp, ft_out, l1_out, l2_out);
 }
 
@@ -700,7 +729,7 @@ float NNUETrainer::evaluate_packed_loss(const PackedSample* data, size_t n, floa
     auto work = [&](int t) {
         size_t lo = n * size_t(t) / size_t(T), hi = n * size_t(t + 1) / size_t(T);
         float acc_stm[NNUE::MAX_FT_DIM], acc_opp[NNUE::MAX_FT_DIM];
-        float ft_out[2 * NNUE::MAX_FT_DIM], l1_out[NNUE::L1_DIM], l2_out[NNUE::L2_DIM];
+        float ft_out[2 * NNUE::MAX_FT_DIM], l1_out[L1_OUT], l2_out[NNUE::L2_DIM];
         SparseSample s;
         double total = 0.0;
         for (size_t i = lo; i < hi; ++i) {
@@ -872,8 +901,8 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
         std::fill(g.out_b.begin(), g.out_b.end(), 0.0f);
 
         float acc_stm[MAX_FT_DIM], acc_opp[MAX_FT_DIM];
-        float ft_out[2 * MAX_FT_DIM], l1_out[L1_DIM], l2_out[L2_DIM];
-        float g_l2_out[L2_DIM], g_l1_out[L1_DIM], g_ft_out[2 * MAX_FT_DIM];
+        float ft_out[2 * MAX_FT_DIM], l1_out[L1_OUT], l2_out[L2_DIM];
+        float g_l2_out[L2_DIM], g_l1_out[2 * L1_DIM], g_ft_out[2 * MAX_FT_DIM];
         const float inv_B = 1.0f / float(batch_B);
         double loss = 0.0;
 
@@ -901,14 +930,14 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
             }
 
             // layer 2
-            std::fill(g_l1_out, g_l1_out + L1_DIM, 0.0f);
+            std::fill(g_l1_out, g_l1_out + 2 * L1_DIM, 0.0f);
             for (int r = 0; r < L2_DIM; ++r) {
                 if (l2_out[r] <= 0.0f || l2_out[r] >= 127.0f) continue;
                 float g_pre = g_l2_out[r] / 64.0f;
                 g.l2_b[h * L2_DIM + size_t(r)] += g_pre;
-                float* gw = &g.l2_w[(h * L2_DIM + size_t(r)) * L1_DIM];
-                const float* w = &l2_weights_[(h * L2_DIM + size_t(r)) * L1_DIM];
-                for (int c = 0; c < L1_DIM; ++c) {
+                float* gw = &g.l2_w[(h * L2_DIM + size_t(r)) * l2_in_];
+                const float* w = &l2_weights_[(h * L2_DIM + size_t(r)) * l2_in_];
+                for (int c = 0; c < l2_in_; ++c) {
                     gw[c]       += g_pre * l1_out[c];
                     g_l1_out[c] += g_pre * w[c];
                 }
@@ -917,8 +946,9 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
             // layer 1
             std::fill(g_ft_out, g_ft_out + 2 * ft_, 0.0f);
             for (int r = 0; r < L1_DIM; ++r) {
-                if (l1_out[r] <= 0.0f || l1_out[r] >= 127.0f) continue;
-                float g_pre = g_l1_out[r] / 64.0f;
+                const float t = l1_out[2 * L1_DIM + r];
+                if (t <= -127.0f || t >= 127.0f || (t <= 0.0f && !has_squares())) continue;
+                const float g_pre = ((t > 0.0f ? g_l1_out[r] : 0.0f) + g_l1_out[L1_DIM + r] * t / 64.0f) / 64.0f;
                 g.l1_b[h * L1_DIM + size_t(r)] += g_pre;
                 float* gw = &g.l1_w[(h * L1_DIM + size_t(r)) * 2 * ft_];
                 const float* w = &l1_weights_[(h * L1_DIM + size_t(r)) * 2 * ft_];

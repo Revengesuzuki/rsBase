@@ -31,6 +31,8 @@ struct NNUETrainConfig {
     int   threat_cols    = 0;       // let the threat rows reach only the N neurons that use them most (0 = all)
     bool  out_buckets    = false;   // give a net with a single head NNUE::OUT_BUCKETS copies of it; the output is
                                     // unchanged at first
+    bool  squares        = false;   // add the squares of the layer 1 sums as inputs of layer 2; the output is unchanged
+                                    // at first
     bool  freeze_ft      = false;   // train only the heads (L1, L2, output) and keep the feature transformer and the PSQT
     bool  qat            = false;   // Quantization-aware: the forward pass computes exactly what the engine's integer
                                     // net computes (rounded weights, >> 6, / 16, / 32), and the gradients go to the
@@ -90,6 +92,10 @@ public:
     // Replaces the single head by NNUE::OUT_BUCKETS copies of it, which leaves the output unchanged.
     void enable_buckets();
     int  heads() const { return nh_; }
+    // Gives layer 2 the squares of the layer 1 sums as further inputs (see NNUE::Network::has_squares()). Their weights
+    // start at 0, which leaves the output unchanged.
+    void enable_squares();
+    bool has_squares() const { return l2_in_ > NNUE::L1_DIM; }
     // Switches the quantization-aware forward pass on or off (see NNUETrainConfig::qat). When it is on,
     // forward_float() returns exactly what NNUE::Network::evaluate() returns for the exported net.
     void set_qat(bool on);
@@ -144,15 +150,19 @@ public:   // feature extraction, shared with the C interface for the GPU trainer
     static void unpack_features(const PackedSample& p, SparseSample& out, bool threats);
 private:
     size_t n_inputs() const { return size_t(NNUE::INPUT_DIM) + (threats_ ? size_t(NNUE::THREAT_DIM) : 0); }
+    // l1_out receives the clipped outputs of layer 1, their squares (the second L1_DIM) and the sums themselves within
+    // +-127 (the third), which the backward pass needs
+    static constexpr int L1_OUT = 3 * NNUE::L1_DIM;
+    void layer2_inputs(float* l1_out) const;
     float forward_sample(const SparseSample& s,
                          float acc_stm[NNUE::MAX_FT_DIM],
                          float acc_opp[NNUE::MAX_FT_DIM],
                          float ft_out[2 * NNUE::MAX_FT_DIM],
-                         float l1_out[NNUE::L1_DIM],
+                         float l1_out[L1_OUT],
                          float l2_out[NNUE::L2_DIM]) const;
     float forward_sample_q(const SparseSample& s,
                            float ft_out[2 * NNUE::MAX_FT_DIM],
-                           float l1_out[NNUE::L1_DIM],
+                           float l1_out[L1_OUT],
                            float l2_out[NNUE::L2_DIM]) const;
     void quantize_row(int idx);   // one row of the feature transformer, into q_ft_w_
     void refresh_quantized();   // rounds the head weights and the biases of the feature transformer as
@@ -179,7 +189,8 @@ private:
     std::vector<float> l1_weights_;   // [nh_][L1_DIM * 2 * ft_]
     std::vector<float> l1_biases_;    // [nh_][L1_DIM]
 
-    std::vector<float> l2_weights_;   // [nh_][L2_DIM * L1_DIM]
+    std::vector<float> l2_weights_;   // [nh_][L2_DIM * l2_in_]
+    int l2_in_ = NNUE::L1_DIM;        // inputs of layer 2: L1_DIM, or twice that with squares
     std::vector<float> l2_biases_;    // [nh_][L2_DIM]
 
     std::vector<float> out_weights_;  // [nh_][L2_DIM]

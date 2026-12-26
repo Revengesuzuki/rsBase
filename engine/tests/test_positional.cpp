@@ -369,11 +369,16 @@ static void test_search_and_smp() {
     mid.set_fen("r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 2 9");
     Value hc = Eval::evaluate_classical(mid);
     Value nn = NNUE::global_network().evaluate(mid);
+    const int mat_scale = Tune::MatScale;
+    Tune::MatScale = 0;
     Eval::eval_mode = Eval::EvalMode::HYBRID;
     Value hyb = Eval::evaluate(mid);
     CHECK(hyb == (nn * 7 + hc * 3) / 10, "Hybrid mode blends 70% external NNUE + 30% Positional HCE");
     Eval::eval_mode = Eval::EvalMode::NNUE;
     CHECK(Eval::evaluate(mid) == nn, "NNUE mode is the net alone");
+    Tune::MatScale = 50;   // 14 pawns, 8 minor pieces, 4 rooks and 2 queens are 76 points, 26 above the middle: 26% more
+    CHECK(Eval::evaluate(mid) == nn * (5000 + 50 * 26) / 5000, "MatScale: the net counts more with much material");
+    Tune::MatScale = mat_scale;
     NNUE::global_network().init_default_weights();
     CHECK(Eval::evaluate(mid) == hc, "NNUE mode without a net file uses the classical evaluation");
     Eval::eval_mode = Eval::EvalMode::HYBRID;

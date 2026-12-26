@@ -7,34 +7,32 @@
 
 namespace rs::Tune {
 
-int RfpMargin = 84, RfpDepth = 7;
-int RazorBase = 135, RazorMult = 117, RazorDepth = 3;
-int NmpBase = 3, NmpDepthDiv = 4, NmpEvalDiv = 203, NmpMinDepth = 3;
-int FutBase = 104, FutMult = 109, FutDepth = 4;
+int RfpMargin = 87, RfpDepth = 7;
+int RazorBase = 125, RazorMult = 95, RazorDepth = 3;
+int NmpBase = 3, NmpDepthDiv = 4, NmpEvalDiv = 192, NmpMinDepth = 3;
+int FutBase = 102, FutMult = 106, FutDepth = 4;
 int LmpBase = 3, LmpDepth = 5;
-int SeeCapMargin = 44, SeeCapDepth = 4;
-int LmrBase = 106, LmrDiv = 181, LmrHistDiv = 9343;
+int SeeCapMargin = 43, SeeCapDepth = 4;
+int LmrBase = 106, LmrDiv = 182, LmrHistDiv = 9276;
 int IirDepth = 4;
 int SingDepth = 7, SingMargin = 2;
-int HistBonusMult = 29;
-int AspDelta = 19;
-int QsDeltaMargin = 316;
+int HistBonusMult = 31;
+int AspDelta = 20;
+int QsDeltaMargin = 366;
 int TmEffortBase = 53, TmEffortMult = 161;
 int TmMoves = 39, TmMovesMin = 15, TmInc = 84, TmHard = 387;
 int TmStabBase = 131, TmStabStep = 79, TmStabMin = 67, TmFallDiv = 144;
-int ProbCut = 1, ProbCutMargin = 218;
+int ProbCut = 1, ProbCutMargin = 227;
 int HistPrune = 0, HistPruneMult = 3000;
 int CapLmr = 1;                        // SPRT: +6.6 Elo
-int QuietSee = 1, QuietSeeMult = 22;   // SPRT: +4.6 Elo
+int QuietSee = 1, QuietSeeMult = 21;   // SPRT: +4.6 Elo
 int SingExt2 = 1;
 int SmpVote = 1;
 // SPRT: +19.1 Elo, and another +14.1 with a maximum of 64 instead of 32 (60 since the third tuning run).
-int CorrHist = 1, CorrHistMax = 58;
+int CorrHist = 1, CorrHistMax = 57;
 int ShownScale = 72;
-int MatScale = 0, R50From = 20;
+int MatScale = 50, R50From = 20;
 int DrawJitter = 0;
-int CheckExt = 2;                      // SPRT: +7.0 Elo
-int CheckExtMax = 4;                   // 4 instead of no cap: +6.2 +/- 8.6 Elo in 4000 games
 int CorrMinor = 0, CorrNonPawn = 0, CorrCont = 0;
 int UpcomingRep = 1;                   // SPRT: +5.1 Elo
 int CorrShared = 0;
@@ -52,7 +50,7 @@ int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int CutFirst = 1;    // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int TtRule50 = 0;   // +0.5 +/- 4.3 Elo in 12000 games, no gain
 int NmpGuard = 0;   // +2.8 +/- 4.2 Elo in 12000 games, not clear
-int LdPrune = 1, LdFutBase = 104, LdFutMult = 113;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
+int LdPrune = 1, LdFutBase = 107, LdFutMult = 109;   // +23.0 +/- 4.9 Elo in 12000 games, see tools/sprt_results.md
 int LmrChecks = 1;                                   // +16.7 +/- 4.8 Elo in 12000 games
 int ChkOrder = 0, ChkOrderBonus = 12000;
 int AlphaRed = 0, QsBlend = 0, CutCnt = 0;   // no clear gain in 12000 games each (-0.2, -1.2 and +3.1 Elo)
@@ -63,8 +61,8 @@ int QsTtEval = 1;                            // +8.4 +/- 4.5 Elo in 12000 games
 int LmpDeep = 0, ProbCutGuard = 0;           // no gain in 12000 games each (+0.8 and -0.9 Elo)
 int QsEvade = 1, NmpTtCap = 1;               // small alone (+3.6 and +4.5 Elo), see PartialIter
 int FutBest = 0, RazorTtQuiet = 0, LmrCutNoTt = 0;
-int LesserOrder = 1, LesserOrderMult = 18;   // +9.0 +/- 4.6 Elo in 12000 games
-int CapFut = 1, CapFutBase = 210, CapFutMult = 205;   // small alone (+3.2 Elo), see PartialIter
+int LesserOrder = 1, LesserOrderMult = 22;   // +9.0 +/- 4.6 Elo in 12000 games
+int CapFut = 1, CapFutBase = 204, CapFutMult = 219;   // small alone (+3.2 Elo), see PartialIter
 int SmallPc = 0, SmallPcMargin = 400;
 int PartialIter = 1, CountAll = 1, LmrCont = 1;   // small alone (+3.9, +1.7 and +2.9 Elo). These three, CapFut, QsEvade
                                                   // and NmpTtCap together: +9.8 +/- 5.7 Elo in 6400 games at 3+0.03
@@ -115,8 +113,6 @@ const std::vector<Param>& params() {
         {"CorrHist", &CorrHist, 1, 0, 1},             {"CorrHistMax", &CorrHistMax, 58, 8, 128},
         {"MatScale", &MatScale, 0, 0, 100},       {"R50From", &R50From, 20, 0, 100},
         {"DrawJitter", &DrawJitter, 0, 0, 1},
-        {"CheckExt", &CheckExt, 2, 0, 2},
-        {"CheckExtMax", &CheckExtMax, 4, 0, 64},
         {"CorrMinor", &CorrMinor, 0, 0, 1},           {"CorrNonPawn", &CorrNonPawn, 0, 0, 1},
         {"CorrCont", &CorrCont, 0, 0, 1},
         {"UpcomingRep", &UpcomingRep, 1, 0, 1},

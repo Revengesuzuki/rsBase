@@ -53,7 +53,6 @@ struct SearchStack {
     Value static_eval = VALUE_NONE;
     Piece moved_piece = NO_PIECE;   // piece that made current_move, for the continuation history
     int   double_exts = 0;          // double extensions on the path to this node (capped)
-    int   check_exts = 0;           // check extensions on the path to this node (capped by Tune::CheckExtMax)
     int   cutoffs = 0;              // nodes at this ply that failed high, for Tune::CutCnt
     bool  tt_pv = false;            // this node is or was on a principal variation (Tune::TtPv)
     Bitboard threats = 0;           // squares attacked by the opponent of the side to move (Tune::ThreatHist, otherwise
@@ -171,7 +170,6 @@ private:
         Tune::Margins mg = {};             // the margins and the LMR table that belong to it
         const int (*lmr_table)[MAX_MOVES] = nullptr;
         int  nmp_verify_ply = -1;          // Tune::NmpGuard: the ply of a running verification search
-        Depth root_depth = 0;              // depth of the current iteration (for Tune::CheckExt)
         PVLine root_pv;
         std::vector<std::pair<Value, Move>> root_lines;   // MultiPV lines of the last finished iteration
         std::vector<std::vector<Move>> root_line_pvs;     // and their moves
