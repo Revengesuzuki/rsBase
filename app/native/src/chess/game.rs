@@ -47,8 +47,8 @@ pub struct Node {
     pub quiz: Option<Quiz>,
     /// The move leads to a critical position: 0 no, otherwise a kind of `CRITICAL`
     pub critical: u8,
-    /// Comment commands rsBase has no use for (`[%emt 0:00:12]`, a program's own marks), as they stood in the file.
-    /// They are not shown, and are written back so that the file keeps them.
+    /// Comment commands without a field of their own, as they stood in the file: the time spent on the move
+    /// (`[%emt 0:00:12]`, read by `spent`) and other programs' marks. They are written back so that the file keeps them.
     pub other: Vec<String>,
     /// The variation that starts with this move is folded in the notation. Not written to the PGN.
     pub folded: bool,
@@ -57,6 +57,18 @@ pub struct Node {
 impl Node {
     fn new(parent: Option<NodeId>, pos: Position, mv: Option<Move>, san: String, uci: String) -> Self {
         Node { parent, pos, mv, san, uci, children: vec![], comment: String::new(), pre_comment: String::new(), nags: vec![], eval: None, shapes: vec![], clock: String::new(), quiz: None, critical: 0, other: vec![], folded: false }
+    }
+
+    /// The time spent on the move as the file has it, "0:00:12" (`[%emt ...]`, which ChessBase writes in place of a clock)
+    pub fn spent(&self) -> Option<&str> {
+        self.other.iter().find_map(|c| c.strip_prefix("[%emt ")?.strip_suffix(']')).map(str::trim)
+    }
+
+    /// The clock after the move ("1:29:30"), or the time spent on it with a plus sign ("+0:12") when the file has no clock
+    pub fn time_text(&self) -> String {
+        if !self.clock.is_empty() { return super::pgn::clock_text(&self.clock); }
+        let spent = self.spent().map(super::pgn::clock_text).unwrap_or_default();
+        if spent.is_empty() { spent } else { format!("+{spent}") }
     }
 }
 

@@ -2335,6 +2335,7 @@
   "{n} gleichwertiger Zug",
   "{n} gleichwertige Züge"
  ],
+ "{move}: {spent} spent": "{move}: {spent} verbraucht",
  "{move}: {spent} spent, {left} left": "{move}: {spent} verbraucht, {left} übrig",
  "Time used: White {w}, Black {b}.": "Verbrauchte Zeit: Weiß {w}, Schwarz {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Längstes Nachdenken: Weiß {w} bei {wm}, Schwarz {b} bei {bm}.",

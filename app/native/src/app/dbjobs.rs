@@ -694,9 +694,7 @@ impl RsApp {
             Kind::Mistakes { report, sides, puzzles, rep, added, analysed, short, .. } => {
                 use crate::trainlogic as tl;
                 let nodes = r.nodes.clone();
-                let clocks: Vec<Option<f64>> = nodes[1..].iter().map(|&n| tl::clock_seconds(&g.node(n).clock)).collect();
-                let tc = tl::time_control_of(g.header("TimeControl").unwrap_or(""), &clocks);
-                let spent = tl::move_times(&clocks, tc.map(|x| x.0), tc.map(|x| x.1).unwrap_or(0.0));
+                let tl::Times { spent, left, tc } = tl::times_of(g, &nodes[1..]);
                 let mut entry = crate::anacache::Entry { evals: nodes.iter().map(|x| r.found.get(x).map(|f| f.ev)).collect(), ..Default::default() };
                 let mut recs = vec![];
                 for i in 1..nodes.len() {
@@ -713,10 +711,10 @@ impl RsApp {
                     let facts = Facts {
                         kind: if error { patterns::kind_of(&pp, &g.node(nd).uci, &fp.pv, &fnd.pv, fp.ev, fnd.ev) } else { "" },
                         ending: if phase == "endgame" { patterns::ending_of(&pp) } else { "" },
-                        fast: patterns::too_fast(spent[i - 1], clocks[i - 1], tc),
+                        fast: patterns::too_fast(spent[i - 1], left[i - 1], tc),
                     };
                     recs.push(tl::MoveRec { fen: pp.to_fen(), mover, uci: g.node(nd).uci.clone(), san: g.node(nd).san.clone(), loss, best: fp.pv.clone(), move_no: pp.fullmove, ply: i,
-                        win_before: if mover == Side::W { wb } else { 1.0 - wb }, phase, clock: g.node(nd).clock.clone(), facts });
+                        win_before: if mover == Side::W { wb } else { 1.0 - wb }, phase, left: left[i - 1], facts });
                 }
                 if let (false, Some(c)) = (r.cached, r.cache.as_mut()) { c.put(r.cache_key, &entry); }
                 *analysed += 1;

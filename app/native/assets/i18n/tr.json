@@ -2279,6 +2279,7 @@
  "{n} close move": [
   "{n} yakın hamle"
  ],
+ "{move}: {spent} spent": "{move}: {spent} harcandı",
  "{move}: {spent} spent, {left} left": "{move}: {spent} harcandı, {left} kaldı",
  "Time used: White {w}, Black {b}.": "Harcanan süre: Beyaz {w}, Siyah {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "En uzun düşünme: Beyaz {wm} için {w}, Siyah {bm} için {b}.",

@@ -5,7 +5,6 @@
 //! The only markup not built here is the SVG of the pieces, which comes from the app's own piece sets.
 
 use crate::chess::game::{nag_symbol, Game, NodeId, Shape, ShapeColor};
-use crate::chess::pgn::clock_text;
 use crate::chess::position::{Color, Position, START_FEN};
 use crate::i18n::{local_san, t, tn, tv};
 
@@ -135,7 +134,7 @@ impl Doc<'_> {
         let p = self.ply(n);
         let pre = if p % 2 == 0 { format!("{}.", p / 2 + 1) } else if force { format!("{}...", p / 2 + 1) } else { String::new() };
         let nags: String = nd.nags.iter().filter_map(|&v| nag_symbol(v)).collect();
-        let clk = if self.o.clocks && !nd.clock.is_empty() { clock_text(&nd.clock) } else { String::new() };
+        let clk = if self.o.clocks { nd.time_text() } else { String::new() };
         let critical = ["", " pd-crit pd-crit-o", " pd-crit pd-crit-m", " pd-crit pd-crit-e"][nd.critical.min(3) as usize];
         format!("<span class=\"{cls}{critical}\">{}{}</span>", span("", &format!("{pre}{}{nags}", local_san(&nd.san))), if clk.is_empty() { String::new() } else { span("pd-clk", &format!(" {clk}")) })
     }

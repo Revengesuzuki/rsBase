@@ -2391,6 +2391,7 @@
   "{n} близких хода",
   "{n} близких ходов"
  ],
+ "{move}: {spent} spent": "{move}: потрачено {spent}",
  "{move}: {spent} spent, {left} left": "{move}: потрачено {spent}, осталось {left}",
  "Time used: White {w}, Black {b}.": "Затраченное время: белые {w}, чёрные {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Самое долгое раздумье: белые {w} на {wm}, чёрные {b} на {bm}.",

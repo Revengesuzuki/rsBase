@@ -1944,6 +1944,7 @@
  "Target {time}": "Target {time}",
  "The same 60 easier puzzles again and again; each pass aims at half the time of the one before. Unrated.": "60 puzzle mudah yang sama berulang-ulang; setiap putaran menargetkan separuh waktu putaran sebelumnya. Tanpa rating.",
  "only move": "langkah tunggal",
+ "{move}: {spent} spent": "{move}: {spent} terpakai",
  "{move}: {spent} spent, {left} left": "{move}: {spent} terpakai, sisa {left}",
  "Time used: White {w}, Black {b}.": "Waktu terpakai: Putih {w}, Hitam {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Berpikir terlama: Putih {w} pada {wm}, Hitam {b} pada {bm}.",

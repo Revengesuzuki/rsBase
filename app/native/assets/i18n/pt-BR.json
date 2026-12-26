@@ -2335,6 +2335,7 @@
   "{n} lance próximo",
   "{n} lances próximos"
  ],
+ "{move}: {spent} spent": "{move}: {spent} gastos",
  "{move}: {spent} spent, {left} left": "{move}: {spent} gastos, restam {left}",
  "Time used: White {w}, Black {b}.": "Tempo usado: Brancas {w}, Pretas {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Reflexão mais longa: Brancas {w} em {wm}, Pretas {b} em {bm}.",

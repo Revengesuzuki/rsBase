@@ -68,7 +68,7 @@ impl RsApp {
         let mut win = 0.5;
         let wins: Vec<f64> = nodes.iter().map(|&n| { if let Some(e) = self.node_ev(n) { win = e.win(); } win }).collect();
         let white = |i: usize| self.game.node(nodes[i]).pos.turn == Side::W;
-        let times: Vec<(bool, Option<f64>)> = self.move_times_of(&ml).map(|(t, _, _)| t.into_iter().enumerate().map(|(i, s)| (white(i), s)).collect()).unwrap_or_default();
+        let times: Vec<(bool, Option<f64>)> = self.move_times_of(&ml).map(|t| t.spent.into_iter().enumerate().map(|(i, s)| (white(i), s)).collect()).unwrap_or_default();
         let marks: Vec<(usize, &str)> = d.moments.iter().filter_map(|m| Some((nodes.iter().position(|&n| n == m.n)?, m.lab.map(|l| quality_sign(l.1)).unwrap_or("")))).collect();
         let moves = ml.len().div_ceil(2);
         let axis = axis_moves(&self.game, &nodes, if moves > 60 { 20 } else if moves > 30 { 10 } else { 5 });

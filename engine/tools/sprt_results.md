@@ -178,6 +178,8 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | rfp_depth | RfpDepth=10, at 3+0.03 | 6400 | -4.6 +/- 5.7 | no gain; stays at 7 | 2026-12-26 |
 | mat_scale_50 | MatScale=50 against MatScale=30, both with CheckExt=0, at 3+0.03 | 6400 | +5.7 +/- 5.6 | gain, LLR +1.94 | 2026-12-26 |
 | spsa_2 | the 20 values of the second tuning below, both sides with MatScale=30 CheckExt=0, at 3+0.03 | 6400 | +11.3 +/- 5.8 | gain, LLR +5.11 | 2026-12-26 |
+| r50_from_0 | R50From=0: the score shrinks from the first quiet move on, at 3+0.03 | 6400 | +1.2 +/- 5.8 | no difference; stays as it is | 2026-12-26 |
+| sing_depth_6 | SingDepth=6, at 3+0.03 | 6400 | -0.0 +/- 5.7 | no difference; stays as it is | 2026-12-26 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail

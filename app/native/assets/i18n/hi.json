@@ -1947,6 +1947,7 @@
  "Target {time}": "लक्ष्य {time}",
  "The same 60 easier puzzles again and again; each pass aims at half the time of the one before. Unrated.": "वही 60 आसान पहेलियाँ बार-बार; हर दौर का लक्ष्य पिछले का आधा समय है। बिना रेटिंग।",
  "only move": "एकमात्र चाल",
+ "{move}: {spent} spent": "{move}: {spent} लगे",
  "{move}: {spent} spent, {left} left": "{move}: {spent} लगे, {left} बाक़ी",
  "Time used: White {w}, Black {b}.": "लगा समय: सफ़ेद {w}, काला {b}।",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "सबसे लंबी सोच: सफ़ेद {wm} पर {w}, काला {bm} पर {b}।",

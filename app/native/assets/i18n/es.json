@@ -2335,6 +2335,7 @@
   "{n} jugada cercana",
   "{n} jugadas cercanas"
  ],
+ "{move}: {spent} spent": "{move}: {spent} empleados",
  "{move}: {spent} spent, {left} left": "{move}: {spent} empleados, quedan {left}",
  "Time used: White {w}, Black {b}.": "Tiempo usado: blancas {w}, negras {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Reflexión más larga: blancas {w} en {wm}, negras {b} en {bm}.",

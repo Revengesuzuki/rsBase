@@ -2335,6 +2335,7 @@
   "{n} coup proche",
   "{n} coups proches"
  ],
+ "{move}: {spent} spent": "{move} : {spent} utilisées",
  "{move}: {spent} spent, {left} left": "{move} : {spent} utilisées, {left} restantes",
  "Time used: White {w}, Black {b}.": "Temps utilisé : Blancs {w}, Noirs {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Plus longue réflexion : Blancs {w} sur {wm}, Noirs {b} sur {bm}.",

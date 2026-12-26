@@ -21,7 +21,7 @@ use crate::gfx;
 use crate::i18n::{local_san, t, tn, tv};
 use crate::review::{self, Part, Ply, LOSS_INACCURACY};
 use crate::theme::{self, Palette};
-use crate::trainlogic::{short_of_time, time_use, Timed};
+use crate::trainlogic::{short_of_time, time_use, Timed, Times};
 use crate::widgets::Kit;
 
 mod report_page;
@@ -594,7 +594,7 @@ impl RsApp {
             let pv = self.cm.engine.get(&p).map(|e| e.pv.clone()).unwrap_or_default();
             let pp = self.game.node(p).pos;
             recs.push(crate::trainlogic::MoveRec { fen: pp.to_fen(), mover: pp.turn, uci: self.game.node(n).uci.clone(), san: self.game.node(n).san.clone(), loss, best: pv.clone(), move_no: pp.fullmove,
-                ply: i, win_before: if pp.turn == crate::chess::position::Color::W { pe.win() } else { 1.0 - pe.win() }, phase: crate::trainlogic::phase_of(&pp), clock: self.game.node(n).clock.clone(), facts: Default::default() });
+                ply: i, win_before: if pp.turn == crate::chess::position::Color::W { pe.win() } else { 1.0 - pe.win() }, phase: crate::trainlogic::phase_of(&pp), left: None, facts: Default::default() });
             let has_move_nag = self.game.node(n).nags.iter().any(|x| MOVE_NAGS.contains(x));
             if pv.first() == Some(&self.game.node(n).uci) {
                 if self.rev.great.contains(&n) && !has_move_nag { self.game.node_mut(n).nags.push(1); }
@@ -830,22 +830,19 @@ impl RsApp {
         (strip, if tall { 58.0 } else { 46.0 } + times)
     }
 
-    /// The seconds spent on each move of the main line, if at least half of the moves have a clock ([%clk]), together
-    /// with the time control (base and increment) when it is known
-    fn move_times_of(&self, ml: &[NodeId]) -> Option<(Vec<Option<f64>>, Option<(f64, f64)>, Vec<Option<f64>>)> {
+    /// The times of the main line, if at least half of its moves have a clock or a time spent
+    fn move_times_of(&self, ml: &[NodeId]) -> Option<Times> {
         if ml.len() < 4 { return None; }
-        let clocks: Vec<Option<f64>> = ml.iter().map(|&n| crate::trainlogic::clock_seconds(&self.game.node(n).clock)).collect();
-        if clocks.iter().filter(|c| c.is_some()).count() * 2 < clocks.len() { return None; }
-        let tc = crate::trainlogic::time_control_of(self.game.header("TimeControl").unwrap_or(""), &clocks);
-        let times = crate::trainlogic::move_times(&clocks, tc.map(|x| x.0), tc.map(|x| x.1).unwrap_or(0.0));
-        Some((times, tc, clocks))
+        let t = crate::trainlogic::times_of(&self.game, ml);
+        let known = t.spent.iter().zip(&t.left).filter(|(s, l)| s.is_some() || l.is_some()).count();
+        (known * 2 >= ml.len()).then_some(t)
     }
 
     /// The sentences of the game report about the time: how much each side used, the longest thinks, and the mistakes
     /// in moves played too fast or with little time left
     fn time_text(&self, nodes: &[NodeId]) -> Option<String> {
         let ml = &nodes[1..];
-        let (times, tc, clocks) = self.move_times_of(ml)?;
+        let Times { spent: times, left: clocks, tc } = self.move_times_of(ml)?;
         let rows: Vec<Timed> = (0..ml.len()).map(|i| Timed { white: self.game.node(nodes[i]).pos.turn == Side::W, spent: times[i], left: clocks[i], error: self.loss_at(nodes, i + 1) >= review::LOSS_MISTAKE }).collect();
         let u = time_use(&rows, tc);
         let mut v = vec![tv("Time used: White {w}, Black {b}.", &[("w", &hms(u.used[0])), ("b", &hms(u.used[1]))])];
@@ -861,7 +858,7 @@ impl RsApp {
     /// Below the graph: the time that each move took, White above the line and Black below. Moves played with little
     /// time left have the colour of mistakes. The tooltip shows the move, the time spent and the clock.
     fn paint_time_strip(&self, kit: &mut Kit, id: &str, r: Rect, ml: &[NodeId]) -> Option<usize> {
-        let (times, tc, clocks) = self.move_times_of(ml)?;
+        let Times { spent: times, left: clocks, tc } = self.move_times_of(ml)?;
         let pal = *kit.pal;
         let p = kit.painter();
         let mid = r.center().y.round();
@@ -887,10 +884,13 @@ impl RsApp {
         let mut hovered = None;
         if let Some(pos) = resp.hover_pos() {
             let i = (((pos.x - r.left()) / r.width()) * (n as f32 - 1.0)).round().clamp(0.0, n as f32 - 1.0) as usize;
-            if let (Some(t), Some(c)) = (times[i], clocks[i]) {
+            if let Some(t) = times[i] {
                 let node = self.game.node(ml[i]);
                 let mv = before(i).map(|q| format!("{}{} {}", q.fullmove, if q.turn == Side::W { "." } else { "…" }, local_san(&node.san))).unwrap_or_default();
-                resp.clone().on_hover_text(tv("{move}: {spent} spent, {left} left", &[("move", &mv), ("spent", &hms(t)), ("left", &hms(c))]));
+                resp.clone().on_hover_text(match clocks[i] {
+                    Some(c) => tv("{move}: {spent} spent, {left} left", &[("move", &mv), ("spent", &hms(t)), ("left", &hms(c))]),
+                    None => tv("{move}: {spent} spent", &[("move", &mv), ("spent", &hms(t))]),
+                });
             }
             hovered = Some(i);
         }

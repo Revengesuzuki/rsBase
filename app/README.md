@@ -85,7 +85,8 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   castling as `O-O` or `0-0`, or a move in coordinates (`e2e4`). It shows the move it will play, or the candidates
   when the text fits more than one.
 - **Notation extras:** clock times from `[%clk]` (Lichess, Chess.com, broadcasts) after each move and in the player
-  rows, kept when the game is saved (Settings → Appearance turns them off). A diagram after a move (right-click a move →
+  rows, kept when the game is saved (Settings → Appearance turns them off). Where a game has the time spent on each move
+  instead (`[%emt]`, games from ChessBase), the notation shows that with a plus sign: +1:30. A diagram after a move (right-click a move →
   Diagram after this move; saved as NAG `$220`) shows a small board in the notation. Ctrl+mouse wheel over the moves
   changes the notation's text size (80–170%), also in Settings → Appearance. There you can also have the moves run on as text
   (ChessBase style) instead of one pair to a row; clock times and book marks are left out in that style.
@@ -181,6 +182,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
 - **Move times** (under the evaluation graph, after an analysis, when the game has clock times): how long each move
   took, White above the line and Black below, with moves made with little time left in the mistake colour. Hover for
   the move, the time spent and the clock; click to go to the move. The base time comes from the TimeControl tag.
+  Games with the time spent on each move (`[%emt]`) work too; the clock is then worked out from the TimeControl tag.
   The game report draws the same bars and says how much time each side used, where the longest thinks were, and how many
   mistakes fell on moves played too fast or with little time left. Games against the engine and engine matches write
   `[%clk]` themselves.

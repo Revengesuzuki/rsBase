@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::chess::game::{Game, NodeId};
 use crate::chess::position::{file_of, rank_of, Color as Side, Position};
 use crate::i18n::{t, tv};
 use crate::review::{LOSS_BLUNDER, LOSS_INACCURACY, LOSS_MISTAKE};
@@ -197,7 +198,7 @@ pub fn sides_for(white: &str, black: &str, names: &[String], fallback_both: bool
 
 /// One move by the user in an analysed game
 #[derive(Clone, Debug)]
-pub struct MoveRec { pub fen: String, pub mover: Side, pub uci: String, pub san: String, pub loss: f64, pub best: Vec<String>, pub move_no: u32, pub ply: usize, pub win_before: f64, pub phase: &'static str, pub clock: String, pub facts: crate::patterns::Facts }
+pub struct MoveRec { pub fen: String, pub mover: Side, pub uci: String, pub san: String, pub loss: f64, pub best: Vec<String>, pub move_no: u32, pub ply: usize, pub win_before: f64, pub phase: &'static str, pub left: Option<f64>, pub facts: crate::patterns::Facts }
 
 /// After the best move the mover keeps at least this win chance (about +2.3), so there is something to win...
 pub const PUZZLE_WIN: f64 = 0.7;
@@ -251,7 +252,7 @@ pub fn needs_check(p: &Puzzle) -> bool { p.kind.is_empty() && p.prompt.is_none()
 
 /// The rule of `worth_a_puzzle`, from the stored loss and the win chance that an engine now gives for the position
 pub fn still_worth(win_before: f64, loss: f64) -> bool {
-    worth_a_puzzle(&MoveRec { fen: String::new(), mover: Side::W, uci: String::new(), san: String::new(), loss, best: vec![], move_no: 0, ply: 0, win_before, phase: "", clock: String::new(), facts: Default::default() })
+    worth_a_puzzle(&MoveRec { fen: String::new(), mover: Side::W, uci: String::new(), san: String::new(), loss, best: vec![], move_no: 0, ply: 0, win_before, phase: "", left: None, facts: Default::default() })
 }
 
 /// The stored puzzles
@@ -402,6 +403,33 @@ pub fn move_times(clocks: &[Option<f64>], base: Option<f64>, inc: f64) -> Vec<Op
     }).collect()
 }
 
+/// The times of a game's main line: the seconds spent on each move, the clock after it, and the time control in seconds
+pub struct Times { pub spent: Vec<Option<f64>>, pub left: Vec<Option<f64>>, pub tc: Option<(f64, f64)> }
+
+/// The times of the moves `line`, from their clocks, or from the time spent on each when most moves have that instead
+/// of a clock (games of ChessBase). The clock then follows from the time control, up to the end of its first period.
+pub fn times_of(g: &Game, line: &[NodeId]) -> Times {
+    let tag = g.header("TimeControl").unwrap_or("");
+    let clocks: Vec<Option<f64>> = line.iter().map(|&n| clock_seconds(&g.node(n).clock)).collect();
+    let spent: Vec<Option<f64>> = line.iter().map(|&n| clock_seconds(g.node(n).spent()?)).collect();
+    let known = |v: &[Option<f64>]| v.iter().flatten().count();
+    if known(&clocks) >= known(&spent) {
+        let tc = time_control_of(tag, &clocks);
+        return Times { spent: move_times(&clocks, tc.map(|x| x.0), tc.map_or(0.0, |x| x.1)), left: clocks, tc };
+    }
+    // nobody uses more time than there is, so "90+30" with twenty minutes spent means minutes
+    let used = |k: usize| spent.iter().skip(k).step_by(2).flatten().sum::<f64>();
+    let tc = time_control(tag).map(|(b, i)| if b <= 180.0 && used(0).max(used(1)) > b + i * line.len().div_ceil(2) as f64 { (b * 60.0, i) } else { (b, i) });
+    let period = tag.split_once(':').map_or(usize::MAX, |(first, _)| first.split_once('/').and_then(|(m, _)| m.trim().parse().ok()).unwrap_or(0));
+    let mut clock = tc.map(|x| [Some(x.0); 2]).unwrap_or_default();
+    let left = spent.iter().enumerate().map(|(i, s)| {
+        let c = &mut clock[i % 2];
+        *c = c.zip(*s).map(|(c, s)| c - s).filter(|&c| c >= 0.0 && i / 2 < period).map(|c| c + tc.map_or(0.0, |x| x.1));
+        *c
+    }).collect();
+    Times { spent, left, tc }
+}
+
 /// With less than this many seconds on the clock a player is short of time.
 pub fn short_of_time(base: Option<f64>) -> f64 { base.map(|b| (b * 0.1).max(60.0).min(300.0)).unwrap_or(60.0).min(base.unwrap_or(f64::MAX) / 3.0) }
 
@@ -480,7 +508,7 @@ impl ErrorReport {
         let mut one = crate::progress::Played { gid, white: white.into(), black: black.into(), accuracy: accuracy.filter(|a| a.is_finite()), ..Default::default() };
         for m in moves {
             let sev = severity_of(m.loss);
-            let short = clock_seconds(&m.clock).is_some_and(|s| s < 60.0);
+            let short = m.left.is_some_and(|s| s < 60.0);
             self.total.add(m, sev);
             self.phase.entry(m.phase).or_default().add(m, sev);
             self.situation.entry(situation_of(m.win_before)).or_default().add(m, sev);
@@ -1041,6 +1069,27 @@ mod tests {
     }
 
     #[test]
+    fn times_from_the_time_spent() {
+        // ChessBase writes the time spent on a move, not the clock
+        let game = |tc: &str| crate::chess::pgn::parse_game(&format!("[TimeControl \"{tc}\"]\n\n1. e4 {{[%emt 0:00:10]}} e5 {{[%emt 0:20:00]}} 2. Nf3 {{[%emt 0:01:00]}} Nc6 3. Bc4 {{[%emt 0:05:00]}} *")).unwrap();
+        let of = |tc: &str| { let g = game(tc); times_of(&g, &g.mainline()) };
+        let a = of("90+30");
+        assert_eq!(a.tc, Some((5400.0, 30.0)), "20 minutes on one move: the 90 are minutes");
+        assert_eq!(a.spent, [Some(10.0), Some(1200.0), Some(60.0), None, Some(300.0)]);
+        assert_eq!(a.left, [Some(5420.0), Some(4230.0), Some(5390.0), None, Some(5120.0)]);
+        assert_eq!(of("2/5400:1800").left, [Some(5390.0), Some(4200.0), Some(5330.0), None, None], "nothing is known after the first period");
+        assert_eq!(of("60").left[..3], [Some(3590.0), Some(2400.0), Some(3530.0)]);
+        let none = of("?");
+        assert!(none.tc.is_none() && none.left.iter().all(|c| c.is_none()) && none.spent == a.spent);
+        let g = game("90+30");
+        let text = |i: usize| g.node(g.mainline()[i]).time_text();
+        assert_eq!([text(0), text(1), text(3)], ["+0:10", "+20:00", ""]);
+        let clk = crate::chess::pgn::parse_game("1. e4 {[%clk 1:30:20][%emt 0:00:10]} e5 {[%clk 1:29:00]} *").unwrap();
+        assert_eq!(times_of(&clk, &clk.mainline()).left, [Some(5420.0), Some(5340.0)], "the clock goes first");
+        assert_eq!(clk.node(clk.mainline()[0]).time_text(), "1:30:20");
+    }
+
+    #[test]
     fn clocks_to_move_times() {
         assert_eq!(time_control("300+3"), Some((300.0, 3.0)));
         assert_eq!(time_control("5400+30"), Some((5400.0, 30.0)));
@@ -1078,7 +1127,7 @@ mod tests {
         assert_eq!(sides_for("You", "rsengine", &["You".into()], true), vec![Side::W]);
         assert_eq!(sides_for("A", "B", &["You".into()], true), vec![Side::W, Side::B]);
         let rec = MoveRec { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(), mover: Side::W, uci: "g2g4".into(), san: "g4".into(), loss: 0.3, best: vec!["e2e4".into(), "e7e5".into()],
-            move_no: 1, ply: 1, win_before: 0.5, phase: "opening", clock: String::new(), facts: Default::default() };
+            move_no: 1, ply: 1, win_before: 0.5, phase: "opening", left: None, facts: Default::default() };
         let ps = extract_puzzles(&[rec.clone()], &[("White".into(), "You".into())], &[Side::W], 1000.0);
         assert_eq!(ps.len(), 1);
         let mut st = PuzzleStore::default();
@@ -1097,7 +1146,7 @@ mod tests {
     #[test]
     fn report_set_and_endgames() {
         let mut r = ErrorReport::default();
-        let rec = MoveRec { fen: String::new(), mover: Side::W, uci: "a".into(), san: "a3".into(), loss: 0.25, best: vec![], move_no: 20, ply: 39, win_before: 0.5, phase: "middlegame", clock: "0:00:30".into(), facts: Default::default() };
+        let rec = MoveRec { fen: String::new(), mover: Side::W, uci: "a".into(), san: "a3".into(), loss: 0.25, best: vec![], move_no: 20, ply: 39, win_before: 0.5, phase: "middlegame", left: Some(30.0), facts: Default::default() };
         r.add_game("Me", "You", Some(("B90".into(), "Sicilian".into())), Some(80.0), 1, &[rec]);
         assert_eq!(r.total.blunder, 1);
         assert_eq!(r.get("time", "short").moves, 1);
@@ -1127,7 +1176,7 @@ mod tests {
     }
     #[test]
     fn puzzle_worth() {
-        let rec = |wb: f64, loss: f64| MoveRec { fen: String::new(), mover: Side::W, uci: "e2e4".into(), san: "e4".into(), loss, best: vec!["d2d4".into()], move_no: 20, ply: 39, win_before: wb, phase: "middlegame", clock: String::new(), facts: Default::default() };
+        let rec = |wb: f64, loss: f64| MoveRec { fen: String::new(), mover: Side::W, uci: "e2e4".into(), san: "e4".into(), loss, best: vec!["d2d4".into()], move_no: 20, ply: 39, win_before: wb, phase: "middlegame", left: None, facts: Default::default() };
         assert!(!worth_a_puzzle(&rec(0.5, 0.25)));  // from equal to slightly worse: left out
         assert!(worth_a_puzzle(&rec(0.8, 0.25)));   // a win thrown away
         assert!(worth_a_puzzle(&rec(0.5, 0.35)));   // equal, then lost: there was a saving move

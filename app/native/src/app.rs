@@ -1836,8 +1836,8 @@ impl RsApp {
                     kit.icon("book", Pos2::new(x + 3.0 + 6.0, r.center().y), 12.0, theme::with_alpha(pal.faint, 0.7));
                     x += 3.0 + 12.0 + 2.0;
                 }
-                if self.s.show_clocks && !n.clock.is_empty() {
-                    let c = pgn::clock_text(&n.clock);
+                if self.s.show_clocks {
+                    let c = n.time_text();
                     if !c.is_empty() {
                         let f = gfx::font(11.5 * zoom, 400);
                         let cw = gfx::text_width(&p, &c, f.clone());

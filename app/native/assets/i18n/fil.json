@@ -1944,6 +1944,7 @@
  "Target {time}": "Target {time}",
  "The same 60 easier puzzles again and again; each pass aims at half the time of the one before. Unrated.": "Ang parehong 60 mas madadaling puzzle, paulit-ulit; kalahati ng oras ng nauna ang target ng bawat ulit. Walang rating.",
  "only move": "tanging tira",
+ "{move}: {spent} spent": "{move}: {spent} ang ginamit",
  "{move}: {spent} spent, {left} left": "{move}: {spent} ang ginamit, {left} ang natira",
  "Time used: White {w}, Black {b}.": "Nagamit na oras: Puti {w}, Itim {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Pinakamahabang pag-iisip: Puti {w} sa {wm}, Itim {b} sa {bm}.",

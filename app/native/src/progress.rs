@@ -181,7 +181,7 @@ mod tests {
     }
 
     fn rec(loss: f64, phase: &'static str, kind: &'static str, ply: usize) -> MoveRec {
-        MoveRec { fen: String::new(), mover: Side::W, uci: "a1a2".into(), san: "Ra2".into(), loss, best: vec![], move_no: ply as u32 / 2 + 1, ply, win_before: 0.5, phase, clock: String::new(), facts: Facts { kind, ..Default::default() } }
+        MoveRec { fen: String::new(), mover: Side::W, uci: "a1a2".into(), san: "Ra2".into(), loss, best: vec![], move_no: ply as u32 / 2 + 1, ply, win_before: 0.5, phase, left: None, facts: Facts { kind, ..Default::default() } }
     }
     /// A game with so many errors in the middlegame, all of one kind
     fn add(r: &mut ErrorReport, gid: u32, date: &str, errors: usize, endgame: bool, result: &str) {

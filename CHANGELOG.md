@@ -7,6 +7,9 @@
 - Critical positions: right-click a move to mark it as a critical position of the opening, the middlegame or the endgame.
   The move gets a blue, red or green frame in the notation and in print, and the search mask finds the games. The marks
   of ChessBase databases, which the import used to leave out, now come across.
+- Games from ChessBase have the time spent on each move instead of a clock. rsBase kept these times in the file but did
+  not show them. Now they are in the notation (+1:30) and in print, and the time chart, the game report and the mistake
+  report use them. Where the game has a time control, the clock is worked out from it.
 
 ## 2.13.0
 

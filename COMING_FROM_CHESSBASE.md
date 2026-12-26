@@ -145,12 +145,12 @@ A PGN file saved by ChessBase carries some of its notes as commands in the comme
 |---|---|
 | `[%csl ...]`, `[%cal ...]` | coloured squares and arrows |
 | `[%eval ...]`, `[%clk ...]` | the evaluation and the clock of a move |
+| `[%emt ...]` | the time spent on a move. The notation shows it with a plus sign (+1:30), and the time chart, the game report and the mistake report use it |
 | `[%evp ...]` | the evaluation profile of the game: every main-line move gets its evaluation |
 | `[%mdl ...]` | medals. They show in the game list and the medal filter finds them |
 | `[%tqu ...]` | a training question. rsBase keeps the question and its points; the two help texts and the feedback for each answer are dropped |
 
-Everything else in `[%...]` form, such as `[%emt ...]` for the time spent on a move, is not shown and stays in the
-file when you save the game.
+Everything else in `[%...]` form is not shown and stays in the file when you save the game.
 
 Evaluations that stand for a mate in `[%evp]` are left out, because ChessBase does not publish how it writes them.
 The layout of `[%tqu]` is not published either. rsBase reads the one found in games on ChessBase's own site and
