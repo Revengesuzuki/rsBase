@@ -39,12 +39,14 @@ constexpr int MVV_LVA[PIECE_TYPE_NB][PIECE_TYPE_NB] = {
 // The scores of captures in the search: the base plus the victim, the attacker and the capture history. That sum is
 // between -2048 and 28000, so CAPTURE_SPAN separates captures from the killer moves below them.
 constexpr int GOOD_CAPTURE = 1'000'000, BAD_CAPTURE = -500'000, CAPTURE_SPAN = 50'000;
+constexpr int UNSCORED = -2'000'000;   // a quiet move whose score has not been needed so far
 
 // The first of the highest scores in [from, n)
 inline int best_score_index(const int* scores, int from, int n) {
+    int best = scores[from];
+    for (int j = from + 1; j < n; ++j) best = std::max(best, scores[j]);   // the compiler makes this a vector loop
     int at = from;
-    for (int j = from + 1; j < n; ++j)
-        if (scores[j] > scores[at]) at = j;
+    while (scores[at] != best) ++at;
     return at;
 }
 } // anonymous namespace
@@ -808,6 +810,12 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     const ContRows cont = cont_rows(ply);
     MoveList ml;
     int scores[MAX_MOVES];
+    // Quiet moves get their scores only when the TT move and the good captures did not cut off, which saves time
+    bool quiets_scored = false;
+    const auto score_first = [&](int i) {
+        const bool now = ml[i] == tt_move || pos.is_capture_or_promo(ml[i]);
+        scores[i] = now ? score_move(ml[i], tt_move, st_cur, prev_move, prev_piece, cont) : UNSCORED;
+    };
     // Tune::TtMoveFirst: search a legal TT move before generating the other moves
     bool deferred = Tune::TtMoveFirst && !independent && !root_node && tt_move.is_ok() && tt_move != excluded
                  && pos.is_pseudo_legal(tt_move) && pos.is_legal(tt_move);
@@ -819,9 +827,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         if (ml.empty()) {
             return in_chk ? mated_in(ply) : VALUE_DRAW;
         }
-        if (Tune::LesserOrder && !independent) set_lesser_attacks();
-        for (int i = 0; i < ml.size(); ++i)
-            scores[i] = score_move(ml[i], tt_move, st_cur, prev_move, prev_piece, cont);
+        for (int i = 0; i < ml.size(); ++i) score_first(i);
     }
 
     const CheckInfo ci = pos.check_info();
@@ -844,11 +850,10 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             deferred = false;
             MoveList rest;
             MoveGen::generate_legal(pos, rest);
-            if (Tune::LesserOrder && !independent) set_lesser_attacks();
             for (Move rm : rest)
                 if (rm != tt_move) {
-                    scores[ml.size()] = score_move(rm, tt_move, st_cur, prev_move, prev_piece, cont);
                     ml.push(rm);
+                    score_first(ml.size() - 1);
                 }
         }
         if (i >= ml.size()) break;
@@ -858,6 +863,13 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         // moves, and the next best move is taken. The order is that of testing all captures beforehand.
         while (scores[best_idx] > GOOD_CAPTURE - CAPTURE_SPAN && ml[best_idx] != tt_move && !pos.see_ge(ml[best_idx], 0)) {
             scores[best_idx] += BAD_CAPTURE - GOOD_CAPTURE;
+            best_idx = best_score_index(scores, i, ml.size());
+        }
+        if (!quiets_scored && scores[best_idx] <= GOOD_CAPTURE - CAPTURE_SPAN) {
+            quiets_scored = true;
+            if (Tune::LesserOrder && !independent) set_lesser_attacks();
+            for (int j = i; j < ml.size(); ++j)
+                if (scores[j] == UNSCORED) scores[j] = score_move(ml[j], tt_move, st_cur, prev_move, prev_piece, cont);
             best_idx = best_score_index(scores, i, ml.size());
         }
         std::swap(ml.moves[i], ml.moves[best_idx]);
@@ -890,7 +902,18 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             if (prune_node && !in_chk && !is_cap && !gives_chk
                 && (depth <= Tune::LmpDepth || (Tune::LmpDeep && !independent))) {
                 int lmp_limit = (Tune::LmpBase + depth * depth) / (improving ? 1 : 2);
-                if (move_no >= lmp_limit) continue;
+                if (move_no >= lmp_limit) {
+                    // the same holds for every quiet move left, so they are taken out in one go
+                    int n = i + 1;
+                    for (int j = n; j < ml.size(); ++j)
+                        if (pos.is_capture_or_promo(ml[j]) || pos.gives_check(ml[j], ci)) {
+                            ml.moves[n] = ml.moves[j];
+                            scores[n++] = scores[j];
+                        }
+                    moves_seen += ml.size() - n;
+                    ml.count = n;
+                    continue;
+                }
             }
 
             // history pruning (Tune::HistPrune)

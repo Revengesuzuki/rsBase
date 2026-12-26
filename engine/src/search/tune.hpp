@@ -20,7 +20,7 @@ extern int NmpGuard;                        // 1: the verification search after 
 struct Param {
     const char* name;
     int*        value;
-    int         def, min, max;
+    int         min, max;
 };
 
 // Pruning and reductions

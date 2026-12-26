@@ -547,8 +547,9 @@ void Network::prepare_sparse() {
     }
     l1_batch4_ = l1_sums_fit_int16(groups);
     ft_w8_.clear();
-    if (std::all_of(ft_weights_.begin(), ft_weights_.end(), [](int16_t w) { return w >= -128 && w <= 127; }))
-        ft_w8_.assign(ft_weights_.begin(), ft_weights_.end());
+    int outside = 0;   // without an early exit the compiler makes this a vector loop
+    for (int16_t w : ft_weights_) outside |= (w + 128) & ~255;
+    if (!outside) ft_w8_.assign(ft_weights_.begin(), ft_weights_.end());
     sparse_ready_ = true;
     prepare_threats();
     ++generation_;
