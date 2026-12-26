@@ -47,6 +47,8 @@ output of the net to 80 percent cost 7.9 ± 5.1 Elo in 8000 games. Check the sca
 
 | Net | Width | Data | Start | Training | Result | SHA-256 (first 16) |
 |---|---|---|---|---|---|---|
+| `rs_sp45_full_qat.rsnnue` | 512, 8 heads | same 45.6M positions as the next line | `rs_sp45_heads8_qat` | whole net, QAT, lr 0.002, best of 3 epochs (the first); val 0.00894 → 0.00855 | vs `rs_sp45_heads8_qat`: +10.8 ± 6.2, 6400 games (3+0.03) | |
+| `rs_sp45_threats128_qat.rsnnue` | 512, 8 heads, threat inputs for 128 neurons | same 45.6M positions | `rs_sp45_heads8_qat` | whole net, QAT, lr 0.002, best of 3 epochs (the first); val 0.00894 → 0.00849 | vs `rs_sp45_heads8_qat`: -40.2 ± 6.3, 6400 games (3+0.03) | |
 | `rs_sp45_heads8_qat.rsnnue` | 512, 8 heads by material | 45,617,042 self-play positions (516,374 games, all from GitHub Actions run 51804358025, 5000 nodes a move) | `rs_lichess_all_512` | heads only, QAT, lr 0.003, 4 epochs | vs `rs_lichess_all_512`: **+55.4 ± 6.5, 6400 games** (3+0.03), +46.0 ± 7.8, 4000 games (10+0.1). Default since 26 Dec | `581db05be57c4686` |
 | `rs_sp45_heads_qat.rsnnue` | 512 | same 45.6M positions | `rs_lichess_all_512` | heads only, QAT, lr 0.003, 4 epochs | vs `rs_lichess_all_512`: +50.7 ± 6.5, 6400 games (3+0.03) | |
 | `rs_sp36_full.rsnnue` | 512 | 13,001,866 self-play positions (294,137 games from three Kaggle runs, every second position) | B | whole net, no QAT, lr 0.001, 4 epochs; val 0.00985 → 0.00919 | vs B (1+0.01): +11.3 ± 15.0 after 1292 games, LLR +0.76, not decided yet. Earlier: +16.5 ± 22.5 after 591 games | `b382537c03a304b9` |

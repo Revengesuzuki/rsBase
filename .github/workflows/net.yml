@@ -3,6 +3,7 @@
 #   data   twelve machines play games with 5000 nodes a move (skipped when data_run names an earlier run)
 #   train  one net for each recipe, starting from engine/rsengine.rsnnue
 #   match  four machines for each net, against engine/rsengine.rsnnue
+#   sum    the result, and the net as a blob of this repository: its summary names the address
 # A net that wins is entered in engine/NETS.md. With "heads_only" the summary holds it as text (tools/net_heads.py).
 
 name: net
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       minutes:  { description: 'Minutes of self-play on each of the twelve machines (at most 320)', default: '120' }
-      data_run: { description: 'Number of an earlier run whose games are used instead (from its address)', default: '' }
+      data_run: { description: 'Numbers of earlier runs whose games are used instead (from their addresses)', default: '' }
       recipes:  { description: 'Options of "ingest", one net each', default: '["epochs 4 lr 0.003 heads_only qat", "epochs 4 lr 0.003 heads_only qat buckets"]' }
       tc:       { description: 'Match: seconds for a game + for each move', default: '3+0.03' }
       games:    { description: 'Match: games for each of the four machines (an even number)', default: '1600' }
@@ -59,16 +60,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
       - run: make -C engine -j4 ARCH=x86-64-avx2 > /dev/null
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
-        with:
-          path: games
-          pattern: selfplay-*
-          run-id: ${{ inputs.data_run || github.run_id }}
-          github-token: ${{ github.token }}
+      - name: Fetch the games
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: ${{ inputs.data_run || github.run_id }}
+        run: for run in $RUNS; do gh run download "$run" -R "$GITHUB_REPOSITORY" -p 'selfplay-*' -D "games/$run"; done
       - name: Train
         id: train
         run: |
-          cat games/*/*.pgn > all.pgn && rm -r games
+          cat games/*/*/*.pgn > all.pgn && rm -r games
           printf 'setoption name EvalFile value %s\ningest file %s max_positions 0 stride 1 nnue %s threads 4 %s\nquit\n' \
             "$PWD/engine/rsengine.rsnnue" "$PWD/all.pgn" "$PWD/new.rsnnue" "$RECIPE" | engine/rsengine-x86-64-avx2 > train.log
           grep -E 'Ingestion|NNUE|Saved|rror' train.log
@@ -128,9 +128,13 @@ jobs:
       matrix:
         recipe: ${{ fromJSON(inputs.recipes) }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # for the blob; nothing is committed
+      actions: read
     env:
       RECIPE: ${{ matrix.recipe }}
       TC: ${{ inputs.tc }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
       - id: name
@@ -138,3 +142,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
         with: { pattern: 'games-${{ steps.name.outputs.name }}-?', path: games }
       - run: python3 engine/tools/match_sum.py --name "$RECIPE, $TC" games/*/games.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      # Artifacts can only be downloaded with a login. A blob can be read by anyone who has its address, and it takes
+      # no place in the history unless the net is committed.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with: { name: 'net-${{ steps.name.outputs.name }}', path: net }
+      - run: |
+          { printf '{"encoding":"base64","content":"'; base64 -w0 net/new.rsnnue; printf '"}'; } > blob.json
+          echo "The net: $(gh api "repos/$GITHUB_REPOSITORY/git/blobs" --input blob.json --jq .url)" | tee -a "$GITHUB_STEP_SUMMARY"

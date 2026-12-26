@@ -15,6 +15,7 @@ struct NNUETrainConfig {
     int   epochs         = 5;
     int   batch_size     = 256;
     float learning_rate  = 0.05f;   // Adam step in quantized weight units
+    float lr_end         = 0.0f;    // the step falls to this value along a half cosine (0 = it stays the same)
     float psqt_lr_scale  = 16.0f;   // PSQT weights are in 1/32 cp, so their step is larger
     float weight_decay   = 1e-4f;
     float eval_lambda    = 0.75f;   // target = lambda * sigmoid(eval) + (1 - lambda) * result, when there is an eval

@@ -572,6 +572,7 @@ void Interface::cmd_ingest(std::istringstream& is) {
         else if (tok == "epochs")         is >> cfg.nnue_cfg.epochs;
         else if (tok == "batch_size")     is >> cfg.nnue_cfg.batch_size;
         else if (tok == "lr")             is >> cfg.nnue_cfg.learning_rate;
+        else if (tok == "lr_end")         is >> cfg.nnue_cfg.lr_end;    // let the rate fall to this value (0 = constant)
         else if (tok == "eval_lambda")    is >> cfg.nnue_cfg.eval_lambda;
         else if (tok == "threads")        is >> cfg.nnue_cfg.threads;   // training threads (0 = automatic)
         else if (tok == "ft_dim")         is >> cfg.nnue_cfg.ft_dim;    // width of the net: 256, 512, 768 or 1024

@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <numbers>
 #include <thread>
 #include <cmath>
 #include <cstring>
@@ -822,6 +823,7 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
 
     size_t batch_start = 0, batch_B = 0;
     float  batch_bc1 = 1.0f, batch_bc2 = 1.0f;
+    float  batch_lr = cfg.learning_rate;
     float  wdl_scale = cfg.wdl_scale;
 
     // Phase A: forward and backward pass through the dense layers, one slice of the batch per thread
@@ -909,7 +911,7 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
     // Phase C: the optimizer step. The dense parameters are split into T slices and the feature rows by owner (idx %
     // T), so exactly one thread writes each value.
     const std::function<void(int)> phase_c = [&](int t) {
-        const float lr = cfg.learning_rate, wd = cfg.weight_decay;
+        const float lr = batch_lr, wd = cfg.weight_decay;
         auto slice = [&](size_t len, size_t& lo, size_t& hi) {
             lo = len * size_t(t) / size_t(T);
             hi = len * size_t(t + 1) / size_t(T);
@@ -1019,6 +1021,10 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
             batch_B = std::min(train_count, start + static_cast<size_t>(batch_sz)) - start;
             pool.run(phase_a);
 
+            if (cfg.lr_end > 0.0f) {
+                const double done = (double(epoch - 1) + double(start) / double(train_count)) / double(cfg.epochs);
+                batch_lr = float(cfg.lr_end + (cfg.learning_rate - cfg.lr_end) * 0.5 * (1.0 + std::cos(std::numbers::pi * done)));
+            }
             dense_step_++;
             constexpr float b1 = 0.9f, b2 = 0.999f;
             batch_bc1 = 1.0f - std::pow(b1, float(dense_step_));
