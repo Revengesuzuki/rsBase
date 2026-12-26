@@ -311,7 +311,7 @@ float NNUETrainer::forward_sample(const SparseSample& s,
                                   float l1_out[NNUE::L1_DIM],
                                   float l2_out[NNUE::L2_DIM]) const {
     using namespace NNUE;
-    if (qat_) return forward_sample_q(s, acc_stm, acc_opp, ft_out, l1_out, l2_out);
+    if (qat_) return forward_sample_q(s, ft_out, l1_out, l2_out);
     const uint16_t* stm_feats = (s.stm == 0) ? s.white_feats : s.black_feats;
     const int  stm_cnt   = (s.stm == 0) ? s.white_cnt   : s.black_cnt;
     const uint16_t* opp_feats = (s.stm == 0) ? s.black_feats : s.white_feats;
@@ -372,13 +372,29 @@ namespace {
 inline float qround(float w, float lim) { return std::clamp(std::round(w), -lim, lim); }
 }
 
+void NNUETrainer::quantize_row(int idx) {
+    const float lim = idx < NNUE::INPUT_DIM ? 512.0f : float(NNUE::THREAT_WEIGHT_MAX);
+    const float* w = &ft_weights_[size_t(idx) * ft_];
+    int16_t* q = &q_ft_w_[size_t(idx) * ft_];
+    for (int i = 0; i < ft_; ++i) q[i] = int16_t(qround(w[i], lim));
+}
+
+void NNUETrainer::set_qat(bool on) {
+    qat_ = on;
+    if (!on) return;
+    refresh_quantized();
+    q_ft_w_.resize(ft_weights_.size());
+    for (size_t idx = 0; idx < n_inputs(); ++idx) quantize_row(int(idx));
+}
+
 void NNUETrainer::refresh_quantized() {
     using namespace NNUE;
     auto q = [](const std::vector<float>& src, std::vector<float>& dst, float lim) {
         dst.resize(src.size());
         for (size_t i = 0; i < src.size(); ++i) dst[i] = qround(src[i], lim);
     };
-    q(ft_biases_, q_ft_b_, 4096.0f);
+    q_ft_b_.resize(ft_biases_.size());
+    for (size_t i = 0; i < ft_biases_.size(); ++i) q_ft_b_[i] = int16_t(qround(ft_biases_[i], 4096.0f));
     q(l1_weights_, q_l1_w_, 127.0f);
     q(l1_biases_, q_l1_b_, 2147483647.0f);
     q(l2_weights_, q_l2_w_, 127.0f);
@@ -392,8 +408,6 @@ void NNUETrainer::refresh_quantized() {
 // 32). All sums stay below 2^24, so floats hold them exactly. The activations are returned for the backward pass,
 // which treats the rounding as identity (straight-through) and updates the float weights.
 float NNUETrainer::forward_sample_q(const SparseSample& s,
-                                    float acc_stm[NNUE::MAX_FT_DIM],
-                                    float acc_opp[NNUE::MAX_FT_DIM],
                                     float ft_out[2 * NNUE::MAX_FT_DIM],
                                     float l1_out[NNUE::L1_DIM],
                                     float l2_out[NNUE::L2_DIM]) const {
@@ -403,24 +417,25 @@ float NNUETrainer::forward_sample_q(const SparseSample& s,
     const uint16_t* opp_feats = (s.stm == 0) ? s.black_feats : s.white_feats;
     const int  opp_cnt   = (s.stm == 0) ? s.black_cnt   : s.white_cnt;
 
-    for (int i = 0; i < ft_; ++i) { acc_stm[i] = q_ft_b_[size_t(i)]; acc_opp[i] = q_ft_b_[size_t(i)]; }
+    int16_t acc16[2][MAX_FT_DIM];   // 16 bits are enough, as in the engine
+    std::copy_n(q_ft_b_.data(), ft_, acc16[0]);
+    std::copy_n(q_ft_b_.data(), ft_, acc16[1]);
     int64_t psqt_side[2] = {0, 0};
     for (int side = 0; side < 2; ++side) {
         const uint16_t* feats = side == 0 ? stm_feats : opp_feats;
         const int cnt = side == 0 ? stm_cnt : opp_cnt;
-        float* acc = side == 0 ? acc_stm : acc_opp;
+        int16_t* acc = acc16[side];
         for (int f = 0; f < cnt; ++f) {
             const int idx = feats[f];
-            const float* row = &ft_weights_[size_t(idx) * ft_];
+            const int16_t* row = &q_ft_w_[size_t(idx) * ft_];
             const int w = row_width(idx);
-            const float lim = idx < INPUT_DIM ? 512.0f : float(THREAT_WEIGHT_MAX);
-            for (int i = 0; i < w; ++i) acc[i] += qround(row[i], lim);
+            for (int i = 0; i < w; ++i) acc[i] = int16_t(acc[i] + row[i]);
             psqt_side[side] += std::lround(psqt_weights_[size_t(idx) * PSQT_BUCKETS + s.psqt_bucket]);
         }
     }
     for (int i = 0; i < ft_; ++i) {
-        ft_out[i]       = std::clamp(acc_stm[i], 0.0f, 127.0f);
-        ft_out[ft_ + i] = std::clamp(acc_opp[i], 0.0f, 127.0f);
+        ft_out[i]       = std::clamp<int16_t>(acc16[0][i], 0, 127);
+        ft_out[ft_ + i] = std::clamp<int16_t>(acc16[1][i], 0, 127);
     }
 
     const size_t h = size_t(head_of(s));
@@ -478,7 +493,7 @@ bool NNUETrainer::load_float(const std::string& path) {
     for (const auto* v : {&ft_weights_, &ft_biases_, &psqt_weights_, &l1_weights_, &l1_biases_, &l2_weights_,
                           &l2_biases_, &out_weights_, &out_bias_})
         for (float x : *v) if (!std::isfinite(x)) return false;
-    if (qat_) refresh_quantized();
+    set_qat(qat_);
     return true;
 }
 
@@ -638,20 +653,38 @@ private:
     bool stop_ = false;
 };
 
+// Adam over n weights. With SPARSE a weight without a gradient in this batch keeps its value and its state.
+template <bool SPARSE = false>
+void adam_row(float* __restrict w, const float* __restrict g, float* __restrict m, float* __restrict v, size_t n,
+              float lr, float decay, float bc1, float bc2, float clamp_lo, float clamp_hi) {
+    constexpr float b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
+    for (size_t i = 0; i < n; ++i) {
+        const float nm = b1 * m[i] + (1.0f - b1) * g[i];
+        const float nv = b2 * v[i] + (1.0f - b2) * g[i] * g[i];
+        float nw = w[i] * (1.0f - decay) - lr * (nm / bc1) / (std::sqrt(nv / bc2) + eps);
+        nw = nw < clamp_lo ? clamp_lo : nw;
+        nw = nw > clamp_hi ? clamp_hi : nw;
+        const bool skip = SPARSE && g[i] == 0.0f;
+        m[i] = skip ? m[i] : nm;
+        v[i] = skip ? v[i] : nv;
+        w[i] = skip ? w[i] : nw;
+    }
+}
+
 // Adam over w[lo, hi). The gradient is the sum of the buffers of all threads, added in thread order.
 void adam_range(float* w, const std::vector<const float*>& grads, float* m, float* v,
                 size_t lo, size_t hi, float lr, float wd, float bc1, float bc2,
                 float clamp_lo, float clamp_hi) {
-    constexpr float b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
-    for (size_t i = lo; i < hi; ++i) {
-        float gi = grads[0][i];
-        for (size_t t = 1; t < grads.size(); ++t) gi += grads[t][i];
-        m[i] = b1 * m[i] + (1.0f - b1) * gi;
-        v[i] = b2 * v[i] + (1.0f - b2) * gi * gi;
-        float m_hat = m[i] / bc1;
-        float v_hat = v[i] / bc2;
-        float nw = w[i] * (1.0f - lr * wd) - lr * m_hat / (std::sqrt(v_hat) + eps);
-        w[i] = std::clamp(nw, clamp_lo, clamp_hi);
+    constexpr size_t BLOCK = 256;   // the gradient of a block is added up first, so that both loops are vectorized
+    float g[BLOCK];
+    for (size_t at = lo; at < hi; at += BLOCK) {
+        const size_t n = std::min(BLOCK, hi - at);
+        std::copy_n(grads[0] + at, n, g);
+        for (size_t t = 1; t < grads.size(); ++t) {
+            const float* gt = grads[t] + at;
+            for (size_t i = 0; i < n; ++i) g[i] += gt[i];
+        }
+        adam_row(w + at, g, m + at, v + at, n, lr, lr * wd, bc1, bc2, clamp_lo, clamp_hi);
     }
 }
 
@@ -731,8 +764,9 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
     //    and neighbouring positions of a game are nearly identical. A random split would put them on both sides and
     //    make val_loss look far too good, so the validation set is the end of the data, which comes from other games.
     std::mt19937 rng(cfg.seed);
+    //    Two million positions are enough to compare epochs.
     const size_t val_count = (data.size() >= 20 && cfg.val_split > 0.0f)
-                           ? std::max<size_t>(1, static_cast<size_t>(data.size() * cfg.val_split))
+                           ? std::clamp<size_t>(static_cast<size_t>(data.size() * cfg.val_split), 1, 2000000)
                            : 0;
     const size_t train_count = data.size() - val_count;
     std::shuffle(data.begin(), data.begin() + train_count, rng);
@@ -772,6 +806,7 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
         std::vector<float> ft_b, l1_w, l1_b, l2_w, l2_b, out_w, out_b;
         double loss  = 0.0;
         std::vector<int> touched;   // features of this thread that occurred in the batch
+        std::vector<float> rows;    // the gradients of their feature transformer rows, in the order of `touched`
     };
     std::vector<ThreadGrads> tg(T);
     for (auto& g : tg) {
@@ -801,11 +836,10 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
 
     // Gradients of the feature transformer and PSQT rows. Row idx belongs to thread idx % T, so no two threads touch
     // the same row.
-    std::vector<float> grad_ft_w(ft_weights_.size(), 0.0f);
     std::vector<float> grad_psqt_w(psqt_weights_.size(), 0.0f);
-    std::vector<uint8_t> feat_touched(n_inputs(), 0);
+    std::vector<int32_t> feat_slot(n_inputs(), -1);   // place of the row in ThreadGrads::rows, -1 = not in this batch
 
-    std::vector<size_t> order(train_count);
+    std::vector<uint32_t> order(train_count);   // 32 bits: the positions would need 128 GB to pass that
     std::iota(order.begin(), order.end(), 0);
 
     // Early stopping: keep the weights of the epoch with the lowest validation loss.
@@ -935,7 +969,18 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
 
         // add up the gradients of the rows that this thread owns, in sample order
         std::vector<int>& touched = tg[t].touched;
+        std::vector<float>& rows = tg[t].rows;
         touched.clear();
+        auto grad_row = [&](int idx) {
+            int32_t& slot = feat_slot[idx];
+            if (slot < 0) {
+                slot = int32_t(touched.size());
+                touched.push_back(idx);
+                if (rows.size() < touched.size() * ft_) rows.resize(std::max(rows.size() * 2, touched.size() * ft_));
+                std::fill_n(&rows[size_t(slot) * ft_], ft_, 0.0f);
+            }
+            return &rows[size_t(slot) * ft_];
+        };
         const unsigned uT = unsigned(T), ut = unsigned(t);
         for (size_t bi = 0; bi < batch_B; ++bi) {
             const SparseSample& s = batch_feats[bi];
@@ -950,8 +995,7 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
             for (int f = 0; f < stm_cnt; ++f) {
                 int idx = stm_feats[f];
                 if (unsigned(idx) % uT != ut) continue;
-                if (!feat_touched[idx]) { feat_touched[idx] = 1; touched.push_back(idx); }
-                float* row = &grad_ft_w[size_t(idx) * ft_];
+                float* __restrict row = grad_row(idx);
                 const int w = row_width(idx);
                 for (int i = 0; i < w; ++i) row[i] += g_acc_stm[i];
                 grad_psqt_w[size_t(idx) * PSQT_BUCKETS + s.psqt_bucket] += g_psqt;
@@ -959,8 +1003,7 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
             for (int f = 0; f < opp_cnt; ++f) {
                 int idx = opp_feats[f];
                 if (unsigned(idx) % uT != ut) continue;
-                if (!feat_touched[idx]) { feat_touched[idx] = 1; touched.push_back(idx); }
-                float* row = &grad_ft_w[size_t(idx) * ft_];
+                float* __restrict row = grad_row(idx);
                 const int w = row_width(idx);
                 for (int i = 0; i < w; ++i) row[i] += g_acc_opp[i];
                 grad_psqt_w[size_t(idx) * PSQT_BUCKETS + s.psqt_bucket] -= g_psqt;
@@ -968,10 +1011,11 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
         }
 
         // AdamW, only for the features that occurred in this batch
-        constexpr float b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
+        constexpr float b1 = 0.9f, b2 = 0.999f;
         const float psqt_lr = lr * cfg.psqt_lr_scale;
-        for (int idx : touched) {
-            feat_touched[idx] = 0;
+        for (size_t k = 0; k < touched.size(); ++k) {
+            const int idx = touched[k];
+            feat_slot[idx] = -1;
 
             // feature transformer row
             ft_step_[idx]++;
@@ -980,34 +1024,18 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
             size_t ft_off = size_t(idx) * ft_;
             const float ft_clamp = idx < INPUT_DIM ? 512.0f : float(THREAT_WEIGHT_MAX);
             const int ft_w = row_width(idx);
-            for (int i = 0; i < ft_w; ++i) {
-                size_t k = ft_off + i;
-                float g = grad_ft_w[k];
-                grad_ft_w[k] = 0.0f;
-                if (g == 0.0f) continue;
-                ft_m_[k] = b1 * ft_m_[k] + (1.0f - b1) * g;
-                ft_v_[k] = b2 * ft_v_[k] + (1.0f - b2) * g * g;
-                float nw = ft_weights_[k] * (1.0f - lr * wd)
-                         - lr * (ft_m_[k] / f_bc1) / (std::sqrt(ft_v_[k] / f_bc2) + eps);
-                ft_weights_[k] = std::clamp(nw, -ft_clamp, ft_clamp);
-            }
+            adam_row<true>(&ft_weights_[ft_off], &rows[k * ft_], &ft_m_[ft_off], &ft_v_[ft_off], size_t(ft_w),
+                           lr, lr * wd, f_bc1, f_bc2, -ft_clamp, ft_clamp);
+            if (qat_) quantize_row(idx);
 
             // PSQT row
             psqt_step_[idx]++;
             float p_bc1 = 1.0f - std::pow(b1, float(psqt_step_[idx]));
             float p_bc2 = 1.0f - std::pow(b2, float(psqt_step_[idx]));
             size_t p_off = size_t(idx) * PSQT_BUCKETS;
-            for (int b = 0; b < PSQT_BUCKETS; ++b) {
-                size_t k = p_off + b;
-                float g = grad_psqt_w[k];
-                grad_psqt_w[k] = 0.0f;
-                if (g == 0.0f) continue;
-                psqt_m_[k] = b1 * psqt_m_[k] + (1.0f - b1) * g;
-                psqt_v_[k] = b2 * psqt_v_[k] + (1.0f - b2) * g * g;
-                float nw = psqt_weights_[k] * (1.0f - lr * wd)
-                         - psqt_lr * (psqt_m_[k] / p_bc1) / (std::sqrt(psqt_v_[k] / p_bc2) + eps);
-                psqt_weights_[k] = std::clamp(nw, -60000.0f, 60000.0f);
-            }
+            adam_row<true>(&psqt_weights_[p_off], &grad_psqt_w[p_off], &psqt_m_[p_off], &psqt_v_[p_off], PSQT_BUCKETS,
+                           psqt_lr, lr * wd, p_bc1, p_bc2, -60000.0f, 60000.0f);
+            std::fill_n(&grad_psqt_w[p_off], PSQT_BUCKETS, 0.0f);
         }
     };
 
@@ -1057,7 +1085,7 @@ NNUETrainSummary NNUETrainer::train_packed(std::vector<PackedSample>& data,
     ft_weights_ = best.ft_w; ft_biases_ = best.ft_b; psqt_weights_ = best.psqt_w;
     l1_weights_ = best.l1_w; l1_biases_ = best.l1_b; l2_weights_ = best.l2_w;
     l2_biases_ = best.l2_b;  out_weights_ = best.out_w; out_bias_ = best.out_b;
-    if (qat_) refresh_quantized();
+    set_qat(qat_);
     summary.final_val_loss = best_val;
     if (verbose) {
         std::cout << "info string NNUE using weights from epoch " << best_epoch

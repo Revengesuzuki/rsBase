@@ -30,6 +30,7 @@ data generation took the CPU to 89–96 °C. So:
    `lr_end 0.0001` lets the learning rate fall from `lr` to that value in the course of the training.
    The net of 2.13.0 was made with `epochs 2 lr 0.002 lr_end 0.0001 qat` on 138 million positions. On the same data as
    before, the falling learning rate alone was worth about 25 Elo.
+   A net of 512 neurons trains on about 95,000 positions per second with four threads.
 3. **Test.** A new net replaces the default only after it wins an SPRT against it:
    ```
    python tools/match.py --a ./rsengine --a-opt EvalFile=rs_selfplay_1.rsnnue --b ./rsengine --sprt 0 5 \

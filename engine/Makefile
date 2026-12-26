@@ -127,6 +127,9 @@ $(TARGET): $(OBJS) $(RES)
 	@if [ -f $@ ] && ! rm -f $@ 2>/dev/null; then mv -f $@ $@.old-$$$$ && echo "$@ was in use (rsBase app running?): the running copy was renamed, the new build is $@"; fi
 	@mv -f $(TMPOUT) $@
 
+# The trainer spends its time in sums over float arrays, which the compiler only vectorizes when it may reorder them.
+src/data/nnue_trainer.$(OBJTAG).o: CXXFLAGS += -fno-math-errno -fno-trapping-math -fno-signed-zeros -fassociative-math
+
 %.$(OBJTAG).o: %.cpp
 	$(CXX) $(CXXFLAGS) -Isrc -c -o $@ $<
 

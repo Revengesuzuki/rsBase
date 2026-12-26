@@ -34,8 +34,7 @@ struct NNUETrainConfig {
     bool  freeze_ft      = false;   // train only the heads (L1, L2, output) and keep the feature transformer and the PSQT
     bool  qat            = false;   // Quantization-aware: the forward pass computes exactly what the engine's integer
                                     // net computes (rounded weights, >> 6, / 16, / 32), and the gradients go to the
-                                    // float weights. Off by default, because it is about 3x slower and showed no gain
-                                    // (-4.2 +- 12.8 Elo).
+                                    // float weights. Off by default, because it showed no gain (-4.2 +- 12.8 Elo).
 };
 
 // One training position in 32 bytes. The pieces are stored as 4-bit codes in the order of the occupied squares
@@ -93,7 +92,7 @@ public:
     int  heads() const { return nh_; }
     // Switches the quantization-aware forward pass on or off (see NNUETrainConfig::qat). When it is on,
     // forward_float() returns exactly what NNUE::Network::evaluate() returns for the exported net.
-    void set_qat(bool on) { qat_ = on; if (on) refresh_quantized(); }
+    void set_qat(bool on);
 
     // Random initialization for training from scratch (Xavier / He)
     void init_random(uint32_t seed = 42);
@@ -152,11 +151,10 @@ private:
                          float l1_out[NNUE::L1_DIM],
                          float l2_out[NNUE::L2_DIM]) const;
     float forward_sample_q(const SparseSample& s,
-                           float acc_stm[NNUE::MAX_FT_DIM],
-                           float acc_opp[NNUE::MAX_FT_DIM],
                            float ft_out[2 * NNUE::MAX_FT_DIM],
                            float l1_out[NNUE::L1_DIM],
                            float l2_out[NNUE::L2_DIM]) const;
+    void quantize_row(int idx);   // one row of the feature transformer, into q_ft_w_
     void refresh_quantized();   // rounds the head weights and the biases of the feature transformer as
                                 // export_to_network() does
     float evaluate_packed_loss(const PackedSample* data, size_t n, float wdl_scale, int threads) const;
@@ -168,7 +166,8 @@ private:
     int nh_ = 1;              // number of heads (1 or NNUE::OUT_BUCKETS); every dense array holds one copy per head
     int head_of(const SparseSample& s) const { return nh_ > 1 ? s.psqt_bucket : 0; }
     bool qat_ = false;        // forward passes use the rounded weights (set by train_packed from the config)
-    std::vector<float> q_ft_b_, q_l1_w_, q_l1_b_, q_l2_w_, q_l2_b_, q_out_w_, q_out_b_;   // filled by refresh_quantized()
+    std::vector<int16_t> q_ft_w_, q_ft_b_;
+    std::vector<float> q_l1_w_, q_l1_b_, q_l2_w_, q_l2_b_, q_out_w_, q_out_b_;   // filled by refresh_quantized()
     // how many columns of input row idx are used and trained
     int row_width(int idx) const { return (threat_cols_ && idx >= NNUE::INPUT_DIM) ? threat_cols_ : ft_; }
 

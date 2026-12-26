@@ -13,7 +13,7 @@ on:
     inputs:
       minutes:  { description: 'Minutes of self-play on each of the twelve machines (at most 320)', default: '120' }
       data_run: { description: 'Numbers of earlier runs whose games are used instead (from their addresses)', default: '' }
-      recipes:  { description: 'Options of "ingest", one net each', default: '["epochs 4 lr 0.003 heads_only qat", "epochs 4 lr 0.003 heads_only qat buckets"]' }
+      recipes:  { description: 'Options of "ingest", one net each ([] = only play the games)', default: '["epochs 4 lr 0.003 heads_only qat", "epochs 4 lr 0.003 heads_only qat buckets"]' }
       tc:       { description: 'Match: seconds for a game + for each move', default: '3+0.03' }
       games:    { description: 'Match: games for each of the four machines (an even number)', default: '1600' }
 
@@ -48,7 +48,7 @@ jobs:
 
   train:
     needs: data
-    if: ${{ !cancelled() && (needs.data.result != 'skipped' || inputs.data_run != '') }}
+    if: ${{ !cancelled() && inputs.recipes != '[]' && (needs.data.result != 'skipped' || inputs.data_run != '') }}
     strategy:
       fail-fast: false
       matrix:
@@ -68,8 +68,8 @@ jobs:
       - name: Train
         id: train
         run: |
-          cat games/*/*/*.pgn > all.pgn && rm -r games
-          printf 'setoption name EvalFile value %s\ningest file %s max_positions 0 stride 1 nnue %s threads 4 %s\nquit\n' \
+          for f in games/*/*/*.pgn; do cat "$f" >> all.pgn && rm "$f"; done   # one by one, or the disk is too small
+          printf 'setoption name EvalFile value %s\ningest file %s max_positions 320000000 stride 1 nnue %s threads 4 %s\nquit\n' \
             "$PWD/engine/rsengine.rsnnue" "$PWD/all.pgn" "$PWD/new.rsnnue" "$RECIPE" | engine/rsengine-x86-64-avx2 > train.log
           grep -E 'Ingestion|NNUE|Saved|rror' train.log
           test -s new.rsnnue
@@ -89,7 +89,7 @@ jobs:
 
   match:
     needs: train
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.recipes != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +122,7 @@ jobs:
 
   sum:
     needs: match
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.recipes != '[]' }}
     strategy:
       fail-fast: false
       matrix:
