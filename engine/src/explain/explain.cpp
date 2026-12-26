@@ -2885,6 +2885,21 @@ PlanTest plan_break(Color us, Square from, Square to) {
         }, [&](const Position& e) { return cover(e) > before; });
     };
 }
+// In how many of the best lines, at PLAN_DEPTH and at PLAN_DEPTH - 2, does the pawn go to `to`? plan_break is content with
+// one more piece behind the break square, and that alone happens by chance: only half of the breaks it let through came
+// up in the lines of a much deeper search. With two lines that play the break it is three out of four.
+// The line of the engine on the board, when there is one, is deeper and is enough on its own.
+constexpr int BREAK_NEED = 2;
+int break_played(const Position& pos, Color us, Square from, Square to, const std::vector<Move>& engine_line) {
+    auto plays = [&](const std::vector<Move>& l) {
+        return walk_line(pos, l, [&](const Position& q, Move m) {
+            return q.side_to_move() == us && m.to_sq() == to && file_of(m.from_sq()) == file_of(from) && type_of(q.piece_on(m.from_sq())) == PAWN;
+        }, no_end);
+    };
+    int n = plays(engine_line) ? BREAK_NEED : 0;
+    for (int d : {PLAN_DEPTH, PLAN_DEPTH - 2}) for (const auto& l : plan_lines(pos, d)) n += plays(l);
+    return n;
+}
 // our king gets closer to `target` (Chebyshev distance)
 PlanTest plan_king_toward(Color us, Square target) {
     return [=](const Position& s, const std::vector<Move>& l) {
@@ -3052,9 +3067,12 @@ std::vector<std::string> side_plans(const Position& pos, Color us, bool drawn = 
                         "atakihin ang lantad na hari sa " + sq(ek)) g_tr ? sqc(ek, LOC) + "ki korumasız şaha saldırmak" : "attack the exposed king on " + sq(ek), plan_king_attack(us));
     }
     // 4. pawn breaks: a pawn step that hits an enemy pawn, central and c/f files first. A pawn on its second rank may
-    //    use its double step; ...f7-f5 against e4 is the typical break in many closed centres.
-    if (phase >= 8) {
+    //    use its double step; ...f7-f5 against e4 is the typical break in many closed centres. Of several breaks the one
+    //    that the search plays most often is named.
+    if (phase >= 8 && out.size() < 3) {
         static const int order[] = {3, 4, 2, 5, 1, 6, 0, 7};
+        Square best_from = SQ_NONE, best_to = SQ_NONE;
+        int most = 0;
         auto break_to = [&](Square from, Square to) {
             if (to < SQ_A1 || to > SQ_H8 || pos.piece_on(to) != NO_PIECE) return false;
             if (!(pawn_attacks_bb(us, to) & pos.pieces(them, PAWN))) return false;
@@ -3063,10 +3081,10 @@ std::vector<std::string> side_plans(const Position& pos, Color us, bool drawn = 
             // The pawn must be able to stay on the break square: with the opponent to move, at most half a pawn may
             // be lost there (material search first, then a short engine search if that finds a loss).
             if (!route_end_holds(pos, us, from, to)) return false;
-            return add(X8("preparar la ruptura " + mv(from, to), "den Hebel " + mv(from, to) + " vorbereiten", "préparer la poussée " + mv(from, to), "подготовить подрыв " + mv(from, to), "preparar a ruptura " + mv(from, to),
-                        mv(from, to) + " ब्रेक की तैयारी करना",
-                        "menyiapkan dobrakan " + mv(from, to),
-                        "ihanda ang break na " + mv(from, to)) g_tr ? mv(from, to) + " kırılmasını hazırlamak" : "prepare the " + mv(from, to) + " break", plan_break(us, from, to), "P" + goal_sq(to));
+            int n = 1;
+            if (gate && g_plan_gate && (!plan_holds(pos, us, plan_break(us, from, to)) || (n = break_played(pos, us, from, to, line)) < BREAK_NEED)) return false;
+            if (n > most) { most = n; best_from = from; best_to = to; }
+            return true;
         };
         for (int f : order) {
             bool found = false;
@@ -3081,8 +3099,11 @@ std::vector<std::string> side_plans(const Position& pos, Color us, bool drawn = 
                 if (!found && pos.game_ply() >= 14 && relative_rank(us, from) == RANK_2 && (mid == NO_PIECE || (color_of(mid) == us && type_of(mid) != PAWN)))
                     found = break_to(from, Square(from + 2 * pawn_push(us)));
             }
-            if (found) break;
         }
+        if (most) add(X8("preparar la ruptura " + mv(best_from, best_to), "den Hebel " + mv(best_from, best_to) + " vorbereiten", "préparer la poussée " + mv(best_from, best_to), "подготовить подрыв " + mv(best_from, best_to), "preparar a ruptura " + mv(best_from, best_to),
+                        mv(best_from, best_to) + " ब्रेक की तैयारी करना",
+                        "menyiapkan dobrakan " + mv(best_from, best_to),
+                        "ihanda ang break na " + mv(best_from, best_to)) g_tr ? mv(best_from, best_to) + " kırılmasını hazırlamak" : "prepare the " + mv(best_from, best_to) + " break", {}, "P" + goal_sq(best_to));
     }
     // 4b. the opponent's hanging pawns: under pressure one of them has to advance, and then the other is weak
     if (phase >= 10) {

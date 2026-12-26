@@ -155,6 +155,8 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | net rs_sp45_heads8 | the same with eight heads by material at 3+0.03, against 2.9.1 | 6400 | +55.4 +/- 6.5 | gain, LLR +24.95 | 2026-12-25 |
 | net rs_sp45_heads8 | the same at 10+0.1, against 2.10.0 | 4000 | +46.0 +/- 7.8 | gain, LLR +14.20; default since 2.12.0, bench 23888 -> 25767 | 2026-12-26 |
 | net_scale | the output of the new net at 80 percent in the search, at 3+0.03 | 8000 | -7.9 +/- 5.1 | loses; the search keeps the full numbers, only the shown scores are scaled (ShownScale=86) | 2026-12-26 |
+| net_scale_115 | the output of the new net at 115 percent in the search, at 3+0.03 | 6400 | +0.3 +/- 5.8 | no difference; 100 stays | 2026-12-26 |
+| nnueweight_85 | new net, NNUEWeight=85 vs 70, at 3+0.03 | 6400 | -1.2 +/- 6.0 | no difference; 70 stays | 2026-12-26 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail

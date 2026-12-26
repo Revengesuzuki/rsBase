@@ -2,6 +2,12 @@
 
 # Changelog
 
+## Unreleased
+
+- Commentary: rsengine names a pawn break as a plan only when its own best lines play it, and of several breaks the one
+  they play most often. Checked with Stockfish on 1,500 positions from master games: before, half of the breaks came up
+  in one of Stockfish's three best lines, now three out of four do.
+
 ## 2.12.0
 
 - rsengine is stronger: a new network. Its output layers were trained on 45.6 million positions from 516,000 games that
