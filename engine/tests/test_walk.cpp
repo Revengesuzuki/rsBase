@@ -59,7 +59,7 @@ int main() {
         CHECK(w.uci.size() == 11 && w.uci[0] == "e3d3" && w.uci[10] == "h4g5", "every move of the line");
         if (w.text.size() == 11) {
             CHECK(w.text[0] == "45.Kd3 heads for b6 (Kd3-c4-b5-b6).", "the way of the king: " + w.text[0]);
-            CHECK(w.text[1] == "45...f5 makes 46...Kf7 possible.", "a move that makes room: " + w.text[1]);
+            CHECK(w.text[1] == "45...f5 heads for f4 (f5-f4).", "the way of a pawn: " + w.text[1]);
             CHECK(has(w.text[7], "recaptures the pawn on f4"), "a recapture: " + w.text[7]);
         }
         CHECK(w.end.rfind("In this line White wins a pawn.", 0) == 0, "what the line wins: " + w.end);
@@ -70,6 +70,14 @@ int main() {
         const Walk w = walk("fen r1bqr1k1/pp2bppp/2n1pn2/3p4/3P1B2/2NB1N2/PP3PPP/R2QR1K1 w - - 6 12 score cp 20 line a2a3 a7a6 d3c2 b7b5");
         CHECK(w.text.size() == 4 && w.text[0] == "12.a3 keeps the knight on c6 out of b4.", "a square taken from a knight: " + (w.text.empty() ? "" : w.text[0]));
         CHECK(w.text.size() == 4 && !w.text[1].empty(), "...a6 has a reason: " + (w.text.size() < 2 ? "" : w.text[1]));
+    }
+    {
+        // the reason can come later in the line: the pawn leaves a6 for the bishop
+        const Walk w = walk("fen r2qk2r/1bp2pp1/p1np1n1p/1pb1p3/4P3/1BNPBN2/PPP2PPP/R2Q1RK1 w kq - 0 10 score cp 20 line e3c5 d6c5 a2a4 b5b4 c3e2 a6a5 e2g3 e8g8 f1e1 f6d7 b3c4 b7a6");
+        CHECK(w.text.size() == 12 && w.text[5] == "12...a5 makes 15...Ba6 possible.", "a later move: " + (w.text.size() < 6 ? "" : w.text[5]));
+        // a king that leaves a check makes every other move possible, which says nothing
+        const Walk k = walk("fen 5k2/7p/p1n3p1/3RnpN1/8/2P1B2P/Pr4P1/6K1 w - - 4 33 score cp 100 line g5h7 f8e7 e3c5 e7f7 d5d6 b2a2 h7g5 f7g8 c5d4 a2c2 d6e6 c6d4");
+        CHECK(k.text.size() > 7 && k.uci[7] == "f7g8" && !has(k.text[7], "possible"), "out of check: " + (k.text.size() < 8 ? "" : k.text[7]));
     }
     {
         // the last capture can be answered by a recapture, and the check before it is not the end either
@@ -116,7 +124,8 @@ int main() {
     for (const char* bad : {"", "fen", "fen x", "line e2e4", "fen 8/8/8/8/8/8/8/8 w - - 0 1 line e2e4", "fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
                             "fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 line", "fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 line e2e5 zz",
                             "fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 score mate 0 plies -3 line e2e4 e7e5",
-                            "fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 score xx yy line e2e4"}) {
+                            "fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 score xx yy line e2e4",
+                            "fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 prev zzzz line e2e4"}) {
         const std::string a = walk_line(bad);
         CHECK(a.rfind("walkthrough", 0) == 0 && a.find('\n') == std::string::npos, std::string("broken input: ") + bad);
     }

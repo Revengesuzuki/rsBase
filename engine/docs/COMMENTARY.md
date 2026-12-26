@@ -193,11 +193,11 @@ U+001E, and after a tab the text about the end. A line that breaks off on a chec
 `plies` (12 if it is missing) limits its length.
 
 A move gets the text of `explain`, without the remark that the engine agrees and without what the rest of the line wins.
-When `explain` has nothing to say, the moves after it can give a reason: the piece goes on to another square ("45.Kd3
-heads for b6 (Kd3-c4-b5-b6)"), the next move was not legal without it ("makes 46...Kf7 possible") or would have lost
-material ("12...a6 supports 13...b5"), or a pawn takes a square from a knight or bishop that would have attacked
-something there ("13.a3 keeps the knight on c6 out of b4"). Otherwise the text stays empty. The end says what one side has won
-in the line, and then what `describe` says about the last position.
+When `explain` has nothing to say, the moves after it can give a reason: the piece or pawn goes on to another square
+("45.Kd3 heads for b6 (Kd3-c4-b5-b6)"), one of the next three moves of the same side was not legal without it ("12...a5
+makes 15...Ba6 possible") or would have lost material ("12...a6 supports 13...b5"), or a pawn takes a square from a
+knight or bishop that would have attacked something there ("13.a3 keeps the knight on c6 out of b4"). Otherwise the text
+stays empty. The end says what one side has won in the line, and then what `describe` says about the last position.
 
 ## Complexity (complexity)
 

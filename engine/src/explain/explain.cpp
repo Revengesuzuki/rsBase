@@ -4572,9 +4572,10 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         // The last move must have been a capture: a pawn that changed its file, or a piece that set the fifty-move
         // counter back to zero. 22...Nhf4 23.Bxf4 takes a knight, it does not take it back.
         const Square pf = str_to_square(in.prev.substr(0, 2));
-        const bool pawn = in.prev.size() > 4 || type_of(pos.piece_on(ps)) == PAWN;
+        const bool read = ps != SQ_NONE && pf != SQ_NONE;
+        const bool pawn = read && (in.prev.size() > 4 || type_of(pos.piece_on(ps)) == PAWN);
         const bool took = pawn ? file_of(pf) != file_of(ps) : pos.rule50_count() == 0;
-        if (took && pos.is_capture(m) && m.to_sq() == ps) recap = ps;
+        if (read && took && pos.is_capture(m) && m.to_sq() == ps) recap = ps;
     }
     Effects eff = move_effects(pos, m, after, ph, recap);
     // The other wordings of the first clause: run move_effects again with the clause's first phrase call forced to
@@ -7346,8 +7347,35 @@ bool parse_move_input(const std::string& args, MoveInput& in) {
 
 namespace {
 
+// The same position with the piece on `to` back on `from`, which is empty
+std::string fen_moved_back(const Position& pos, Square to, Square from) {
+    const std::string f = pos.to_fen();
+    std::vector<std::string> row(8);
+    size_t r = 0;
+    for (char c : f.substr(0, f.find(' '))) {
+        if (c == '/') ++r;
+        else if (c >= '1' && c <= '8') row[r] += std::string(size_t(c - '0'), '.');
+        else row[r] += c;
+    }
+    auto cell = [&](Square s) -> char& { return row[size_t(7 - int(rank_of(s)))][size_t(file_of(s))]; };
+    std::swap(cell(to), cell(from));
+    std::string back;
+    for (size_t k = 0; k < 8; ++k) {
+        int gap = 0;
+        for (char c : row[k]) {
+            if (c == '.') { ++gap; continue; }
+            if (gap) back += char('0' + gap);
+            gap = 0;
+            back += c;
+        }
+        if (gap) back += char('0' + gap);
+        if (k < 7) back += '/';
+    }
+    return back + f.substr(f.find(' '));
+}
+
 // What a quiet move is for, read from the line it belongs to. Each clause is a fact about the board: the piece goes on
-// to another square, the next move was not possible without this one or would lose material, an enemy piece can no
+// to another square, a later move was not possible without this one or would lose material, an enemy piece can no
 // longer use a square. `pos` is the position before line[i]; empty when none of them holds.
 std::string purpose_in_line(const Position& pos, const std::vector<Move>& line, size_t i, int fm) {
     const Move m = line[i];
@@ -7362,7 +7390,7 @@ std::string purpose_in_line(const Position& pos, const std::vector<Move>& line, 
     const PieceType pt = type_of(pos.piece_on(m.from_sq()));
 
     // the piece goes on: follow it through the line until it captures, is attacked by something cheaper or is taken
-    if (pt != PAWN) {
+    {
         Position q = p;
         std::vector<Square> way{to};
         for (size_t k = i + 1; k < line.size(); ++k) {
@@ -7385,9 +7413,10 @@ std::string purpose_in_line(const Position& pos, const std::vector<Move>& line, 
             q.do_move(line[k], st.back());
         }
         // not when the piece could have gone there at once
-        const bool direct = attacks_bb(pt, m.from_sq(), pos.pieces()) & square_bb(way.back());
+        const bool direct = pt == PAWN ? std::abs(int(rank_of(way.back())) - int(rank_of(m.from_sq()))) == 2 && relative_rank(us, m.from_sq()) == RANK_2
+                                       : bool(attacks_bb(pt, m.from_sq(), pos.pieces()) & square_bb(way.back()));
         if (way.size() > 1 && way.back() != m.from_sq() && way.back() != to && !direct) {
-            std::string r = loc_san(std::string(1, " PNBRQK"[pt])) + sq(to);
+            std::string r = (pt == PAWN ? "" : loc_san(std::string(1, " PNBRQK"[pt]))) + sq(to);
             for (size_t k = 1; k < way.size(); ++k) r += "-" + sq(way[k]);
             const std::string e = sq(way.back());
             r = " (" + r + ").";
@@ -7397,40 +7426,15 @@ std::string purpose_in_line(const Position& pos, const std::vector<Move>& line, 
         }
     }
 
-    // the next move of the same side: impossible or losing with this piece still on its old square?
-    if (i + 2 < line.size()) {
-        const Move next = line[i + 2];
-        Position q = p;
-        st.emplace_back();
-        q.do_move(line[i + 1], st.back());
-        const Piece pc = q.piece_on(to);
-        if (next.from_sq() != to && pc != NO_PIECE && color_of(pc) == us && q.piece_on(m.from_sq()) == NO_PIECE && next.type_of() != PROMOTION) {
-            const std::string nx = numbered(q, next, fm + 1, true);
-            std::string f = q.to_fen(), board = f.substr(0, f.find(' ')), rest = f.substr(f.find(' ') + 1);
-            // the same position with the piece moved back
-            std::vector<std::string> row(8);
-            size_t r = 0;
-            for (char c : board) {
-                if (c == '/') ++r;
-                else if (c >= '1' && c <= '8') row[r] += std::string(size_t(c - '0'), '.');
-                else row[r] += c;
-            }
-            auto cell = [&](Square s) -> char& { return row[size_t(7 - int(rank_of(s)))][size_t(file_of(s))]; };
-            std::swap(cell(to), cell(m.from_sq()));
-            std::string back;
-            for (size_t k = 0; k < 8; ++k) {
-                int gap = 0;
-                for (char c : row[k]) {
-                    if (c == '.') { ++gap; continue; }
-                    if (gap) back += char('0' + gap);
-                    gap = 0;
-                    back += c;
-                }
-                if (gap) back += char('0' + gap);
-                if (k < 7) back += '/';
-            }
+    // the next moves of the same side: is one impossible or losing with this piece still on its old square?
+    Position q = p;
+    for (size_t k = i + 1; k < line.size() && k <= i + 6 && line[k].to_sq() != to && line[k].from_sq() != to; ++k) {
+        const Move next = line[k];
+        if ((k - i) % 2 == 0 && q.piece_on(m.from_sq()) == NO_PIECE && next.type_of() != PROMOTION) {
+            const std::string nx = numbered(q, next, fm + int(k - i) / 2, true);
             Position old;
-            if (old.set_fen(back + " " + rest)) {
+            // not when the piece on its old square would leave the king in check: then every move is impossible there
+            if (old.set_fen(fen_moved_back(q, to, m.from_sq())) && (q.in_check() || !old.in_check())) {
                 MoveList ml;
                 MoveGen::generate_legal(old, ml);
                 Move same = MOVE_NONE;
@@ -7446,6 +7450,8 @@ std::string purpose_in_line(const Position& pos, const std::vector<Move>& line, 
                            g_tr ? mv + ", " + nx + " hamlesini destekler." : mv + " supports " + nx + ".";
             }
         }
+        st.emplace_back();
+        q.do_move(next, st.back());
     }
 
     // a pawn takes a square from a knight or bishop that could have attacked something from there
