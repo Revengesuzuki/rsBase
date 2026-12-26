@@ -14,7 +14,7 @@
 namespace rs::Eval {
 
 bool use_nnue = true;
-EvalMode eval_mode = EvalMode::HYBRID;
+EvalMode eval_mode = EvalMode::NNUE;
 int nnue_weight = 70;
 
 namespace {
@@ -1075,9 +1075,8 @@ void init() {
 
 bool needs_nnue_accumulator() {
     if (!use_nnue || eval_mode == EvalMode::CLASSICAL) return false;
-    if (eval_mode == EvalMode::NNUE) return true;
-    // In HYBRID mode the accumulator is needed only when an external net is loaded.
-    return NNUE::global_network().is_external();
+    // The built-in net is only a stand-in for a missing file and weaker than the classical evaluation.
+    return NNUE::global_network().is_external() && (eval_mode == EvalMode::NNUE || nnue_weight > 0);
 }
 
 constexpr Value VALUE_KNOWN_WIN = 10000;
@@ -1193,10 +1192,10 @@ Value dampen_rule50(Value v, const Position& pos) {
     return v;
 }
 
-// HYBRID: nnue_weight percent of the net plus the rest from the classical evaluation
+// NNUE: the net alone. HYBRID: nnue_weight percent of the net plus the rest from the classical evaluation.
 Value blend(Value nn, const Position& pos) {
     nn = dampen_rule50(nn, pos);
-    if (nnue_weight >= 100) return nn;
+    if (eval_mode == EvalMode::NNUE || nnue_weight >= 100) return nn;
     Value hc = evaluate_classical(pos);
     return static_cast<Value>((nn * nnue_weight + hc * (100 - nnue_weight)) / 100);
 }
@@ -1206,26 +1205,15 @@ Value blend(Value nn, const Position& pos) {
 Value evaluate_nnue(const Position& pos, const NNUE::Accumulator& acc) {
     Value lk;
     if (lone_king_eval(pos, lk)) return lk;
-    if (!use_nnue || eval_mode == EvalMode::CLASSICAL)
-        return evaluate_classical(pos);
-    if (eval_mode == EvalMode::NNUE)
-        return dampen_rule50(NNUE::global_network().evaluate(pos, acc), pos);
-    // HYBRID without an external net uses the classical evaluation alone.
-    if (NNUE::global_network().is_external() && nnue_weight > 0)
-        return blend(NNUE::global_network().evaluate(pos, acc), pos);
-    return evaluate_classical(pos);
+    if (!needs_nnue_accumulator()) return evaluate_classical(pos);
+    return blend(NNUE::global_network().evaluate(pos, acc), pos);
 }
 
 Value evaluate(const Position& pos) {
     Value lk;
     if (lone_king_eval(pos, lk)) return lk;
-    if (!use_nnue || eval_mode == EvalMode::CLASSICAL)
-        return evaluate_classical(pos);
-    if (eval_mode == EvalMode::NNUE)
-        return dampen_rule50(NNUE::global_network().evaluate(pos), pos);
-    if (NNUE::global_network().is_external() && nnue_weight > 0)
-        return blend(NNUE::global_network().evaluate(pos), pos);
-    return evaluate_classical(pos);
+    if (!needs_nnue_accumulator()) return evaluate_classical(pos);
+    return blend(NNUE::global_network().evaluate(pos), pos);
 }
 
 WDL score_to_wdl(Value score, const Position& pos) {

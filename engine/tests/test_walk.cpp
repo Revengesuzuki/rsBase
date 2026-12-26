@@ -80,6 +80,23 @@ int main() {
         CHECK(k.text.size() > 7 && k.uci[7] == "f7g8" && !has(k.text[7], "possible"), "out of check: " + (k.text.size() < 8 ? "" : k.text[7]));
     }
     {
+        // facts of the board that need no later move
+        auto first = [](const std::string& fen, const char* move) {
+            const Walk w = walk("fen " + fen + " score cp 10 line " + move);
+            return w.text.empty() ? std::string("no answer") : w.text[0];
+        };
+        const std::string queen = first("r2q1rk1/pb1n1ppp/1p1pp3/8/3PP3/2PB1N1P/P3QPP1/R4RK1 b - - 0 15", "d8c7");
+        CHECK(queen == "15...Qc7 connects the rooks.", queen);
+        const std::string air = first("6k1/5ppp/8/8/8/8/r4PPP/1R4K1 w - - 0 30", "h2h3");
+        CHECK(air == "30.h3 gives the king an escape square on h2.", air);
+        const std::string center = first("r3k3/8/8/8/8/8/3PPP2/3QKB2 w - - 0 30", "d2d3");
+        CHECK(!has(center, "escape"), "a king in the center: " + center);
+        const std::string king = first("4r1k1/5ppp/8/8/8/8/3P1P2/4K3 w - - 0 30", "e1f1");
+        CHECK(king == "30.Kf1 gets the king out of check.", king);
+        const std::string only = first("7k/7p/6p1/1P6/2pBK1P1/b7/5P2/8 b - - 3 37", "h8g8");
+        CHECK(only == "37...Kg8 is the only legal move.", only);
+    }
+    {
         // the last capture can be answered by a recapture, and the check before it is not the end either
         const Walk w = walk("fen r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3 score cp 0 line e5d4 f3d4 c6d4");
         CHECK(w.uci.size() == 2, "a line that breaks off in an exchange is cut");
@@ -112,7 +129,7 @@ int main() {
                 CHECK(w.uci == en.uci, std::string(code) + ": the same moves");
                 for (size_t i = 0; i < en.text.size() && i < w.text.size(); ++i) {
                     CHECK(en.text[i].empty() == w.text[i].empty(), std::string(code) + " " + en.text[i] + " / " + w.text[i]);
-                    for (const char* e : {" heads for ", " makes ", " supports ", " keeps ", "In this line", " wins "})
+                    for (const char* e : {" heads for ", " makes ", " supports ", " keeps ", " connects ", " gives ", " gets ", " is the only ", "In this line", " wins "})
                         CHECK(!has(w.text[i], e), std::string(code) + " in English: " + w.text[i]);
                 }
                 CHECK(en.end.empty() == w.end.empty() && !has(w.end, "In this line"), std::string(code) + " the end: " + w.end);

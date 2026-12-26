@@ -12,10 +12,11 @@
 
 namespace rs::Eval {
 
+// Without a net file every mode uses the classical evaluation.
 enum class EvalMode {
     CLASSICAL, // the classical hand-written evaluation
-    HYBRID,    // the classical evaluation, blended with the net when an external one is loaded
-    NNUE       // the HalfKAv2_hm net alone
+    HYBRID,    // the net blended with the classical evaluation
+    NNUE       // the net alone (the default)
 };
 
 extern bool use_nnue;

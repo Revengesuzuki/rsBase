@@ -121,7 +121,10 @@ setoption name EvalFile value rs_lichess_40m_q.rsnnue
 setoption name EvalFile value <builtin>
 ```
 A partial or broken net file is not loaded; the engine prints `Failed to load` and falls back to the built-in net.
-`EvalMode` defaults to `Hybrid` (70% NNUE + 30% classical evaluation).
+`EvalMode` defaults to `NNUE`, the net alone, since version 2.13.0. `Hybrid` blends it with the classical evaluation
+(70% and 30%, option `NNUEWeight`), `Positional` is the classical evaluation alone. Without a net file all three use the
+classical evaluation. The scores shown in `Hybrid` are about 11% lower than those of the net alone, because `ShownScale`
+is set for the net alone.
 
 ## Training on a GPU (Kaggle, free 2 x T4)
 

@@ -779,7 +779,7 @@ mod tests {
         assert_eq!(i.pv, vec!["e2e4", "e7e5", "g1f3"]);
         let o = parse_option("option name Hash type spin default 16 min 1 max 33554432").unwrap();
         assert_eq!((o.name.as_str(), o.kind.as_str(), o.default.as_deref(), o.min, o.max), ("Hash", "spin", Some("16"), Some(1), Some(33554432)));
-        let o = parse_option("option name EvalMode type combo default Hybrid var NNUE var Classic var Hybrid").unwrap();
+        let o = parse_option("option name EvalMode type combo default NNUE var NNUE var Classic var Hybrid").unwrap();
         assert_eq!(o.vars, vec!["NNUE", "Classic", "Hybrid"]);
         assert_eq!(format_score(Some(35), None), "+0.35");
         assert_eq!(format_score(Some(-120), None), "−1.20");

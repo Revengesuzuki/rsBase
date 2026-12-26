@@ -7476,6 +7476,51 @@ std::string purpose_in_line(const Position& pos, const std::vector<Move>& line, 
                    g_tr ? mv + ", " + piece_on_sq(pos, a, DAT) + " " + sqc(x.to_sq(), ACC) + " kapatır." : mv + " keeps " + piece_on_sq(pos, a) + " out of " + e + ".";
         }
     }
+    // an answer to a check
+    if (pos.in_check()) {
+        MoveList ml;
+        MoveGen::generate_legal(pos, ml);
+        if (ml.size() == 1)
+            return X8(mv + " es la única jugada legal.", mv + " ist der einzige legale Zug.", mv + " est le seul coup légal.", mv + " — единственный возможный ход.",
+                      mv + " é o único lance legal.", mv + " एकमात्र वैध चाल है.", mv + " adalah satu-satunya langkah legal.", "Ang " + mv + " ang tanging legal na tira.")
+                   g_tr ? mv + " kurala uygun tek hamle." : mv + " is the only legal move.";
+        if (pt == KING)
+            return X8(mv + " saca al rey del jaque.", mv + " bringt den König aus dem Schach.", mv + " sort le roi de l'échec.", "Ход " + mv + " уводит короля из-под шаха.",
+                      mv + " tira o rei do xeque.", mv + " राजा को शह से निकालता है.", mv + " mengeluarkan raja dari skak.", "Inilalabas ng " + mv + " ang hari sa check.")
+                   g_tr ? mv + " şahı şahtan çıkarır." : mv + " gets the king out of check.";
+        return "";
+    }
+
+    // the last piece between the rooks goes away
+    const Bitboard rooks = pos.pieces(us, ROOK);
+    if (pt != ROOK && popcount(rooks) == 2 && rank_of(lsb(rooks)) == rank_of(msb(rooks))) {
+        const Bitboard between = between_bb(lsb(rooks), msb(rooks));
+        if ((between & pos.pieces()) && !(between & p.pieces()))
+            return X8(mv + " conecta las torres.", mv + " verbindet die Türme.", mv + " relie les tours.", "Ход " + mv + " соединяет ладьи.",
+                      mv + " liga as torres.", mv + " हाथियों को जोड़ता है.", mv + " menghubungkan kedua benteng.", "Pinagdudugtong ng " + mv + " ang mga rook.")
+                   g_tr ? mv + ", kaleleri birbirine bağlar." : mv + " connects the rooks.";
+    }
+
+    // a pawn opens the first square off the back rank for a king that has left the center
+    const Square ks = pos.king_square(us);
+    if (pt == PAWN && relative_rank(us, ks) == RANK_1 && file_of(ks) != FILE_D && file_of(ks) != FILE_E && pos.pieces(~us, ROOK, QUEEN)) {
+        auto ways_out = [&](const Position& x) {
+            Bitboard out = 0;
+            for (Bitboard b = king_attacks_bb(ks) & ~rank_bb(rank_of(ks)) & ~x.pieces(us); b; ) {
+                const Square s = pop_lsb(b);
+                if (!(x.attackers_to(s, x.pieces() ^ square_bb(ks)) & x.pieces(~us))) out |= square_bb(s);
+            }
+            return out;
+        };
+        const Bitboard now = ways_out(p);
+        if (now && !ways_out(pos)) {
+            const std::string e = sq(lsb(now));
+            return X8(mv + " da al rey la casilla de escape " + e + ".", mv + " gibt dem König das Fluchtfeld " + e + ".", mv + " donne au roi la case de fuite " + e + ".",
+                      "Ход " + mv + " делает королю форточку на " + e + ".", mv + " dá ao rei a casa de fuga " + e + ".", mv + " राजा को निकलने के लिए " + e + " खाना देता है.",
+                      mv + " memberi raja petak pelarian " + e + ".", "Binibigyan ng " + mv + " ang hari ng matatakbuhang square sa " + e + ".")
+                   g_tr ? mv + ", şaha " + sqc(lsb(now), LOC) + " bir kaçış karesi açar." : mv + " gives the king an escape square on " + e + ".";
+        }
+    }
     return "";
 }
 

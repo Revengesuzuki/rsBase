@@ -79,7 +79,7 @@ void Interface::cmd_uci() {
     rs::out() << "option name UCI_Elo type spin default " << Search::ELO_MAX
               << " min " << Search::ELO_MIN << " max " << Search::ELO_MAX << "\n";
     rs::out() << "option name SearchMode type combo default AlphaBeta var AlphaBeta var MCTS var Hybrid\n";
-    rs::out() << "option name EvalMode type combo default Hybrid var Positional var Hybrid var NNUE\n";
+    rs::out() << "option name EvalMode type combo default NNUE var NNUE var Hybrid var Positional\n";
     rs::out() << "option name UseNNUE type check default true\n";
     rs::out() << "option name NNUEWeight type spin default 70 min 0 max 100\n";
     rs::out() << "option name EvalFile type string default "
@@ -154,8 +154,8 @@ void Interface::cmd_setoption(std::istringstream& is) {
         else search_mode_ = SearchMode::ALPHA_BETA;
     } else if (name == "EvalMode") {
         if (value == "Positional" || value == "Classical") Eval::eval_mode = Eval::EvalMode::CLASSICAL;
-        else if (value == "NNUE") Eval::eval_mode = Eval::EvalMode::NNUE;
-        else Eval::eval_mode = Eval::EvalMode::HYBRID;
+        else if (value == "Hybrid") Eval::eval_mode = Eval::EvalMode::HYBRID;
+        else Eval::eval_mode = Eval::EvalMode::NNUE;
         ab_engine_.clear_hash();
     } else if (name == "NNUEWeight") {
         Eval::nnue_weight = std::clamp(std::stoi(value), 0, 100);

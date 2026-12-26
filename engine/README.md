@@ -17,7 +17,7 @@ It plays, explains its moves in words and reads the databases. It also runs in a
 | | |
 |---|---|
 | **Search** | Alpha-beta on any number of threads: principal variation search, null-move pruning, late move reductions, singular extensions. A Monte Carlo search with a residual network is there for experiments |
-| **Evaluation** | An efficiently updatable network with HalfKAv2_hm inputs, 512 neurons wide, with eight output heads chosen by the number of pieces (70%), blended with a classical evaluation (30%) whose terms the commentary talks about |
+| **Evaluation** | An efficiently updatable network with HalfKAv2_hm inputs, 512 neurons wide, with eight output heads chosen by the number of pieces. A classical evaluation gives the commentary the terms it talks about |
 | **Endgames** | Syzygy tables, an exact table for king and pawn against king, exact play with bishop and knight against king |
 | **Systems** | Windows, macOS (Intel and Apple Silicon), Linux; AVX2, AVX-512 or NEON |
 

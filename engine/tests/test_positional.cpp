@@ -357,7 +357,7 @@ static void test_search_and_smp() {
     Value vn = Eval::evaluate(sp);
     Eval::eval_mode = Eval::EvalMode::HYBRID;
     Value vh = Eval::evaluate(sp);
-    CHECK(vc == 12 && vn == 12 && vh == 12, "All EvalModes evaluate startpos to +12 tempo");
+    CHECK(vc == 12 && vn == 12 && vh == 12, "Without a net file every EvalMode evaluates startpos to +12 tempo");
 
     // 4. saving and loading an external net, the 70/30 blend of HYBRID, and the way back to the built-in net
     const std::string tmp_nnue = "tests/tmp_test_ext.nnue";
@@ -372,7 +372,11 @@ static void test_search_and_smp() {
     Eval::eval_mode = Eval::EvalMode::HYBRID;
     Value hyb = Eval::evaluate(mid);
     CHECK(hyb == (nn * 7 + hc * 3) / 10, "Hybrid mode blends 70% external NNUE + 30% Positional HCE");
+    Eval::eval_mode = Eval::EvalMode::NNUE;
+    CHECK(Eval::evaluate(mid) == nn, "NNUE mode is the net alone");
     NNUE::global_network().init_default_weights();
+    CHECK(Eval::evaluate(mid) == hc, "NNUE mode without a net file uses the classical evaluation");
+    Eval::eval_mode = Eval::EvalMode::HYBRID;
     std::remove(tmp_nnue.c_str());
     CHECK(!NNUE::global_network().is_external() && !Eval::needs_nnue_accumulator(),
           "Resetting to builtin weights clears is_external() and disables NNUE accumulator in Hybrid mode");

@@ -166,6 +166,8 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | net rs_sp45_full_e2 | the same net at 10+0.1, against 2.12.0 | 4000 | +25.1 +/- 7.1 | gain, LLR +8.72 | 2026-12-26 |
 | net rs_sp138_full | the whole net on 138.4M positions, 2 epochs, 0.002 -> 0.0001, QAT, at 3+0.03, against 2.12.0 | 6400 | +49.6 +/- 6.2 | gain, LLR +24.17; default since 2.13.0 | 2026-12-26 |
 | spsa_1 | the 18 values of the tuning below, on rs_sp45_full_e2, at 3+0.03 | 6400 | +6.3 +/- 5.7 | gain, LLR +2.22; default since 2.13.0, bench 25767 -> 27598 with the net | 2026-12-26 |
+| net + spsa_1 | rs_sp138_full and the 18 values together, at 10+0.1, against 2.12.0 | 4000 | +42.1 +/- 7.3 | gain, LLR +14.54 | 2026-12-26 |
+| nnue_only | EvalMode=NNUE against Hybrid with rs_sp138_full, at 3+0.03 | 6400 | +56.7 +/- 6.1 | gain, LLR +29.41; the net alone is the default since 2.13.0, bench 27598 -> 23235, ShownScale 81 -> 72 | 2026-12-26 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail
@@ -235,3 +237,18 @@ The new scale, checked against the level of the same number:
 
 Neighbouring new levels against each other, 200 games each: 800 against 600 +171 +/- 54, 1000 against 800 +238 +/- 59,
 1200 against 1000 +115 +/- 50.
+
+26 December 2026: the same levels of 2.13.0 (new net, the net alone) against those of 2.11.0, 8+0.08, book off. The scale
+stays as it is.
+
+| level | games | Elo difference |
+|---|---|---|
+| 600 | 1000 | -59 +/- 21 |
+| 955 | 1000 | -36 +/- 21 |
+| 1225 | 1000 | -21 +/- 21 |
+| 1480 | 1000 | +13 +/- 21 |
+| 1655 | 1000 | -10 +/- 21 |
+| 1960 | 1000 | -5 +/- 20 |
+| 2150 | 600 | -21 +/- 26 |
+| 2290 | 600 | -4 +/- 26 |
+| 2560 | 600 | +2 +/- 26 |
