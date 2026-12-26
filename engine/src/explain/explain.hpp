@@ -39,6 +39,8 @@ struct MoveInput {
     std::vector<std::vector<std::string>> more;   // the engine's lines 2 and 3 before the move (MultiPV, UCI)
     std::vector<Score> more_scores;               // their scores, mover's point of view
     bool forms = false;                           // "forms 1": return every wording of the first clause
+    bool in_line = false;                         // a move of an engine line: "the engine agrees" says nothing there
+    bool no_gain = false;                         // with in_line: leave out what the rest of the line wins
 };
 // Parses the arguments of the "explain" command (see handle_command below) into `in`.
 // line2/score2 and line3/score3 fill `more`. Without "alt", the first move and score of line 2 stand in for it.
@@ -47,6 +49,12 @@ bool parse_move_input(const std::string& args, MoveInput& in);
 // The language of the comments: en, tr, es, de, fr, ru, pt-BR, hi or id; anything else means English.
 void set_language(const std::string& code);
 const std::string& language();
+
+// The "walk" command: the engine's line in words, a text for each move and one for the position at its end.
+//   walk fen <FEN> [score cp|mate <n>] [prev <uci>] [plies <n>] line <uci>...
+// The answer is "walkthrough <uci>U+001F<text>U+001E<uci>U+001F<text>...<tab><text about the end>". The score is that
+// of the line, from the side to move. A move without a provable purpose has an empty text.
+std::string walk_line(const std::string& args);
 
 // One or more sentences about the played move. Empty if the input is invalid.
 std::string explain_move(const MoveInput& in);

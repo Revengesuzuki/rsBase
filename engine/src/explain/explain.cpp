@@ -5227,7 +5227,9 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
         // the capture already on the board), or the follow-up that the move prepares
         std::string why;
         bool won_line = false;
-        if (inp.after.known && inp.after.mate && inp.after.v >= 1 && !reply.empty()) {
+        if (inp.no_gain) {
+            // the walk through a line says it once, at the end
+        } else if (inp.after.known && inp.after.mate && inp.after.v >= 1 && !reply.empty()) {
             // "mate in N" after the move means N more moves of ours, so counting the move itself it is mate in N + 1
             const std::string line = line_san(after, fm_after, reply, std::min<size_t>(reply.size(), 2 * size_t(inp.after.v)));
             const std::string n = std::to_string(inp.after.v + 1);
@@ -5328,7 +5330,7 @@ static std::string explain_move_impl(const MoveInput& in, std::vector<std::pair<
             if (w.empty() && loss < 0.05) w = why_not_quiet(pos, m, best, inp, fm, us);
             if (!w.empty()) { { out.push_back(w); P(45); } said_why_not = true; }
         }
-        if (why.empty() && !said_why_not && is_best && !critical && out.size() == 1)
+        if (why.empty() && !said_why_not && is_best && !critical && out.size() == 1 && !inp.in_line)
         {
             auto agree = [](Phrases& q) -> std::string {
                 return X8(q.pick({"Es la primera opción del motor.", "El motor está de acuerdo.", "El motor juega lo mismo."}), q.pick({"Das ist auch die erste Wahl der Engine.", "Die Engine stimmt zu.", "Die Engine spielt denselben Zug."}), q.pick({"C'est aussi le premier choix du moteur.", "Le moteur est d'accord.", "Le moteur joue le même coup."}), q.pick({"Это и первый выбор движка.", "Движок согласен.", "Движок играет так же."}), q.pick({"É também a primeira escolha do motor.", "O motor concorda.", "O motor joga o mesmo lance."}),
@@ -7338,6 +7340,250 @@ bool parse_move_input(const std::string& args, MoveInput& in) {
     if (in.more[1].empty()) { in.more.pop_back(); in.more_scores.pop_back(); }
     if (in.more.size() == 1 && in.more[0].empty()) { in.more.clear(); in.more_scores.clear(); }
     return !fen.empty();
+}
+
+// ---------------------------------------------------------------- an engine line in words
+
+namespace {
+
+// What a quiet move is for, read from the line it belongs to. Each clause is a fact about the board: the piece goes on
+// to another square, the next move was not possible without this one or would lose material, an enemy piece can no
+// longer use a square. `pos` is the position before line[i]; empty when none of them holds.
+std::string purpose_in_line(const Position& pos, const std::vector<Move>& line, size_t i, int fm) {
+    const Move m = line[i];
+    const Color us = pos.side_to_move();
+    if (m.type_of() != NORMAL || pos.is_capture(m)) return "";
+    const std::string mv = numbered(pos, m, fm, true);
+    std::deque<StateInfo> st;
+    Position p = pos;
+    st.emplace_back();
+    p.do_move(m, st.back());
+    const Square to = m.to_sq();
+    const PieceType pt = type_of(pos.piece_on(m.from_sq()));
+
+    // the piece goes on: follow it through the line until it captures, is attacked by something cheaper or is taken
+    if (pt != PAWN) {
+        Position q = p;
+        std::vector<Square> way{to};
+        for (size_t k = i + 1; k < line.size(); ++k) {
+            if (q.side_to_move() != us) {
+                if (line[k].to_sq() == way.back()) break;
+            } else if (line[k].from_sq() == way.back()) {
+                Position x = q;
+                StateInfo sx;
+                bool chased = q.in_check();
+                if (!chased) {
+                    x.do_null_move(sx);
+                    MoveList ml;
+                    MoveGen::generate_legal(x, ml);
+                    for (const Move r : ml) if (r.to_sq() == way.back() && x.see_ge(r, 1)) { chased = true; break; }
+                }
+                if (chased || q.is_capture(line[k]) || line[k].type_of() != NORMAL) break;
+                way.push_back(line[k].to_sq());
+            }
+            st.emplace_back();
+            q.do_move(line[k], st.back());
+        }
+        // not when the piece could have gone there at once
+        const bool direct = attacks_bb(pt, m.from_sq(), pos.pieces()) & square_bb(way.back());
+        if (way.size() > 1 && way.back() != m.from_sq() && way.back() != to && !direct) {
+            std::string r = loc_san(std::string(1, " PNBRQK"[pt])) + sq(to);
+            for (size_t k = 1; k < way.size(); ++k) r += "-" + sq(way[k]);
+            const std::string e = sq(way.back());
+            r = " (" + r + ").";
+            return X8(mv + " se dirige a " + e + r, mv + " steuert " + e + " an" + r, mv + " se dirige vers " + e + r, "Ход " + mv + " ведёт на " + e + r,
+                      mv + " segue para " + e + r, mv + " " + e + " की ओर जाता है" + r, mv + " menuju " + e + r, mv + " ay papunta sa " + e + r)
+                   g_tr ? mv + ", " + sqc(way.back(), DAT) + " gidiyor" + r : mv + " heads for " + e + r;
+        }
+    }
+
+    // the next move of the same side: impossible or losing with this piece still on its old square?
+    if (i + 2 < line.size()) {
+        const Move next = line[i + 2];
+        Position q = p;
+        st.emplace_back();
+        q.do_move(line[i + 1], st.back());
+        const Piece pc = q.piece_on(to);
+        if (next.from_sq() != to && pc != NO_PIECE && color_of(pc) == us && q.piece_on(m.from_sq()) == NO_PIECE && next.type_of() != PROMOTION) {
+            const std::string nx = numbered(q, next, fm + 1, true);
+            std::string f = q.to_fen(), board = f.substr(0, f.find(' ')), rest = f.substr(f.find(' ') + 1);
+            // the same position with the piece moved back
+            std::vector<std::string> row(8);
+            size_t r = 0;
+            for (char c : board) {
+                if (c == '/') ++r;
+                else if (c >= '1' && c <= '8') row[r] += std::string(size_t(c - '0'), '.');
+                else row[r] += c;
+            }
+            auto cell = [&](Square s) -> char& { return row[size_t(7 - int(rank_of(s)))][size_t(file_of(s))]; };
+            std::swap(cell(to), cell(m.from_sq()));
+            std::string back;
+            for (size_t k = 0; k < 8; ++k) {
+                int gap = 0;
+                for (char c : row[k]) {
+                    if (c == '.') { ++gap; continue; }
+                    if (gap) back += char('0' + gap);
+                    gap = 0;
+                    back += c;
+                }
+                if (gap) back += char('0' + gap);
+                if (k < 7) back += '/';
+            }
+            Position old;
+            if (old.set_fen(back + " " + rest)) {
+                MoveList ml;
+                MoveGen::generate_legal(old, ml);
+                Move same = MOVE_NONE;
+                for (const Move x : ml) if (x.from_sq() == next.from_sq() && x.to_sq() == next.to_sq()) { same = x; break; }
+                const bool castles = next.type_of() == CASTLING;
+                if (!same.is_ok())
+                    return X8(mv + " hace posible " + nx + ".", mv + " ermöglicht " + nx + ".", mv + " rend possible " + nx + ".", "Ход " + mv + " делает возможным " + nx + ".",
+                              mv + " torna possível " + nx + ".", mv + " से " + nx + " संभव होता है.", mv + " memungkinkan " + nx + ".", "Dahil sa " + mv + ", nagiging posible ang " + nx + ".")
+                           g_tr ? mv + ", " + nx + " hamlesini mümkün kılar." : mv + " makes " + nx + " possible.";
+                if (!castles && q.see_ge(next, 0) && !old.see_ge(same, 0))
+                    return X8(mv + " apoya " + nx + ".", mv + " unterstützt " + nx + ".", mv + " soutient " + nx + ".", "Ход " + mv + " поддерживает " + nx + ".",
+                              mv + " apoia " + nx + ".", mv + " " + nx + " का समर्थन करता है.", mv + " mendukung " + nx + ".", "Sinusuportahan ng " + mv + " ang " + nx + ".")
+                           g_tr ? mv + ", " + nx + " hamlesini destekler." : mv + " supports " + nx + ".";
+            }
+        }
+    }
+
+    // a pawn takes a square from a knight or bishop that could have attacked something from there
+    if (pt == PAWN && !pos.in_check()) {
+        Position before = pos;
+        StateInfo sb;
+        before.do_null_move(sb);
+        MoveList ml;
+        MoveGen::generate_legal(before, ml);
+        for (const Move x : ml) {
+            const PieceType xp = type_of(before.piece_on(x.from_sq()));
+            if ((xp != KNIGHT && xp != BISHOP) || before.is_capture(x) || !(pawn_attacks_bb(us, to) & square_bb(x.to_sq()))) continue;
+            if (!before.see_ge(x, 0) || !p.is_pseudo_legal(x) || !p.is_legal(x) || p.see_ge(x, 0)) continue;
+            const Bitboard hits = attacks_bb(xp, x.to_sq(), before.pieces()) & before.pieces(us) & ~before.pieces(PAWN);
+            if (!hits) continue;
+            const Square a = x.from_sq();
+            const std::string e = sq(x.to_sq());
+            return X8(mv + " impide que " + piece_on_sq(pos, a) + " vaya a " + e + ".", mv + " nimmt " + piece_on_sq(pos, a, DAT) + " das Feld " + e + ".",
+                      mv + " interdit " + e + " " + piece_on_sq(pos, a, DAT) + ".", "Ход " + mv + " отнимает поле " + e + " у " + piece_on_sq(pos, a, GEN) + ".",
+                      mv + " impede que " + piece_on_sq(pos, a) + " vá para " + e + ".", mv + " " + piece_on_sq(pos, a, DAT) + " को " + e + " पर आने से रोकता है.",
+                      mv + " mencegah " + piece_on_sq(pos, a) + " masuk ke " + e + ".", "Pinipigilan ng " + mv + " ang " + piece_on_sq(pos, a) + " na pumunta sa " + e + ".")
+                   g_tr ? mv + ", " + piece_on_sq(pos, a, DAT) + " " + sqc(x.to_sq(), ACC) + " kapatır." : mv + " keeps " + piece_on_sq(pos, a) + " out of " + e + ".";
+        }
+    }
+    return "";
+}
+
+} // namespace
+
+std::string walk_line(const std::string& args) {
+    std::istringstream is(args);
+    std::string x, fen, prev;
+    std::vector<std::string> ucis;
+    Score score;
+    size_t plies = 12;
+    if (!(is >> x) || x != "fen") return "walkthrough";
+    for (int k = 0; k < 6 && is >> x; ++k) fen += (k ? " " : "") + x;
+    while (is >> x) {
+        if (x == "prev") is >> prev;
+        else if (x == "plies") { int n = 0; is >> n; plies = size_t(std::clamp(n, 1, 24)); }
+        else if (x == "score") { is >> x; score.mate = x == "mate"; score.known = bool(is >> score.v) && !(score.mate && score.v == 0); }
+        else if (x == "line") while (is >> x && ucis.size() < 24) ucis.push_back(x);
+    }
+    Position pos;
+    if (!pos.set_fen(fen)) return "walkthrough";
+    std::vector<Move> line = parse_line(pos, ucis);
+    if (line.size() > plies) line.resize(plies);
+
+    // the positions along the line; a line that breaks off in an exchange or on a check is cut before it
+    std::deque<StateInfo> st;
+    std::vector<Position> at{pos};
+    for (const Move m : line) {
+        at.push_back(at.back());
+        st.emplace_back();
+        at.back().do_move(m, st.back());
+    }
+    for (int k = 0; k < 3 && line.size() > 1 && !no_legal_moves(at.back()); ++k) {
+        MoveList ml;
+        MoveGen::generate_legal(at.back(), ml);
+        bool back = at.back().in_check();
+        if (!back && !at[line.size() - 1].is_capture(line.back())) break;
+        for (const Move r : ml) back |= r.to_sq() == line.back().to_sq() && at.back().see_ge(r, 1);
+        if (!back) break;
+        line.pop_back();
+        at.pop_back();
+    }
+
+    auto flat = [](std::string s) { for (char& c : s) if (static_cast<unsigned char>(c) < 0x20) c = ' '; return s; };
+    std::string out = "walkthrough ";
+    bool gain_said = false;
+    int fm = std::max(1, std::atoi(fen.substr(fen.rfind(' ') + 1).c_str()));
+    for (size_t i = 0; i < line.size(); ++i) {
+        MoveInput in;
+        in.fen = at[i].to_fen();
+        in.played = move_to_uci(line[i]);
+        in.prev = i ? move_to_uci(line[i - 1]) : prev;
+        in.in_line = true;
+        for (size_t k = i; k < line.size(); ++k) in.best.push_back(move_to_uci(line[k]));
+        in.reply.assign(in.best.begin() + 1, in.best.end());
+        if (score.known) {
+            // the score of the line for the side to move here; a mate comes one move nearer with every move of the winner
+            const bool own = i % 2 == 0;
+            Score s = score;
+            if (!score.mate) s.v = own ? score.v : -score.v;
+            else {
+                const int n = std::abs(score.v);
+                const bool winner = (score.v > 0) == own;
+                const int done = int(score.v > 0 ? (i + 1) / 2 : i / 2), left = n - done;
+                s.known = left > 0;
+                s.v = winner ? left : -left;
+                in.after = s;
+                if (winner) { in.after.v = left - 1; in.after.known = left > 1; }
+            }
+            in.before = s;
+            if (!score.mate) in.after = s;
+        }
+        // What the line wins is said about the first move that has no other reason, and at the end. A mate is said at
+        // once, with its moves.
+        in.no_gain = i > 0 || !(score.known && score.mate && score.v > 0);
+        std::string text = explain_move(in);
+        if (text.empty()) text = purpose_in_line(at[i], line, i, fm);
+        if (text.empty() && in.no_gain && !gain_said) {
+            in.no_gain = false;
+            text = explain_move(in);
+            gain_said = !text.empty();
+        }
+        out += (i ? "\x1e" : "") + in.played + "\x1f" + flat(text);
+        if (at[i].side_to_move() == BLACK) ++fm;
+    }
+
+    // the end: what the line has won, and what stands on the board there
+    std::string end;
+    const Position& last = at.back();
+    if (!line.empty() && !(last.in_check() && no_legal_moves(last))) {
+        Score ev;
+        if (score.known && !score.mate) { ev = score; if (pos.side_to_move() == BLACK) ev.v = -ev.v; }
+        std::vector<std::string> keys;
+        const std::string about = describe_impl(last.to_fen(), ev, {}, true, false, &keys, "");
+        for (const Color c : {WHITE, BLACK}) {
+            const LineMaterial lm = line_material(pos, line, c, line.size());
+            const std::string mw = lm.delta >= 80 ? gain_words(pos, line, c, lm.delta, lm.settle) : "";
+            if (mw.empty()) continue;
+            const std::string s = side(c);
+            end = X8("En esta línea " + s + " ganan " + mw + ".", "In dieser Variante gewinnt " + s + " " + mw + ".", "Dans cette variante, " + s + " gagnent " + mw + ".",
+                     "В этом варианте " + s + " выигрывают " + mw + ".", "Nesta variante, " + s + " ganham " + mw + ".", "इस वेरिएशन में " + s + " " + mw + " जीतता है.",
+                     "Dalam variasi ini " + s + " memenangkan " + mw + ".", "Sa linyang ito, nananalo " + s + " ng " + mw + ".")
+                  g_tr ? "Bu varyantta " + s + " " + mw + " kazanır." : "In this line " + s + " wins " + mw + ".";
+            break;
+        }
+        size_t k = 0;
+        std::istringstream parts(about);
+        for (std::string s; std::getline(parts, s, '\x1e'); ++k) {
+            s.resize(std::min(s.size(), s.find_first_of("\x1c\x1d\x1f")));   // the first of several wordings
+            if (s.empty() || (!end.empty() && k < keys.size() && keys[k].rfind("material", 0) == 0)) continue;
+            end += (end.empty() ? "" : " ") + s;
+        }
+    }
+    return out + "\t" + flat(end);
 }
 
 std::string handle_command(const std::string& cmd, const std::string& args) {

@@ -661,6 +661,11 @@ void Interface::process_line_unchecked(const std::string& line) {
         std::string rest;
         std::getline(is, rest);
         rs::out() << Explain::handle_command(cmd, rest) << std::endl;
+    } else if (cmd == "walk") {
+        // the engine's line in words, move by move (src/explain), as one line
+        std::string rest;
+        std::getline(is, rest);
+        rs::out() << Explain::walk_line(rest) << std::endl;
     } else if (cmd == "verdict") {
         // the verdict on a score (src/explain/score): its band and a sentence, without a search
         std::string rest;
