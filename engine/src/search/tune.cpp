@@ -31,6 +31,8 @@ int SmpVote = 1;
 // SPRT: +19.1 Elo, and another +14.1 with a maximum of 64 instead of 32 (60 since the third tuning run).
 int CorrHist = 1, CorrHistMax = 58;
 int ShownScale = 72;
+int CorrRaw = 0, CorrGain = 100;
+int MatScale = 0, R50From = 20;
 int DrawJitter = 0;
 int CheckExt = 2;                      // SPRT: +7.0 Elo
 int CheckExtMax = 4;                   // 4 instead of no cap: +6.2 +/- 8.6 Elo in 4000 games
@@ -112,6 +114,8 @@ const std::vector<Param>& params() {
         {"SingExt2", &SingExt2, 1, 0, 1},
         {"SmpVote", &SmpVote, 1, 0, 1},
         {"CorrHist", &CorrHist, 1, 0, 1},             {"CorrHistMax", &CorrHistMax, 58, 8, 128},
+        {"CorrRaw", &CorrRaw, 0, 0, 1},           {"CorrGain", &CorrGain, 100, 0, 400},
+        {"MatScale", &MatScale, 0, 0, 100},       {"R50From", &R50From, 20, 0, 100},
         {"DrawJitter", &DrawJitter, 0, 0, 1},
         {"CheckExt", &CheckExt, 2, 0, 2},
         {"CheckExtMax", &CheckExtMax, 4, 0, 64},

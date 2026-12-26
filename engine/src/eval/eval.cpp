@@ -1188,12 +1188,17 @@ namespace {
 // away from (or towards) a draw by the fifty-move rule.
 Value dampen_rule50(Value v, const Position& pos) {
     int r50 = pos.rule50_count();
-    if (r50 > 20) v = static_cast<Value>(v * std::max(0, 200 - r50) / 200);
+    if (r50 > Tune::R50From) v = static_cast<Value>(v * std::max(0, 200 - r50) / 200);
     return v;
 }
 
 // NNUE: the net alone. HYBRID: nnue_weight percent of the net plus the rest from the classical evaluation.
 Value blend(Value nn, const Position& pos) {
+    if (Tune::MatScale) {
+        const int mat = Bitboards::popcount(pos.pieces(PAWN)) + 3 * Bitboards::popcount(pos.pieces(KNIGHT, BISHOP))
+                      + 5 * Bitboards::popcount(pos.pieces(ROOK)) + 9 * Bitboards::popcount(pos.pieces(QUEEN));
+        nn = static_cast<Value>(nn * (5000 + Tune::MatScale * (mat - 50)) / 5000);
+    }
     nn = dampen_rule50(nn, pos);
     if (eval_mode == EvalMode::NNUE || nnue_weight >= 100) return nn;
     Value hc = evaluate_classical(pos);

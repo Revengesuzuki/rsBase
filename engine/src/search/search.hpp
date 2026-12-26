@@ -184,7 +184,7 @@ private:
         int   correction(int ply) const;   // average of the correction tables in use (1/256 cp)
         // Score of a drawn position (repetition, 50 moves, insufficient material). See Tune::DrawJitter.
         Value draw_value() const { return Tune::DrawJitter ? Value(VALUE_DRAW - 1 + int(uint64_t(nodes) & 2)) : VALUE_DRAW; }
-        void  update_correction(Value best, Value static_eval, Depth depth, int ply);
+        void  update_correction(Value best, Value from, Depth depth, int ply);
         void update_history(Color c, Bitboard thr, Move m, int bonus);
         void update_low_ply(int ply, Move m, int bonus);
         void update_capture_history(Piece pc, Square to, PieceType captured, int bonus);
