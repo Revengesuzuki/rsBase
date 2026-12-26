@@ -118,6 +118,11 @@ public:
     // The same through the per-thread cache: an identical result with much less work after the first visit
     void refresh_accumulator(const Position& pos, Accumulator& acc, Color perspective, AccumulatorCache& cache) const;
 
+    template<class W>
+    void apply_update_rows(const W* rows, Square ksq, const Accumulator& prev, Accumulator& next, const DirtyPiece& dp,
+                           Color perspective) const;
+    template<class W>
+    void refresh_cached(const W* rows, const Position& pos, AccumulatorCacheEntry& e, Color perspective, Square ksq) const;
     // Incremental update from the DirtyPiece in Position's StateInfo
     void update_accumulator(const Position& pos, const Accumulator& prev, Accumulator& next,
                             const DirtyPiece& dp, Color perspective, AccumulatorCache* cache = nullptr) const;
@@ -141,8 +146,8 @@ public:
 
     // Convenience version that computes both perspectives from scratch
     Value evaluate(const Position& pos) const;
-    // Rebuilds the input-major copy of the L1 weights for the sparse L1 pass. Must be called after the L1 weights
-    // change (load, default weights, reset, trainer export); until then the dense pass is used.
+    // Rebuilds the input-major copy of the L1 weights for the sparse L1 pass and the int8 copy of the feature
+    // transformer. Must be called after the weights change (load, default weights, reset, trainer export); until then the dense pass is used.
     void prepare_sparse();
 
 private:
@@ -151,6 +156,9 @@ private:
     // Feature transformer: INPUT_DIM -> ft_dim_, plus PSQT_BUCKETS
     // In large pages like the transposition table: an update reads rows from all over these 23 MB (at width 512).
     std::vector<int16_t, TableAllocator<int16_t>> ft_weights_; // [INPUT_DIM * ft_dim_]
+    // The same rows as int8 when every weight fits (all nets so far), because an update then reads half the memory.
+    // Empty otherwise. Rebuilt by prepare_sparse().
+    std::vector<int8_t, TableAllocator<int8_t>> ft_w8_;
     alignas(64) int16_t  ft_biases_[MAX_FT_DIM];
     std::vector<int32_t> psqt_weights_; // [INPUT_DIM * PSQT_BUCKETS]
     // Threat input rows; empty for nets without threat inputs

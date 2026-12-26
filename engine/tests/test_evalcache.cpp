@@ -81,6 +81,19 @@ static void rows() {
             simd::vec_copy_update_i16(got, src, add, na, sub, ns, LEN);
             for (size_t i = 0; i < LEN; ++i)
                 if (got[i] != want[i]) { std::printf("FAIL %d rows added, %d removed\n", na, ns); bad++; break; }
+            // rows of int8
+            static int8_t a8[3][LEN], s8[3][LEN];
+            const int8_t* add8[3] = {a8[0], a8[1], a8[2]};
+            const int8_t* sub8[3] = {s8[0], s8[1], s8[2]};
+            for (size_t i = 0; i < LEN; ++i) {
+                want[i] = src[i];
+                for (int k = 0; k < 3; ++k) { a8[k][i] = int8_t(rng()); s8[k][i] = int8_t(rng()); }
+                for (int k = 0; k < na; ++k) want[i] = int16_t(want[i] + a8[k][i]);
+                for (int k = 0; k < ns; ++k) want[i] = int16_t(want[i] - s8[k][i]);
+            }
+            simd::vec_copy_update_i16(got, src, add8, na, sub8, ns, LEN);
+            for (size_t i = 0; i < LEN; ++i)
+                if (got[i] != want[i]) { std::printf("FAIL int8: %d rows added, %d removed\n", na, ns); bad++; break; }
         }
 }
 

@@ -37,50 +37,64 @@ inline const char* backend_name() {
 #endif
 }
 
-// dst[i] += src[i] for int16_t arrays. len must be a multiple of 32.
-inline void vec_add_i16(int16_t* dst, const int16_t* src, size_t len) {
+// One register of weights from a row of int16 or of int8 numbers. Rows of int8 take half the memory.
+#if defined(RS_SIMD_AVX512)
+inline __m512i load_row(const int16_t* p) { return _mm512_loadu_si512(reinterpret_cast<const __m512i*>(p)); }
+inline __m512i load_row(const int8_t* p) { return _mm512_cvtepi8_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p))); }
+#elif defined(RS_SIMD_AVX2)
+inline __m256i load_row(const int16_t* p) { return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)); }
+inline __m256i load_row(const int8_t* p) { return _mm256_cvtepi8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p))); }
+#elif defined(RS_SIMD_NEON)
+inline int16x8_t load_row(const int16_t* p) { return vld1q_s16(p); }
+inline int16x8_t load_row(const int8_t* p) { return vmovl_s8(vld1_s8(p)); }
+#endif
+
+// dst[i] += src[i] for rows of weights. len must be a multiple of 32.
+template<class W>
+inline void vec_add_i16(int16_t* dst, const W* src, size_t len) {
     size_t i = 0;
 #if defined(RS_SIMD_AVX512)
     for (; i + 32 <= len; i += 32) {
         __m512i a = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(dst + i));
-        __m512i b = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(src + i));
+        __m512i b = load_row(src + i);
         _mm512_storeu_si512(reinterpret_cast<__m512i*>(dst + i), _mm512_add_epi16(a, b));
     }
 #elif defined(RS_SIMD_AVX2)
     for (; i + 16 <= len; i += 16) {
         __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + i));
-        __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i));
+        __m256i b = load_row(src + i);
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), _mm256_add_epi16(a, b));
     }
 #elif defined(RS_SIMD_NEON)
     for (; i + 8 <= len; i += 8) {
         int16x8_t a = vld1q_s16(dst + i);
-        int16x8_t b = vld1q_s16(src + i);
+        int16x8_t b = load_row(src + i);
         vst1q_s16(dst + i, vaddq_s16(a, b));
     }
 #endif
     for (; i < len; ++i) dst[i] = static_cast<int16_t>(dst[i] + src[i]);
 }
 
-// dst[i] -= src[i] for int16_t arrays
-inline void vec_sub_i16(int16_t* dst, const int16_t* src, size_t len) {
+// dst[i] -= src[i] for rows of weights
+template<class W>
+inline void vec_sub_i16(int16_t* dst, const W* src, size_t len) {
     size_t i = 0;
 #if defined(RS_SIMD_AVX512)
     for (; i + 32 <= len; i += 32) {
         __m512i a = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(dst + i));
-        __m512i b = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(src + i));
+        __m512i b = load_row(src + i);
         _mm512_storeu_si512(reinterpret_cast<__m512i*>(dst + i), _mm512_sub_epi16(a, b));
     }
 #elif defined(RS_SIMD_AVX2)
     for (; i + 16 <= len; i += 16) {
         __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + i));
-        __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i));
+        __m256i b = load_row(src + i);
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), _mm256_sub_epi16(a, b));
     }
 #elif defined(RS_SIMD_NEON)
     for (; i + 8 <= len; i += 8) {
         int16x8_t a = vld1q_s16(dst + i);
-        int16x8_t b = vld1q_s16(src + i);
+        int16x8_t b = load_row(src + i);
         vst1q_s16(dst + i, vsubq_s16(a, b));
     }
 #endif
@@ -90,33 +104,32 @@ inline void vec_sub_i16(int16_t* dst, const int16_t* src, size_t len) {
 // dst[i] = src[i] + sum(add[k][i]) - sum(sub[k][i]) in one pass, for accumulator updates. int16 arithmetic wraps the
 // same way in any order, so this equals a copy followed by vec_add_i16 and vec_sub_i16. The numbers of rows are
 // template parameters, so the compiler unrolls the inner loops.
-template<int NA, int NS>
-inline void vec_copy_update_rows(int16_t* dst, const int16_t* src, const int16_t* const* add,
-                                 const int16_t* const* sub, size_t len) {
-    const int16_t* a[NA + 1] = {};
-    const int16_t* b[NS + 1] = {};
+template<int NA, int NS, class W>
+inline void vec_copy_update_rows(int16_t* dst, const int16_t* src, const W* const* add, const W* const* sub, size_t len) {
+    const W* a[NA + 1] = {};
+    const W* b[NS + 1] = {};
     for (int k = 0; k < NA; ++k) a[k] = add[k];
     for (int k = 0; k < NS; ++k) b[k] = sub[k];
     size_t i = 0;
 #if defined(RS_SIMD_AVX512)
     for (; i + 32 <= len; i += 32) {
         __m512i v = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(src + i));
-        for (int k = 0; k < NA; ++k) v = _mm512_add_epi16(v, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(a[k] + i)));
-        for (int k = 0; k < NS; ++k) v = _mm512_sub_epi16(v, _mm512_loadu_si512(reinterpret_cast<const __m512i*>(b[k] + i)));
+        for (int k = 0; k < NA; ++k) v = _mm512_add_epi16(v, load_row(a[k] + i));
+        for (int k = 0; k < NS; ++k) v = _mm512_sub_epi16(v, load_row(b[k] + i));
         _mm512_storeu_si512(reinterpret_cast<__m512i*>(dst + i), v);
     }
 #elif defined(RS_SIMD_AVX2)
     for (; i + 16 <= len; i += 16) {
         __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i));
-        for (int k = 0; k < NA; ++k) v = _mm256_add_epi16(v, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a[k] + i)));
-        for (int k = 0; k < NS; ++k) v = _mm256_sub_epi16(v, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b[k] + i)));
+        for (int k = 0; k < NA; ++k) v = _mm256_add_epi16(v, load_row(a[k] + i));
+        for (int k = 0; k < NS; ++k) v = _mm256_sub_epi16(v, load_row(b[k] + i));
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), v);
     }
 #elif defined(RS_SIMD_NEON)
     for (; i + 8 <= len; i += 8) {
         int16x8_t v = vld1q_s16(src + i);
-        for (int k = 0; k < NA; ++k) v = vaddq_s16(v, vld1q_s16(a[k] + i));
-        for (int k = 0; k < NS; ++k) v = vsubq_s16(v, vld1q_s16(b[k] + i));
+        for (int k = 0; k < NA; ++k) v = vaddq_s16(v, load_row(a[k] + i));
+        for (int k = 0; k < NS; ++k) v = vsubq_s16(v, load_row(b[k] + i));
         vst1q_s16(dst + i, v);
     }
 #endif
@@ -129,8 +142,9 @@ inline void vec_copy_update_rows(int16_t* dst, const int16_t* src, const int16_t
 }
 
 // The same for na <= 3 and ns <= 3, the most that one move can change
-inline void vec_copy_update_i16(int16_t* dst, const int16_t* src, const int16_t* const* add, int na,
-                                const int16_t* const* sub, int ns, size_t len) {
+template<class W>
+inline void vec_copy_update_i16(int16_t* dst, const int16_t* src, const W* const* add, int na,
+                                const W* const* sub, int ns, size_t len) {
     switch (na * 4 + ns) {
         case 0 * 4 + 1: vec_copy_update_rows<0, 1>(dst, src, add, sub, len); break;
         case 1 * 4 + 0: vec_copy_update_rows<1, 0>(dst, src, add, sub, len); break;
