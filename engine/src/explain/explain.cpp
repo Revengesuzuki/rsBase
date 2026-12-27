@@ -791,7 +791,7 @@ bool pass_meaningful(const Position& passer) {
 // A pawn that the exchange count wins may be poisoned (...Qxb2 and the queen is caught) or easily won back (...dxc4 in
 // the Queen's Gambit), so a pawn is called takeable, threatened or saved only when a short search agrees. `p` has the
 // side to move that takes on `s`. With `passed`, the position before the opponent's pass, the capture must gain about
-// two thirds of a pawn against it, and a threat to a piece must also win more than a pawn in the line that the search
+// four fifths of a pawn against it, and a threat to a piece must also win more than a pawn in the line that the search
 // expects. Without `passed`, the capture must be about as good as the best move.
 bool capture_holds(const Position& p, Square s, const Position* passed);
 Move material_threat(const Position& after_move, int* gain) {
@@ -2799,7 +2799,7 @@ bool capture_holds(const Position& p, Square s, const Position* passed) {
         const LineMaterial lm = line_material(p, line, p.side_to_move(), 6);
         if (!lm.mate && lm.delta < 150) return false;
     }
-    return passed ? best + gate_search(*passed, GATE_DEPTH) >= (pawn ? 65 : 50) : best >= gate_search(p, GATE_DEPTH) - (pawn ? 60 : 150);
+    return passed ? best + gate_search(*passed, GATE_DEPTH) >= (pawn ? 80 : 50) : best >= gate_search(p, GATE_DEPTH) - (pawn ? 60 : 150);
 }
 
 bool plan_holds(const Position& pos, Color us, const PlanTest& test) {

@@ -1274,7 +1274,7 @@ int main() {
         }
         auto pe = [](const std::string& x) { std::string e; for (unsigned char c : x) { if (std::isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-') e += char(c); else { char b[4]; std::snprintf(b, 4, "%%%02X", c); e += b; } } return e; };
         std::stringstream in, out;
-        in << "1 open " << pe(g.string()) << "\n2 export " << pe(part.string()) << " 3\n3 pzmine " << pe(part.string()) << " 20000 3\n4 pzmine " << pe((dir / "none.pgn").string()) << "\nquit\n";
+        in << "1 open " << pe(g.string()) << "\n2 export " << pe(part.string()) << " 3\n3 pzmine " << pe(part.string()) << " 60000 3\n4 pzmine " << pe((dir / "none.pgn").string()) << "\nquit\n";
         rs::db::run(in, out);
         const std::string ot = out.str();
         auto e = reply_of(ot, 2);

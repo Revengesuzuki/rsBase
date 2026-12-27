@@ -194,6 +194,10 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | hist_combo_long | ThreatHist=1 PawnHist=1, at 3+0.03 | 19200 | +6.3 +/- 3.3 | on by default | 2026-12-27 |
 | lazy_quiets_long | quiet moves get their scores only when they are needed (bb0017e), against 2989c00 at 3+0.03 | 19200 | +5.4 +/- 3.3 | stays | 2026-12-27 |
 | net_sp259 | the net rs_sp259_full_qat (see NETS.md) against rs_sp138_full_qat, at 3+0.03 | 6400 | +53.5 +/- 6.2 | new default net | 2026-12-27 |
+| small_gains_3 | PvHist=1 KillClear=1 OppWorse=33 together at 3+0.03 | 19200 | -4.0 +/- 3.2 | loses; all three stay off | 2026-12-27 |
+| small_gains_4 | NmpGuard=1 CutCnt=1 Cont4=1 FhBlend=1 together at 3+0.03 | 19200 | -7.6 +/- 3.2 | loses; all four stay off | 2026-12-27 |
+| small_gains_5 | NmpStatic=60 PriorBonus=1 together at 3+0.03 | 19200 | +4.1 +/- 3.2 | both on by default | 2026-12-27 |
+| net_sp366 | the net rs_sp366_sq_qat (see NETS.md) against rs_sp259_full_qat, at 3+0.03 | 6400 | +41.0 +/- 5.9 | new default net | 2026-12-27 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail

@@ -8,7 +8,7 @@ Newest first. The default net is `rsengine.rsnnue`; the engine loads it from its
 The first nets were trained on the Lichess evaluation database (<https://database.lichess.org/#evals>, CC0).
 Lichess describes those evaluations as positions "evaluated with Stockfish", so the labels of the first generation are
 Stockfish's output, even though the file itself is Lichess's and public domain. Every later net in this list starts
-from one of those weights. The self-play nets (B, `rs_sp36_*`, `rs_sp45_*`, `rs_sp93_*`, `rs_sp138_*`, `rs_sp259_*`) were then trained further on positions scored
+from one of those weights. The self-play nets (B, `rs_sp36_*`, `rs_sp45_*`, `rs_sp93_*`, `rs_sp138_*`, `rs_sp259_*`, `rs_sp366_*`) were then trained further on positions scored
 by rsengine's own search. The default since 26 December 2026 is one of them: since version 2.13.0
 all its layers have been trained further on 138 million positions of rsengine's own games, but it still grew out of the
 Lichess net.
@@ -30,7 +30,7 @@ the engine is checked with a 4 GB hash. The old default is renamed, never delete
 
 | File | SHA-256 (first 16) | Since |
 |---|---|---|
-| `rsengine.rsnnue` = copy of `rs_sp259_full_qat.rsnnue` | `29c234e44094a8bc` | 27 Dec 2026, after version 2.13.0 |
+| `rsengine.rsnnue` = copy of `rs_sp366_sq_qat.rsnnue` | `523b651d1b764ffe` | 27 Dec 2026, after version 2.13.0 |
 | before: `rs_sp138_full_qat.rsnnue` | `30bd32a65b9b9a8a` | 26 Dec 2026, version 2.13.0 |
 | before: `rs_sp45_heads8_qat.rsnnue` | `581db05be57c4686` | 26 Dec 2026, version 2.12.0 |
 | before: `rs_lichess_all_512.rsnnue` | `34884b0cc9b1e336` | 4 Dec 2026, up to version 2.11.0 |
@@ -44,14 +44,19 @@ search too; its changes are in `tools/sprt_results.md`.
 
 **Scale.** A net can be stronger and still give larger numbers for the same position. The win/draw/loss model, the
 words of the commentary and the numbers in the app were set with the net before, so the scores that leave the search are
-multiplied by `ShownScale` in `src/search/tune.cpp` (72 percent for the present net on its own, whose scores in searches of 900
-positions from master games were about 39 percent larger than those of the net of 2.11.0). The search itself works with the full numbers: shrinking the
+multiplied by `ShownScale` in `src/search/tune.cpp` (80 percent for the present net, whose scores in searches of 900 positions
+from master games were about a quarter larger than those of the net of 2.11.0). The search itself works with the full numbers: shrinking the
 output of the net to 80 percent cost 7.9 ± 5.1 Elo in 8000 games. Check the scale again for every new net.
 
 ## All nets
 
 | Net | Width | Data | Start | Training | Result | SHA-256 (first 16) |
 |---|---|---|---|---|---|---|
+| `rs_sp366_sq_qat.rsnnue` | 512, 8 heads, squares | 365.7M self-play positions (3,915,084 games: runs 51847095130, 51916959627 and 51993489539) | `rs_sp259_full_qat` | whole net, QAT, lr 0.02 falling to 0.0001, 3 epochs, `squares`; val 0.00780 → 0.00748 | vs `rs_sp259_full_qat`: **+41.0 ± 5.9, 6400 games** (3+0.03) | `523b651d1b764ffe` |
+| `rs_sp366_sq_lr01_qat.rsnnue` | 512, 8 heads, squares | same 365.7M positions | `rs_sp259_full_qat` | lr 0.01 falling to 0.0001, 3 epochs, `squares`; val 0.00752 | vs `rs_sp259_full_qat`: +33.6 ± 5.9, 6400 games (3+0.03) | |
+| `rs_sp366_lr01_qat.rsnnue` | 512, 8 heads | same 365.7M positions | `rs_sp259_full_qat` | lr 0.01 falling to 0.0001, 3 epochs; val 0.00754 | vs `rs_sp259_full_qat`: +32.6 ± 5.8, 6400 games (3+0.03) | |
+| `rs_sp366_l09_qat.rsnnue` | 512, 8 heads | same 365.7M positions | `rs_sp259_full_qat` | as before with `eval_lambda 0.9` | vs `rs_sp259_full_qat`: +25.3 ± 5.7, 6400 games (3+0.03) | |
+| `rs_sp366_l06_qat.rsnnue` | 512, 8 heads | same 365.7M positions | `rs_sp259_full_qat` | as before with `eval_lambda 0.6` | vs `rs_sp259_full_qat`: +7.8 ± 5.9, 6400 games (3+0.03) | |
 | `rs_sp259_full_qat.rsnnue` | 512, 8 heads | 259.2M self-play positions (2,830,980 games: the 138.4M of `rs_sp138_full_qat` and those of run 51916959627) | `rs_sp138_full_qat` | whole net, QAT, lr 0.01 falling to 0.0001, 4 epochs; val 0.00789 → 0.00750 | vs `rs_sp138_full_qat`: **+53.5 ± 6.2, 6400 games** (3+0.03) | `29c234e44094a8bc` |
 | `rs_sp259_lr03_qat.rsnnue` | 512, 8 heads | same 259.2M positions | `rs_sp138_full_qat` | lr 0.03 falling to 0.0002, 4 epochs; val 0.00748 | vs `rs_sp138_full_qat`: +52.6 ± 6.3, 6400 games (3+0.03) | |
 | `rs_sp259_lr004_qat.rsnnue` | 512, 8 heads | same 259.2M positions | `rs_sp138_full_qat` | lr 0.004 falling to 0.0001, 4 epochs; val 0.00754 | vs `rs_sp138_full_qat`: +39.1 ± 6.1, 6400 games (3+0.03) | |

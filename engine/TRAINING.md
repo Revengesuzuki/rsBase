@@ -31,6 +31,8 @@ data generation took the CPU to 89–96 °C. So:
    The net of 2.13.0 was made with `epochs 2 lr 0.002 lr_end 0.0001 qat` on 138 million positions. On the same data as
    before, the falling learning rate alone was worth about 25 Elo. The net after it: `epochs 4 lr 0.01 lr_end 0.0001 qat`
    on 259 million; with lr 0.002 the gain was a third smaller. Nets of 768 and 1024 neurons did not win on these data.
+   Then `epochs 3 lr 0.02 lr_end 0.0001 qat squares` on 366 million positions. Other shares of the game result in the
+   target (`eval_lambda 0.9` and `0.6`) were worse than 0.75.
    A net of 512 neurons trains on about 95,000 positions per second with four threads.
 3. **Test.** A new net replaces the default only after it wins an SPRT against it:
    ```

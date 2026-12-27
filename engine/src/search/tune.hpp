@@ -106,14 +106,16 @@ extern int TmSf;                            // 1: Stockfish's time allocation (l
 // Off by default; the matches showed no clear gain (tools/sprt_results.md).
 extern int FhBlend;                         // 1: a fail high in a non-PV node returns (score * depth + beta) / (depth +
                                             // 1), which is closer to beta in shallower nodes (as in Stockfish)
-extern int PriorBonus;                      // 1: when a node fails low, the opponent's quiet move that led to it gets a
-                                            // history bonus for refuting everything we tried (Stockfish's prior
-                                            // countermove bonus)
 extern int TtCutHist;                       // 1: a TT cutoff with a quiet TT move gives that move a history bonus, so
                                             // the move order also learns from cutoffs that never search a move
 
 extern int FutHist, FutHistDiv;             // 1: futility margin + (history + continuation history) / FutHistDiv.
                                             // Off by default, no gain.
+
+// On by default.
+extern int PriorBonus;                      // 1: when a node fails low, the opponent's quiet move that led to it gets a
+                                            // history bonus for refuting everything we tried (Stockfish's prior
+                                            // countermove bonus)
 
 // On by default; the searches of the commentary and of UCI_LimitStrength go without them.
 extern int ThreatHist;                      // 1: the quiet history also depends on whether the move leaves a square the

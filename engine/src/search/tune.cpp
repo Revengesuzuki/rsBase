@@ -30,7 +30,7 @@ int SingExt2 = 1;
 int SmpVote = 1;
 // SPRT: +19.1 Elo, and another +14.1 with a maximum of 64 instead of 32 (60 since the third tuning run).
 int CorrHist = 1, CorrHistMax = 57;
-int ShownScale = 72;
+int ShownScale = 80;
 int MatScale = 50, R50From = 20;
 int DrawJitter = 0;
 int CorrMinor = 0, CorrNonPawn = 0, CorrCont = 0;
@@ -43,7 +43,8 @@ int Improving4 = 1;                // +5.2 +/- 7.4 Elo in 5000 games
 int EvalHist = 1;                  // +10.3 +/- 7.5 Elo in 5000 games
 int LmrTtCap = 1;                  // +21.1 +/- 11.0 Elo in 2436 games
 int TtPv = 0, LowPlyHist = 0, Cont6 = 0, AspDyn = 1, TmSf = 0;
-int FhBlend = 0, PriorBonus = 0, TtCutHist = 0;   // no clear gain in 1500 to 2600 games each (+3.2, +2.0 and -2.8 Elo)
+int FhBlend = 0, TtCutHist = 0;   // no clear gain in 1500 to 2600 games each (+3.2 and -2.8 Elo)
+int PriorBonus = 1;               // with NmpStatic +4.1 +/- 3.2 Elo in 19200 games at 3+0.03
 int ThreatHist = 1, PawnHist = 1;                 // +6.3 +/- 3.3 Elo together, in 19200 games at 3+0.03
 int FutHist = 0, FutHistDiv = 160;                // no gain (-1.6 Elo in 2200 games)
 int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
@@ -70,9 +71,10 @@ int PvPrune = 0;                                  // no gain (-1.7 Elo)
 int QsCount = 0;                                  // no gain (-1.1 Elo)
 int PvHist = 0;                                   // no clear gain in 12000 games (+3.9 Elo)
 int OppWorse = 0, IirTt = 0, KillClear = 0;       // not clear in 12000 games each (+2.3, +0.7 and +3.0 Elo).
-                                                  // PvHist, OppWorse and KillClear together at 3+0.03: +4.3 +/- 5.7
+                                                  // PvHist, OppWorse and KillClear together: -4.0 +/- 3.2 in 19200 games
 int HistAge = 100, TtAge = 0;                     // 75 lost 5.7 Elo; TtAge gained nothing (+0.8)
-int HistMax = 16384, HistMalus = 100, Optimism = 0, NmpStatic = 0, SingPv = 0, SingTtPv = 0;   // no gain
+int HistMax = 16384, HistMalus = 100, Optimism = 0, SingPv = 0, SingTtPv = 0;   // no gain
+int NmpStatic = 60;                               // see PriorBonus
 
 Margins margins(bool independent) {
     if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120, 16, 64};
