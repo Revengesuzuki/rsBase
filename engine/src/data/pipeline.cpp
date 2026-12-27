@@ -294,14 +294,14 @@ IngestReport DataPipeline::run(const IngestConfig& cfg,
     // it keeps the unpacked samples.
     const bool pack_now = want_nnue && !want_az;
 
-    // Never ask for more positions than fit in the free memory. A packed sample takes 32 bytes; about 30% of the free
-    // memory is left for the trainer and the rest of the system.
+    // Never ask for more positions than fit in the free memory. A packed sample takes 32 bytes; a tenth of the free
+    // memory is left for the rest of the system.
     size_t max_positions = cfg.max_positions;
     if (pack_now) {
         const uint64_t avail = available_memory_bytes();
         if (avail > 0) {
             const uint64_t reserve = 1024ull * 1024 * 1024;   // for the trainer's weights and buffers and the system
-            const uint64_t usable = avail > reserve ? (avail - reserve) * 7 / 10 : 0;
+            const uint64_t usable = avail > reserve ? (avail - reserve) * 9 / 10 : 0;
             const size_t fit = size_t(usable / sizeof(PackedSample));
             if (max_positions == 0 || max_positions > fit) {
                 if (verbose)

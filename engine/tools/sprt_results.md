@@ -180,7 +180,18 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | spsa_2 | the 20 values of the second tuning below, both sides with MatScale=30 CheckExt=0, at 3+0.03 | 6400 | +11.3 +/- 5.8 | gain, LLR +5.11 | 2026-12-26 |
 | r50_from_0 | R50From=0: the score shrinks from the first quiet move on, at 3+0.03 | 6400 | +1.2 +/- 5.8 | no difference; stays as it is | 2026-12-26 |
 | sing_depth_6 | SingDepth=6, at 3+0.03 | 6400 | -0.0 +/- 5.7 | no difference; stays as it is | 2026-12-26 |
-| int8_rows | the net's first layer also in 8-bit numbers for the updates (3318353), against 33b0903 at 3+0.03 | 6400 | -0.9 +/- 5.7 | no difference; stays for now, because a wider net needs it | 2026-12-26 |
+| int8_rows | the net's first layer also in 8-bit numbers for the updates (3318353), against 33b0903 at 3+0.03 | 6400 | -0.9 +/- 5.7 | no difference; taken out again, because the wider nets did not win either | 2026-12-26 |
+| mat_scale_75 | MatScale=75 against 50, at 3+0.03 | 6400 | -11.3 +/- 5.8 | loses; stays at 50 | 2026-12-26 |
+| hist_combo | ThreatHist=1 PawnHist=1, at 3+0.03 | 6400 | +4.9 +/- 5.7 | not clear; a longer match follows | 2026-12-26 |
+| lazy_quiets | quiet moves get their scores only when they are needed (bb0017e, about 3% faster), against 2989c00 at 3+0.03 | 6400 | +0.9 +/- 5.7 | not clear; a longer match follows | 2026-12-26 |
+| hist_max | HistMax=3000, at 3+0.03 | 6400 | +1.2 +/- 5.7 | no difference; stays off | 2026-12-26 |
+| hist_malus_70 | HistMalus=70, at 3+0.03 | 6400 | -5.7 +/- 5.7 | loses; the other direction (140) follows | 2026-12-26 |
+| optimism | Optimism=12, at 3+0.03 | 6400 | -3.7 +/- 5.7 | no gain; stays off | 2026-12-26 |
+| nmp_static | NmpStatic=60, at 3+0.03 | 6400 | +2.3 +/- 5.7 | not clear; stays off | 2026-12-26 |
+| sing_pv | SingPv=60, at 3+0.03 | 6400 | -0.3 +/- 5.5 | no difference; stays off | 2026-12-26 |
+| sing_tt_pv | SingTtPv=1, at 3+0.03 | 6400 | -2.2 +/- 5.7 | no gain; stays off | 2026-12-27 |
+| hist_malus_140 | HistMalus=140, at 3+0.03 | 6400 | -1.2 +/- 5.7 | no gain; stays at 100 | 2026-12-27 |
+| net_sp259 | the net rs_sp259_full_qat (see NETS.md) against rs_sp138_full_qat, at 3+0.03 | 6400 | +53.5 +/- 6.2 | new default net | 2026-12-27 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail

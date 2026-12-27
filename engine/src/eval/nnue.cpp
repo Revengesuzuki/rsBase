@@ -409,32 +409,6 @@ void Network::refresh_accumulator(const Position& pos, Accumulator& acc, Color p
     acc.computed[perspective] = true;
 }
 
-// Brings a cache entry to the pieces of pos
-template<class W>
-void Network::refresh_cached(const W* rows, const Position& pos, AccumulatorCacheEntry& e, Color perspective, Square ksq) const {
-    for (Color c : {WHITE, BLACK})
-        for (PieceType pt = PAWN; pt <= KING; pt = PieceType(pt + 1)) {
-            const Piece pc = make_piece(c, pt);
-            const Bitboard now = pos.pieces(c, pt), old = e.by_piece[pc];
-            if (now == old) continue;
-            for (Bitboard b = old & ~now; b; ) {
-                const int idx = make_index(perspective, ksq, Bitboards::pop_lsb(b), pc);
-                if (idx < 0) continue;
-                simd::vec_sub_i16(e.acc, rows + size_t(idx) * ft_dim_, ft_dim_);
-                const int32_t* pw = &psqt_weights_[size_t(idx) * PSQT_BUCKETS];
-                for (int k = 0; k < PSQT_BUCKETS; ++k) e.psqt[k] -= pw[k];
-            }
-            for (Bitboard b = now & ~old; b; ) {
-                const int idx = make_index(perspective, ksq, Bitboards::pop_lsb(b), pc);
-                if (idx < 0) continue;
-                simd::vec_add_i16(e.acc, rows + size_t(idx) * ft_dim_, ft_dim_);
-                const int32_t* pw = &psqt_weights_[size_t(idx) * PSQT_BUCKETS];
-                for (int k = 0; k < PSQT_BUCKETS; ++k) e.psqt[k] += pw[k];
-            }
-            e.by_piece[pc] = now;
-        }
-}
-
 void Network::refresh_accumulator(const Position& pos, Accumulator& acc, Color perspective, AccumulatorCache& cache) const {
     if (cache.generation != generation_) {
         for (auto& side : cache.entry) for (auto& e : side) e.valid = false;
@@ -448,8 +422,27 @@ void Network::refresh_accumulator(const Position& pos, Accumulator& acc, Color p
         std::memset(e.by_piece, 0, sizeof(e.by_piece));
         e.valid = true;
     }
-    if (!ft_w8_.empty()) refresh_cached(ft_w8_.data(), pos, e, perspective, ksq);
-    else refresh_cached(ft_weights_.data(), pos, e, perspective, ksq);
+    for (Color c : {WHITE, BLACK})
+        for (PieceType pt = PAWN; pt <= KING; pt = PieceType(pt + 1)) {
+            const Piece pc = make_piece(c, pt);
+            const Bitboard now = pos.pieces(c, pt), old = e.by_piece[pc];
+            if (now == old) continue;
+            for (Bitboard b = old & ~now; b; ) {
+                const int idx = make_index(perspective, ksq, Bitboards::pop_lsb(b), pc);
+                if (idx < 0) continue;
+                simd::vec_sub_i16(e.acc, &ft_weights_[size_t(idx) * ft_dim_], ft_dim_);
+                const int32_t* pw = &psqt_weights_[size_t(idx) * PSQT_BUCKETS];
+                for (int k = 0; k < PSQT_BUCKETS; ++k) e.psqt[k] -= pw[k];
+            }
+            for (Bitboard b = now & ~old; b; ) {
+                const int idx = make_index(perspective, ksq, Bitboards::pop_lsb(b), pc);
+                if (idx < 0) continue;
+                simd::vec_add_i16(e.acc, &ft_weights_[size_t(idx) * ft_dim_], ft_dim_);
+                const int32_t* pw = &psqt_weights_[size_t(idx) * PSQT_BUCKETS];
+                for (int k = 0; k < PSQT_BUCKETS; ++k) e.psqt[k] += pw[k];
+            }
+            e.by_piece[pc] = now;
+        }
     std::memcpy(acc.accumulation[perspective], e.acc, size_t(ft_dim_) * sizeof(int16_t));
     std::memcpy(acc.psqt[perspective], e.psqt, sizeof(e.psqt));
     acc.computed[perspective] = true;
@@ -474,23 +467,16 @@ void Network::update_accumulator(const Position& pos, const Accumulator& prev, A
 
 void Network::apply_update(Square ksq, const Accumulator& prev, Accumulator& next, const DirtyPiece& dp,
                            Color perspective) const {
-    if (!ft_w8_.empty()) apply_update_rows(ft_w8_.data(), ksq, prev, next, dp, perspective);
-    else apply_update_rows(ft_weights_.data(), ksq, prev, next, dp, perspective);
-}
-
-template<class W>
-void Network::apply_update_rows(const W* rows, Square ksq, const Accumulator& prev, Accumulator& next, const DirtyPiece& dp,
-                                Color perspective) const {
     // one pass over the accumulator: the previous values plus the added features minus the removed ones
-    const W* add[3];
-    const W* sub[3];
+    const int16_t* add[3];
+    const int16_t* sub[3];
     int na = 0, ns = 0;
     std::memcpy(next.psqt[perspective], prev.psqt[perspective], sizeof(next.psqt[perspective]));
     for (int i = 0; i < dp.dirty_num; ++i) {
         if (dp.from[i] != SQ_NONE) {
             int idx = make_index(perspective, ksq, dp.from[i], dp.piece[i]);
             if (idx >= 0) {
-                sub[ns++] = rows + size_t(idx) * ft_dim_;
+                sub[ns++] = &ft_weights_[size_t(idx) * ft_dim_];
                 const int32_t* pw = &psqt_weights_[size_t(idx) * PSQT_BUCKETS];
                 for (int b = 0; b < PSQT_BUCKETS; ++b)
                     next.psqt[perspective][b] -= pw[b];
@@ -499,7 +485,7 @@ void Network::apply_update_rows(const W* rows, Square ksq, const Accumulator& pr
         if (dp.to[i] != SQ_NONE) {
             int idx = make_index(perspective, ksq, dp.to[i], dp.piece[i]);
             if (idx >= 0) {
-                add[na++] = rows + size_t(idx) * ft_dim_;
+                add[na++] = &ft_weights_[size_t(idx) * ft_dim_];
                 const int32_t* pw = &psqt_weights_[size_t(idx) * PSQT_BUCKETS];
                 for (int b = 0; b < PSQT_BUCKETS; ++b)
                     next.psqt[perspective][b] += pw[b];
@@ -546,10 +532,6 @@ void Network::prepare_sparse() {
                 }
     }
     l1_batch4_ = l1_sums_fit_int16(groups);
-    ft_w8_.clear();
-    int outside = 0;   // without an early exit the compiler makes this a vector loop
-    for (int16_t w : ft_weights_) outside |= (w + 128) & ~255;
-    if (!outside) ft_w8_.assign(ft_weights_.begin(), ft_weights_.end());
     sparse_ready_ = true;
     prepare_threats();
     ++generation_;

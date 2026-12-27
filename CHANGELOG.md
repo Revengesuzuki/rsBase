@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- rsengine is stronger: a new network, trained further on 259 million positions from 2.8 million games that rsengine
+  played against itself. It won by 54 ± 6 Elo against the network of 2.13.0 (6,400 games at 3 seconds + 0.03 a move).
 - Critical positions: right-click a move to mark it as a critical position of the opening, the middlegame or the endgame.
   The move gets a blue, red or green frame in the notation and in print, and the search mask finds the games. The marks
   of ChessBase databases, which the import used to leave out, now come across.
