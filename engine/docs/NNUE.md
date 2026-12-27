@@ -155,8 +155,8 @@ With `--state runs/x.state` every finished game is written to that file; running
 crash or restart skips those games and continues the count.
 `sprt_candidates.bat` runs a queue of hidden search options (`tools/candidates.txt`) this way, one after another,
 and writes the results to `tools/sprt_results.md`. On by default after their tests: `UpcomingRep` (cuckoo tables),
-`CheckExt` = 2 with `CheckExtMax` = 4 (at most 4 check extensions on one line), `CapLmr` and `QuietSee`. Off, because they
-gained nothing: `DrawJitter`, `CorrMinor` / `CorrNonPawn` / `CorrCont` (extra correction histories) and `HistPrune`.
+`CapLmr` and `QuietSee`. The extension for a side in check, on from November to 2.13, is gone: since the net judges
+alone, the engine was 14.0 ± 5.7 Elo stronger without it. Off, because they gained nothing: `DrawJitter`, `CorrMinor` / `CorrNonPawn` / `CorrCont` (extra correction histories) and `HistPrune`.
 `SmpVote` (several threads choose the move by a vote) is on; a match showed no difference, -1.2 ± 5.8 in 6000 games
 with 4 threads at 3+0.03. The values of `TmEffort*` were tuned for 2.8.0.
 On since 8 December: `EvalHist` (the opponent's last quiet move gets a history bonus or malus from the change in

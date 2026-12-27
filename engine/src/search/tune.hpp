@@ -20,7 +20,7 @@ extern int NmpGuard;                        // 1: the verification search after 
 struct Param {
     const char* name;
     int*        value;
-    int         def, min, max;
+    int         min, max;
 };
 
 // Pruning and reductions
@@ -43,7 +43,7 @@ extern int TmMoves, TmMovesMin, TmInc, TmHard;   // struct TimeShare in core/tim
 // for each, at least Min percent) and on a falling score (1 + drop / FallDiv).
 extern int TmStabBase, TmStabStep, TmStabMin, TmFallDiv;
 // Features that can be switched off for long tests. On by default, because they gained Elo in SPRT matches at 10+0.1
-// (tools/sprt_results.md): ProbCut, SingExt2, CorrHist (max 64), UpcomingRep, CheckExt=2, CapLmr, QuietSee. Off,
+// (tools/sprt_results.md): ProbCut, SingExt2, CorrHist (max 64), UpcomingRep, CapLmr, QuietSee. Off,
 // because they gained nothing: HistPrune, DrawJitter, CorrMinor, CorrNonPawn, CorrCont.
 extern int ProbCut, ProbCutMargin;
 extern int HistPrune, HistPruneMult;
@@ -69,9 +69,6 @@ extern int CorrShared;                      // 1: all threads share one set of c
                                             // non-pawn)
 extern int UpcomingRep;                     // 1: a node where a move repeats a position of the line raises alpha to a
                                             // draw (cuckoo tables, as in Stockfish)
-extern int CheckExtMax;                     // cap on the check extensions along one line (0 = none)
-extern int CheckExt;                        // check extension: 1 = always, 2 = only while ply < 2 x root depth
-                                            // (default), 0 = never (quiescence still searches the evasions)
 
 // Use of the transposition table. LmrTtCap is on, the other two are off.
 extern int TtEval;                          // 1: a TT score whose bound fits replaces the static eval for pruning (RFP,
@@ -109,20 +106,22 @@ extern int TmSf;                            // 1: Stockfish's time allocation (l
 // Off by default; the matches showed no clear gain (tools/sprt_results.md).
 extern int FhBlend;                         // 1: a fail high in a non-PV node returns (score * depth + beta) / (depth +
                                             // 1), which is closer to beta in shallower nodes (as in Stockfish)
-extern int PriorBonus;                      // 1: when a node fails low, the opponent's quiet move that led to it gets a
-                                            // history bonus for refuting everything we tried (Stockfish's prior
-                                            // countermove bonus)
 extern int TtCutHist;                       // 1: a TT cutoff with a quiet TT move gives that move a history bonus, so
                                             // the move order also learns from cutoffs that never search a move
 
-// Off by default; no clear gain either.
+extern int FutHist, FutHistDiv;             // 1: futility margin + (history + continuation history) / FutHistDiv.
+                                            // Off by default, no gain.
+
+// On by default.
+extern int PriorBonus;                      // 1: when a node fails low, the opponent's quiet move that led to it gets a
+                                            // history bonus for refuting everything we tried (Stockfish's prior
+                                            // countermove bonus)
+
+// On by default; the searches of the commentary and of UCI_LimitStrength go without them.
 extern int ThreatHist;                      // 1: the quiet history also depends on whether the move leaves a square the
                                             // opponent attacks and whether it goes to one (4 tables instead of 1)
 extern int PawnHist;                        // 1: a quiet history by pawn structure is added to move ordering and LMR
                                             // (as in Stockfish)
-extern int FutHist, FutHistDiv;             // 1: futility margin + (history + continuation history) / FutHistDiv
-
-// On by default; the searches of the commentary and of UCI_LimitStrength go without them.
 extern int LdPrune, LdFutBase, LdFutMult;   // 1: futility and SEE pruning of quiet moves go by the depth that is left
                                             // after the late move reduction, so that late moves are also pruned
                                             // further from the leaves (as in Stockfish)
@@ -199,6 +198,18 @@ extern int KillClear;                       // 1: a node forgets the killer move
 extern int PvHist;                          // 1: the histories also learn from a quiet move that raised alpha without a
                                             // cutoff (as in Stockfish)
 extern int TtAge;                           // 1: a deeper TT entry that is kept counts as used by the current search
+extern int HistMax;                         // the largest history bonus of one cutoff; 16384, the range of the table,
+                                            // means no limit
+extern int HistMalus;                       // the quiet moves tried before the one that cuts off lose this many percent
+                                            // of its bonus (Stockfish has two separate formulas)
+extern int Optimism;                        // up to this many cp are added to the eval of the side that was better in
+                                            // the last iteration, by how much better it was (as in Stockfish)
+extern int NmpStatic;                       // above 0: a null move also needs a static eval of at least beta +
+                                            // NmpStatic - 10 * depth (as in Stockfish)
+extern int SingPv;                          // above 0: PV nodes may extend a singular move twice too, when it beats the
+                                            // alternatives by this many cp more
+extern int SingTtPv;                        // 1: the singular margin is twice as large where the position was on a PV
+                                            // before, but is not now (as in Stockfish)
 
 // The margins that the tuning runs 2 to 4 changed (+10.4 +/- 4.6 and +14.2 +/- 4.6 Elo in 12000 games each, and +11.9
 // +/- 5.5 in 6400 games at 3+0.03, see tools/sprt_results.md). The searches of the commentary and of UCI_LimitStrength keep the values from before: their

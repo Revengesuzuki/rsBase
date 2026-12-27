@@ -133,6 +133,31 @@ int main() {
             if (std::abs(e) < NNUE_EVAL_LIMIT && tr.forward_float(p) != float(e)) ++d4;
         }
         check(d4 == 0, "quantization-aware forward pass == engine evaluation, every position");
+
+        // 5. Squares: they change nothing at first, and with weights of their own the engine, the trainer and a saved
+        //    file still agree.
+        tr.enable_squares();
+        tr.export_to_network(*changed);
+        int d5 = 0;
+        for (size_t i = 0; i < fens.size(); ++i) { Position p; p.set_fen(fens[i]); d5 += changed->evaluate(p) != before[i]; }
+        check(changed->has_squares() && d5 == 0, "squares keep every evaluation at first");
+        std::vector<Data::TrainingSampleCompact> data(fens.size());
+        for (size_t i = 0; i < fens.size(); ++i) { data[i].fen = fens[i]; data[i].result_stm = float(i % 3) / 2.0f; }
+        Data::NNUETrainConfig cfg;
+        cfg.qat = true; cfg.epochs = 2; cfg.learning_rate = 1.0f; cfg.val_split = 0.0f; cfg.threads = 2;
+        tr.train(data, cfg, false);
+        tr.export_to_network(*changed);
+        check(changed->save(tmp_path) && reread->load(tmp_path) && reread->has_squares(), "net with squares saved and loaded");
+        std::remove(tmp_path);
+        int moved = 0, wrong = 0;
+        for (size_t i = 0; i < fens.size(); ++i) {
+            Position p; p.set_fen(fens[i]);
+            const Value e = reread->evaluate(p);
+            moved += e != before[i];
+            wrong += std::abs(e) < NNUE_EVAL_LIMIT && tr.forward_float(p) != float(e);
+        }
+        check(size_t(moved) > fens.size() / 2 && wrong == 0, "trained squares: quantization-aware pass == engine");
+        tr.load_from_network(*net, false);
         tr.set_qat(false);
     }
     {

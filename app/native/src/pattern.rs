@@ -94,7 +94,7 @@ pub struct Pattern { pub mat: String, pub pawns: String, pub pexact: bool, pub p
 /// Annotations and moves
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct MoveQuery { pub text: String, pub nags: Vec<u8>, pub man: String, pub sac: u32, pub theme: String, pub tside: String, pub beauty: u32, pub query: String }
+pub struct MoveQuery { pub text: String, pub nags: Vec<u8>, pub critical: Vec<String>, pub man: String, pub sac: u32, pub theme: String, pub tside: String, pub beauty: u32, pub query: String }
 
 /// A search of the game list that was saved under a name. `position` = the position on the analysis board, whatever it is
 /// when the search runs.
@@ -107,7 +107,7 @@ impl SavedSearch {
 }
 
 impl MoveQuery {
-    pub fn is_empty(&self) -> bool { self.text.is_empty() && self.nags.is_empty() && self.man.is_empty() && self.sac == 0 && self.theme.is_empty() && self.beauty == 0 && self.query.is_empty() }
+    pub fn is_empty(&self) -> bool { self.text.is_empty() && self.nags.is_empty() && self.critical.is_empty() && self.man.is_empty() && self.sac == 0 && self.theme.is_empty() && self.beauty == 0 && self.query.is_empty() }
 }
 
 /// The filter arguments for the mask, the pattern, the position and the move query
@@ -329,6 +329,7 @@ pub fn move_query_args(q: &MoveQuery) -> Vec<String> {
     let mut a = vec![];
     if !q.text.is_empty() { a.push(format!("text={}", q.text)); }
     if !q.nags.is_empty() { a.push(format!("nag={}", q.nags.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","))); }
+    if !q.critical.is_empty() { a.push(format!("crit={}", q.critical.join(","))); }
     if !q.man.is_empty() { a.push(format!("man={}", q.man)); }
     if q.sac > 0 { a.push(format!("sac={}", q.sac)); }
     if THEMES.iter().any(|x| x.0 == q.theme) {
@@ -375,6 +376,10 @@ pub fn describe_move_query(q: &MoveQuery) -> String {
         let l: Vec<String> = q.nags.iter().map(|&n| nag_symbol(n).map(|s| s.to_string()).unwrap_or(format!("${n}"))).collect();
         parts.push(tv("Symbol: {list}", &[("list", &l.join(" "))]));
     }
+    if !q.critical.is_empty() {
+        let l: Vec<String> = crate::chess::game::CRITICAL.iter().filter(|c| q.critical.iter().any(|x| x == c.0)).map(|c| t(c.1)).collect();
+        parts.push(format!("{}: {}", t("Critical position"), l.join(", ")));
+    }
     if !q.man.is_empty() {
         let mut ch = q.man.chars();
         let first = ch.next().unwrap();
@@ -409,7 +414,7 @@ mod tests {
     #[test]
     fn a_saved_search_survives_the_settings_file() {
         let s = SavedSearch { name: "Carlsbad, 2700".into(), mask: Some(Mask { white: "Carlsen".into(), elo_min: 2700, elo_max: 2800, moves_from: 20, moves_to: 40, speeds: vec!["rapid".into()], ..Default::default() }),
-            pattern: Some(Pattern { pawns: PAWN_PRESETS[2].1.into(), rev: true, hold: 6, ..Default::default() }), moves: Some(MoveQuery { nags: vec![3], man: "Nd2-f1-g3".into(), ..Default::default() }), position: false };
+            pattern: Some(Pattern { pawns: PAWN_PRESETS[2].1.into(), rev: true, hold: 6, ..Default::default() }), moves: Some(MoveQuery { nags: vec![3], critical: vec!["endgame".into()], man: "Nd2-f1-g3".into(), ..Default::default() }), position: false };
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<SavedSearch>(&text).unwrap(), s);
         let old: SavedSearch = serde_json::from_str(r#"{"name":"x","mask":{"white":"Tal"}}"#).unwrap();

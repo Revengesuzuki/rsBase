@@ -1857,7 +1857,7 @@ impl RsApp {
 
     /// For the walk through the screens: the error report of a few games. Names and numbers are made up.
     pub(super) fn tour_error_report(&mut self) {
-        let rec = |san: &str, loss: f64, move_no: u32, phase: &'static str, clock: &str| MoveRec { fen: "r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 9".into(), mover: Side::W, uci: "c4d5".into(), san: san.into(), loss, best: vec!["b2b3".into()], move_no, ply: (move_no * 2 - 1) as usize, win_before: 0.55, phase, clock: clock.into(), facts: Default::default() };
+        let rec = |san: &str, loss: f64, move_no: u32, phase: &'static str, clock: &str| MoveRec { fen: "r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 9".into(), mover: Side::W, uci: "c4d5".into(), san: san.into(), loss, best: vec!["b2b3".into()], move_no, ply: (move_no * 2 - 1) as usize, win_before: 0.55, phase, left: tl::clock_seconds(clock), facts: Default::default() };
         let mut rep = tl::ErrorReport::default();
         rep.add_game("Longfamilyname, Alexander", "Double-Barrelled, Maxime", Some(("D37".into(), "Queen's Gambit Declined: Harrwitz Attack, Main Line".into())), Some(84.5), 1,
             &[rec("cxd5", 0.02, 9, "opening", "1:20:10"), rec("Qc2", 0.12, 14, "middlegame", "0:55:02"), rec("Rxd5", 0.31, 27, "middlegame", "0:04:40"), rec("Kf2", 0.08, 41, "endgame", "0:00:25")]);
@@ -2198,7 +2198,7 @@ impl RsApp {
     pub(super) fn retry_moment(&mut self, ctx: &Context, p: NodeId, n: NodeId, loss: f64, pv: Vec<String>) {
         if pv.is_empty() { self.show_toast(&t("No engine line for this position; analyze the game again"), true); return; }
         let pp = self.game.node(p).pos;
-        let rec = MoveRec { fen: pp.to_fen(), mover: pp.turn, uci: self.game.node(n).uci.clone(), san: self.game.node(n).san.clone(), loss: loss.max(0.2), best: pv, move_no: pp.fullmove, ply: 0, win_before: 0.5, phase: tl::phase_of(&pp), clock: String::new(), facts: Default::default() };
+        let rec = MoveRec { fen: pp.to_fen(), mover: pp.turn, uci: self.game.node(n).uci.clone(), san: self.game.node(n).san.clone(), loss: loss.max(0.2), best: pv, move_no: pp.fullmove, ply: 0, win_before: 0.5, phase: tl::phase_of(&pp), left: None, facts: Default::default() };
         let list: Vec<Puzzle> = tl::moment_puzzle(&rec, &self.game.headers, tl::now_ms()).into_iter().collect();
         let Some(first) = list.first().cloned() else { self.show_toast(&t("The engine’s first choice here was the move played; nothing to retry"), false); return };
         self.add_puzzles(list);
@@ -2896,7 +2896,7 @@ mod prompt_tests {
     #[test]
     fn a_date_with_other_letters_is_shown() {
         let g = crate::chess::pgn::parse_game("[White \"A\"]\n[Black \"B\"]\n[Date \"22 \u{15e}ubat 2024\"]\n\n1. e4 *").unwrap();
-        let rec = MoveRec { fen: crate::chess::position::START_FEN.into(), mover: Side::W, uci: "f2f3".into(), san: "f3".into(), loss: 0.3, best: vec!["e2e4".into()], move_no: 1, ply: 0, win_before: 0.8, phase: "opening", clock: String::new(), facts: Default::default() };
+        let rec = MoveRec { fen: crate::chess::position::START_FEN.into(), mover: Side::W, uci: "f2f3".into(), san: "f3".into(), loss: 0.3, best: vec!["e2e4".into()], move_no: 1, ply: 0, win_before: 0.8, phase: "opening", left: None, facts: Default::default() };
         let p = tl::moment_puzzle(&rec, &g.headers, 0.0).unwrap();
         assert!(!RsApp::train_prompt(&p).0.is_empty());
     }

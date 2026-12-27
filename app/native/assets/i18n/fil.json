@@ -1944,6 +1944,7 @@
  "Target {time}": "Target {time}",
  "The same 60 easier puzzles again and again; each pass aims at half the time of the one before. Unrated.": "Ang parehong 60 mas madadaling puzzle, paulit-ulit; kalahati ng oras ng nauna ang target ng bawat ulit. Walang rating.",
  "only move": "tanging tira",
+ "{move}: {spent} spent": "{move}: {spent} ang ginamit",
  "{move}: {spent} spent, {left} left": "{move}: {spent} ang ginamit, {left} ang natira",
  "Time used: White {w}, Black {b}.": "Nagamit na oras: Puti {w}, Itim {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Pinakamahabang pag-iisip: Puti {w} sa {wm}, Itim {b} sa {bm}.",
@@ -2708,5 +2709,7 @@
  "rsBase asks GitHub for the newest release and sends nothing about you.": "Tinatanong ng rsBase ang GitHub kung ano ang pinakabagong bersyon at walang ipinapadala tungkol sa iyo.",
  "rsBase {version} is being downloaded in the background.": "Dina-download ang rsBase {version} sa background.",
  "Your databases, settings and games are as they were.": "Ganoon pa rin ang iyong mga database, setting at laro.",
- "The new version did not open its window": "Hindi nabuksan ng bagong bersyon ang window nito"
+ "The new version did not open its window": "Hindi nabuksan ng bagong bersyon ang window nito",
+ "Critical position": "Kritikal na posisyon",
+ "Games with a move marked as a critical position": "Mga larong may tirang minarkahan bilang kritikal na posisyon"
 }

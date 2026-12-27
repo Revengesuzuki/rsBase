@@ -2335,6 +2335,7 @@
   "{n} lance próximo",
   "{n} lances próximos"
  ],
+ "{move}: {spent} spent": "{move}: {spent} gastos",
  "{move}: {spent} spent, {left} left": "{move}: {spent} gastos, restam {left}",
  "Time used: White {w}, Black {b}.": "Tempo usado: Brancas {w}, Pretas {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Reflexão mais longa: Brancas {w} em {wm}, Pretas {b} em {bm}.",
@@ -2915,5 +2916,7 @@
  "rsBase asks GitHub for the newest release and sends nothing about you.": "O rsBase pergunta ao GitHub pela versão mais recente e não envia nada sobre você.",
  "rsBase {version} is being downloaded in the background.": "O rsBase {version} está sendo baixado em segundo plano.",
  "Your databases, settings and games are as they were.": "Seus bancos de dados, configurações e partidas continuam como estavam.",
- "The new version did not open its window": "A nova versão não abriu a janela"
+ "The new version did not open its window": "A nova versão não abriu a janela",
+ "Critical position": "Posição crítica",
+ "Games with a move marked as a critical position": "Partidas com um lance marcado como posição crítica"
 }

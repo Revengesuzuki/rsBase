@@ -164,8 +164,8 @@
 //                              0\tprogress\tcbunpack\t<bytes done>\t<bytes> while an archive is unpacked.
 //                              Rows "cb\t<counter>\t<value>" (format, encoding, update, records, games, known,
 //                              deleted, texts, damaged, unreadable, moves, variations, comments, symbols, shapes,
-//                              medals, evals, times, training, setups, chess960), "lost\t<what>\t<count>" for what
-//                              the PGN could not take and "example\t<what>\t<numbers in the source>" with the
+//                              medals, evals, times, training, critical, setups, chess960),
+//                              "lost\t<what>\t<count>" for what the PGN could not take and "example\t<what>\t<numbers in the source>" with the
 //                              first games behind each "lost" row and behind damaged and unreadable; end ok <games>
 // Puzzle set (Training; see puzzles.hpp). Independent of the open database:
 //   pzimport <src> <dst> <max> turn the Lichess puzzle file (.csv, or .csv.zst with libzstd) into <dst> (.rspz);
@@ -941,6 +941,7 @@ bool is_mate(const Position& p) {
 struct MoveQuery {
     std::vector<std::string> words;          // folded search words
     std::vector<int> nags;
+    unsigned critical = 0;          // critical positions (CRITICAL_NAMES), bit i for name i
     bool use_man = false;
     Color man_color = WHITE;
     PieceType man_piece = NO_PIECE_TYPE;
@@ -952,7 +953,7 @@ struct MoveQuery {
     std::shared_ptr<const PosQuery> query;   // a position query, see posquery.hpp
     std::string id;
 
-    bool use_text() const { return !words.empty() || !nags.empty(); }
+    bool use_text() const { return !words.empty() || !nags.empty() || critical; }
     bool interest = false;          // score every game instead of searching (see interest_of)
     bool use_moves() const { return interest || use_man || sac > 0 || theme > 0 || beauty > 0 || query; }
     bool active() const { return use_text() || use_moves(); }
@@ -966,6 +967,20 @@ constexpr std::pair<std::string_view, int> GLYPHS[] = {
 int glyph_nag(std::string_view t) {
     for (const auto& [g, n] : GLYPHS) if (t == g) return n;
     return 0;
+}
+
+// Critical positions, marked with "[%crit opening]" in the comment after a move
+constexpr std::string_view CRITICAL_NAMES[] = {"opening", "middlegame", "endgame"};
+constexpr std::string_view CRITICAL_COMMAND = "[%crit ";
+// The bits of the marks in a comment
+unsigned critical_marks(std::string_view c) {
+    unsigned bits = 0;
+    for (size_t at = c.find(CRITICAL_COMMAND); at != std::string_view::npos; at = c.find(CRITICAL_COMMAND, at + 1)) {
+        std::string_view rest = c.substr(at + CRITICAL_COMMAND.size());
+        rest = rest.substr(0, rest.find(']'));
+        for (size_t k = 0; k < std::size(CRITICAL_NAMES); ++k) if (rest == CRITICAL_NAMES[k]) bits |= 1u << k;
+    }
+    return bits;
 }
 
 bool parse_square(std::string_view s, Square& sq) {
@@ -996,6 +1011,14 @@ bool parse_move_query(const std::unordered_map<std::string, std::string>& flt, M
             if (c == std::string_view::npos) break;
             rest.remove_prefix(c + 1);
         }
+    }
+    const std::string crit = get("crit");
+    for (std::string_view rest = crit; !rest.empty();) {
+        const size_t c = rest.find(',');
+        const auto* name = std::find(std::begin(CRITICAL_NAMES), std::end(CRITICAL_NAMES), rest.substr(0, c));
+        if (name == std::end(CRITICAL_NAMES)) { err = "Unknown critical position (opening, middlegame, endgame)"; return false; }
+        q.critical |= 1u << (name - std::begin(CRITICAL_NAMES));
+        rest.remove_prefix(c == std::string_view::npos ? rest.size() : c + 1);
     }
     if (!man.empty()) {
         static const std::string letters = "PNBRQK";
@@ -1043,7 +1066,7 @@ bool parse_move_query(const std::unordered_map<std::string, std::string>& flt, M
     if (q.active()) {
         std::string w;
         for (const auto& x : q.words) w += x + ' ';
-        q.id = w + '|' + nags_txt + '|' + man + '|' + std::to_string(q.sac) + '|' + std::to_string(q.theme) + '|' + std::to_string(q.theme_side) + '|' + std::to_string(q.beauty) + '|' + cql;
+        q.id = w + '|' + nags_txt + '|' + man + '|' + std::to_string(q.sac) + '|' + std::to_string(q.theme) + '|' + std::to_string(q.theme_side) + '|' + std::to_string(q.beauty) + '|' + std::to_string(q.critical) + '|' + cql;
     }
     return true;
 }
@@ -1061,6 +1084,7 @@ bool may_have_nag(std::string_view text, const std::vector<int>& nags) {
 // position it branches from), or -1 when the game does not have everything asked for.
 int scan_annotations(std::string_view text, const MoveQuery& q) {
     if (!q.words.empty() && text.find_first_of("{;") == std::string_view::npos) return -1;   // no comment, no words
+    if (q.critical && text.find(CRITICAL_COMMAND) == std::string_view::npos) return -1;
     size_t i = 0, n = text.size();
     while (i < n) {
         size_t e = text.find('\n', i);
@@ -1071,13 +1095,14 @@ int scan_annotations(std::string_view text, const MoveQuery& q) {
     }
     if (!q.nags.empty() && !may_have_nag(text.substr(std::min(i, n)), q.nags)) return -1;
     std::vector<int> word_ply(q.words.size(), -1);
-    int nag_ply = q.nags.empty() ? 0 : -1;
+    int nag_ply = q.nags.empty() ? 0 : -1, crit_ply = q.critical ? -1 : 0;
     int depth = 0, ply = 0;
     auto here = [&]() { return depth ? std::max(0, ply - 1) : ply; };
     auto note_nag = [&](int v) {
         if (nag_ply < 0 && v > 0 && std::find(q.nags.begin(), q.nags.end(), v) != q.nags.end()) nag_ply = here();
     };
     auto comment = [&](std::string_view c) {
+        if (crit_ply < 0 && (critical_marks(c) & q.critical)) crit_ply = here();
         if (q.words.empty()) return;
         std::string t;   // the comment without [%...] commands
         for (size_t k = 0; k < c.size(); ++k) {
@@ -1131,8 +1156,9 @@ int scan_annotations(std::string_view text, const MoveQuery& q) {
         tok += c;
     }
     flush();
-    if (nag_ply < 0) return -1;
+    if (nag_ply < 0 || crit_ply < 0) return -1;
     int first = q.nags.empty() ? -1 : nag_ply;
+    if (q.critical && (first < 0 || crit_ply < first)) first = crit_ply;
     for (int w : word_ply) { if (w < 0) return -1; if (first < 0 || w < first) first = w; }
     return std::max(first, 0);
 }
@@ -4515,7 +4541,7 @@ bool Database::reopen_after_write(const std::string& target, std::string& err, b
     cache_file_ = cache_dir_.empty() ? std::string() : cache_name(cache_dir_, target);
     filter_ = keep_filter;
     pos_active_ = false; pos_plies_.clear(); move_active_ = false; move_plies_.clear();
-    for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "man", "sac", "theme", "tside", "beauty", "cql"}) filter_.erase(k);
+    for (const char* k : {"pos", "mat", "pawns", "pexact", "rev", "hold", "text", "nag", "crit", "man", "sac", "theme", "tside", "beauty", "cql"}) filter_.erase(k);
     opened_ = before;
     rebuild_view();
     start_tree();
@@ -5067,7 +5093,7 @@ void Database::cmd_cbimport(long id, const std::vector<std::string>& a) {
         {"deleted", r.deleted}, {"texts", r.texts}, {"damaged", r.damaged},
         {"unreadable", r.unreadable}, {"moves", r.moves}, {"variations", r.variations}, {"comments", r.comments},
         {"symbols", r.symbols}, {"shapes", r.shapes}, {"medals", r.medals}, {"evals", r.evals}, {"times", r.times},
-        {"training", r.training}, {"setups", r.setups}, {"chess960", r.chess960}};
+        {"training", r.training}, {"critical", r.critical}, {"setups", r.setups}, {"chess960", r.chess960}};
     for (const auto& [name, value] : counters) reply(id, "cb", {name, std::to_string(value)});
     for (const auto& [what, count] : r.lost) reply(id, "lost", {clean_field(what), std::to_string(count)});
     for (const auto& [what, games] : r.examples) {

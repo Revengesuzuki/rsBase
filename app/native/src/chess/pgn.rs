@@ -4,7 +4,7 @@
 //! Reads and writes PGN. Broken input never causes a crash; a game that cannot be read is skipped and the reason
 //! reported.
 
-use super::game::{Eval, Game, NodeId, Quiz, Shape, ShapeColor};
+use super::game::{Eval, Game, Node, NodeId, Quiz, Shape, ShapeColor, CRITICAL};
 use super::position::START_FEN;
 
 const MAX_GAME_CHARS: usize = 2_000_000;
@@ -292,6 +292,8 @@ pub fn quiz_token(q: &Quiz) -> String {
     if t.is_empty() { format!("[%quiz {} {}]", q.points, q.seconds) } else { format!("[%quiz {} {} {}]", q.points, q.seconds, t) }
 }
 
+fn critical_token(n: &Node) -> String { (n.critical as usize).checked_sub(1).and_then(|i| CRITICAL.get(i)).map_or(String::new(), |c| format!("[%crit {}]", c.0)) }
+
 /// All `[%name args]` commands in a comment
 fn commands(text: &str) -> Vec<(String, String)> {
     let mut out = vec![];
@@ -408,6 +410,7 @@ fn extract_commands(game: &mut Game, id: NodeId, text: &str, wide: &mut GameWide
             "clk" => {
                 if game.node(id).clock.is_empty() && !args.is_empty() && args.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') { game.node_mut(id).clock = args.clone(); } else if game.node(id).clock.is_empty() { keep(game); }
             }
+            "crit" => match CRITICAL.iter().position(|c| c.0 == args) { Some(i) => game.node_mut(id).critical = i as u8 + 1, None => keep(game) },
             "quiz" => {
                 let mut it = args.splitn(3, char::is_whitespace);
                 let p = it.next().and_then(|x| if x.len() <= 3 { x.parse::<f64>().ok() } else { None });
@@ -600,6 +603,7 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
     if comments && !root.comment.is_empty() { toks.push(format!("{{{}}}", esc_comment(&comment_text(&root.comment)))); }
     if comments && !root.shapes.is_empty() { toks.push(format!("{{{}}}", shape_tok(&root.shapes))); }
     if comments { if let Some(q) = &root.quiz { toks.push(format!("{{{}}}", quiz_token(q))); } }
+    if comments && root.critical > 0 { toks.push(format!("{{{}}}", critical_token(root))); }
     if comments && !root.other.is_empty() { toks.push(format!("{{{}}}", esc_comment(&root.other.join(" ")))); }
     // the evaluation before the first move, without which the first move would have no accuracy when the game is read again
     if root.eval.is_some() { toks.push(format!("{{{}}}", eval_token(root.eval))); }
@@ -631,6 +635,7 @@ pub fn write_pgn(game: &Game, comments: bool, variations: bool) -> String {
                 if comments { shape_tok(&x.shapes) } else { String::new() },
                 ev, clk,
                 if comments { x.quiz.as_ref().map(quiz_token).unwrap_or_default() } else { String::new() },
+                if comments { critical_token(x) } else { String::new() },
                 if comments { x.other.join(" ") } else { String::new() },
             ].into_iter().filter(|p| !p.is_empty()).collect();
             if !parts.is_empty() { toks.push(format!("{{{}}}", esc_comment(&parts.join(" ")))); force = true; }
@@ -784,7 +789,7 @@ mod tests {
                 let d = g.node(n);
                 let mut shapes: Vec<String> = d.shapes.iter().map(|s| format!("{s:?}")).collect();
                 shapes.sort();
-                format!("{:?}", (&d.uci, &d.san, &d.comment, &d.pre_comment, &d.nags, d.eval.map(|e| e.0), shapes, &d.clock, &d.quiz, &d.other, d.children.len()))
+                format!("{:?}", (&d.uci, &d.san, &d.comment, &d.pre_comment, &d.nags, d.eval.map(|e| e.0), shapes, &d.clock, (&d.quiz, d.critical), &d.other, d.children.len()))
             };
             if of(a, x) != of(b, y) { return Err(format!("{}\n{}", of(a, x), of(b, y))); }
             todo.extend(a.node(x).children.iter().copied().zip(b.node(y).children.iter().copied()));
@@ -842,7 +847,7 @@ mod tests {
             }
             there_and_back(&g);
             // a comment before a move without anything else around it
-            for n in 0..g.nodes.len() { let d = g.node_mut(n); d.comment.clear(); d.eval = None; d.shapes.clear(); d.quiz = None; d.other.clear(); d.clock.clear(); }
+            for n in 0..g.nodes.len() { let d = g.node_mut(n); d.comment.clear(); d.eval = None; d.shapes.clear(); d.quiz = None; d.critical = 0; d.other.clear(); d.clock.clear(); }
             there_and_back(&g);
         }
     }
@@ -865,6 +870,7 @@ mod tests {
             for n in 0..g.nodes.len() {
                 if r(2) == 0 { let t = text(&mut r); g.node_mut(n).comment = t; }
                 if r(4) == 0 { g.node_mut(n).eval = Some((Eval::Cp(r(900) as i32 - 450), 0)); }
+                if r(6) == 0 { g.node_mut(n).critical = 1 + r(3) as u8; }
                 if r(6) == 0 { g.node_mut(n).quiz = Some(Quiz { points: 1 + r(10) as u32, seconds: r(100) as u32, text: "Why?".into() }); }
                 if r(6) == 0 { g.node_mut(n).other.push("[%emt 0:01:00]".into()); }
                 if r(3) == 0 { let mut s: Vec<Shape> = vec![]; for _ in 0..r(4) { let x = Shape { color: ShapeColor::from_letter(['R', 'G', 'B', 'Y'][r(4)]).unwrap(), from: r(64) as u8, to: r(64) as u8 }; if !s.iter().any(|y| (y.from, y.to) == (x.from, x.to)) { s.push(x); } } g.node_mut(n).shapes = s; }

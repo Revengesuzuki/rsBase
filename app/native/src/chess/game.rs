@@ -45,8 +45,10 @@ pub struct Node {
     pub shapes: Vec<Shape>,
     pub clock: String,
     pub quiz: Option<Quiz>,
-    /// Comment commands rsBase has no use for (`[%emt 0:00:12]`, a program's own marks), as they stood in the file.
-    /// They are not shown, and are written back so that the file keeps them.
+    /// The move leads to a critical position: 0 no, otherwise a kind of `CRITICAL`
+    pub critical: u8,
+    /// Comment commands without a field of their own, as they stood in the file: the time spent on the move
+    /// (`[%emt 0:00:12]`, read by `spent`) and other programs' marks. They are written back so that the file keeps them.
     pub other: Vec<String>,
     /// The variation that starts with this move is folded in the notation. Not written to the PGN.
     pub folded: bool,
@@ -54,7 +56,19 @@ pub struct Node {
 
 impl Node {
     fn new(parent: Option<NodeId>, pos: Position, mv: Option<Move>, san: String, uci: String) -> Self {
-        Node { parent, pos, mv, san, uci, children: vec![], comment: String::new(), pre_comment: String::new(), nags: vec![], eval: None, shapes: vec![], clock: String::new(), quiz: None, other: vec![], folded: false }
+        Node { parent, pos, mv, san, uci, children: vec![], comment: String::new(), pre_comment: String::new(), nags: vec![], eval: None, shapes: vec![], clock: String::new(), quiz: None, critical: 0, other: vec![], folded: false }
+    }
+
+    /// The time spent on the move as the file has it, "0:00:12" (`[%emt ...]`, which ChessBase writes in place of a clock)
+    pub fn spent(&self) -> Option<&str> {
+        self.other.iter().find_map(|c| c.strip_prefix("[%emt ")?.strip_suffix(']')).map(str::trim)
+    }
+
+    /// The clock after the move ("1:29:30"), or the time spent on it with a plus sign ("+0:12") when the file has no clock
+    pub fn time_text(&self) -> String {
+        if !self.clock.is_empty() { return super::pgn::clock_text(&self.clock); }
+        let spent = self.spent().map(super::pgn::clock_text).unwrap_or_default();
+        if spent.is_empty() { spent } else { format!("+{spent}") }
     }
 }
 
@@ -65,6 +79,9 @@ pub fn nag_symbol(n: u8) -> Option<&'static str> {
         _ => return None,
     })
 }
+/// The kinds of a critical position, as `Node::critical` counts them from 1: the word in the PGN (`[%crit opening]`)
+/// and in a search, and the name
+pub const CRITICAL: [(&str, &str); 3] = [("opening", "Opening"), ("middlegame", "Middlegame"), ("endgame", "Endgame")];
 pub const MOVE_NAGS: [u8; 6] = [1, 2, 3, 4, 5, 6];
 pub const POS_NAGS: [u8; 8] = [10, 13, 14, 15, 16, 17, 18, 19];
 
@@ -264,7 +281,7 @@ impl Game {
         let fen = self.nodes[id].pos.to_fen();
         let inside = self.is_ancestor_or_self(id, self.current);
         let n = &mut self.nodes[id];
-        n.parent = None; n.mv = None; n.san.clear(); n.uci.clear(); n.nags.clear(); n.pre_comment.clear();
+        n.parent = None; n.mv = None; n.san.clear(); n.uci.clear(); n.nags.clear(); n.critical = 0; n.pre_comment.clear();
         self.root = id;
         self.start_fen = fen.clone();
         self.set_header("SetUp", "1");
@@ -279,7 +296,7 @@ impl Game {
         while let Some(id) = n {
             let x = &mut self.nodes[id];
             x.children.truncate(1);
-            x.comment.clear(); x.pre_comment.clear(); x.nags.clear(); x.shapes.clear(); x.quiz = None; x.other.clear();
+            x.comment.clear(); x.pre_comment.clear(); x.nags.clear(); x.shapes.clear(); x.quiz = None; x.critical = 0; x.other.clear();
             n = x.children.first().copied();
         }
         if !self.is_mainline(self.current) { self.current = self.root; self.to_end(); }
@@ -318,6 +335,7 @@ impl Game {
                     c.comment = o.comment.clone();
                     c.pre_comment = o.pre_comment.clone();
                     c.quiz = o.quiz.clone();
+                    c.critical = o.critical;
                     c.other = o.other.clone();
                     c.nags = o.nags.clone();
                     c.shapes = o.shapes.clone();

@@ -262,7 +262,7 @@ mod tests {
     fn report(games: u32, kind: &'static str) -> ErrorReport {
         let mut r = ErrorReport::default();
         for g in 0..games {
-            let mk = |loss: f64, k: &'static str, phase: &'static str, ply: usize| MoveRec { fen: format!("{}k{}/{}p{}/8/8/8/8/8/R3K3 w - - 0 {ply}", 1 + g / 7, 6 - g / 7, 1 + g % 6, 6 - g % 6), mover: Side::W, uci: "a1a2".into(), san: "Ra2".into(), loss, best: vec!["a1a8".into()], move_no: ply as u32 / 2 + 1, ply, win_before: 0.5, phase, clock: String::new(), facts: Facts { kind: k, ..Default::default() } };
+            let mk = |loss: f64, k: &'static str, phase: &'static str, ply: usize| MoveRec { fen: format!("{}k{}/{}p{}/8/8/8/8/8/R3K3 w - - 0 {ply}", 1 + g / 7, 6 - g / 7, 1 + g % 6, 6 - g % 6), mover: Side::W, uci: "a1a2".into(), san: "Ra2".into(), loss, best: vec!["a1a8".into()], move_no: ply as u32 / 2 + 1, ply, win_before: 0.5, phase, left: None, facts: Facts { kind: k, ..Default::default() } };
             let mut v: Vec<MoveRec> = (0..10).map(|i| mk(0.0, "", "middlegame", 30 + i)).collect();
             v.push(mk(0.3 + g as f64 / 100.0, kind, "endgame", 60));
             v.push(mk(0.2, kind, "endgame", 62));

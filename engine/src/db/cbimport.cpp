@@ -209,6 +209,12 @@ void place_quiz(Game& g, int node, int seconds, int points, std::string text, Cb
     nt.quiz_text = std::move(text);
 }
 
+// 0 means that the mark was taken off again; a kind above 3 is not known.
+void place_critical(Game& g, int node, int kind, CbReport& rep) {
+    if (kind > 3) ++rep.lost["critical position marks"];
+    else if (kind > 0) g.note(node).critical = kind;
+}
+
 char colour_letter(unsigned c) { return c == 2 ? 'G' : c == 3 ? 'Y' : c == 4 ? 'R' : 'B'; }
 
 // Squares in ChessBase files count a1, a2, ... a8, b1, ...: the file is the high part. rsengine counts a1, b1, ...
@@ -306,6 +312,7 @@ public:
             for (const Text& t : n.before) { comment(t.s); ++rep_->comments; }
             for (const Text& t : n.after) { comment(t.s); ++rep_->comments; }
             if (n.quiz_points >= 0) { word("{" + quiz_command(n) + "}"); ++rep_->training; }   // the first move is the answer
+            if (n.critical) { word("{" + critical_command(n) + "}"); ++rep_->critical; }
         }
         if (g.nodes[0].first >= 0) sequence(g.nodes[0].first, g.start_ply, 0);
         word(g.result);
@@ -316,6 +323,9 @@ public:
     }
 
 private:
+    static std::string critical_command(const Note& n) {
+        return std::string("[%crit ") + (n.critical == 1 ? "opening" : n.critical == 2 ? "middlegame" : "endgame") + "]";
+    }
     static std::string quiz_command(const Note& n) {
         std::string cmd = "[%quiz " + std::to_string(n.quiz_points) + " " + std::to_string(n.quiz_seconds);
         std::string q = comment_text(n.quiz_text);
@@ -377,6 +387,7 @@ private:
         if (!note->eval.empty()) { cmd += "[%eval " + note->eval + "]"; ++rep_->evals; }
         if (!note->emt.empty()) { cmd += "[%emt " + note->emt + "]"; ++rep_->times; }
         if (note->quiz_points >= 0) { cmd += quiz_command(*note); ++rep_->training; }
+        if (note->critical) { cmd += critical_command(*note); ++rep_->critical; }
         // The commands share a comment with the first text, the way ChessBase and Lichess write them.
         bool first = true;
         for (const Text& t : note->after) {
@@ -613,6 +624,7 @@ private:
         rep_.games += one.games; rep_.damaged += one.damaged; rep_.unreadable += one.unreadable; rep_.moves += one.moves;
         rep_.variations += one.variations; rep_.comments += one.comments; rep_.symbols += one.symbols; rep_.shapes += one.shapes;
         rep_.medals += one.medals; rep_.evals += one.evals; rep_.times += one.times; rep_.training += one.training;
+        rep_.critical += one.critical;
         rep_.setups += one.setups; rep_.chess960 += one.chess960;
         if (one.damaged) example("damaged", id);
         if (one.unreadable) example("unreadable", id);
@@ -1127,7 +1139,7 @@ void annotations_classic(const uint8_t* a, size_t n, Game& g, Cp cp, CbReport& r
                 break;
             }
             case 0x14: case 0x15: ++rep.lost["pawn structure and piece path marks"]; break;
-            case 0x18: ++rep.lost["critical position marks"]; break;
+            case 0x18: if (len >= 1) place_critical(g, node, d[0], rep); break;
             case 0x19: ++rep.lost["correspondence move data"]; break;
             case 0x1c:
                 // A web link: a 16-bit size, then the address with a length byte in front of it.
@@ -1618,7 +1630,7 @@ void annotations_v2(const uint8_t* c, size_t n, Game& g, Cp cp, CbReport& rep) {
                 }
                 case 0x14: b.take(1); ++rep.lost["pawn structure and piece path marks"]; break;
                 case 0x16: case 0x17: b.take(4); break;   // the clocks at the end of the game
-                case 0x18: b.take(1); ++rep.lost["critical position marks"]; break;
+                case 0x18: { const uint8_t* d = b.take(1); if (d) place_critical(g, node, d[0], rep); break; }
                 case 0x21: {
                     const uint8_t* d = b.take(6);
                     if (d && node > 0 && (le16s(d + 2) == 0 || le16s(d + 2) == 1)) g.note(node).eval = eval_text(le16s(d), le16s(d + 2));

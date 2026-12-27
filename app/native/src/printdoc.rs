@@ -5,7 +5,6 @@
 //! The only markup not built here is the SVG of the pieces, which comes from the app's own piece sets.
 
 use crate::chess::game::{nag_symbol, Game, NodeId, Shape, ShapeColor};
-use crate::chess::pgn::clock_text;
 use crate::chess::position::{Color, Position, START_FEN};
 use crate::i18n::{local_san, t, tn, tv};
 
@@ -135,8 +134,9 @@ impl Doc<'_> {
         let p = self.ply(n);
         let pre = if p % 2 == 0 { format!("{}.", p / 2 + 1) } else if force { format!("{}...", p / 2 + 1) } else { String::new() };
         let nags: String = nd.nags.iter().filter_map(|&v| nag_symbol(v)).collect();
-        let clk = if self.o.clocks && !nd.clock.is_empty() { clock_text(&nd.clock) } else { String::new() };
-        format!("<span class=\"{cls}\">{}{}</span>", span("", &format!("{pre}{}{nags}", local_san(&nd.san))), if clk.is_empty() { String::new() } else { span("pd-clk", &format!(" {clk}")) })
+        let clk = if self.o.clocks { nd.time_text() } else { String::new() };
+        let critical = ["", " pd-crit pd-crit-o", " pd-crit pd-crit-m", " pd-crit pd-crit-e"][nd.critical.min(3) as usize];
+        format!("<span class=\"{cls}{critical}\">{}{}</span>", span("", &format!("{pre}{}{nags}", local_san(&nd.san))), if clk.is_empty() { String::new() } else { span("pd-clk", &format!(" {clk}")) })
     }
 
     /// a variation written inline, with deeper variations in parentheses
@@ -232,6 +232,10 @@ html, body, .pd-page { background: #fff !important; color: #111 !important; font
 .pd-meta { margin: 0; color: #444; font-size: 9.5pt; }
 .pd-moves p { margin: 0 0 7px; }
 .pd-main .pd-m { font-weight: 600; }
+.pd-crit { padding: 0 2px; border: 1px solid; border-radius: 3px; }
+.pd-crit-o { border-color: #2c6fbb; background: #e4eefa; }
+.pd-crit-m { border-color: #c0392b; background: #fbe9e7; }
+.pd-crit-e { border-color: #2f8f3f; background: #e6f4e8; }
 .pd-var { margin: 0 0 7px 18px; color: #222; font-size: 9.8pt; }
 .pd-var .pd-fig { margin-left: 0; }
 .pd-sub { display: inline; color: #333; }

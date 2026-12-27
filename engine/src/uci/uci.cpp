@@ -528,7 +528,7 @@ void Interface::cmd_ingest(std::istringstream& is) {
         rs::out() << "info string Usage: ingest <pgnmentor|lichess_standard|lichess_broadcast|lichess_eval|lichess_puzzle|file <path>|all> "
                      "[filter <str>] [max_files <N>] [max_games <N>] [max_positions <N>] [min_elo <N>] [min_depth <N>] [pv_plies <N>] [pv_lines <N>] [pv_keep <0-1>] [stride <N>] [min_ply <N>] "
                      "[book <out.bin>] [book_ply <N>] [min_book_games <N>] "
-                     "[nnue <out.rsnnue>] [epochs <N>] [batch_size <N>] [lr <float>] [eval_lambda <float>] [threads <N>] [ft_dim <N>] [threats] [threat_cols <N>] [buckets] [heads_only] [qat] [scratch] "
+                     "[nnue <out.rsnnue>] [epochs <N>] [batch_size <N>] [lr <float>] [eval_lambda <float>] [threads <N>] [ft_dim <N>] [threats] [threat_cols <N>] [buckets] [squares] [heads_only] [qat] [scratch] "
                      "[az <out.rsaz>] [az_steps <N>] [keep_cache]" << std::endl;
         return;
     }
@@ -579,6 +579,7 @@ void Interface::cmd_ingest(std::istringstream& is) {
         else if (tok == "threats")        cfg.nnue_cfg.threats = true;  // add threat inputs (eval/nnue_threats.hpp)
         else if (tok == "threat_cols")    is >> cfg.nnue_cfg.threat_cols;   // threat rows reach only the first N neurons
         else if (tok == "buckets")        cfg.nnue_cfg.out_buckets = true;  // NNUE::OUT_BUCKETS output heads
+        else if (tok == "squares")        cfg.nnue_cfg.squares = true;      // squares of the layer 1 sums for layer 2
         else if (tok == "heads_only")     cfg.nnue_cfg.freeze_ft = true;    // train only L1, L2 and the output layer,
                                                                             // and keep the feature transformer
         else if (tok == "qat")            cfg.nnue_cfg.qat = true;          // quantization-aware training, with the

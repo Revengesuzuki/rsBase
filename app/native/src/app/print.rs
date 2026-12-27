@@ -57,7 +57,7 @@ impl RsApp {
         // the training questions are printed with the comments
         let has_cmt = games.iter().any(|g| !g.node(g.root).comment.is_empty() || g.node(g.root).quiz.is_some()) || any_node(&games, |g, i| !g.node(i).comment.is_empty() || !g.node(i).pre_comment.is_empty() || g.node(i).quiz.is_some());
         let has_diag = any_node(&games, |g, i| g.node(i).nags.contains(&DIAGRAM_NAG));
-        let has_clk = any_node(&games, |g, i| !g.node(i).clock.is_empty());
+        let has_clk = any_node(&games, |g, i| !g.node(i).time_text().is_empty());
         let flip = games.len() == 1 && self.flipped;
         self.print = Some(PrintDlg { title, name, show: [has_vars, has_cmt, has_diag, has_clk],
             on: [get("variations", true), get("comments", true), get("diagrams", true), get("clocks", false)], games, flip });

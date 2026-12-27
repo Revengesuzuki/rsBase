@@ -14,7 +14,7 @@ use super::{pgn, RsApp, View};
 const STOPS: &[&str] = &[
     "welcome-go_welcome",
     "analysis-notation-ply_20-wait_1500", "fulltext-ply_20-full-wait_1200", "opening-ply_6-tree-wait_4000", "gameinfo-info", "explained-ply_24-explain-wait_2500",
-    "movemenu-ply_20-mvmenu", "commentdlg-ply_20-comment", "newmovedlg-ply_4-newmove", "gamemenu-menu", "typeddlg-typed", "typedambdlg-typed-typedamb",
+    "movemenu-ply_20-mvmenu", "critical-go_critical", "commentdlg-ply_20-comment", "newmovedlg-ply_4-newmove", "gamemenu-menu", "typeddlg-typed", "typedambdlg-typed-typedamb",
     "setupdlg-setup", "num960dlg-num960", "analyzedlg-ask", "deepdlg-go_deep", "practicaldlg-ply_20-go_practical", "practicalrows-go_practicalrows", "walkdlg-go_walk", "bookdlg-go_book-wait_500", "printdlg-printgame", "closetab-go_closetab", "updatedlg-go_update", "updateready-go_updready", "updatenews-go_updnews",
     "dgmenu-go_diagram", "engineon-ply_20-engon-wait_2500", "engineoff-go_engoff", "twoengines-ply_20-engon-engine2-wait_2500", "threatened-ply_20-threat-wait_1500",
     "playdlg-playmenu", "playing-playmenu-press-wait_800", "resigned-go_keep-act_play+resign-wait_300", "resigndone-go_keep-press-wait_300",
@@ -147,6 +147,7 @@ impl RsApp {
             "engoff" => { self.toggle_engine(&ctx, Some(false)); }
             // the demo game with a training question
             "quiz" => if let Ok(g) = pgn::parse_game(&DEMO.replace("16. Qb8+", "{[%quiz 3 60 Find the mate in two]} 16. Qb8+")) { self.game = g; self.last_sound_node = None; self.changed(true); },
+            "critical" => { let ml = self.game.mainline(); for (kind, at) in [(1, 7), (2, 20), (3, 30)] { if let Some(&n) = ml.get(at) { self.set_critical(n, kind); } } }
             "levels" => self.md.open_sel = Some(("ps-level", Rect::from_min_size(at, Vec2::new(160.0, 30.0)))),
             "openings" => self.md.open_sel = Some(("ps-opening", Rect::from_min_size(at, Vec2::new(160.0, 30.0)))),
             "family" => self.tour_pick_family(),

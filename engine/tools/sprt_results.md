@@ -173,9 +173,32 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | corr_raw | the correction history learns from the uncorrected eval, so that it reaches the whole error instead of half of it, at 3+0.03 | 6400 | -10.3 +/- 5.7 | loses; taken out of the code | 2026-12-26 |
 | mat_scale | MatScale=15: the net counts 8% more with all pieces on the board and up to 15% less with few, at 3+0.03 | 6400 | +6.6 +/- 5.6 | gain, LLR +2.47 | 2026-12-26 |
 | mat_scale_30 | MatScale=30 against MatScale=15, at 3+0.03 | 6400 | +10.9 +/- 5.5 | gain, LLR +5.31 | 2026-12-26 |
-| check_ext_0 | CheckExt=0, no extension for a side in check, at 3+0.03 | 6400 | +14.0 +/- 5.7 | gain, LLR +6.80 | 2026-12-26 |
+| check_ext_0 | CheckExt=0, no extension for a side in check, at 3+0.03 | 6400 | +14.0 +/- 5.7 | gain, LLR +6.80; the extension is taken out of the code. Together with mat_scale_50 and spsa_2: bench 23235 -> 15232 | 2026-12-26 |
 | nmp_base | NmpBase=4, at 3+0.03 | 6400 | +2.3 +/- 5.7 | not clear; stays at 3 | 2026-12-26 |
 | rfp_depth | RfpDepth=10, at 3+0.03 | 6400 | -4.6 +/- 5.7 | no gain; stays at 7 | 2026-12-26 |
+| mat_scale_50 | MatScale=50 against MatScale=30, both with CheckExt=0, at 3+0.03 | 6400 | +5.7 +/- 5.6 | gain, LLR +1.94 | 2026-12-26 |
+| spsa_2 | the 20 values of the second tuning below, both sides with MatScale=30 CheckExt=0, at 3+0.03 | 6400 | +11.3 +/- 5.8 | gain, LLR +5.11 | 2026-12-26 |
+| r50_from_0 | R50From=0: the score shrinks from the first quiet move on, at 3+0.03 | 6400 | +1.2 +/- 5.8 | no difference; stays as it is | 2026-12-26 |
+| sing_depth_6 | SingDepth=6, at 3+0.03 | 6400 | -0.0 +/- 5.7 | no difference; stays as it is | 2026-12-26 |
+| int8_rows | the net's first layer also in 8-bit numbers for the updates (3318353), against 33b0903 at 3+0.03 | 6400 | -0.9 +/- 5.7 | no difference; taken out again, because the wider nets did not win either | 2026-12-26 |
+| mat_scale_75 | MatScale=75 against 50, at 3+0.03 | 6400 | -11.3 +/- 5.8 | loses; stays at 50 | 2026-12-26 |
+| hist_combo | ThreatHist=1 PawnHist=1, at 3+0.03 | 6400 | +4.9 +/- 5.7 | not clear; a longer match follows | 2026-12-26 |
+| lazy_quiets | quiet moves get their scores only when they are needed (bb0017e, about 3% faster), against 2989c00 at 3+0.03 | 6400 | +0.9 +/- 5.7 | not clear; a longer match follows | 2026-12-26 |
+| hist_max | HistMax=3000, at 3+0.03 | 6400 | +1.2 +/- 5.7 | no difference; stays off | 2026-12-26 |
+| hist_malus_70 | HistMalus=70, at 3+0.03 | 6400 | -5.7 +/- 5.7 | loses; the other direction (140) follows | 2026-12-26 |
+| optimism | Optimism=12, at 3+0.03 | 6400 | -3.7 +/- 5.7 | no gain; stays off | 2026-12-26 |
+| nmp_static | NmpStatic=60, at 3+0.03 | 6400 | +2.3 +/- 5.7 | not clear; stays off | 2026-12-26 |
+| sing_pv | SingPv=60, at 3+0.03 | 6400 | -0.3 +/- 5.5 | no difference; stays off | 2026-12-26 |
+| sing_tt_pv | SingTtPv=1, at 3+0.03 | 6400 | -2.2 +/- 5.7 | no gain; stays off | 2026-12-27 |
+| hist_malus_140 | HistMalus=140, at 3+0.03 | 6400 | -1.2 +/- 5.7 | no gain; stays at 100 | 2026-12-27 |
+| hist_combo_long | ThreatHist=1 PawnHist=1, at 3+0.03 | 19200 | +6.3 +/- 3.3 | on by default | 2026-12-27 |
+| lazy_quiets_long | quiet moves get their scores only when they are needed (bb0017e), against 2989c00 at 3+0.03 | 19200 | +5.4 +/- 3.3 | stays | 2026-12-27 |
+| net_sp259 | the net rs_sp259_full_qat (see NETS.md) against rs_sp138_full_qat, at 3+0.03 | 6400 | +53.5 +/- 6.2 | new default net | 2026-12-27 |
+| small_gains_3 | PvHist=1 KillClear=1 OppWorse=33 together at 3+0.03 | 19200 | -4.0 +/- 3.2 | loses; all three stay off | 2026-12-27 |
+| small_gains_4 | NmpGuard=1 CutCnt=1 Cont4=1 FhBlend=1 together at 3+0.03 | 19200 | -7.6 +/- 3.2 | loses; all four stay off | 2026-12-27 |
+| small_gains_5 | NmpStatic=60 PriorBonus=1 together at 3+0.03 | 19200 | +4.1 +/- 3.2 | both on by default | 2026-12-27 |
+| net_sp366 | the net rs_sp366_sq_qat (see NETS.md) against rs_sp259_full_qat, at 3+0.03 | 6400 | +41.0 +/- 5.9 | new default net | 2026-12-27 |
+| v2140 | everything since 2.13.0 together, at 10+0.1, against 2.13.0 | 4000 | +119.6 +/- 7.9 | gain, LLR +43.33 | 2026-12-27 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail
@@ -196,6 +219,12 @@ RazorBase 154 -> 135, RazorMult 120 -> 117, NmpEvalDiv 200 -> 203, LmrBase 108 -
 QsDeltaMargin 287 -> 316, ProbCutMargin 222 -> 218, LdFutBase 103 -> 104, LdFutMult 114 -> 113, QuietSeeMult 24 -> 22,
 HistBonusMult 26 -> 29, CorrHistMax 60 -> 58, LesserOrderMult 20 -> 18, CapFutBase 200 -> 210, CapFutMult 200 -> 205.
 SeeCapMargin, LmrDiv and AspDelta stayed where they were.
+
+The second tuning on the same day, for the net alone (EvalMode=NNUE, rs_sp138_full; average of four machines, Actions run
+51965391563): RfpMargin 84 -> 87, FutBase 104 -> 102, FutMult 109 -> 106, RazorBase 135 -> 125, RazorMult 117 -> 95,
+NmpEvalDiv 203 -> 192, SeeCapMargin 44 -> 43, LmrDiv 181 -> 182, LmrHistDiv 9343 -> 9276, AspDelta 19 -> 20,
+QsDeltaMargin 316 -> 366, ProbCutMargin 218 -> 227, LdFutBase 104 -> 107, LdFutMult 113 -> 109, QuietSeeMult 22 -> 21,
+HistBonusMult 29 -> 31, CorrHistMax 58 -> 57, LesserOrderMult 18 -> 22, CapFutBase 210 -> 204, CapFutMult 205 -> 219.
 
 ## 24 December 2026: SPSA tuning of the time management (four GitHub machines, 2+0.02, 5000 pairs each)
 Ten numbers (`spsa_time.txt`), the average of the four machines: TmMoves 45 -> 39, TmMovesMin 20 -> 15, TmInc 75 -> 84,
@@ -260,3 +289,14 @@ stays as it is.
 | 2150 | 600 | -21 +/- 26 |
 | 2290 | 600 | -4 +/- 26 |
 | 2560 | 600 | +2 +/- 26 |
+
+27 December 2026: the levels of 2.14.0 (net rs_sp366_sq) against those of 2.11.0, 8+0.08, book off. The scale stays as
+it is.
+
+| level | games | Elo difference |
+|---|---|---|
+| 600 | 600 | -42 +/- 28 |
+| 1225 | 600 | -11 +/- 27 |
+| 1655 | 600 | +16 +/- 27 |
+| 2150 | 600 | 0 +/- 26 |
+| 2560 | 600 | +23 +/- 26 |

@@ -1944,6 +1944,7 @@
  "Target {time}": "Target {time}",
  "The same 60 easier puzzles again and again; each pass aims at half the time of the one before. Unrated.": "60 puzzle mudah yang sama berulang-ulang; setiap putaran menargetkan separuh waktu putaran sebelumnya. Tanpa rating.",
  "only move": "langkah tunggal",
+ "{move}: {spent} spent": "{move}: {spent} terpakai",
  "{move}: {spent} spent, {left} left": "{move}: {spent} terpakai, sisa {left}",
  "Time used: White {w}, Black {b}.": "Waktu terpakai: Putih {w}, Hitam {b}.",
  "Longest think: White {w} on {wm}, Black {b} on {bm}.": "Berpikir terlama: Putih {w} pada {wm}, Hitam {b} pada {bm}.",
@@ -2708,5 +2709,7 @@
  "rsBase asks GitHub for the newest release and sends nothing about you.": "rsBase menanyakan versi terbaru ke GitHub dan tidak mengirim apa pun tentang Anda.",
  "rsBase {version} is being downloaded in the background.": "rsBase {version} sedang diunduh di latar belakang.",
  "Your databases, settings and games are as they were.": "Basis data, pengaturan, dan partai Anda tetap seperti semula.",
- "The new version did not open its window": "Versi baru tidak membuka jendelanya"
+ "The new version did not open its window": "Versi baru tidak membuka jendelanya",
+ "Critical position": "Posisi kritis",
+ "Games with a move marked as a critical position": "Partai dengan langkah yang ditandai sebagai posisi kritis"
 }

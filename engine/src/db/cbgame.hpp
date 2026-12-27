@@ -153,6 +153,7 @@ struct Note {
     std::string squares, arrows;              // "Ge4,Rd5" and "Ge2e4"
     std::string eval;                         // "0.35" or "#-4"
     std::string emt;                          // time spent, "0:01:30"
+    int critical = 0;                         // a critical position: 1 opening, 2 middlegame, 3 endgame
     int quiz_points = -1, quiz_seconds = 0;
     std::string quiz_text;
 };

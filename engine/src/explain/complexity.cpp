@@ -114,9 +114,11 @@ Complexity position_complexity(const Position& root, Square prev_to) {
     // narrow: 1 when a single move holds the value, 0 with ten or more. It counts in full only when there are at
     // least eight wrong moves to choose from, since one good move out of three is an easier choice.
     const double narrow = (1.0 - (std::min(c.good, 10) - 1) / 9.0) * std::min(1.0, (c.moves - c.good) / 8.0);
-    // danger: the share of moves that throw away a real part of the winning chances
+    // danger: the share of moves that throw away a real part of the winning chances. Where no move does, the other moves
+    // are only a little worse, as in the start position, so missing the narrow path costs little.
     const double danger = double(c.losing) / c.moves;
-    double s = 0.55 * narrow + 0.45 * danger;
+    const double cost = 0.4 + 0.6 * std::min(1.0, c.losing / 4.0);
+    double s = 0.55 * narrow * cost + 0.45 * danger;
     if (all_obvious) s *= 0.35;   // recapturing or taking a free piece is not a hard decision
     // Squaring keeps ordinary positions with one threat to meet low, so the narrow paths stand out. In rsengine's own
     // games about one position in five reaches 60.

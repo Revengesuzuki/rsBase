@@ -39,12 +39,14 @@ constexpr int MVV_LVA[PIECE_TYPE_NB][PIECE_TYPE_NB] = {
 // The scores of captures in the search: the base plus the victim, the attacker and the capture history. That sum is
 // between -2048 and 28000, so CAPTURE_SPAN separates captures from the killer moves below them.
 constexpr int GOOD_CAPTURE = 1'000'000, BAD_CAPTURE = -500'000, CAPTURE_SPAN = 50'000;
+constexpr int UNSCORED = -2'000'000;   // a quiet move whose score has not been needed so far
 
 // The first of the highest scores in [from, n)
 inline int best_score_index(const int* scores, int from, int n) {
+    int best = scores[from];
+    for (int j = from + 1; j < n; ++j) best = std::max(best, scores[j]);   // the compiler makes this a vector loop
     int at = from;
-    for (int j = from + 1; j < n; ++j)
-        if (scores[j] > scores[at]) at = j;
+    while (scores[at] != best) ++at;
     return at;
 }
 } // anonymous namespace
@@ -222,6 +224,8 @@ void Engine::Worker::reset_for_search() {
     root_line_pvs.clear();
     root_hint = MOVE_NONE;
     nmp_verify_ply = -1;
+    optimism = 0;
+    root_side = pos.side_to_move();
     limits = nullptr;
     nodes = 0;
     tb_hits = 0;
@@ -347,7 +351,7 @@ int Engine::Worker::score_move(Move m, Move tt_move, const SearchStack* st,
 
     int sc = hist(pos.side_to_move(), st->threats, m)
            + cont.score(pos.piece_on(m.from_sq()), m.to_sq());
-    if (Tune::PawnHist) sc += pawn_hist(pos.piece_on(m.from_sq()), m.to_sq());
+    if (Tune::PawnHist && !independent) sc += pawn_hist(pos.piece_on(m.from_sq()), m.to_sq());
     // Tune::LowPlyHist: near the root, moves that worked in earlier iterations of this search count extra (as in
     // Stockfish)
     if (Tune::LowPlyHist && st->ply < LOW_PLY)
@@ -404,9 +408,12 @@ static void extend_kbnk_pv(Position& pos, PVLine& line) {
 Value Engine::Worker::evaluate() {
     const Key k = Eval::EvalCache::key_of(pos);
     Value v;
-    if (eval_cache.probe(k, v)) return v;
-    v = use_nnue_acc ? Eval::evaluate_nnue(pos, acc_stack.top(pos)) : Eval::evaluate_classical(pos);
-    eval_cache.store(k, v);
+    if (!eval_cache.probe(k, v)) {
+        v = use_nnue_acc ? Eval::evaluate_nnue(pos, acc_stack.top(pos)) : Eval::evaluate_classical(pos);
+        eval_cache.store(k, v);
+    }
+    // Tune::Optimism: the side that is better by the last iteration sees every position a little better
+    if (optimism && std::abs(v) < VALUE_TB_WIN - MAX_PLY) v += pos.side_to_move() == root_side ? optimism : -optimism;
     return v;
 }
 
@@ -487,7 +494,10 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
             scores[i] = MVV_LVA[victim][attacker] * 16 + (m.type_of() == PROMOTION ? 800 * 16 : 0)
                       + capture_history[pos.piece_on(m.from_sq())][m.to_sq()][victim] / 8;
         } else {
-            if (Tune::ThreatHist && !q_threats_known) { q_threats = enemy_attacks(pos); q_threats_known = true; }
+            if (Tune::ThreatHist && !independent && !q_threats_known) {
+                q_threats = enemy_attacks(pos);
+                q_threats_known = true;
+            }
             scores[i] = hist(pos.side_to_move(), q_threats, m);
         }
     }
@@ -572,16 +582,6 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         if (alpha >= beta) return alpha;
     }
 
-    // Check extension. Tune::CheckExt: 1 = always, 2 = only within twice the iteration depth, 0 = never.
-    // Tune::CheckExtMax caps the extensions along one line. Without the cap, long series of checks (K+Q vs K, queen
-    // endings, attempts at perpetual check) never shrink the tree.
-    {
-        const bool ext = in_chk && ply < MAX_PLY - 4 && (Tune::CheckExt == 1 || (Tune::CheckExt == 2 && ply < 2 * root_depth))
-                      && (Tune::CheckExtMax == 0 || ss[ply].check_exts < Tune::CheckExtMax);
-        if (ext) depth++;
-        ss[ply + 1].check_exts = ss[ply].check_exts + (ext ? 1 : 0);   // read by every child of this node
-    }
-
     if (depth <= 0)
         return qsearch(alpha, beta, ply);
 
@@ -605,7 +605,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     SearchStack* st_cur = &ss[ply];
     Move excluded = st_cur->excluded_move;
     Key key = pos.key();
-    st_cur->threats = Tune::ThreatHist ? enemy_attacks(pos) : 0;
+    st_cur->threats = Tune::ThreatHist && !independent ? enemy_attacks(pos) : 0;
     ss[ply + 2].cutoffs = 0;
     if (Tune::CutCnt == 2) ss[ply + 1].cutoffs = 0;
     if (Tune::KillClear && !independent) ss[ply + 2].killers[0] = ss[ply + 2].killers[1] = MOVE_NONE;
@@ -632,7 +632,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             // Tune::TtCutHist: the quiet TT move refutes this node again, so reward it in the history
             if (Tune::TtCutHist && tt_val >= beta && tt_move.is_ok() && pos.is_pseudo_legal(tt_move)
                 && !pos.is_capture_or_promo(tt_move)) {
-                const int bonus = depth * depth * mg.HistBonusMult / 2;
+                const int bonus = hist_bonus(depth) / 2;
                 update_history(pos.side_to_move(), st_cur->threats, tt_move, bonus);
                 update_cont_history(ply, pos.piece_on(tt_move.from_sq()), tt_move.to_sq(), bonus);
             }
@@ -726,7 +726,8 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     const bool tt_wins_piece = Tune::NmpTtCap && !independent && tt_move.is_ok() && (tt_bound & BOUND_LOWER)
                             && pos.is_capture(tt_move) && type_of(pos.piece_on(tt_move.to_sq())) >= KNIGHT;
     if (!pv_node && !in_chk && !excluded.is_ok() && depth >= Tune::NmpMinDepth
-        && eval >= beta && pos.has_non_pawn_material(pos.side_to_move())
+        && eval >= beta && (!Tune::NmpStatic || independent || static_eval >= beta + Tune::NmpStatic - 10 * depth)
+        && pos.has_non_pawn_material(pos.side_to_move())
         && (ply == 0 || ss[ply - 1].current_move != MOVE_NULL) && ply != nmp_verify_ply && !tt_wins_piece) {
         int R = Tune::NmpBase + depth / Tune::NmpDepthDiv + std::min((eval - beta) / mg.NmpEvalDiv, 3);
         StateInfo null_st;
@@ -818,6 +819,12 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     const ContRows cont = cont_rows(ply);
     MoveList ml;
     int scores[MAX_MOVES];
+    // Quiet moves get their scores only when the TT move and the good captures did not cut off, which saves time
+    bool quiets_scored = false;
+    const auto score_first = [&](int i) {
+        const bool now = ml[i] == tt_move || pos.is_capture_or_promo(ml[i]);
+        scores[i] = now ? score_move(ml[i], tt_move, st_cur, prev_move, prev_piece, cont) : UNSCORED;
+    };
     // Tune::TtMoveFirst: search a legal TT move before generating the other moves
     bool deferred = Tune::TtMoveFirst && !independent && !root_node && tt_move.is_ok() && tt_move != excluded
                  && pos.is_pseudo_legal(tt_move) && pos.is_legal(tt_move);
@@ -829,9 +836,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         if (ml.empty()) {
             return in_chk ? mated_in(ply) : VALUE_DRAW;
         }
-        if (Tune::LesserOrder && !independent) set_lesser_attacks();
-        for (int i = 0; i < ml.size(); ++i)
-            scores[i] = score_move(ml[i], tt_move, st_cur, prev_move, prev_piece, cont);
+        for (int i = 0; i < ml.size(); ++i) score_first(i);
     }
 
     const CheckInfo ci = pos.check_info();
@@ -854,11 +859,10 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             deferred = false;
             MoveList rest;
             MoveGen::generate_legal(pos, rest);
-            if (Tune::LesserOrder && !independent) set_lesser_attacks();
             for (Move rm : rest)
                 if (rm != tt_move) {
-                    scores[ml.size()] = score_move(rm, tt_move, st_cur, prev_move, prev_piece, cont);
                     ml.push(rm);
+                    score_first(ml.size() - 1);
                 }
         }
         if (i >= ml.size()) break;
@@ -868,6 +872,13 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         // moves, and the next best move is taken. The order is that of testing all captures beforehand.
         while (scores[best_idx] > GOOD_CAPTURE - CAPTURE_SPAN && ml[best_idx] != tt_move && !pos.see_ge(ml[best_idx], 0)) {
             scores[best_idx] += BAD_CAPTURE - GOOD_CAPTURE;
+            best_idx = best_score_index(scores, i, ml.size());
+        }
+        if (!quiets_scored && scores[best_idx] <= GOOD_CAPTURE - CAPTURE_SPAN) {
+            quiets_scored = true;
+            if (Tune::LesserOrder && !independent) set_lesser_attacks();
+            for (int j = i; j < ml.size(); ++j)
+                if (scores[j] == UNSCORED) scores[j] = score_move(ml[j], tt_move, st_cur, prev_move, prev_piece, cont);
             best_idx = best_score_index(scores, i, ml.size());
         }
         std::swap(ml.moves[i], ml.moves[best_idx]);
@@ -900,7 +911,18 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             if (prune_node && !in_chk && !is_cap && !gives_chk
                 && (depth <= Tune::LmpDepth || (Tune::LmpDeep && !independent))) {
                 int lmp_limit = (Tune::LmpBase + depth * depth) / (improving ? 1 : 2);
-                if (move_no >= lmp_limit) continue;
+                if (move_no >= lmp_limit) {
+                    // the same holds for every quiet move left, so they are taken out in one go
+                    int n = i + 1;
+                    for (int j = n; j < ml.size(); ++j)
+                        if (pos.is_capture_or_promo(ml[j]) || pos.gives_check(ml[j], ci)) {
+                            ml.moves[n] = ml.moves[j];
+                            scores[n++] = scores[j];
+                        }
+                    moves_seen += ml.size() - n;
+                    ml.count = n;
+                    continue;
+                }
             }
 
             // history pruning (Tune::HistPrune)
@@ -957,7 +979,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         if (!root_node && depth >= Tune::SingDepth && m == tt_move && !excluded.is_ok()
             && std::abs(tt_val) < VALUE_MATE_IN_MAX_PLY
             && (tt_bound & BOUND_LOWER) && tt_depth >= depth - 3) {
-            Value singular_beta = tt_val - Tune::SingMargin * depth;
+            // Tune::SingTtPv: a position that was on a PV asks for more
+            const bool was_pv = Tune::SingTtPv && !independent && st_cur->tt_pv && !pv_node;
+            Value singular_beta = tt_val - Tune::SingMargin * depth * (was_pv ? 2 : 1);
             Depth singular_depth = (depth - 1) / 2;
             st_cur->excluded_move = m;
             PVLine sing_pv;
@@ -966,7 +990,9 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
             if (sing_val < singular_beta) {
                 extension = 1;
                 // Tune::SingExt2: the move is far better than every alternative, so extend twice
-                if (Tune::SingExt2 && !pv_node && sing_val < singular_beta - 20 && st_cur->double_exts < 6)
+                // (Tune::SingPv: in a PV node by a larger margin)
+                const int more = !pv_node ? 20 : Tune::SingPv && !independent ? Tune::SingPv : VALUE_INFINITE;
+                if (Tune::SingExt2 && sing_val < singular_beta - more && st_cur->double_exts < 6)
                     extension = 2;
                 if (Tune::SingTriple && !independent && extension == 2 && !is_cap
                     && sing_val < singular_beta - Tune::SingTripleMargin)
@@ -982,7 +1008,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         st_cur->current_move = m;
         st_cur->moved_piece = pos.piece_on(m.from_sq());
         // must be read before the pawn key changes
-        const int pawn_h = (Tune::PawnHist && !is_cap) ? pawn_hist(st_cur->moved_piece, m.to_sq()) : 0;
+        const int pawn_h = (Tune::PawnHist && !independent && !is_cap) ? pawn_hist(st_cur->moved_piece, m.to_sq()) : 0;
         engine->tt_.prefetch(pos.key_after(m));
         pos.do_move(m, st);
         if (use_nnue_acc) acc_stack.push(pos, st.dirty_piece);
@@ -1051,7 +1077,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                 // Tune::LmrCont: the full depth has confirmed or refuted the reduced search, so the move order learns
                 // from it
                 if (Tune::LmrCont && !independent && !is_cap && !engine->is_stopped()) {
-                    const int bonus = depth * depth * mg.HistBonusMult / 2;
+                    const int bonus = hist_bonus(depth) / 2;
                     update_cont_history(ply, st_cur->moved_piece, m.to_sq(), val > alpha ? bonus : -bonus);
                 }
             }
@@ -1093,27 +1119,29 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                         if (prev_move.is_ok() && prev_piece != NO_PIECE)
                             countermoves[prev_piece][prev_move.to_sq()] = m;
 
-                        int bonus = depth * depth * mg.HistBonusMult;
+                        int bonus = hist_bonus(depth);
                         update_history(pos.side_to_move(), st_cur->threats, m, bonus);
                         update_cont_history(ply, pos.piece_on(m.from_sq()), m.to_sq(), bonus);
-                        if (Tune::PawnHist) update_pawn_hist(pos.piece_on(m.from_sq()), m.to_sq(), bonus);
+                        if (Tune::PawnHist && !independent) update_pawn_hist(pos.piece_on(m.from_sq()), m.to_sq(), bonus);
                         if (Tune::LowPlyHist) update_low_ply(ply, m, bonus);
+                        // Tune::HistMalus: how much the quiet moves tried before it lose
+                        const int malus = independent ? bonus : bonus * Tune::HistMalus / 100;
                         for (int q = 0; q < quiet_count - 1; ++q) {
-                            if (Tune::LowPlyHist) update_low_ply(ply, quiets_searched[q], -bonus);
-                            update_history(pos.side_to_move(), st_cur->threats, quiets_searched[q], -bonus);
+                            if (Tune::LowPlyHist) update_low_ply(ply, quiets_searched[q], -malus);
+                            update_history(pos.side_to_move(), st_cur->threats, quiets_searched[q], -malus);
                             update_cont_history(ply, pos.piece_on(quiets_searched[q].from_sq()),
-                                                quiets_searched[q].to_sq(), -bonus);
-                            if (Tune::PawnHist)
-                                update_pawn_hist(pos.piece_on(quiets_searched[q].from_sq()), quiets_searched[q].to_sq(), -bonus);
+                                                quiets_searched[q].to_sq(), -malus);
+                            if (Tune::PawnHist && !independent)
+                                update_pawn_hist(pos.piece_on(quiets_searched[q].from_sq()), quiets_searched[q].to_sq(), -malus);
                         }
                     } else {
-                        int cbonus = depth * depth * mg.HistBonusMult;
+                        int cbonus = hist_bonus(depth);
                         PieceType victim = (m.type_of() == EN_PASSANT) ? PAWN : type_of(pos.piece_on(m.to_sq()));
                         update_capture_history(pos.piece_on(m.from_sq()), m.to_sq(), victim, cbonus);
                     }
                     // the captures tried before the cutoff move failed, so they get a malus
                     {
-                        int malus = depth * depth * mg.HistBonusMult;
+                        int malus = hist_bonus(depth);
                         int n = is_cap ? capture_count - 1 : capture_count;
                         for (int c = 0; c < n; ++c) {
                             Move cm = captures_searched[c];
@@ -1144,7 +1172,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         && ss[ply - 1].current_move.is_ok() && ss[ply - 1].moved_piece != NO_PIECE
         && pos.state()->captured_piece == NO_PIECE && ss[ply - 1].current_move.type_of() != PROMOTION) {
         const Move pm = ss[ply - 1].current_move;
-        const int bonus = depth * depth * mg.HistBonusMult / 2;
+        const int bonus = hist_bonus(depth) / 2;
         update_history(~pos.side_to_move(), ss[ply - 1].threats, pm, bonus);
         update_cont_history(ply - 1, ss[ply - 1].moved_piece, pm.to_sq(), bonus);
     }
@@ -1152,7 +1180,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     // Tune::PvHist: a quiet move that is best without a cutoff is learned as well
     if (Tune::PvHist && !independent && best_val > orig_alpha && best_val < beta && !excluded.is_ok()
         && best_move.is_ok() && !pos.is_capture_or_promo(best_move)) {
-        const int bonus = depth * depth * mg.HistBonusMult;
+        const int bonus = hist_bonus(depth);
         for (int q = 0; q < quiet_count; ++q) {
             const Move x = quiets_searched[q];
             const int b = x == best_move ? bonus : -bonus;
@@ -1238,7 +1266,6 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
     int   best_move_stability = 0;
 
     for (Depth depth = 1; depth <= max_depth; ++depth) {
-        root_depth = depth;
         // Lazy SMP: helper threads skip every fourth depth, so that the threads do not all search the same thing
         if (id > 0 && depth > 1 && ((depth + id) % 4 == 0))
             continue;
@@ -1253,6 +1280,8 @@ void Engine::Worker::iterative_deepening(const SearchLimits& limits, const Searc
         const bool asp_dyn = Tune::AspDyn && !independent;
         if (asp_dyn)
             delta = Value(mg.AspDelta * 3 / 5 + int(prev_score) * int(prev_score) / 10000);
+        if (Tune::Optimism && !independent && std::abs(prev_score) < VALUE_MATE_IN_MAX_PLY)
+            optimism = Tune::Optimism * int(prev_score) / (std::abs(int(prev_score)) + 60);
         int fail_high = 0;   // Tune::AspDyn: consecutive fail highs at this depth
 
         // aspiration window from depth 4 on

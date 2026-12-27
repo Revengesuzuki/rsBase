@@ -37,6 +37,7 @@ fn take_annotations(dst: &mut Node, src: &Node) {
     if dst.shapes.is_empty() && !src.shapes.is_empty() { dst.shapes = src.shapes.clone(); }
     if dst.clock.is_empty() && !src.clock.is_empty() { dst.clock = src.clock.clone(); }
     if dst.quiz.is_none() { dst.quiz = src.quiz.clone(); }
+    if dst.critical == 0 { dst.critical = src.critical; }
     if dst.other.is_empty() { dst.other = src.other.clone(); }
 }
 
