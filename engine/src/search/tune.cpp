@@ -44,8 +44,8 @@ int EvalHist = 1;                  // +10.3 +/- 7.5 Elo in 5000 games
 int LmrTtCap = 1;                  // +21.1 +/- 11.0 Elo in 2436 games
 int TtPv = 0, LowPlyHist = 0, Cont6 = 0, AspDyn = 1, TmSf = 0;
 int FhBlend = 0, PriorBonus = 0, TtCutHist = 0;   // no clear gain in 1500 to 2600 games each (+3.2, +2.0 and -2.8 Elo)
-int ThreatHist = 0, PawnHist = 0, FutHist = 0, FutHistDiv = 160;   // no clear gain in 1600 to 2200 games each (+2.7,
-                                                                   // +0.7 and -1.6 Elo)
+int ThreatHist = 1, PawnHist = 1;                 // +6.3 +/- 3.3 Elo together, in 19200 games at 3+0.03
+int FutHist = 0, FutHistDiv = 160;                // no gain (-1.6 Elo in 2200 games)
 int FailLowTt = 1;   // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int CutFirst = 1;    // SPRT [0, 5] passed at 1+0.01, see tools/sprt_results.md
 int TtRule50 = 0;   // +0.5 +/- 4.3 Elo in 12000 games, no gain
@@ -72,7 +72,7 @@ int PvHist = 0;                                   // no clear gain in 12000 game
 int OppWorse = 0, IirTt = 0, KillClear = 0;       // not clear in 12000 games each (+2.3, +0.7 and +3.0 Elo).
                                                   // PvHist, OppWorse and KillClear together at 3+0.03: +4.3 +/- 5.7
 int HistAge = 100, TtAge = 0;                     // 75 lost 5.7 Elo; TtAge gained nothing (+0.8)
-int HistMax = 16384, HistMalus = 100, Optimism = 0, NmpStatic = 0, SingPv = 0, SingTtPv = 0;   // not measured yet
+int HistMax = 16384, HistMalus = 100, Optimism = 0, NmpStatic = 0, SingPv = 0, SingTtPv = 0;   // no gain
 
 Margins margins(bool independent) {
     if (independent) return {85, 220, 140, 200, 100, 120, 50, 8192, 25, 200, 200, 25, 100, 120, 16, 64};

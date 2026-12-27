@@ -351,7 +351,7 @@ int Engine::Worker::score_move(Move m, Move tt_move, const SearchStack* st,
 
     int sc = hist(pos.side_to_move(), st->threats, m)
            + cont.score(pos.piece_on(m.from_sq()), m.to_sq());
-    if (Tune::PawnHist) sc += pawn_hist(pos.piece_on(m.from_sq()), m.to_sq());
+    if (Tune::PawnHist && !independent) sc += pawn_hist(pos.piece_on(m.from_sq()), m.to_sq());
     // Tune::LowPlyHist: near the root, moves that worked in earlier iterations of this search count extra (as in
     // Stockfish)
     if (Tune::LowPlyHist && st->ply < LOW_PLY)
@@ -494,7 +494,10 @@ Value Engine::Worker::qsearch(Value alpha, Value beta, int ply) {
             scores[i] = MVV_LVA[victim][attacker] * 16 + (m.type_of() == PROMOTION ? 800 * 16 : 0)
                       + capture_history[pos.piece_on(m.from_sq())][m.to_sq()][victim] / 8;
         } else {
-            if (Tune::ThreatHist && !q_threats_known) { q_threats = enemy_attacks(pos); q_threats_known = true; }
+            if (Tune::ThreatHist && !independent && !q_threats_known) {
+                q_threats = enemy_attacks(pos);
+                q_threats_known = true;
+            }
             scores[i] = hist(pos.side_to_move(), q_threats, m);
         }
     }
@@ -602,7 +605,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     SearchStack* st_cur = &ss[ply];
     Move excluded = st_cur->excluded_move;
     Key key = pos.key();
-    st_cur->threats = Tune::ThreatHist ? enemy_attacks(pos) : 0;
+    st_cur->threats = Tune::ThreatHist && !independent ? enemy_attacks(pos) : 0;
     ss[ply + 2].cutoffs = 0;
     if (Tune::CutCnt == 2) ss[ply + 1].cutoffs = 0;
     if (Tune::KillClear && !independent) ss[ply + 2].killers[0] = ss[ply + 2].killers[1] = MOVE_NONE;
@@ -1005,7 +1008,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
         st_cur->current_move = m;
         st_cur->moved_piece = pos.piece_on(m.from_sq());
         // must be read before the pawn key changes
-        const int pawn_h = (Tune::PawnHist && !is_cap) ? pawn_hist(st_cur->moved_piece, m.to_sq()) : 0;
+        const int pawn_h = (Tune::PawnHist && !independent && !is_cap) ? pawn_hist(st_cur->moved_piece, m.to_sq()) : 0;
         engine->tt_.prefetch(pos.key_after(m));
         pos.do_move(m, st);
         if (use_nnue_acc) acc_stack.push(pos, st.dirty_piece);
@@ -1119,7 +1122,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                         int bonus = hist_bonus(depth);
                         update_history(pos.side_to_move(), st_cur->threats, m, bonus);
                         update_cont_history(ply, pos.piece_on(m.from_sq()), m.to_sq(), bonus);
-                        if (Tune::PawnHist) update_pawn_hist(pos.piece_on(m.from_sq()), m.to_sq(), bonus);
+                        if (Tune::PawnHist && !independent) update_pawn_hist(pos.piece_on(m.from_sq()), m.to_sq(), bonus);
                         if (Tune::LowPlyHist) update_low_ply(ply, m, bonus);
                         // Tune::HistMalus: how much the quiet moves tried before it lose
                         const int malus = independent ? bonus : bonus * Tune::HistMalus / 100;
@@ -1128,7 +1131,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
                             update_history(pos.side_to_move(), st_cur->threats, quiets_searched[q], -malus);
                             update_cont_history(ply, pos.piece_on(quiets_searched[q].from_sq()),
                                                 quiets_searched[q].to_sq(), -malus);
-                            if (Tune::PawnHist)
+                            if (Tune::PawnHist && !independent)
                                 update_pawn_hist(pos.piece_on(quiets_searched[q].from_sq()), quiets_searched[q].to_sq(), -malus);
                         }
                     } else {

@@ -112,14 +112,14 @@ extern int PriorBonus;                      // 1: when a node fails low, the opp
 extern int TtCutHist;                       // 1: a TT cutoff with a quiet TT move gives that move a history bonus, so
                                             // the move order also learns from cutoffs that never search a move
 
-// Off by default; no clear gain either.
+extern int FutHist, FutHistDiv;             // 1: futility margin + (history + continuation history) / FutHistDiv.
+                                            // Off by default, no gain.
+
+// On by default; the searches of the commentary and of UCI_LimitStrength go without them.
 extern int ThreatHist;                      // 1: the quiet history also depends on whether the move leaves a square the
                                             // opponent attacks and whether it goes to one (4 tables instead of 1)
 extern int PawnHist;                        // 1: a quiet history by pawn structure is added to move ordering and LMR
                                             // (as in Stockfish)
-extern int FutHist, FutHistDiv;             // 1: futility margin + (history + continuation history) / FutHistDiv
-
-// On by default; the searches of the commentary and of UCI_LimitStrength go without them.
 extern int LdPrune, LdFutBase, LdFutMult;   // 1: futility and SEE pruning of quiet moves go by the depth that is left
                                             // after the late move reduction, so that late moves are also pruned
                                             // further from the leaves (as in Stockfish)

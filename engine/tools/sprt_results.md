@@ -191,6 +191,8 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | sing_pv | SingPv=60, at 3+0.03 | 6400 | -0.3 +/- 5.5 | no difference; stays off | 2026-12-26 |
 | sing_tt_pv | SingTtPv=1, at 3+0.03 | 6400 | -2.2 +/- 5.7 | no gain; stays off | 2026-12-27 |
 | hist_malus_140 | HistMalus=140, at 3+0.03 | 6400 | -1.2 +/- 5.7 | no gain; stays at 100 | 2026-12-27 |
+| hist_combo_long | ThreatHist=1 PawnHist=1, at 3+0.03 | 19200 | +6.3 +/- 3.3 | on by default | 2026-12-27 |
+| lazy_quiets_long | quiet moves get their scores only when they are needed (bb0017e), against 2989c00 at 3+0.03 | 19200 | +5.4 +/- 3.3 | stays | 2026-12-27 |
 | net_sp259 | the net rs_sp259_full_qat (see NETS.md) against rs_sp138_full_qat, at 3+0.03 | 6400 | +53.5 +/- 6.2 | new default net | 2026-12-27 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
