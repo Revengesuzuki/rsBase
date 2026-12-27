@@ -2,19 +2,24 @@
 
 # Changelog
 
-## Unreleased
+## 2.14.0
 
-- rsengine is stronger: a new network, trained further in two steps, on 259 and on 366 million positions of games that
-  rsengine played against itself. The first step won by 54 ± 6 Elo against the network of 2.13.0, the second by another
-  41 ± 6 (6,400 games each at 3 seconds + 0.03 a move).
-- The search of rsengine is about 3% faster and orders quiet moves better, by the pawn structure and by the squares under
-  attack: 5 ± 3 and 6 ± 3 Elo in 19,200 games each. Two smaller changes of the search gained 4 ± 3 together.
+- rsengine is stronger: against version 2.13.0 it won by 120 ± 8 Elo (4,000 games at 10+0.1). The parts, each measured
+  alone at 3 seconds a game + 0.03 a move:
+  - A new network, trained further in two steps on 259 and 366 million positions of games that rsengine played against
+    itself: 54 ± 6 and another 41 ± 6 Elo.
+  - The network's number counts more with many pieces on the board and less with few: 23 Elo in three steps. A side in
+    check is no longer searched one move deeper as a rule: 14 ± 6. The margins of the search were tuned again: 11 ± 6.
+  - Quiet moves are ordered by the pawn structure and by the squares under attack too, 6 ± 3 Elo, and they are scored
+    only when they are needed, which makes the search about 3% faster: 5 ± 3. Two smaller changes gained 4 ± 3 together.
 - Critical positions: right-click a move to mark it as a critical position of the opening, the middlegame or the endgame.
   The move gets a blue, red or green frame in the notation and in print, and the search mask finds the games. The marks
   of ChessBase databases, which the import used to leave out, now come across.
 - Games from ChessBase have the time spent on each move instead of a clock. rsBase kept these times in the file but did
   not show them. Now they are in the notation (+1:30) and in print, and the time chart, the game report and the mistake
   report use them. Where the game has a time control, the clock is worked out from it.
+- Complexity of a position: where none of the other moves loses much, the position now counts as easy, even if only two
+  moves are best. The start position is one of these.
 
 ## 2.13.0
 

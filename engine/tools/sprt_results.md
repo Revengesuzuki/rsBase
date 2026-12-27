@@ -198,6 +198,7 @@ Against f9476d8 with the options off. Elo by pairs of games.
 | small_gains_4 | NmpGuard=1 CutCnt=1 Cont4=1 FhBlend=1 together at 3+0.03 | 19200 | -7.6 +/- 3.2 | loses; all four stay off | 2026-12-27 |
 | small_gains_5 | NmpStatic=60 PriorBonus=1 together at 3+0.03 | 19200 | +4.1 +/- 3.2 | both on by default | 2026-12-27 |
 | net_sp366 | the net rs_sp366_sq_qat (see NETS.md) against rs_sp259_full_qat, at 3+0.03 | 6400 | +41.0 +/- 5.9 | new default net | 2026-12-27 |
+| v2140 | everything since 2.13.0 together, at 10+0.1, against 2.13.0 | 4000 | +119.6 +/- 7.9 | gain, LLR +43.33 | 2026-12-27 |
 
 The last three candidates: LmrFine added up the parts of the late move reduction in 1/1024 of a ply and rounded once at
 the end, SingNeg took two plies instead of one off a TT move that is not singular where the node is expected to fail
@@ -288,3 +289,14 @@ stays as it is.
 | 2150 | 600 | -21 +/- 26 |
 | 2290 | 600 | -4 +/- 26 |
 | 2560 | 600 | +2 +/- 26 |
+
+27 December 2026: the levels of 2.14.0 (net rs_sp366_sq) against those of 2.11.0, 8+0.08, book off. The scale stays as
+it is.
+
+| level | games | Elo difference |
+|---|---|---|
+| 600 | 600 | -42 +/- 28 |
+| 1225 | 600 | -11 +/- 27 |
+| 1655 | 600 | +16 +/- 27 |
+| 2150 | 600 | 0 +/- 26 |
+| 2560 | 600 | +23 +/- 26 |

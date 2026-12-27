@@ -9,9 +9,8 @@ The first nets were trained on the Lichess evaluation database (<https://databas
 Lichess describes those evaluations as positions "evaluated with Stockfish", so the labels of the first generation are
 Stockfish's output, even though the file itself is Lichess's and public domain. Every later net in this list starts
 from one of those weights. The self-play nets (B, `rs_sp36_*`, `rs_sp45_*`, `rs_sp93_*`, `rs_sp138_*`, `rs_sp259_*`, `rs_sp366_*`) were then trained further on positions scored
-by rsengine's own search. The default since 26 December 2026 is one of them: since version 2.13.0
-all its layers have been trained further on 138 million positions of rsengine's own games, but it still grew out of the
-Lichess net.
+by rsengine's own search. The default has been one of them since 26 December 2026. In version 2.14.0 all its layers were
+trained further, last on 366 million positions of rsengine's own games, but it still grew out of the Lichess net.
 
 There is no net trained from rsengine's own data only (generation 0 labelled by the classical evaluation, then
 self-play), and none is in training. Each generation needs 100 million positions or more. A two-core machine labels
@@ -30,7 +29,7 @@ the engine is checked with a 4 GB hash. The old default is renamed, never delete
 
 | File | SHA-256 (first 16) | Since |
 |---|---|---|
-| `rsengine.rsnnue` = copy of `rs_sp366_sq_qat.rsnnue` | `523b651d1b764ffe` | 27 Dec 2026, after version 2.13.0 |
+| `rsengine.rsnnue` = copy of `rs_sp366_sq_qat.rsnnue` | `523b651d1b764ffe` | 27 Dec 2026, version 2.14.0 |
 | before: `rs_sp138_full_qat.rsnnue` | `30bd32a65b9b9a8a` | 26 Dec 2026, version 2.13.0 |
 | before: `rs_sp45_heads8_qat.rsnnue` | `581db05be57c4686` | 26 Dec 2026, version 2.12.0 |
 | before: `rs_lichess_all_512.rsnnue` | `34884b0cc9b1e336` | 4 Dec 2026, up to version 2.11.0 |
@@ -39,7 +38,7 @@ The nets before are `engine/rsengine.rsnnue` of the tags [v2.13.0](https://githu
 [v2.12.0](https://github.com/Revengesuzuki/rsBase/tree/v2.12.0/engine)
 and [v2.11.0](https://github.com/Revengesuzuki/rsBase/tree/v2.11.0/engine).
 
-`bench` with the defaults: 23235 nodes since version 2.13.0 (25767 in 2.12.0, 23888 from 2.8.0 to 2.11.0). The number changes with the
+`bench` with the defaults: 14119 nodes since version 2.14.0 (23235 in 2.13.0, 25767 in 2.12.0, 23888 from 2.8.0 to 2.11.0). The number changes with the
 search too; its changes are in `tools/sprt_results.md`.
 
 **Scale.** A net can be stronger and still give larger numbers for the same position. The win/draw/loss model, the
