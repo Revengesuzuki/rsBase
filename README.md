@@ -1,9 +1,6 @@
 <p align="center">
   <a href="https://rsbase.studio">
-    <picture>
-      <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.webp">
-      <img src="docs/images/banner-dark.webp" width="100%" alt="rsBase: chess analysis on your own computer, with its own engine, games and puzzles">
-    </picture>
+    <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/banner-light.webp"><img width="100%" src="docs/images/art/banner-dark.webp" alt="rsBase: chess analysis on your own computer, with its own engine, games and puzzles. A chess knight with a speech bubble that says ?!."></picture>
   </a>
 </p>
 
@@ -28,6 +25,8 @@ training room in one window. It is in the tradition of ChessBase, and it reads C
 **rsengine**, was written for this project and explains its moves in words.
 
 There is no account and no cloud. It works offline, and your games stay on your computer.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/how-light.webp"><img width="100%" src="docs/images/art/how-dark.webp" alt="Three steps. Open a game, from a ChessBase file too. The engine looks for the better move. You read in words what was wrong."></picture>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/analysis-light.webp">
@@ -82,7 +81,11 @@ five pieces. The [feature list](app/README.md) has the details.
   </tr>
 </table>
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
+
 ## Install
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/install-light.webp"><img align="right" width="110" src="docs/images/art/install-dark.webp" alt=""></picture>
 
 Take the file for your system from the [Releases page](https://github.com/Revengesuzuki/rsBase/releases), unpack it
 and start `rsbase`. There is no installer and nothing else to set up.
@@ -135,6 +138,8 @@ sudo apt install libasound2t64 libegl1 libgl1 libxkbcommon-x11-0 libxi6 libxcurs
 | Memory | 4 GB | 8 GB; needed for a database of ten million games |
 | Disk | 2 GB, plus your own databases | SSD |
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
+
 ## Build it yourself
 
 You need a C++20 compiler, `make` and Rust 1.95 or newer, and `curl` and `zstd` for the data script. On Linux install
@@ -175,6 +180,8 @@ engine analyses. If you can help with one of these, please do.
 Security problems go [here](SECURITY.md), not into a public issue. What changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/license-light.webp"><img align="right" width="110" src="docs/images/art/license-dark.webp" alt=""></picture>
 
 The code, the networks and the board sounds are under the [GPL, version 3 or later](LICENSE). [NOTICE](NOTICE) adds two
 terms that section 7 of the GPL allows: a copy or a modified version keeps the copyright notice with the author's name
