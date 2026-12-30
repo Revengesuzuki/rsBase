@@ -29,10 +29,11 @@ pub fn speed_names(keys: &[String]) -> String {
     keys.iter().map(|s| t(SPEEDS.iter().find(|x| x.0 == s).map(|x| x.1).unwrap_or(s))).collect::<Vec<_>>().join(", ")
 }
 /// key, name, short form in the list. Medals are stored as [Medals "tactics endgame"].
-pub const MEDALS: [(&str, &str, &str); 11] = [
+pub const MEDALS: [(&str, &str, &str); 14] = [
     ("best", "Best game", "Best"), ("novelty", "Novelty", "Nov"), ("opening", "Model opening", "Opn"), ("strategy", "Strategy", "Str"),
     ("tactics", "Tactics", "Tac"), ("attack", "Attack", "Att"), ("sacrifice", "Sacrifice", "Sac"), ("defence", "Defence", "Def"),
-    ("endgame", "Endgame", "End"), ("blunder", "Blunder", "Bln"), ("user", "My mark", "Mine"),
+    ("endgame", "Endgame", "End"), ("material", "Material", "Matl"), ("pieceplay", "Piece play", "Pce"), ("blunder", "Blunder", "Bln"),
+    ("tournament", "Decided the tournament", "Trn"), ("user", "My mark", "Mine"),
 ];
 pub const SACRIFICES: [(u32, &str); 4] = [(2, "The exchange or more"), (3, "A piece or more"), (5, "A rook or more"), (9, "The queen")];
 /// strategic themes that the database core finds in the main line (THEME_NAMES in rsdb.cpp)

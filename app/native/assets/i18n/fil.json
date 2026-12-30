@@ -2192,7 +2192,6 @@
  "Drop a PGN file, a ChessBase or Scid database, or a text file with a FEN": "Mag-drop ng PGN file, ChessBase o Scid database, o text file na may FEN",
  "The folder for imported databases could not be created": "Hindi magawa ang folder para sa mga na-import na database",
  "Critical position marks": "Mga marka ng kritikal na posisyon",
- "Medals rsBase has no counterpart for": "Mga medalyang walang katumbas sa rsBase",
  "Moves of games quoted inside a comment": "Mga tira ng mga larong sinipi sa loob ng komento",
  "Pawn structure and piece path marks": "Mga marka ng pawn structure at daan ng piyesa",
  "Sound, pictures and video": "Tunog, larawan at video",
@@ -2711,5 +2710,16 @@
  "Your databases, settings and games are as they were.": "Ganoon pa rin ang iyong mga database, setting at laro.",
  "The new version did not open its window": "Hindi nabuksan ng bagong bersyon ang window nito",
  "Critical position": "Kritikal na posisyon",
- "Games with a move marked as a critical position": "Mga larong may tirang minarkahan bilang kritikal na posisyon"
+ "Games with a move marked as a critical position": "Mga larong may tirang minarkahan bilang kritikal na posisyon",
+ "Matl": "Mat",
+ "Piece play": "Laro ng mga piyesa",
+ "Pce": "Piy",
+ "Decided the tournament": "Nagpasya sa torneo",
+ "Trn": "Tor",
+ "Help texts and feedback of training questions": "Mga pahiwatig at puna ng mga tanong sa pagsasanay",
+ "Hint (optional)": "Pahiwatig (opsyonal)",
+ "Second hint (optional)": "Ikalawang pahiwatig (opsyonal)",
+ "Hint: {text}": "Pahiwatig: {text}",
+ "A right answer now gives half the points.": "Kalahati na lang ng puntos ang tamang sagot ngayon.",
+ "Moves with their own points and text: {list}.": "Mga sulong na may sariling puntos at text: {list}."
 }

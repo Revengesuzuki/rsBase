@@ -2,6 +2,16 @@
 
 # Changelog
 
+## Unreleased
+
+- Training questions can have hints: write one or two, and whoever solves the question can ask for them. After a hint a
+  right answer gives half the points.
+- Training questions in PGN files from ChessBase bring their help texts as hints, and the points and the feedback of
+  each answer. rsBase used to drop them. Questions with a language code in front, which stayed unread in the file, are
+  read too. For `.2cbh` databases the import report now says how many questions lost such texts.
+- Three more medals, so all of ChessBase's have a place: "Decided the tournament", "Material" and "Piece play".
+- When a training question answers a move with a comment that has no full stop, the next sentence no longer runs into it.
+
 ## 2.14.0
 
 - rsengine is stronger: against version 2.13.0 it won by 120 ± 8 Elo (4,000 games at 10+0.1). The parts, each measured

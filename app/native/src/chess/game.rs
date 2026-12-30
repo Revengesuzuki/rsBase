@@ -28,7 +28,12 @@ impl ShapeColor {
 pub struct Shape { pub from: u8, pub to: u8, pub color: ShapeColor }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Quiz { pub points: u32, pub seconds: u32, pub text: String }
+/// a training question: up to two hints, and the answers with points or a text of their own (from ChessBase)
+pub struct Quiz { pub points: u32, pub seconds: u32, pub text: String, pub hints: Vec<String>, pub answers: Vec<Answer> }
+
+#[derive(Clone, Debug, PartialEq)]
+/// 0 points: a wrong answer
+pub struct Answer { pub san: String, pub uci: String, pub points: u32, pub text: String }
 
 #[derive(Clone, Debug)]
 pub struct Node {

@@ -2491,7 +2491,6 @@
  "Drop a PGN file, a ChessBase or Scid database, or a text file with a FEN": "Перетащите файл PGN, базу ChessBase или Scid либо текстовый файл с FEN",
  "The folder for imported databases could not be created": "Не удалось создать папку для импортированных баз",
  "Critical position marks": "Пометки критических позиций",
- "Medals rsBase has no counterpart for": "Медали, которым нет соответствия в rsBase",
  "Moves of games quoted inside a comment": "Ходы партий, процитированных в комментарии",
  "Pawn structure and piece path marks": "Пометки пешечной структуры и пути фигуры",
  "Sound, pictures and video": "Звук, изображения и видео",
@@ -2982,5 +2981,16 @@
  "Your databases, settings and games are as they were.": "Ваши базы, настройки и партии остались без изменений.",
  "The new version did not open its window": "Новая версия не открыла своё окно",
  "Critical position": "Критическая позиция",
- "Games with a move marked as a critical position": "Партии, где ход отмечен как критическая позиция"
+ "Games with a move marked as a critical position": "Партии, где ход отмечен как критическая позиция",
+ "Matl": "Мат",
+ "Piece play": "Игра фигур",
+ "Pce": "Фиг",
+ "Decided the tournament": "Решила турнир",
+ "Trn": "Тур",
+ "Help texts and feedback of training questions": "Подсказки и отклики тренировочных вопросов",
+ "Hint (optional)": "Подсказка (необязательно)",
+ "Second hint (optional)": "Вторая подсказка (необязательно)",
+ "Hint: {text}": "Подсказка: {text}",
+ "A right answer now gives half the points.": "Верный ответ теперь даст половину очков.",
+ "Moves with their own points and text: {list}.": "Ходы со своими очками и текстом: {list}."
 }

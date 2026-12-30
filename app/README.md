@@ -212,7 +212,7 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   tournament index (Ctrl+T), opening index (Ctrl+E: every ECO code with games, results, average Elo and years), endgame index (Ctrl+Shift+E: which endgames the games came to), crosstables with Sonneborn-Berger, duplicate removal, player name spellings (Tools → "Player name spellings…": pick the spelling to keep per player,
   possible typing errors start switched off), missing ECO codes added from the moves (Tools → "Add missing ECO codes"), export of filtered games.
   Right-click a game: **Medals…** (best game, novelty, model opening, strategy, tactics, attack, sacrifice, defence,
-  endgame, blunder, my mark; saved in the PGN as a `[Medals]` tag, searchable in the search mask) and **Delete game**
+  endgame, material, piece play, blunder, decided the tournament, my mark; saved in the PGN as a `[Medals]` tag, searchable in the search mask) and **Delete game**
   (Del; Ctrl+Z brings it back until you leave the database).
 - **ChessBase databases:** Database → Import PGN, ChessBase or Scid (or drop the file on the window) reads `.cbh`,
   `.2cbh`, `.cbv` and, after asking for the password, `.cbz`, and opens the games as a PGN database in rsBase's data folder; a dialog lists what came across and
@@ -439,9 +439,11 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   this move… (or ⋯ menu → Training question at this position…, also at the start of the game) asks for the next move,
   with a question text, 1–10 points and a time limit (none, 0:30 … 5:00). The game's next move is the answer; a
   variation marked ! or !! counts too; any other variation is a wrong answer whose comment is shown to whoever plays
-  it. ⋯ menu → Solve the training questions plays the game up to each question and stops there: right at the first
+  it. A question can have two hints; after a hint a right answer gives half the points. ⋯ menu → Solve the training questions plays the game up to each question and stops there: right at the first
   try gives all points, at the second half, after three wrong tries or when the time is up the answer is shown. The
-  game itself is not changed. Saved in the PGN as `{[%quiz 3 60 Find the winning move]}`, which other programs skip.
+  game itself is not changed. Saved in the PGN as `{[%quiz 3 60 Find the winning move] [%hint Look at f7]}`, which other
+  programs skip. Questions from ChessBase bring points and feedback for single moves, saved as
+  `[%answer Nf3 2 Good, but slow]`; 0 points stand for a wrong answer.
 
 </details>
 

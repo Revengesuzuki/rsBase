@@ -182,10 +182,10 @@ const char* result_text(unsigned r) {
     }
 }
 
-// ChessBase has sixteen medals and rsBase eleven. Three have no counterpart; the two kinds of blunder share one.
+// ChessBase has sixteen medals and rsBase fourteen: the two kinds of strategy share one, and so do those of blunder.
 const char* const MEDAL_OF_BIT[16] = {
-    "best", nullptr /* decided the tournament */, "opening" /* model game */, "novelty", "strategy" /* pawn structure */,
-    "strategy", "tactics", "attack", "defence", "sacrifice", nullptr /* material */, nullptr /* piece play */,
+    "best", "tournament" /* decided the tournament */, "opening" /* model game */, "novelty", "strategy" /* pawn structure */,
+    "strategy", "tactics", "attack", "defence", "sacrifice", "material", "pieceplay",
     "endgame", "blunder", "blunder", "user"};
 
 std::string event_type(unsigned b) {
@@ -286,7 +286,6 @@ public:
         for (int b = 0; b < 16; ++b) {
             if (!(g.cb_medals & (1u << b))) continue;
             const char* m = MEDAL_OF_BIT[b];
-            if (!m) { ++rep_->lost["medals rsBase has no counterpart for"]; continue; }
             if ((" " + medals + " ").find(std::string(" ") + m + " ") == std::string::npos) medals += (medals.empty() ? "" : " ") + std::string(m);
         }
         if (!medals.empty()) ++rep_->medals;
@@ -1546,8 +1545,9 @@ struct Bytes {
     int32_t i32() { const uint8_t* r = take(4); return r ? le32s(r) : 0; }
 };
 
-// A list inside a training question: texts, arrows and coloured squares. Returns the first text.
-bool training_list(Bytes& b, Cp cp, std::string* text) {
+// A list inside a training question: texts, arrows and coloured squares. Gives the first text, or sets `more` when
+// the list has a text and nobody asked for it.
+bool training_list(Bytes& b, Cp cp, std::string* text, bool* more = nullptr) {
     const int count = b.i16();
     if (b.bad || count < 0 || count > 64) return false;
     for (int k = 0; k < count; ++k) {
@@ -1556,7 +1556,10 @@ bool training_list(Bytes& b, Cp cp, std::string* text) {
         if (b.bad || len < 0) return false;
         const uint8_t* d = b.take(size_t(len));
         if (!d) return false;
-        if (kind == 0 && text && text->empty()) *text = comment_utf8(d, size_t(len), cp);
+        if (kind != 0) continue;
+        const std::string s = comment_utf8(d, size_t(len), cp);
+        if (text && text->empty()) *text = s;
+        else if (more && !s.empty()) *more = true;
     }
     return true;
 }
@@ -1620,11 +1623,14 @@ void annotations_v2(const uint8_t* c, size_t n, Game& g, Cp cp, CbReport& rep) {
                     const int32_t seconds = b.i32();
                     const int points = b.i16();
                     std::string question;
+                    // Which of the lists after the question are its help texts is not known, so none is shown.
+                    bool more = false;
                     bool ok = training_list(b, cp, &question);
-                    for (int j = 0; j < 3 && ok; ++j) ok = training_list(b, cp, nullptr);
+                    for (int j = 0; j < 3 && ok; ++j) ok = training_list(b, cp, nullptr, &more);
                     const int solutions = ok ? b.u8() : 0;
-                    for (int j = 0; j < solutions && ok; ++j) { b.take(4); ok = training_list(b, cp, nullptr); }
+                    for (int j = 0; j < solutions && ok; ++j) { b.take(4); ok = training_list(b, cp, nullptr, &more); }
                     if (!ok || b.bad) { cut = true; break; }
+                    if (more) ++rep.lost["help texts and feedback of training questions"];
                     if (node > 0) place_quiz(g, node, seconds, points, question, rep);
                     break;
                 }

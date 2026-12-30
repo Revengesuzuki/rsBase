@@ -448,7 +448,7 @@ uint8_t parse_speeds(std::string_view v) {
 
 // Medals classify a game. They are kept in the PGN as [Medals "tactics endgame"].
 constexpr const char* MEDALS[] = {"best", "novelty", "opening", "strategy", "tactics", "attack", "sacrifice",
-                                  "defence", "endgame", "blunder", "user"};
+                                  "defence", "endgame", "blunder", "user", "tournament", "material", "pieceplay"};
 constexpr int MEDAL_COUNT = int(sizeof(MEDALS) / sizeof(MEDALS[0]));
 
 int medal_index(std::string_view name) {
@@ -2599,7 +2599,7 @@ void Database::build_tree(TreeJob& job) {
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '8'};   // 008: names in the code page of the file
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '9'};   // 009: three more medals
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;

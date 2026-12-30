@@ -2433,7 +2433,6 @@
  "Drop a PGN file, a ChessBase or Scid database, or a text file with a FEN": "Déposez un fichier PGN, une base ChessBase ou Scid, ou un fichier texte avec un FEN",
  "The folder for imported databases could not be created": "Impossible de créer le dossier des bases importées",
  "Critical position marks": "Marques de position critique",
- "Medals rsBase has no counterpart for": "Médailles sans équivalent dans rsBase",
  "Moves of games quoted inside a comment": "Coups des parties citées dans un commentaire",
  "Pawn structure and piece path marks": "Marques de structure de pions et de trajet des pièces",
  "Sound, pictures and video": "Son, images et vidéo",
@@ -2918,5 +2917,16 @@
  "Your databases, settings and games are as they were.": "Vos bases de données, vos réglages et vos parties sont inchangés.",
  "The new version did not open its window": "La nouvelle version n’a pas ouvert sa fenêtre",
  "Critical position": "Position critique",
- "Games with a move marked as a critical position": "Parties dont un coup est marqué comme position critique"
+ "Games with a move marked as a critical position": "Parties dont un coup est marqué comme position critique",
+ "Matl": "Mat",
+ "Piece play": "Jeu de pièces",
+ "Pce": "Piè",
+ "Decided the tournament": "A décidé du tournoi",
+ "Trn": "Tou",
+ "Help texts and feedback of training questions": "Textes d'aide et réponses des questions d'entraînement",
+ "Hint (optional)": "Indice (facultatif)",
+ "Second hint (optional)": "Deuxième indice (facultatif)",
+ "Hint: {text}": "Indice : {text}",
+ "A right answer now gives half the points.": "Une bonne réponse donne maintenant la moitié des points.",
+ "Moves with their own points and text: {list}.": "Coups avec leurs propres points et texte : {list}."
 }

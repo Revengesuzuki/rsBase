@@ -468,7 +468,7 @@ int main() {
             std::ofstream o(cb_pgn, std::ios::binary);
             o << "\xEF\xBB\xBF[Event \"A\"]\n[White \"W1\"]\n[Black \"B1\"]\n[Result \"*\"]\n\n1. e4 {[%mdl 64]} e5 2. Nf3 {[%mdl 32768] a good move} *\n\n"
                  "[Event \"B\"]\n[White \"W2\"]\n[Black \"B2\"]\n[Result \"*\"]\n[Medals \"best\"]\n\n1. d4 {[%mdl 64]} d5 *\n\n"
-                 "[Event \"C\"]\n[White \"W3\"]\n[Black \"B3\"]\n[Result \"*\"]\n\n1. c4 {[%mdl 2] [%mdl x] [%mdl 4} c5 *\n\n"
+                 "[Event \"C\"]\n[White \"W3\"]\n[Black \"B3\"]\n[Result \"*\"]\n\n1. c4 {[%mdl 0] [%mdl x] [%mdl 4} c5 *\n\n"
                  "[Event \"D\"]\n[White \"W4\"]\n[Black \"B4\"]\n[Result \"*\"]\n\n1. Nf3 *\n";
         }
         std::stringstream in, out;
@@ -1875,7 +1875,7 @@ int main() {
             std::fstream f(e.path(), std::ios::in | std::ios::out | std::ios::binary);
             char magic[9] = {};
             f.read(magic, 8);
-            CHECK(std::string(magic) == "RSIDX008", std::string("index cache version [") + magic + "]");
+            CHECK(std::string(magic) == "RSIDX009", std::string("index cache version [") + magic + "]");
             f.seekp(7);
             f.put('4');
         }

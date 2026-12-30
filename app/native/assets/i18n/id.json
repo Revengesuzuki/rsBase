@@ -2192,7 +2192,6 @@
  "Drop a PGN file, a ChessBase or Scid database, or a text file with a FEN": "Lepaskan berkas PGN, database ChessBase atau Scid, atau berkas teks berisi FEN",
  "The folder for imported databases could not be created": "Folder untuk database impor tidak dapat dibuat",
  "Critical position marks": "Tanda posisi kritis",
- "Medals rsBase has no counterpart for": "Medali yang tidak ada padanannya di rsBase",
  "Moves of games quoted inside a comment": "Langkah partai yang dikutip di dalam komentar",
  "Pawn structure and piece path marks": "Tanda struktur bidak dan jalur buah",
  "Sound, pictures and video": "Suara, gambar, dan video",
@@ -2711,5 +2710,16 @@
  "Your databases, settings and games are as they were.": "Basis data, pengaturan, dan partai Anda tetap seperti semula.",
  "The new version did not open its window": "Versi baru tidak membuka jendelanya",
  "Critical position": "Posisi kritis",
- "Games with a move marked as a critical position": "Partai dengan langkah yang ditandai sebagai posisi kritis"
+ "Games with a move marked as a critical position": "Partai dengan langkah yang ditandai sebagai posisi kritis",
+ "Matl": "Mat",
+ "Piece play": "Permainan buah",
+ "Pce": "Buah",
+ "Decided the tournament": "Menentukan turnamen",
+ "Trn": "Tur",
+ "Help texts and feedback of training questions": "Teks bantuan dan tanggapan soal latihan",
+ "Hint (optional)": "Petunjuk (opsional)",
+ "Second hint (optional)": "Petunjuk kedua (opsional)",
+ "Hint: {text}": "Petunjuk: {text}",
+ "A right answer now gives half the points.": "Jawaban benar sekarang bernilai separuh.",
+ "Moves with their own points and text: {list}.": "Langkah dengan poin dan teks sendiri: {list}."
 }

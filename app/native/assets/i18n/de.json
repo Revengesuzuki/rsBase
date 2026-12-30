@@ -2433,7 +2433,6 @@
  "Drop a PGN file, a ChessBase or Scid database, or a text file with a FEN": "Eine PGN-Datei, eine Datenbank von ChessBase oder Scid oder eine Textdatei mit FEN ablegen",
  "The folder for imported databases could not be created": "Der Ordner für importierte Datenbanken konnte nicht angelegt werden",
  "Critical position marks": "Markierungen kritischer Stellungen",
- "Medals rsBase has no counterpart for": "Medaillen ohne Entsprechung in rsBase",
  "Moves of games quoted inside a comment": "Züge von Partien, die in einem Kommentar zitiert werden",
  "Pawn structure and piece path marks": "Markierungen für Bauernstruktur und Figurenweg",
  "Sound, pictures and video": "Ton, Bilder und Video",
@@ -2918,5 +2917,16 @@
  "Your databases, settings and games are as they were.": "Ihre Datenbanken, Einstellungen und Partien sind unverändert.",
  "The new version did not open its window": "Die neue Version hat ihr Fenster nicht geöffnet",
  "Critical position": "Kritische Stellung",
- "Games with a move marked as a critical position": "Partien mit einem Zug, der als kritische Stellung markiert ist"
+ "Games with a move marked as a critical position": "Partien mit einem Zug, der als kritische Stellung markiert ist",
+ "Matl": "Mat",
+ "Piece play": "Figurenspiel",
+ "Pce": "Fig",
+ "Decided the tournament": "Turnierentscheidend",
+ "Trn": "Tur",
+ "Help texts and feedback of training questions": "Hilfetexte und Rückmeldungen von Trainingsfragen",
+ "Hint (optional)": "Tipp (optional)",
+ "Second hint (optional)": "Zweiter Tipp (optional)",
+ "Hint: {text}": "Tipp: {text}",
+ "A right answer now gives half the points.": "Eine richtige Antwort bringt jetzt die halben Punkte.",
+ "Moves with their own points and text: {list}.": "Züge mit eigenen Punkten und eigenem Text: {list}."
 }
