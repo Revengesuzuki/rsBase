@@ -13,6 +13,8 @@
   - You see the list with games, score and evaluation before anything is added. Moves you have prepared stay as they
     are, so it also fills the gaps of an existing repertoire. Ctrl+Z takes it back.
 - The database core has the command `repbuild` for it, see [DATABASE.md](engine/docs/DATABASE.md).
+- A long job of the database core now ends when the app that asked for it is gone. On Windows it could go on in the
+  background until it was finished.
 
 ## 3.0.1
 

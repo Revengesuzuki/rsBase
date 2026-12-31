@@ -1368,6 +1368,8 @@ private:
         std::lock_guard<std::recursive_mutex> lk(rs::io_mutex());
         out_ << s << '\n';
         out_.flush();
+        // Nobody reads the answers any more. Where that does not end the program (Windows), the work stops as by "cancel".
+        if (!out_ && can_stop_) stop_ = true;
     }
     void reply(long id, const std::string& type, std::initializer_list<std::string> fields) {
         std::string s = std::to_string(id) + '\t' + type;
@@ -1423,7 +1425,8 @@ private:
     size_t queue_bytes_ = 0;
     std::unordered_set<long> dropped_;         // cancelled before their turn came
     long current_ = 0;
-    bool input_ended_ = false, can_stop_ = false;
+    bool input_ended_ = false;
+    std::atomic<bool> can_stop_{false};        // the current request may be cut short
     std::atomic<bool> stop_{false};            // the current request was cancelled
     void read_input(std::istream& in);
     void watch(std::vector<std::thread>& th, const std::atomic<uint32_t>& done, uint32_t n, const char* what);
@@ -6422,7 +6425,7 @@ void Database::read_input(std::istream& in) {
         std::unique_lock<std::mutex> lk(queue_mx_);
         long target = 0;
         if (cmd == "cancel" && ss >> target) {
-            if (target == current_) stop_ = can_stop_;
+            if (target == current_) stop_ = can_stop_.load();
             else if (std::any_of(queue_.begin(), queue_.end(), [&](const auto& q) { return q.first == target; })) dropped_.insert(target);
         }
         queue_cv_.wait(lk, [&] { return queue_bytes_ < (size_t(16) << 20); });

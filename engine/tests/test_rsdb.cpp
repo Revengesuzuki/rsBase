@@ -1107,6 +1107,24 @@ int main() {
         auto refused = [&](int id, const char* why) { const auto r = reply_of(ot, id); return r.rows.empty() && r.end.size() > 3 && r.end[2] == "err" && r.end[3].rfind(why, 0) == 0; };
         CHECK(refused(34, "usage") && refused(35, "usage") && refused(40, "usage"), "repbuild: wrong requests");
         CHECK(refused(36, "illegal move e2e5") && refused(37, "No game of this") && refused(38, "The line is already"), "repbuild: first moves that cannot be built on");
+        // Nobody reads the answers any more (the app was ended): the work stops like after a "cancel" and does not go on
+        // for minutes. The same request is timed with a reader and with one that leaves when the building starts.
+        struct Reader : std::stringbuf {
+            bool leaves = false;
+            int sync() override { return leaves && str().find("2\tend") != std::string::npos ? -1 : 0; }
+        };
+        auto seconds = [&](bool leaves) {
+            Reader buf;
+            buf.leaves = leaves;
+            std::ostream to(&buf);
+            std::stringstream ask;
+            ask << "1 open " << te << "\n2 waittree 5000\n3 repbuild w 20 3 played 1000000 50\nquit\n";
+            const auto t0 = std::chrono::steady_clock::now();
+            rs::db::run(ask, to);
+            return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        };
+        const double read = seconds(false), left = seconds(true);
+        CHECK(left < read / 2, "repbuild: without a reader it stops [" + std::to_string(left) + " s, with one " + std::to_string(read) + " s]");
         // preparation: all ten games are against B, who has Black. The game from a set-up position counts too.
         auto r19 = reply_of(ot, 19);
         std::string g19;
