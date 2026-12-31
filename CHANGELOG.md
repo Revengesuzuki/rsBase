@@ -2,11 +2,14 @@
 
 # Changelog
 
+## 3.0.1
+
+Fixes from a last test of the released 3.0.0. Updating is recommended. The release page lists them.
+
 ## 3.0.0
 
-The number was chosen to bring this and the author's other projects, twenty in all, to the same version. It does not
-stand for a break: files, settings and the engine protocol are those of 2.15.0, and there are no new features. The work
-went into checking.
+Fixes for games that were lost when several programs wrote to one PGN file. There are no new features, and files,
+settings and the engine protocol are those of 2.15.0.
 
 - Two windows, or rsBase and another program, can write to the same PGN file at the same moment without losing games:
   - When several rsBase windows added games to one file at once, some of the games they reported as added were missing

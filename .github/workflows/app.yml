@@ -151,6 +151,10 @@ jobs:
             cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$1/rust-standard-library.html"
             if [ -d engine/licenses ]; then cp -R engine/licenses/* "$1/"; fi
           }
+          contents() {   # $1 = folder, $2 = package: the SHA-256 of every file in it
+            (cd "$1" && find rsBase* -type f | LC_ALL=C sort | while read -r f; do
+              h=$( (sha256sum < "$f" 2>/dev/null || shasum -a 256 < "$f") | cut -d' ' -f1); echo "$h  $2/$f"; done) > "dist/contents-$2.txt"
+          }
           case "$RUNNER_OS" in
             Windows|Linux)
               root=pkg/rsBase
@@ -165,12 +169,17 @@ jobs:
                 if grep -aqi 'vcruntime140' "$root/rsbase.exe"; then echo "ERROR: rsbase.exe needs VCRUNTIME140.dll"; exit 1; fi
                 (cd pkg && 7z a -tzip "../dist/rsBase-${{ matrix.name }}.zip" rsBase >/dev/null)
                 (cd pkg && 7z a -tzip "../dist/rsBase-${{ matrix.name }}-small.zip" rsBase '-xr!syzygy' '-xr!Puzzles.rspz' >/dev/null)
+                end=zip
               else
                 cp app/native/packaging/add-to-menu.sh "$root/"; chmod +x "$root/add-to-menu.sh"
                 python3 app/native/packaging/icons.py app/native/assets/img/icon.ico "$root/rsbase.png"
                 tar -C pkg -czf "dist/rsBase-${{ matrix.name }}.tar.gz" rsBase
                 tar -C pkg --exclude=syzygy --exclude=Puzzles.rspz -czf "dist/rsBase-${{ matrix.name }}-small.tar.gz" rsBase
+                end=tar.gz
               fi
+              full="rsBase-${{ matrix.name }}.$end"; small="rsBase-${{ matrix.name }}-small.$end"
+              contents pkg "$full"
+              grep -v '/syzygy/\|/Puzzles\.rspz$' "dist/contents-$full.txt" | sed "s#  $full/#  $small/#" > "dist/contents-$small.txt"
               ;;
             macOS)
               app=pkg/rsBase.app/Contents
@@ -211,6 +220,7 @@ jobs:
               make_dmg() {   # $1 = name of the file
                 codesign --force --sign - pkg/dmg/rsBase.app
                 codesign --verify --deep --strict pkg/dmg/rsBase.app
+                contents pkg/dmg "$1.dmg"
                 for n in 1 2 3 4 5 6; do
                   hdiutil create -volname rsBase -srcfolder pkg/dmg -ov -format UDZO "dist/$1.dmg" && return 0
                   echo "hdiutil failed, try $n"; sleep 20
@@ -322,7 +332,11 @@ jobs:
           pattern: rsbase-*
           merge-multiple: true
       - name: Checksums
-        run: cd dist && sha256sum * > ../SHA256SUMS-app.txt && mv ../SHA256SUMS-app.txt .
+        run: |
+          cd dist
+          [ "$(ls contents-* | wc -l)" = 8 ] || { echo "ERROR: the list of files of a package is missing"; exit 1; }
+          cat contents-* > SHA256SUMS-contents.txt && rm contents-*
+          sha256sum * > ../SHA256SUMS-app.txt && mv ../SHA256SUMS-app.txt .
       - name: Attest where the files were built   # check with: gh attestation verify <file> --repo <owner>/<repo>
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8   # v4
         with:

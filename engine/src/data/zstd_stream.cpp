@@ -67,7 +67,9 @@ struct ZstdLib {
 
     bool try_load(const char* path) {
 #ifdef _WIN32
-        HMODULE h = LoadLibraryA(path);
+        // By name only from the folder of this program and from System32, never from the current folder
+        const bool full = std::strchr(path, '\\') != nullptr;
+        HMODULE h = LoadLibraryExA(path, nullptr, full ? LOAD_WITH_ALTERED_SEARCH_PATH : LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!h) return false;
         auto sym = [h](const char* name) -> void* {
             return reinterpret_cast<void*>(GetProcAddress(h, name));
@@ -112,9 +114,7 @@ struct ZstdLib {
             "libzstd.dll",
             "zstd.dll",
             "C:\\Program Files\\Git\\ucrt64\\bin\\libzstd.dll",
-            "C:\\Program Files\\Git\\mingw64\\bin\\libzstd.dll",
-            "C:\\msys64\\ucrt64\\bin\\libzstd.dll",
-            "C:\\msys64\\mingw64\\bin\\libzstd.dll"
+            "C:\\Program Files\\Git\\mingw64\\bin\\libzstd.dll"
         };
         if (const char* localapp = std::getenv("LOCALAPPDATA")) {
             std::string base(localapp);
@@ -126,18 +126,20 @@ struct ZstdLib {
         }
 #else
         const char* candidates[] = {
-            "libzstd.so.1",
-            "libzstd.so",
-            "libzstd.1.dylib",
-            "libzstd.dylib",
-            // dlopen on macOS does not look in the folders of Homebrew and MacPorts by itself
+#ifdef __APPLE__
+            // Full paths only: for a bare name dlopen on macOS also looks in the current folder, and it does not look
+            // in the folders of Homebrew and MacPorts by itself
             "/opt/homebrew/lib/libzstd.1.dylib",   // Homebrew, Apple Silicon
             "/opt/homebrew/lib/libzstd.dylib",
             "/usr/local/lib/libzstd.1.dylib",      // Homebrew, Intel Mac
             "/usr/local/lib/libzstd.dylib",
-            "/opt/local/lib/libzstd.1.dylib",      // MacPorts
+            "/opt/local/lib/libzstd.1.dylib"       // MacPorts
+#else
+            "libzstd.so.1",
+            "libzstd.so",
             "/usr/lib/x86_64-linux-gnu/libzstd.so.1",
             "/usr/lib/aarch64-linux-gnu/libzstd.so.1"
+#endif
         };
         for (const char* p : candidates) {
             if (try_load(p)) break;

@@ -1479,6 +1479,7 @@ private:
     void rename_groups(long id, const std::vector<NameGroup>& groups, const std::string& op);
     void cmd_repscan(long id, const std::vector<std::string>& a);
     void cmd_prep(long id, const std::vector<std::string>& a);
+    bool is_open_file(const std::string& p) const;   // also through a link
     void cmd_save(long id, const std::vector<std::string>& a, bool view_only);
     void cmd_rescue(long id, const std::vector<std::string>& a);
     void cmd_backups(long id, const std::vector<std::string>& a);
@@ -4614,12 +4615,16 @@ private:
     bool failed_ = false;
 };
 
+bool Database::is_open_file(const std::string& p) const {
+    std::error_code ec;
+    return !path_.empty() && fs::equivalent(upath(p), upath(path_), ec);
+}
+
 void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_only) {
     if (a.empty()) { end_err(id, "no path"); return; }
     const std::string target = a[0];
     std::error_code ec;
-    if (view_only && fs::equivalent(upath(target), upath(path_), ec)) { end_err(id, "Cannot export over the open database; choose another file"); return; }
-    ec.clear();
+    if (view_only && is_open_file(target)) { end_err(id, "Cannot export over the open database; choose another file"); return; }
     // The games are read from the file by the offsets found when it was opened. If another program has written to
     // the file since, those offsets point anywhere, and what would be written is not the database.
     if (changed_outside()) { end_err(id, CHANGED_OUTSIDE); return; }
@@ -4957,6 +4962,7 @@ static std::string write_book(const std::string& path, const std::vector<Book::P
 
 void Database::cmd_mkbook(long id, const std::vector<std::string>& a) {
     if (a.size() < 3) { end_err(id, "usage: mkbook <path> <plies> <games> [white|black]"); return; }
+    if (is_open_file(a[0])) { end_err(id, "Cannot export over the open database; choose another file"); return; }
     Data::BookBuilderConfig cfg;
     cfg.max_ply = std::clamp(to_int(a[1], 24), 1, 200);
     cfg.min_games = uint32_t(std::max(1, to_int(a[2], 1)));
@@ -5043,6 +5049,7 @@ void Database::cmd_book(long id, const std::string& cmd, const std::vector<std::
     if (cmd == "booknew") { book_.clear(); end_ok(id, info()); return; }
     if (cmd == "booksave") {
         if (a.empty()) { end_err(id, "usage: booksave <path>"); return; }
+        if (is_open_file(a[0])) { end_err(id, "Cannot export over the open database; choose another file"); return; }
         if (const std::string why = write_book(a[0], book_.entries()); !why.empty()) { end_err(id, why); return; }
         end_ok(id, info());
         return;

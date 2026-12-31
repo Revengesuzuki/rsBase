@@ -2142,6 +2142,17 @@ int main() {
         CHECK(end(7) == "ok 1 1 5" && moves(9).empty() && moves(10) == "e7e5=2 ", "only Black's moves that were played twice");
         CHECK(end(11) == "err No move was played often enough for a book" && end(12) == "err Could not write the book" && end(15).rfind("err usage", 0) == 0, "what went wrong is said");
         CHECK(end(14) == "ok 1 1 1", "the book follows the filter");
+        // a book in the place of the games would delete them
+        const auto text = [&] { std::ifstream f(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); };
+        const std::string before = text(), link = (dir / "same.bin").string();
+        std::error_code no;
+        fs::create_hard_link(p, link, no);
+        std::stringstream in2;
+        out.str("");
+        in2 << "1 open " << pe(p) << "\n2 mkbook " << pe(p) << " 3 1\n3 bookopen " << pe(book) << "\n4 booksave " << pe(p) << "\n5 mkbook " << pe(no ? p : link) << " 3 1\nquit\n";
+        rs::db::run(in2, out);
+        for (int i : {2, 4, 5}) CHECK(end(i).rfind("err Cannot export over", 0) == 0, "a book over the open database is refused [" + end(i) + "]");
+        CHECK(text() == before, "and the games are still there");
     }
 
     std::error_code ec;

@@ -28,9 +28,9 @@ fn any_node(games: &[Game], test: impl Fn(&Game, usize) -> bool) -> bool { games
 /// Opens a file with the program that the system uses for it (the browser for .html).
 pub fn open_with_system(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(windows)]
-    { std::process::Command::new("explorer").arg(path).spawn().map(|_| ()) }
+    { std::process::Command::new(crate::pzfetch::windows_file("explorer.exe").unwrap_or_else(|| "explorer".into())).arg(path).spawn().map(|_| ()) }
     #[cfg(target_os = "macos")]
-    { std::process::Command::new("open").arg(path).spawn().map(|_| ()) }
+    { std::process::Command::new("/usr/bin/open").arg(path).spawn().map(|_| ()) }
     #[cfg(all(unix, not(target_os = "macos")))]
     { std::process::Command::new("xdg-open").arg(path).spawn().map(|_| ()) }
 }

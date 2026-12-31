@@ -55,6 +55,13 @@ mod wheel;
 mod widgets;
 
 fn main() -> eframe::Result<()> {
+    // Opened by a double click on a game, rsBase starts in the folder of that file. Windows would look there too for a
+    // library that a graphics driver or a system part asks for; not from here on.
+    #[cfg(windows)]
+    {
+        extern "system" { fn SetDllDirectoryW(path: *const u16) -> i32; }
+        unsafe { SetDllDirectoryW([0u16].as_ptr()); }
+    }
     let args: Vec<String> = std::env::args().collect();
     // an update asks the new program for this before it takes its place
     if args.len() == 2 && args[1] == "--version" { println!("rsBase {}", env!("CARGO_PKG_VERSION")); return Ok(()); }
