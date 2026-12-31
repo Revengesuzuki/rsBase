@@ -2723,5 +2723,7 @@
  "A right answer now gives half the points.": "Kalahati na lang ng puntos ang tamang sagot ngayon.",
  "Moves with their own points and text: {list}.": "Mga sulong na may sariling puntos at text: {list}.",
  "Pre-move: enter your next move while the engine is thinking": "Pre-move: ilagay ang susunod mong sulong habang nag-iisip ang engine",
- "Pre-move: {move}. Right-click or Esc takes it back.": "Pre-move: {move}. Binabawi ito ng right-click o Esc."
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Pre-move: {move}. Binabawi ito ng right-click o Esc.",
+ "rsBase cannot read its data in {folder}: {message}. Until you start it again it saves nothing there, so your data stays as it is.": "Hindi mabasa ng rsBase ang data nito sa {folder}: {message}. Hangga’t hindi mo ito muling binubuksan, wala itong ise-save doon, kaya mananatili ang data mo.",
+ "A part of rsBase's data could not be read. The old file is kept as {file}.": "Hindi mabasa ang bahagi ng data ng rsBase. Itinago ang lumang file bilang {file}."
 }

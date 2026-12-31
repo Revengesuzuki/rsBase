@@ -2866,5 +2866,7 @@
  "A right answer now gives half the points.": "Şimdi doğru cevap puanın yarısını getirir.",
  "Moves with their own points and text: {list}.": "Kendi puanı ve metni olan hamleler: {list}.",
  "Pre-move: enter your next move while the engine is thinking": "Ön hamle (pre-move): motor düşünürken sıradaki hamlenizi girin",
- "Pre-move: {move}. Right-click or Esc takes it back.": "Ön hamle: {move}. Sağ tık ya da Esc geri alır."
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Ön hamle: {move}. Sağ tık ya da Esc geri alır.",
+ "rsBase cannot read its data in {folder}: {message}. Until you start it again it saves nothing there, so your data stays as it is.": "rsBase {folder} içindeki verilerini okuyamıyor: {message}. Yeniden başlatana kadar oraya hiçbir şey kaydetmez, böylece verileriniz olduğu gibi kalır.",
+ "A part of rsBase's data could not be read. The old file is kept as {file}.": "rsBase verilerinin bir bölümü okunamadı. Eski dosya {file} adıyla saklandı."
 }

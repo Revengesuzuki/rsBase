@@ -2930,5 +2930,7 @@
  "A right answer now gives half the points.": "Una respuesta correcta ahora da la mitad de los puntos.",
  "Moves with their own points and text: {list}.": "Jugadas con puntos y texto propios: {list}.",
  "Pre-move: enter your next move while the engine is thinking": "Jugada anticipada: introduzca su próxima jugada mientras el motor piensa",
- "Pre-move: {move}. Right-click or Esc takes it back.": "Jugada anticipada: {move}. Clic derecho o Esc la anula."
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Jugada anticipada: {move}. Clic derecho o Esc la anula.",
+ "rsBase cannot read its data in {folder}: {message}. Until you start it again it saves nothing there, so your data stays as it is.": "rsBase no puede leer sus datos en {folder}: {message}. Hasta que lo inicie de nuevo no guardará nada allí, así que sus datos quedan como están.",
+ "A part of rsBase's data could not be read. The old file is kept as {file}.": "No se pudo leer una parte de los datos de rsBase. El archivo antiguo se conserva como {file}."
 }

@@ -38,6 +38,8 @@ pub struct Answer { pub san: String, pub uci: String, pub points: u32, pub text:
 #[derive(Clone, Debug)]
 pub struct Node {
     pub parent: Option<NodeId>,
+    /// The number of moves from the start of the game, see `ply`
+    pub depth: usize,
     pub pos: Position,
     pub mv: Option<Move>,
     pub san: String,
@@ -60,8 +62,8 @@ pub struct Node {
 }
 
 impl Node {
-    fn new(parent: Option<NodeId>, pos: Position, mv: Option<Move>, san: String, uci: String) -> Self {
-        Node { parent, pos, mv, san, uci, children: vec![], comment: String::new(), pre_comment: String::new(), nags: vec![], eval: None, shapes: vec![], clock: String::new(), quiz: None, critical: 0, other: vec![], folded: false }
+    fn new(parent: Option<NodeId>, depth: usize, pos: Position, mv: Option<Move>, san: String, uci: String) -> Self {
+        Node { parent, depth, pos, mv, san, uci, children: vec![], comment: String::new(), pre_comment: String::new(), nags: vec![], eval: None, shapes: vec![], clock: String::new(), quiz: None, critical: 0, other: vec![], folded: false }
     }
 
     /// The time spent on the move as the file has it, "0:00:12" (`[%emt ...]`, which ChessBase writes in place of a clock)
@@ -120,7 +122,7 @@ impl Game {
             headers.push(("SetUp".into(), "1".into()));
             headers.push(("FEN".into(), start_fen.clone()));
         }
-        Ok(Game { headers, chess960: pos.chess960, start_fen, nodes: vec![Node::new(None, pos, None, String::new(), String::new())], root: 0, current: 0, warnings: 0 })
+        Ok(Game { headers, chess960: pos.chess960, start_fen, nodes: vec![Node::new(None, 0, pos, None, String::new(), String::new())], root: 0, current: 0, warnings: 0 })
     }
 
     // ---- headers, kept in the order in which they were added ----
@@ -135,7 +137,8 @@ impl Game {
     pub fn cur(&self) -> &Node { &self.nodes[self.current] }
     pub fn pos(&self) -> &Position { &self.nodes[self.current].pos }
 
-    pub fn ply(&self, id: NodeId) -> usize { let mut n = 0; let mut x = id; while let Some(p) = self.nodes[x].parent { n += 1; x = p; } n }
+    /// The notation asks this for every move in every frame, so it must not walk back to the start
+    pub fn ply(&self, id: NodeId) -> usize { self.nodes[id].depth }
     pub fn is_mainline(&self, id: NodeId) -> bool {
         let mut x = id;
         while let Some(p) = self.nodes[x].parent { if self.nodes[p].children.first() != Some(&x) { return false; } x = p; }
@@ -163,7 +166,7 @@ impl Game {
         if let Some(&e) = self.nodes[at].children.iter().find(|&&c| self.nodes[c].uci == uci) { self.current = e; return e; }
         let san = san.map_or_else(|| pos.to_san(m), String::from);
         let id = self.nodes.len();
-        self.nodes.push(Node::new(Some(at), pos.apply(m), Some(*m), san, uci));
+        self.nodes.push(Node::new(Some(at), self.nodes[at].depth + 1, pos.apply(m), Some(*m), san, uci));
         self.nodes[at].children.push(id);
         self.current = id;
         id
@@ -173,7 +176,7 @@ impl Game {
         if let Some(&e) = self.nodes[at].children.iter().find(|&&c| self.nodes[c].uci == NULL_UCI) { self.current = e; return Some(e); }
         let pos = self.nodes[at].pos.after_null()?;
         let id = self.nodes.len();
-        self.nodes.push(Node::new(Some(at), pos, None, NULL_SAN.into(), NULL_UCI.into()));
+        self.nodes.push(Node::new(Some(at), self.nodes[at].depth + 1, pos, None, NULL_SAN.into(), NULL_UCI.into()));
         self.nodes[at].children.push(id);
         self.current = id;
         Some(id)
@@ -287,6 +290,11 @@ impl Game {
         let inside = self.is_ancestor_or_self(id, self.current);
         let n = &mut self.nodes[id];
         n.parent = None; n.mv = None; n.san.clear(); n.uci.clear(); n.nags.clear(); n.critical = 0; n.pre_comment.clear();
+        let mut todo = vec![(id, 0)];
+        while let Some((x, depth)) = todo.pop() {
+            self.nodes[x].depth = depth;
+            todo.extend(self.nodes[x].children.iter().map(|&c| (c, depth + 1)));
+        }
         self.root = id;
         self.start_fen = fen.clone();
         self.set_header("SetUp", "1");
@@ -331,10 +339,10 @@ impl Game {
                     let dp = self.nodes[to].pos;
                     let mut c = if is_null_san(&self.nodes[s].san) {
                         let Some(after) = dp.after_null() else { all = false; continue };
-                        Node::new(Some(to), after, None, NULL_SAN.into(), NULL_UCI.into())
+                        Node::new(Some(to), self.nodes[to].depth + 1, after, None, NULL_SAN.into(), NULL_UCI.into())
                     } else {
                         let Some(mv) = dp.move_from_san(&self.nodes[s].san) else { all = false; continue };
-                        Node::new(Some(to), dp.apply(&mv), Some(mv), dp.to_san(&mv), dp.to_uci(&mv))
+                        Node::new(Some(to), self.nodes[to].depth + 1, dp.apply(&mv), Some(mv), dp.to_san(&mv), dp.to_uci(&mv))
                     };
                     let o = &self.nodes[s];
                     c.comment = o.comment.clone();
@@ -495,6 +503,10 @@ mod tests {
                     }
                 }
                 assert!(g.contains(g.current), "round {round}: the board shows a deleted node after {ops:?}");
+                for x in (0..g.nodes.len()).filter(|&x| g.contains(x)) {
+                    let up = std::iter::successors(g.node(x).parent, |&p| g.node(p).parent).count();
+                    assert_eq!(g.ply(x), up, "round {round}: the move number after {ops:?}");
+                }
                 let _ = (g.is_mainline(n), g.variation_start(n), g.moves_after(n), g.outcome(n), g.repetition_count(n));
             }
             let text = crate::chess::pgn::write_pgn(&g, true, true);

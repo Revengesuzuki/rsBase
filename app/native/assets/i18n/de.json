@@ -2930,5 +2930,7 @@
  "A right answer now gives half the points.": "Eine richtige Antwort bringt jetzt die halben Punkte.",
  "Moves with their own points and text: {list}.": "Züge mit eigenen Punkten und eigenem Text: {list}.",
  "Pre-move: enter your next move while the engine is thinking": "Vorauszug: Den nächsten Zug eingeben, während die Engine rechnet",
- "Pre-move: {move}. Right-click or Esc takes it back.": "Vorauszug: {move}. Rechtsklick oder Esc nimmt ihn zurück."
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Vorauszug: {move}. Rechtsklick oder Esc nimmt ihn zurück.",
+ "rsBase cannot read its data in {folder}: {message}. Until you start it again it saves nothing there, so your data stays as it is.": "rsBase kann seine Daten in {folder} nicht lesen: {message}. Bis zum nächsten Start speichert es dort nichts, Ihre Daten bleiben also, wie sie sind.",
+ "A part of rsBase's data could not be read. The old file is kept as {file}.": "Ein Teil der Daten von rsBase konnte nicht gelesen werden. Die alte Datei bleibt als {file} erhalten."
 }

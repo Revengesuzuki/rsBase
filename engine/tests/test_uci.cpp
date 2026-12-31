@@ -7,6 +7,7 @@
 //   ./test_uci
 // It uses the built-in net, so it does not depend on rsengine.rsnnue.
 #include "../src/book/polyglot.hpp"
+#include "../src/core/movegen.hpp"
 #include "../src/core/bitboard.hpp"
 #include "../src/core/io.hpp"
 #include "../src/core/thread.hpp"
@@ -119,6 +120,14 @@ int main() {
         uci.process_line("ponderhit");
         check(wait_for("bestmove", 20000), "no bestmove after ponderhit with limited strength");
         send(uci, {"setoption name UCI_LimitStrength value false"});
+
+        {   // More legal moves than a move list holds. The list was written past its end, and the program ended.
+            Position crowded;
+            check(crowded.set_fen("QQQQQQnk/Q4Q1p/Q5QQ/Q6Q/Q6Q/Q6Q/Q6Q/KQQQQQQQ w - - 0 1"), "a board full of queens");
+            MoveList list;
+            MoveGen::generate_legal(crowded, list);
+            check(list.size() == MAX_MOVES, "a full move list ends at its last place");
+        }
 
         // an empty BookFile takes the book away again
         {

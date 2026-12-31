@@ -423,20 +423,6 @@ bool write_state(const fs::path& database, const TitledState& st, std::string& e
     return replace_file(tmp, file, err);
 }
 
-// Does the file end with an empty line, as a PGN file must before the next game?
-int trailing_newlines(const fs::path& file) {
-    std::ifstream in(file, std::ios::binary | std::ios::ate);
-    const std::streamoff size = in ? std::streamoff(in.tellg()) : 0;
-    if (size <= 0) return 2;   // nothing there yet: no gap needed
-    char tail[4] = {0, 0, 0, 0};
-    const std::streamoff n = std::min<std::streamoff>(size, 4);
-    in.seekg(size - n);
-    in.read(tail, n);
-    int lines = 0;
-    for (std::streamoff i = n - 1; i >= 0 && (tail[i] == '\n' || tail[i] == '\r'); --i) lines += tail[i] == '\n';
-    return lines;
-}
-
 } // namespace
 
 bool titled_count(const fs::path& database, uint64_t games, std::string& err) {
@@ -470,7 +456,7 @@ bool titled_update(const fs::path& database, const std::vector<TitledSource>& so
     if (!games.learn(database, tick)) { err = "Could not read the database"; return false; }
     base = db_size;
 
-    const fs::path tmp = with_suffix(database, ".rsupdate-tmp");
+    const fs::path tmp = append_text(database);
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out) { err = "Could not write the file"; return false; }
@@ -491,25 +477,8 @@ bool titled_update(const fs::path& database, const std::vector<TitledSource>& so
     result.newest = games.newest();
     result.total = games.learned() + result.stats.kept;
 
-    if (result.stats.kept > 0) {
-        const int gap = trailing_newlines(database);
-        if (!append_begin(database)) { fs::remove(tmp, ec); err = "Could not write the database"; return false; }
-        bool ok = false;
-        {
-            std::ifstream in(tmp, std::ios::binary);
-            std::ofstream out(database, std::ios::binary | std::ios::app);
-            if (in && out) {
-                for (int i = gap; i < 2; ++i) out << '\n';
-                out << in.rdbuf();
-                out.flush();
-                ok = bool(out);
-            }
-        }
-        if (ok) ok = sync_file(database);
-        if (!ok) { append_recover(database); fs::remove(tmp, ec); err = "Could not write the database (is the disk full?)"; return false; }
-        append_end(database);
-    }
-    fs::remove(tmp, ec);
+    if (result.stats.kept > 0 && !append_join(database, false)) { err = "Could not write the database (is the disk full?)"; return false; }
+    append_end(database);
 
     // The sources go into the state only now that their games are in the file. If the program dies in between, the
     // next update reads the same sources again and finds every game present.

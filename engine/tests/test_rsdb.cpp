@@ -1390,6 +1390,21 @@ int main() {
         o = session("1 open " + pe(lone.string()) + "\n2 delete 0\n3 save " + pe(lone.string()) + " backup 3\n");
         CHECK(info(o, 3, 2) == "err" && games_in(lone) == "4" && !fs::exists(fs::path(lone.string() + ".rsdb-tmp")), "no backup, no save: the file still has 4 games");
 
+        // a file the user made read-only is not replaced, and a new file has the rights of the old one
+        {
+            const fs::path ro = sdir / "read only.pgn";
+            four_games(ro);
+            fs::permissions(ro, fs::perms::owner_read);
+            o = session("1 open " + pe(ro.string()) + "\n2 delete 0\n3 save " + pe(ro.string()) + " backup 3\n");
+            CHECK(info(o, 3, 2) == "err" && games_in(ro) == "4" && !fs::exists(fs::path(ro.string() + ".rsdb-tmp")), "a read-only file is not replaced");
+#ifndef _WIN32
+            fs::permissions(ro, fs::perms::owner_read | fs::perms::owner_write);
+            o = session("1 open " + pe(ro.string()) + "\n2 delete 0\n3 save " + pe(ro.string()) + "\n");
+            CHECK(info(o, 3) == "3" && fs::status(ro).permissions() == (fs::perms::owner_read | fs::perms::owner_write), "a save keeps the access rights");
+#endif
+            fs::permissions(ro, fs::perms::owner_all);
+        }
+
         // what an interrupted save or append left behind is cleared by the next open
         const fs::path ap = sdir / "append.pgn";
         four_games(ap);
@@ -1402,6 +1417,43 @@ int main() {
         CHECK(!fs::exists(fs::path(ap.string() + ".rsdb-append")) && !fs::exists(fs::path(ap.string() + ".rsdb-tmp")), "open: the note and the temporary file are gone");
         o = session("1 open " + dbe + "\n2 append " + pe(ap.string()) + " 0,1\n");
         CHECK(info(o, 2) == "2" && games_in(ap) == "6" && !fs::exists(fs::path(ap.string() + ".rsdb-append")), "append: 2 games added, no note left");
+
+        // An append that stopped, and then somebody else wrote to the file: nothing of theirs may be cut off.
+        {
+            auto text_of = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };
+            auto put = [](const fs::path& p, const std::string& s) { std::ofstream f(p, std::ios::binary); f << s; };
+            const std::string mine = "[Event \"mine\"]\n\n1. d4 d5 *\n", theirs = "[Event \"theirs\"]\n\n1. c4 *\n";
+            four_games(ap);
+            const std::string base = text_of(ap);
+            const fs::path note = ap.string() + ".rsdb-append", added = ap.string() + ".rsdb-added";
+            auto after = [&](const std::string& file, const std::string& rule, const std::string& text) {
+                put(ap, file);
+                if (!text.empty()) put(added, text);
+                put(note, "rsbase-append " + std::to_string(base.size()) + (rule.empty() ? "" : " 0 " + std::to_string(mine.size()) + ' ' + rule) + "\n");
+                session("1 open " + pe(ap.string()) + "\n");
+                CHECK(!fs::exists(note) && !fs::exists(added), "unfinished append: nothing is left beside the file");
+                return text_of(ap);
+            };
+            CHECK(after(base + mine.substr(0, 9), "keep", mine) == base, "a half append is cut off");
+            CHECK(after(base + mine.substr(0, 9) + std::string(12, '\0'), "keep", mine) == base, "so is one that a power cut filled with zeros");
+            CHECK(after(base + mine, "keep", mine) == base + mine, "a finished append stays when only its note was left");
+            CHECK(after(base + mine, "cut", mine) == base, "a finished append whose list is missing is cut off");
+            CHECK(after(base + theirs, "keep", mine) == base + theirs, "games of another program stay");
+            CHECK(after(base + mine.substr(0, 9) + theirs, "cut", mine) == base + mine.substr(0, 9) + theirs, "also behind a half append");
+            CHECK(after(base + mine + theirs, "cut", mine) == base + mine + theirs, "also behind a finished one");
+            CHECK(after(base + mine.substr(0, 9), "keep", "") == base + mine.substr(0, 9), "without the text nothing is cut");
+            put(ap, base);
+            put(note, "rsbase-append 12");
+            session("1 open " + pe(ap.string()) + "\n");
+            CHECK(text_of(ap) == base, "a note that was cut short does not cut the file");
+            // the note of version 2.14.0 and earlier holds only the length: the file is cut, but kept as a backup
+            fs::remove_all(bdir);
+            CHECK(after(base + theirs, "", "") == base, "an old note cuts the file");
+            std::string kept;
+            std::error_code e3;
+            for (auto& f : fs::directory_iterator(bdir, e3)) kept = text_of(f.path());
+            CHECK(kept == base + theirs, "and what was cut is in a backup");
+        }
 
         // the journal: the input ends without "quit", as when the app crashes
         const fs::path jp = sdir / "journal.pgn";

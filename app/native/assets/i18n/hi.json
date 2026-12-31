@@ -2786,5 +2786,7 @@
  "A right answer now gives half the points.": "अब सही उत्तर पर आधे अंक मिलेंगे।",
  "Moves with their own points and text: {list}.": "अपने अंक और पाठ वाली चालें: {list}।",
  "Pre-move: enter your next move while the engine is thinking": "प्री-मूव: इंजन के सोचते समय अपनी अगली चाल दर्ज करें",
- "Pre-move: {move}. Right-click or Esc takes it back.": "प्री-मूव: {move}। राइट-क्लिक या Esc से वापस लें।"
+ "Pre-move: {move}. Right-click or Esc takes it back.": "प्री-मूव: {move}। राइट-क्लिक या Esc से वापस लें।",
+ "rsBase cannot read its data in {folder}: {message}. Until you start it again it saves nothing there, so your data stays as it is.": "rsBase {folder} में अपना डेटा नहीं पढ़ पा रहा है: {message}। दोबारा शुरू करने तक वह वहाँ कुछ भी सहेजता नहीं, इसलिए आपका डेटा जैसा है वैसा ही रहता है।",
+ "A part of rsBase's data could not be read. The old file is kept as {file}.": "rsBase के डेटा का एक भाग पढ़ा नहीं जा सका। पुरानी फ़ाइल {file} नाम से रखी गई है।"
 }

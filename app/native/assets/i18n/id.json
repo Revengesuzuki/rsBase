@@ -2723,5 +2723,7 @@
  "A right answer now gives half the points.": "Jawaban benar sekarang bernilai separuh.",
  "Moves with their own points and text: {list}.": "Langkah dengan poin dan teks sendiri: {list}.",
  "Pre-move: enter your next move while the engine is thinking": "Pra-langkah: masukkan langkah berikutnya saat mesin berpikir",
- "Pre-move: {move}. Right-click or Esc takes it back.": "Pra-langkah: {move}. Klik kanan atau Esc membatalkannya."
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Pra-langkah: {move}. Klik kanan atau Esc membatalkannya.",
+ "rsBase cannot read its data in {folder}: {message}. Until you start it again it saves nothing there, so your data stays as it is.": "rsBase tidak dapat membaca datanya di {folder}: {message}. Sampai dijalankan lagi, rsBase tidak menyimpan apa pun di sana, jadi data Anda tetap seperti semula.",
+ "A part of rsBase's data could not be read. The old file is kept as {file}.": "Sebagian data rsBase tidak dapat dibaca. Berkas lama disimpan sebagai {file}."
 }

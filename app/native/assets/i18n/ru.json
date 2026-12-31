@@ -2994,5 +2994,7 @@
  "A right answer now gives half the points.": "Верный ответ теперь даст половину очков.",
  "Moves with their own points and text: {list}.": "Ходы со своими очками и текстом: {list}.",
  "Pre-move: enter your next move while the engine is thinking": "Предварительный ход: вводите следующий ход, пока движок думает",
- "Pre-move: {move}. Right-click or Esc takes it back.": "Предварительный ход: {move}. Правая кнопка мыши или Esc отменяет его."
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Предварительный ход: {move}. Правая кнопка мыши или Esc отменяет его.",
+ "rsBase cannot read its data in {folder}: {message}. Until you start it again it saves nothing there, so your data stays as it is.": "rsBase не может прочитать свои данные в {folder}: {message}. До следующего запуска программа ничего туда не записывает, поэтому ваши данные останутся как есть.",
+ "A part of rsBase's data could not be read. The old file is kept as {file}.": "Часть данных rsBase не удалось прочитать. Старый файл сохранён как {file}."
 }

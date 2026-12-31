@@ -2224,8 +2224,9 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
 
     // An update adds to the PGN of an earlier import. It needs the list of what that import wrote.
     std::error_code ec;
-    const fs::path sync = upath(dst + ".cbsync"), sync_part = upath(dst + ".cbsync.part"), adding = upath(dst + ".adding");
+    const fs::path sync = upath(dst + ".cbsync"), sync_part = upath(dst + ".cbsync.part");
     const bool update = opt.update && fs::exists(target, ec);
+    const fs::path adding = update ? append_text(target) : upath(dst + ".adding");
     // an earlier update that died while it added its games: take them out again, the list does not know them
     if (update) append_recover(target);
     Known known;
@@ -2293,33 +2294,9 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
     if (zipped) rep.format = "ZIP " + rep.format;
 
     if (ok && update && rep.games > 0) {
-        // Join the new games to the PGN. If that fails half way, the PGN is cut back to its old length.
-        // The note written here (safefile.hpp) stays until the list of imported games is in place as well. A crash
-        // before that makes the next open cut the PGN back, so the PGN and the list always describe the same games.
-        const uint64_t before = fs::file_size(target, ec);
-        bool joined = false;
-        if (!ec && append_begin(target)) {
-            std::ifstream in(adding, std::ios::binary);
-            std::fstream pgn(target, std::ios::binary | std::ios::in | std::ios::out);
-            if (in && pgn && !ec) {
-                // games are separated by an empty line, whatever the file ended with
-                char end[4] = {0, 0, 0, 0};
-                const uint64_t tail = std::min<uint64_t>(before, 4);
-                pgn.seekg(std::streamoff(before - tail));
-                pgn.read(end, std::streamsize(tail));
-                int line_ends = 0;
-                for (uint64_t i = tail; i > 0 && (end[i - 1] == '\n' || end[i - 1] == '\r'); --i) line_ends += end[i - 1] == '\n';
-                pgn.clear();
-                pgn.seekp(0, std::ios::end);
-                if (before > 0 && line_ends < 2) pgn << (line_ends == 1 ? "\n" : "\n\n");
-                pgn << in.rdbuf();
-                pgn.flush();
-                joined = bool(pgn);
-            }
-        }
-        if (!joined) {
-            append_recover(target);
-            fs::resize_file(target, before, ec);
+        // Join the new games to the PGN. The note this leaves (safefile.hpp) stays until the list of imported games is in
+        // place as well. A crash before that makes the next open cut the PGN back, so both always describe the same games.
+        if (!append_join(target, true)) {
             ok = false;
             err = "Adding the new games to the PGN file failed (is the disk full?).";
         }

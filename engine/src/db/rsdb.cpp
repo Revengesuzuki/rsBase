@@ -3625,26 +3625,9 @@ void Database::cmd_append(long id, const std::vector<std::string>& a) {
     }
     if (pick.empty()) { end_ok(id, "0"); return; }
     if (std::ifstream in(tp, std::ios::binary); in && starts_as_utf16(in)) { end_err(id, UTF16_FILE); return; }
-    // From here on a note beside the file says how long it was. If the program dies during the append, the next
-    // open cuts the file back to that length, so no half game stays at its end.
-    if (!append_begin(tp)) { end_err(id, "Could not write the file"); return; }
-    // does the file end with a newline? This decides how many line breaks go before the first new game
-    bool need_gap = false;
-    {
-        std::ifstream in(tp, std::ios::binary | std::ios::ate);
-        if (in && in.tellg() > 0) {
-            in.seekg(-1, std::ios::end);
-            char c = 0;
-            in.get(c);
-            need_gap = true;
-            if (c != '\n') {   // the last line is not terminated yet
-                std::ofstream fix(tp, std::ios::binary | std::ios::app);
-                fix << '\n';
-            }
-        }
-    }
-    std::ofstream o(tp, std::ios::binary | std::ios::app);
-    if (!o) { append_end(tp); end_err(id, "Could not write the file"); return; }
+    append_recover(tp);
+    std::ofstream o(append_text(tp), std::ios::binary | std::ios::trunc);
+    if (!o) { end_err(id, "Could not write the file"); return; }
     std::ifstream f;
     if (!path_.empty()) f.open(upath(path_), std::ios::binary);
     size_t written = 0;
@@ -3652,16 +3635,14 @@ void Database::cmd_append(long id, const std::vector<std::string>& a) {
         std::string t = to_utf8(game_text(games_[gi], path_.empty() ? nullptr : &f), charset_);
         while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
         if (t.empty()) continue;
-        if (need_gap || written) o << '\n';
+        if (written) o << '\n';
         o << t << '\n';
         ++written;
     }
-    o.flush();
-    const bool ok = bool(o);
     o.close();
-    // a write that failed half way (a full disk) is taken out again, like one cut short by a crash
-    if (ok) append_end(tp); else append_recover(tp);
-    if (!ok) { end_err(id, "Could not write the file"); return; }
+    if (!o) { append_end(tp); end_err(id, "Could not write the file"); return; }
+    if (written && !append_join(tp, false)) { end_err(id, "Could not write the file"); return; }
+    append_end(tp);
     end_ok(id, std::to_string(written));
 }
 
