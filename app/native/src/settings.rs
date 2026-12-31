@@ -62,6 +62,8 @@ pub struct Settings {
     pub book_file: String,
     pub own_book: bool,
     pub play_book: bool,
+    /// a move can be entered while the opponent is thinking
+    pub premove: bool,
     pub search_mode: String,
     /// saved as "evaluation": the old name held "Hybrid", the default until 2.12, for everyone who never chose
     #[serde(rename = "evaluation")]
@@ -139,6 +141,7 @@ impl Default for Settings {
             book_file: String::new(),
             own_book: false,
             play_book: true,
+            premove: true,
             search_mode: "AlphaBeta".into(),
             eval_mode: "NNUE".into(),
             old_eval_mode: String::new(),
@@ -207,14 +210,17 @@ impl Settings {
     /// A new installation has neither settings nor a stored game.
     pub fn first_run() -> bool { !Self::path().exists() && !Store::path().exists() }
     pub fn load() -> Settings {
-        let mut s = match std::fs::read(Self::path()) {
-            Err(_) => Settings::default(),
-            Ok(b) => {
+        let mut s = match read_own(&Self::path()) {
+            Err(e) => { cannot_read(&e); LOCKED.store(true, Ordering::Relaxed); Settings::default() }
+            Ok(None) => Settings::default(),
+            Ok(Some(b)) => {
                 let (s, whole) = Self::parse(&String::from_utf8_lossy(&b));
                 // the next save writes over the file, so a damaged one is kept
                 if !whole {
-                    let _ = std::fs::copy(Self::path(), Self::path().with_extension("json.broken"));
-                    UNREADABLE.store(true, Ordering::Relaxed);
+                    let keep = broken_name(&Self::path());
+                    let _ = std::fs::copy(Self::path(), &keep);
+                    if keep.extension().is_some_and(|x| x == "broken") { UNREADABLE.store(true, Ordering::Relaxed); }
+                    else { *lock(&DAMAGED) = keep.file_name().map(|f| f.to_string_lossy().to_string()); }
                 }
                 s
             }
@@ -263,6 +269,7 @@ impl Settings {
     fn paths_mut(&mut self) -> [&mut String; 5] { [&mut self.engine_path, &mut self.eval_file, &mut self.syzygy_path, &mut self.book_file, &mut self.engine2_path] }
 
     pub fn save(&self) {
+        if LOCKED.load(Ordering::Relaxed) { return; }
         let mut stored = self.clone();
         for p in stored.paths_mut() { *p = path_to_stored(p); }
         if let Ok(t) = serde_json::to_string_pretty(&stored) {
@@ -271,16 +278,48 @@ impl Settings {
     }
 }
 
-/// Writes a file through a temporary one that is on the disk before it takes the place of the old file.
+/// Writes a file through a temporary one that is on the disk before it takes the place of the old file. The new file
+/// has the access rights of the old one. A link stays a link, and a read-only file is not replaced.
 pub fn write_atomic(p: &std::path::Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
     use std::io::Write;
+    let real = if p.is_symlink() { p.canonicalize()? } else { p.to_path_buf() };
+    let p = real.as_path();
+    let rights = std::fs::metadata(p).ok().map(|m| m.permissions());
+    if rights.as_ref().is_some_and(|r| r.readonly()) { return Err(std::io::ErrorKind::PermissionDenied.into()); }
     let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
-    let done = std::fs::File::create(&tmp).and_then(|mut f| { f.write_all(text.as_ref())?; f.sync_all() }).and_then(|_| std::fs::rename(&tmp, p));
+    let done = std::fs::File::create(&tmp).and_then(|mut f| { f.write_all(text.as_ref())?; f.sync_all() })
+        .and_then(|_| rights.map_or(Ok(()), |r| std::fs::set_permissions(&tmp, r)))
+        .and_then(|_| std::fs::rename(&tmp, p));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
     done
 }
 
 static UNREADABLE: AtomicBool = AtomicBool::new(false);
+/// settings.json is there but could not be read: it is not written over in this session.
+static LOCKED: AtomicBool = AtomicBool::new(false);
+static CANNOT_READ: Mutex<Option<String>> = Mutex::new(None);
+
+/// A file of rsBase itself; None when there is none. Another program (a virus scanner, a backup) can hold it for a
+/// moment, so an error is tried again before it counts.
+fn read_own(p: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut tries = 0;
+    loop {
+        match std::fs::read(p) {
+            Ok(b) => return Ok(Some(b)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if tries == 10 => return Err(e),
+            Err(_) => { tries += 1; std::thread::sleep(Duration::from_millis(100)); }
+        }
+    }
+}
+fn cannot_read(e: &std::io::Error) { *lock(&CANNOT_READ) = Some(crate::i18n::io_err(e)); }
+
+/// Where a damaged file is kept: settings.json.broken, or with a number when there is one from an earlier time
+fn broken_name(p: &std::path::Path) -> PathBuf {
+    let name = |n: usize| p.with_extension(if n < 2 { "json.broken".to_string() } else { format!("json.broken{n}") });
+    let now = std::fs::read(p).ok();
+    (1..100).map(name).find(|f| !f.exists() || std::fs::read(f).ok() == now).unwrap_or_else(|| name(100))
+}
 static SAVE_ERROR: Mutex<Option<String>> = Mutex::new(None);
 /// The user has been told about the save error. A save that works again takes this back.
 static SAVE_ERROR_TOLD: AtomicBool = AtomicBool::new(false);
@@ -300,6 +339,10 @@ pub fn save_failed(e: &std::io::Error) -> String { crate::i18n::tv("rsBase canno
 /// Something the user has to know about the files of rsBase, once
 pub fn take_notice() -> Option<String> {
     if UNREADABLE.swap(false, Ordering::Relaxed) { return Some(crate::i18n::t("Some settings could not be read and have their default value. The old file is kept as settings.json.broken.")); }
+    if let Some(e) = lock(&CANNOT_READ).take() {
+        return Some(crate::i18n::tv("rsBase cannot read its data in {folder}: {message}. Until you start it again it saves nothing there, so your data stays as it is.", &[("folder", &data_dir().to_string_lossy()), ("message", &e)]));
+    }
+    if let Some(f) = lock(&DAMAGED).take() { return Some(crate::i18n::tv("A part of rsBase's data could not be read. The old file is kept as {file}.", &[("file", &f)])); }
     let e = SAVE_ERROR.lock().ok()?.take()?;
     if SAVE_ERROR_TOLD.swap(true, Ordering::Relaxed) { return None; }
     Some(crate::i18n::tv("rsBase cannot save its data in {folder}: {message}", &[("folder", &data_dir().to_string_lossy()), ("message", &e)]))
@@ -316,9 +359,7 @@ impl Store {
     pub fn load() -> Store {
         let saver = Saver::own();
         saver.flush();
-        let map = read_store(&saver.path).unwrap_or_default();
-        *lock(&saver.known) = map.clone();
-        Store { map }
+        Store { map: saver.load() }
     }
     pub fn get(&self, k: &str) -> Option<&str> { self.map.get(k).map(|s| s.as_str()) }
     pub fn set(&mut self, k: &str, v: &str) {
@@ -349,13 +390,18 @@ static WAKE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
-/// None when there is no file. One that cannot be read is kept as store.json.broken, because the next change writes a
-/// new file.
-fn read_store(p: &std::path::Path) -> Option<Map> {
-    let t = std::fs::read(p).ok()?;
-    let m = serde_json::from_slice(&t).ok();
-    if m.is_none() { let _ = std::fs::rename(p, p.with_extension("json.broken")); }
-    m
+static DAMAGED: Mutex<Option<String>> = Mutex::new(None);
+
+/// None when there is no file. Of a damaged one everything that can be read is used, and a copy is kept, because the
+/// next change writes a new file.
+fn read_store(p: &std::path::Path) -> std::io::Result<Option<Map>> {
+    let Some(t) = read_own(p)? else { return Ok(None) };
+    if let Ok(m) = serde_json::from_slice(&t) { return Ok(Some(m)); }
+    let keep = broken_name(p);
+    std::fs::write(&keep, &t)?;
+    *lock(&DAMAGED) = keep.file_name().map(|f| f.to_string_lossy().to_string());
+    let all: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&t).unwrap_or_default();
+    Ok(Some(all.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect()))
 }
 
 /// How long changes are collected before the file is written. A crash of the computer can cost this much, plus the time
@@ -371,11 +417,13 @@ struct Saver {
     more: Condvar,
     /// What the file held after the last read or write. Used when the file has disappeared. Held during a write.
     known: Mutex<Map>,
+    /// The file was there at the start but could not be read. What this session holds is not the user's data.
+    locked: AtomicBool,
 }
 
 impl Saver {
     fn new(path: PathBuf) -> Arc<Saver> {
-        let s = Arc::new(Saver { path, pending: Mutex::default(), more: Condvar::new(), known: Mutex::default() });
+        let s = Arc::new(Saver { path, pending: Mutex::default(), more: Condvar::new(), known: Mutex::default(), locked: AtomicBool::new(false) });
         let own = s.clone();
         let started = std::thread::Builder::new().name("store".into()).spawn(move || own.run());
         if let Err(e) = started { eprintln!("rsBase: no thread for saving: {e}"); }
@@ -384,6 +432,14 @@ impl Saver {
     fn own() -> &'static Arc<Saver> {
         static OWN: OnceLock<Arc<Saver>> = OnceLock::new();
         OWN.get_or_init(|| Saver::new(Store::path()))
+    }
+    fn load(&self) -> Map {
+        let map = match read_store(&self.path) {
+            Ok(m) => m.unwrap_or_default(),
+            Err(e) => { cannot_read(&e); self.locked.store(true, Ordering::Relaxed); Map::new() }
+        };
+        *lock(&self.known) = map.clone();
+        map
     }
     fn change(&self, k: &str, v: Option<String>) { self.change_all(BTreeMap::from([(k.to_string(), v)])); }
     fn change_all(&self, all: BTreeMap<String, Option<String>>) {
@@ -405,6 +461,7 @@ impl Saver {
     }
     /// Writes what is pending. False when that failed; the changes then stay pending.
     fn flush(&self) -> bool {
+        if self.locked.load(Ordering::Relaxed) { return false; }
         // The panic hook comes here too, perhaps while a write is under way, so this does not wait forever.
         let until = Instant::now() + Duration::from_secs(5);
         let mut known = loop {
@@ -415,10 +472,13 @@ impl Saver {
                 Err(TryLockError::WouldBlock) => return false,
             }
         };
-        let changes = std::mem::take(&mut *lock(&self.pending));
-        if changes.is_empty() { return true; }
+        if lock(&self.pending).is_empty() { return true; }
         // A second window of rsBase may have written other keys, so the changes go into the file as it is now.
-        let mut m = read_store(&self.path).unwrap_or_else(|| known.clone());
+        let mut m = match read_store(&self.path) {
+            Ok(m) => m.unwrap_or_else(|| known.clone()),
+            Err(e) => { *lock(&SAVE_ERROR) = Some(crate::i18n::io_err(&e)); return false; }
+        };
+        let changes = std::mem::take(&mut *lock(&self.pending));
         for (k, v) in &changes { match v { Some(v) => { m.insert(k.clone(), v.clone()); } None => { m.remove(k); } } }
         let ok = serde_json::to_string(&m).is_ok_and(|t| save_own(&self.path, &t));
         if ok { *known = m; } else {
@@ -566,6 +626,70 @@ mod path_tests {
         (dir.clone(), Saver::new(dir.join("store.json")))
     }
 
+    /// A link to itself stands for a file that is there and cannot be read: locked, on a failing disk, or without rights.
+    #[cfg(unix)]
+    #[test]
+    fn data_that_cannot_be_read_is_not_written_over() {
+        let (dir, s) = saver("store-locked");
+        std::os::unix::fs::symlink(&s.path, &s.path).unwrap();
+        assert!(s.load().is_empty());
+        s.change("rs.current", Some("1".into()));
+        assert!(!s.flush() && s.path.symlink_metadata().unwrap().is_symlink(), "the file was replaced");
+        // readable again: this session has started without the data, so it still must not write
+        std::fs::remove_file(&s.path).unwrap();
+        std::fs::write(&s.path, r#"{"rsbase.repertoire": "all my lines"}"#).unwrap();
+        assert!(!s.flush());
+        assert_eq!(read_store(&s.path).unwrap().unwrap()["rsbase.repertoire"], "all my lines");
+        // the next start has everything
+        let next = Saver::new(s.path.clone());
+        assert_eq!(next.load().len(), 1);
+        next.change("a", Some("1".into()));
+        assert!(next.flush() && read_store(&s.path).unwrap().unwrap().len() == 2);
+        // the settings go the same way
+        let f = dir.join("settings.json");
+        std::os::unix::fs::symlink(&f, &f).unwrap();
+        assert!(read_own(&f).is_err() && read_own(&dir.join("none.json")).unwrap().is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_store_costs_only_what_is_damaged() {
+        let (dir, s) = saver("store-damaged");
+        std::fs::write(&s.path, r#"{"rsbase.repertoire": "all my lines", "x": 5}"#).unwrap();
+        assert_eq!(s.load()["rsbase.repertoire"], "all my lines");
+        s.change("a", Some("1".into()));
+        assert!(s.flush());
+        // every damaged file is kept, not only the last one
+        std::fs::write(&s.path, "{half").unwrap();
+        assert!(s.load().is_empty());
+        let mut kept: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("broken")).map(|e| std::fs::read_to_string(e.path()).unwrap()).collect();
+        kept.sort();
+        assert!(kept.len() == 2 && kept[0].contains("all my lines") && kept[1] == "{half", "{kept:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_keeps_links_rights_and_read_only_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rsbase-save-kind-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (real, link) = (dir.join("real.pgn"), dir.join("link.pgn"));
+        let mode = |m| std::fs::set_permissions(&real, std::fs::Permissions::from_mode(m)).unwrap();
+        std::fs::write(&real, "one").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        mode(0o600);
+        write_atomic(&link, "two").unwrap();
+        assert!(link.symlink_metadata().unwrap().is_symlink(), "the link became a file");
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "two");
+        assert_eq!(real.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        mode(0o444);
+        assert!(write_atomic(&real, "three").is_err(), "a read-only file was written over");
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "two");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn changes_reach_the_file_without_a_flush() {
         let (dir, s) = saver("store-later");
@@ -573,11 +697,11 @@ mod path_tests {
         for i in 0..500 { s.change("rs.current", Some(i.to_string())); }
         s.change("gone", None);
         let until = Instant::now() + Duration::from_secs(20);
-        while read_store(&s.path).unwrap().get("rs.current").map(String::as_str) != Some("499") {
+        while read_store(&s.path).unwrap().unwrap().get("rs.current").map(String::as_str) != Some("499") {
             assert!(Instant::now() < until, "the change was not written");
             std::thread::sleep(Duration::from_millis(20));
         }
-        let m = read_store(&s.path).unwrap();
+        let m = read_store(&s.path).unwrap().unwrap();
         assert!(m["other"] == "kept" && !m.contains_key("gone"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -592,7 +716,7 @@ mod path_tests {
         s.change("a", Some("2".into()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(s.flush());
-        let m = read_store(&s.path).unwrap();
+        let m = read_store(&s.path).unwrap().unwrap();
         assert!(m["a"] == "2" && m["b"] == "1");
         std::fs::remove_dir_all(&dir).unwrap();
     }

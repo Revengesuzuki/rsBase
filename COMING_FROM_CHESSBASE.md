@@ -53,9 +53,9 @@ Null moves (a move passed to show a threat) are written to the PGN as `--`, and 
 - sound, pictures, video and the database texts (the pages that are not games)
 - pawn-structure and piece-path marks, variation colours
 - the moves of a game quoted inside a comment (its players and event are kept)
-- three medals rsBase has no counterpart for: "decided the tournament", "material" and "piece play"
 - the text of training questions in classic `.cbh` databases. The question keeps its points and time; in `.2cbh`
-  databases the text comes across too
+  databases the text comes across too, but not the help texts and the feedback, whose order in the file is not known.
+  The import report counts them
 - a training question whose answer is the first move of a variation. rsBase asks a question after a move and expects
   the next move of the game, and a variation's first move is not that
 - games marked as deleted (they are counted, not imported)
@@ -148,12 +148,13 @@ A PGN file saved by ChessBase carries some of its notes as commands in the comme
 | `[%emt ...]` | the time spent on a move. The notation shows it with a plus sign (+1:30), and the time chart, the game report and the mistake report use it |
 | `[%evp ...]` | the evaluation profile of the game: every main-line move gets its evaluation |
 | `[%mdl ...]` | medals. They show in the game list and the medal filter finds them |
-| `[%tqu ...]` | a training question. rsBase keeps the question and its points; the two help texts and the feedback for each answer are dropped |
+| `[%tqu ...]` | a training question. The two help texts become its hints, and every answer keeps its points and its feedback. Moves that cannot be played in the position are left out |
 
 Everything else in `[%...]` form is not shown and stays in the file when you save the game.
 
 Evaluations that stand for a mate in `[%evp]` are left out, because ChessBase does not publish how it writes them.
-The layout of `[%tqu]` is not published either. rsBase reads the one found in games on ChessBase's own site and
+The layout of `[%tqu]` is not published either. rsBase reads the one found in games on ChessBase's own site, with or
+without a language code in front, and
 leaves a question it cannot read in the file as it is.
 
 ## Keys

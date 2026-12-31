@@ -2,6 +2,32 @@
 
 # Changelog
 
+## 2.15.0
+
+- Pre-move: in a game against an engine you can enter your next move while the engine is thinking, by dragging or by
+  clicking. It is shown in violet and played as soon as the engine has moved, without using your time. If it is not legal
+  then, it is dropped. A right click or Esc takes it back. It can be turned off in Settings.
+- Training questions can have hints: write one or two, and whoever solves the question can ask for them. After a hint a
+  right answer gives half the points.
+- Training questions in PGN files from ChessBase bring their help texts as hints, and the points and the feedback of
+  each answer. rsBase used to drop them. Questions with a language code in front, which stayed unread in the file, are
+  read too. For `.2cbh` databases the import report now says how many questions lost such texts.
+- Three more medals, so all of ChessBase's have a place: "Decided the tournament", "Material" and "Piece play".
+- When a training question answers a move with a comment that has no full stop, the next sentence no longer runs into it.
+- Safer saving. Each of these was found by making a write fail, or by ending the program, at every step in turn:
+  - Games added to a PGN file: if rsBase is ended half way, the next start takes back only what rsBase itself had
+    written. Until now it cut the file to its old length, and games that another program had added since were lost. A
+    damaged note about the interrupted work could cut the whole file short.
+  - Settings, repertoires and statistics that exist but cannot be read, because another program holds them or a right is
+    missing, are not replaced by empty ones. rsBase says so and leaves the files alone. If one value in the file is
+    damaged, the others are kept, and so is a copy of the damaged file.
+  - A file marked as read-only is no longer replaced on Linux and macOS. Links and access rights stay as they were.
+  - An update that reports an error in its last step is really taken back.
+- A position with more than 256 legal moves, which only a made-up FEN can have, ended the engine. A PGN file with such a
+  position could do the same. A game with tens of thousands of moves no longer freezes the notation.
+- An answer of the database could get lost when a missing folder of endgame tables was reported at the same moment, and
+  rsBase then waited for it without end.
+
 ## 2.14.0
 
 - rsengine is stronger: against version 2.13.0 it won by 120 ± 8 Elo (4,000 games at 10+0.1). The parts, each measured

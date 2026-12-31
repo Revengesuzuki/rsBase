@@ -215,6 +215,7 @@
 #include "book/ctg.hpp"
 #include "data/book_builder.hpp"
 
+#include "core/io.hpp"
 #include "core/movegen.hpp"
 #include "core/movetext.hpp"
 #include "core/pgn.hpp"
@@ -448,7 +449,7 @@ uint8_t parse_speeds(std::string_view v) {
 
 // Medals classify a game. They are kept in the PGN as [Medals "tactics endgame"].
 constexpr const char* MEDALS[] = {"best", "novelty", "opening", "strategy", "tactics", "attack", "sacrifice",
-                                  "defence", "endgame", "blunder", "user"};
+                                  "defence", "endgame", "blunder", "user", "tournament", "material", "pieceplay"};
 constexpr int MEDAL_COUNT = int(sizeof(MEDALS) / sizeof(MEDALS[0]));
 
 int medal_index(std::string_view name) {
@@ -1347,13 +1348,12 @@ public:
 private:
     // output
     std::ostream& out_;
-    std::mutex out_mx_;
     // Set while the change journal is replayed: those commands answer nobody. Only for the thread of the commands, so that
     // the news of the tree thread still arrives.
     static inline thread_local bool mute_ = false;
     void emit(const std::string& s) {
         if (mute_) return;
-        std::lock_guard<std::mutex> lk(out_mx_);
+        std::lock_guard<std::recursive_mutex> lk(rs::io_mutex());
         out_ << s << '\n';
         out_.flush();
     }
@@ -2599,7 +2599,7 @@ void Database::build_tree(TreeJob& job) {
 
 namespace {
 
-constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '8'};   // 008: names in the code page of the file
+constexpr char IDX_MAGIC[8] = {'R', 'S', 'I', 'D', 'X', '0', '0', '9'};   // 009: three more medals
 
 bool stamp_of(const std::string& path, FileStamp& st) {
     std::error_code ec;
@@ -3625,26 +3625,9 @@ void Database::cmd_append(long id, const std::vector<std::string>& a) {
     }
     if (pick.empty()) { end_ok(id, "0"); return; }
     if (std::ifstream in(tp, std::ios::binary); in && starts_as_utf16(in)) { end_err(id, UTF16_FILE); return; }
-    // From here on a note beside the file says how long it was. If the program dies during the append, the next
-    // open cuts the file back to that length, so no half game stays at its end.
-    if (!append_begin(tp)) { end_err(id, "Could not write the file"); return; }
-    // does the file end with a newline? This decides how many line breaks go before the first new game
-    bool need_gap = false;
-    {
-        std::ifstream in(tp, std::ios::binary | std::ios::ate);
-        if (in && in.tellg() > 0) {
-            in.seekg(-1, std::ios::end);
-            char c = 0;
-            in.get(c);
-            need_gap = true;
-            if (c != '\n') {   // the last line is not terminated yet
-                std::ofstream fix(tp, std::ios::binary | std::ios::app);
-                fix << '\n';
-            }
-        }
-    }
-    std::ofstream o(tp, std::ios::binary | std::ios::app);
-    if (!o) { append_end(tp); end_err(id, "Could not write the file"); return; }
+    append_recover(tp);
+    std::ofstream o(append_text(tp), std::ios::binary | std::ios::trunc);
+    if (!o) { end_err(id, "Could not write the file"); return; }
     std::ifstream f;
     if (!path_.empty()) f.open(upath(path_), std::ios::binary);
     size_t written = 0;
@@ -3652,16 +3635,14 @@ void Database::cmd_append(long id, const std::vector<std::string>& a) {
         std::string t = to_utf8(game_text(games_[gi], path_.empty() ? nullptr : &f), charset_);
         while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
         if (t.empty()) continue;
-        if (need_gap || written) o << '\n';
+        if (written) o << '\n';
         o << t << '\n';
         ++written;
     }
-    o.flush();
-    const bool ok = bool(o);
     o.close();
-    // a write that failed half way (a full disk) is taken out again, like one cut short by a crash
-    if (ok) append_end(tp); else append_recover(tp);
-    if (!ok) { end_err(id, "Could not write the file"); return; }
+    if (!o) { append_end(tp); end_err(id, "Could not write the file"); return; }
+    if (written && !append_join(tp, false)) { end_err(id, "Could not write the file"); return; }
+    append_end(tp);
     end_ok(id, std::to_string(written));
 }
 
@@ -6384,7 +6365,7 @@ void Database::run(std::istream& in) {
 
 void run(std::istream& in, std::ostream& out) {
     Database db(out);
-    out << "rsdb ready 1" << std::endl;
+    { std::lock_guard<std::recursive_mutex> lk(rs::io_mutex()); out << "rsdb ready 1" << std::endl; }
     db.run(in);
 }
 

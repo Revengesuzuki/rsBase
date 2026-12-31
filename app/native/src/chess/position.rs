@@ -406,6 +406,14 @@ impl Position {
 
     pub fn is_legal(&self, m: &Move) -> bool { !self.apply(m).in_check(self.turn) }
     pub fn legal_moves(&self) -> Vec<Move> { self.pseudo_moves().into_iter().filter(|m| self.is_legal(m)).collect() }
+    /// The moves the side that is waiting may have after the next move, whichever that is: what it can enter in advance.
+    /// Each square pair stands once for every piece a pawn can turn into.
+    pub fn premoves(&self) -> Vec<Move> {
+        let mut out: Vec<Move> = vec![];
+        let mut seen = std::collections::HashSet::new();
+        for m in self.legal_moves() { for r in self.apply(&m).legal_moves() { if seen.insert((r.from, r.to, r.promotion)) { out.push(r); } } }
+        out
+    }
     pub fn moves_from(&self, s: u8) -> Vec<Move> { self.legal_moves().into_iter().filter(|m| m.from == s).collect() }
     pub fn is_checkmate(&self) -> bool { self.in_check(self.turn) && self.legal_moves().is_empty() }
     pub fn is_stalemate(&self) -> bool { !self.in_check(self.turn) && self.legal_moves().is_empty() }

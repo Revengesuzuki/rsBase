@@ -7,8 +7,10 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <sstream>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #  ifndef NOMINMAX
@@ -86,6 +88,19 @@ void sync_dir(const fs::path& dir) {
 }
 
 bool replace_file(const fs::path& from, const fs::path& to, std::string& err) {
+    // A rename does not ask whether the old file may be written to, so a read-only file is left alone here. The new
+    // file gets the access rights of the old one.
+    std::error_code sc;
+    const fs::perms rights = fs::status(to, sc).permissions();
+    if (!sc && fs::exists(to, sc)) {
+        if ((rights & (fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write)) == fs::perms::none) {
+            err = std::make_error_code(std::errc::permission_denied).message() + " (the file is read-only)";
+            return false;
+        }
+#ifndef _WIN32
+        fs::permissions(from, rights, sc);
+#endif
+    }
 #ifdef _WIN32
     DWORD code = 0;
     for (int attempt = 0; attempt < 10; ++attempt) {
@@ -189,53 +204,148 @@ int prune_backups(const fs::path& database, int keep) {
 }
 
 // ---- appends ----
+//
+// <file>.rsdb-append is the note:  rsbase-append <old length> <line ends in front> <length of the text> <keep|cut>
+// <file>.rsdb-added holds the text itself. Without it nobody could tell a half append of ours from games that another
+// program, or the user with an editor, has added since; those must never be cut off.
+
+namespace {
+
+struct Note {
+    bool known = false, old = false, cut_whole = false;   // old: written by version 2.14.0 or earlier, only the length
+    uint64_t before = 0, gap = 0, text = 0;
+};
+
+Note read_note(const fs::path& note) {
+    Note n;
+    std::ifstream file(note);
+    std::string line, word, whole;
+    // The line end is written last. Without it the length may be only the first digits of the real one.
+    if (!std::getline(file, line) || file.eof()) return n;
+    std::istringstream in(line);
+    if (!(in >> word >> n.before) || word != "rsbase-append") return n;
+    if (!(in >> n.gap)) { n.known = n.old = true; return n; }
+    n.known = (in >> n.text >> whole) && (whole == "keep" || whole == "cut");
+    n.cut_whole = whole == "cut";
+    return n;
+}
+
+// What stands behind the old end of the file: a beginning of our text, all of it, or something else?
+enum class Tail { Part, Whole, Other };
+
+Tail compare_tail(const fs::path& file, const fs::path& added, const Note& n) {
+    std::error_code ec;
+    const uint64_t now = fs::file_size(file, ec);
+    if (ec || now <= n.before || now - n.before > n.gap + n.text) return Tail::Other;
+    if (fs::file_size(added, ec) != n.text || ec) return Tail::Other;
+    std::ifstream f(file, std::ios::binary), a(added, std::ios::binary);
+    f.seekg(std::streamoff(n.before));
+    uint64_t left = now - n.before, gap = n.gap;
+    std::vector<char> x(1 << 16), y(1 << 16);
+    bool zeros = false;   // after a power cut the end of a file can be there without its bytes
+    while (left) {
+        const size_t k = size_t(std::min<uint64_t>(left, x.size()));
+        if (!f.read(x.data(), std::streamsize(k))) return Tail::Other;
+        const size_t g = size_t(std::min<uint64_t>(gap, k));
+        std::fill_n(y.begin(), g, '\n');
+        if (k > g && !a.read(y.data() + g, std::streamsize(k - g))) return Tail::Other;
+        for (size_t i = 0; i < k; ++i) {
+            if (!zeros && x[i] == y[i]) continue;
+            if (x[i] != 0) return Tail::Other;
+            zeros = true;
+        }
+        left -= k;
+        gap -= g;
+    }
+    return zeros || now - n.before < n.gap + n.text ? Tail::Part : Tail::Whole;
+}
+
+uint64_t missing_line_ends(const fs::path& file, uint64_t size) {
+    if (!size) return 0;
+    char end[4] = {0, 0, 0, 0};
+    const uint64_t tail = std::min<uint64_t>(size, 4);
+    std::ifstream in(file, std::ios::binary);
+    in.seekg(std::streamoff(size - tail));
+    in.read(end, std::streamsize(tail));
+    uint64_t have = 0;
+    for (uint64_t i = tail; i > 0 && (end[i - 1] == '\n' || end[i - 1] == '\r'); --i) have += end[i - 1] == '\n';
+    return have < 2 ? 2 - have : 0;
+}
+
+}  // namespace
+
+fs::path append_text(const fs::path& file) { return with_suffix(file, ".rsdb-added"); }
 
 bool append_recover(const fs::path& file) {
-    const fs::path note = with_suffix(file, ".rsdb-append");
+    const fs::path note = with_suffix(file, ".rsdb-append"), added = append_text(file);
     std::error_code ec;
-    if (!fs::exists(note, ec)) return false;
-    unsigned long long before = 0;
-    bool known = false;
-    {
-        std::ifstream in(note);
-        std::string word;
-        known = bool(in >> word >> before) && word == "rsbase-append";
-    }
+    if (!fs::exists(note, ec)) { fs::remove(added, ec); return false; }   // the text of an append that never began
+    const Note n = read_note(note);
     bool cut = false;
     // A note that was itself cut short says nothing about the file; then the file is left alone.
-    if (known) {
-        const auto now = fs::file_size(file, ec);
-        if (!ec && now > before) {
-            fs::resize_file(file, before, ec);
+    if (n.known && fs::file_size(file, ec) > n.before && !ec) {
+        if (n.old) {
+            // This note cannot tell whose bytes they are, so the file as it stands is kept as a backup.
+            fs::path made;
+            std::string err;
+            cut = make_backup(file, backup_stamp(std::time(nullptr)), true, made, err);
+        } else {
+            const Tail t = compare_tail(file, added, n);
+            cut = t == Tail::Part || (t == Tail::Whole && n.cut_whole);
+        }
+        if (cut) {
+            fs::resize_file(file, n.before, ec);
             cut = !ec;
             if (cut) sync_file(file);
         }
     }
     fs::remove(note, ec);
+    fs::remove(added, ec);
     return cut;
 }
 
-bool append_begin(const fs::path& file) {
-    append_recover(file);
+bool append_join(const fs::path& file, bool cut_whole) {
+    const fs::path note = with_suffix(file, ".rsdb-append"), added = append_text(file);
     std::error_code ec;
-    auto size = fs::file_size(file, ec);
-    if (ec) size = 0;   // the file does not exist yet
-    const fs::path note = with_suffix(file, ".rsdb-append");
+    const bool there = fs::exists(file, ec);
+    const uint64_t before = there ? uint64_t(fs::file_size(file, ec)) : 0;
+    const uint64_t text = ec ? 0 : uint64_t(fs::file_size(added, ec));
+    if (ec || !sync_file(added)) { fs::remove(added, ec); return false; }
+    const uint64_t gap = missing_line_ends(file, before);
+    bool ok = false;
     {
         std::ofstream o(note, std::ios::trunc);
-        o << "rsbase-append " << size << '\n';
+        o << "rsbase-append " << before << ' ' << gap << ' ' << text << (cut_whole ? " cut" : " keep") << '\n';
         o.flush();
-        if (!o) { o.close(); fs::remove(note, ec); return false; }
+        ok = bool(o);
     }
-    if (!sync_file(note)) { fs::remove(note, ec); return false; }
+    if (!ok || !sync_file(note)) { fs::remove(note, ec); fs::remove(added, ec); return false; }
     sync_dir(file.parent_path());
-    return true;
+    {
+        std::ifstream in(added, std::ios::binary);
+        std::ofstream out(file, std::ios::binary | std::ios::app);
+        ok = in && out;
+        if (ok) {
+            for (uint64_t i = 0; i < gap; ++i) out << '\n';
+            if (text) out << in.rdbuf();
+            out.flush();
+            ok = bool(out);
+        }
+    }
+    ok = ok && fs::file_size(file, ec) == before + gap + text && !ec && sync_file(file);
+    if (ok) return true;
+    // a write that failed half way (a full disk) is taken out again, like one cut short by a crash
+    if (!there) fs::remove(file, ec);
+    else if (fs::file_size(file, ec) > before && !ec) { fs::resize_file(file, before, ec); sync_file(file); }
+    append_end(file);
+    return false;
 }
 
 void append_end(const fs::path& file) {
-    sync_file(file);
+    // One of the two is enough to end the append: a note without the text, or the text without a note, does nothing.
     std::error_code ec;
     fs::remove(with_suffix(file, ".rsdb-append"), ec);
+    fs::remove(append_text(file), ec);
 }
 
 } // namespace rs::db

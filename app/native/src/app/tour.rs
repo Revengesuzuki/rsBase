@@ -20,7 +20,7 @@ const STOPS: &[&str] = &[
     "playdlg-playmenu", "playing-playmenu-press-wait_800", "resigned-go_keep-act_play+resign-wait_300", "resigndone-go_keep-press-wait_300",
     "matchdlg-act_match+dialog", "matching-act_match+dialog-press-wait_2000", "tourdlg-tourask", "replaydlg-ply_10-act_replay+dialog", "replaying-ply_10-act_replay+dialog-press-wait_800",
     "replayhint-go_keep-act_replay+hint-wait_1500", "replayshow-go_keep-act_replay+show-wait_600", "quizedit-ply_20-gm_quizedit", "quizzing-go_quiz-act_quiz-wait_500",
-    "quizanswer-go_keep-act_quiz+reveal-wait_300", "playoutdlg-ply_20-act_playout+dialog", "playingout-ply_20-act_playout+dialog-press-wait_2500",
+    "quizhint-go_keep-act_quiz+hint-wait_300", "quizanswer-go_keep-act_quiz+reveal-wait_300", "playoutdlg-ply_20-act_playout+dialog", "playingout-ply_20-act_playout+dialog-press-wait_2500",
     // the puzzle set takes a moment to open and is closed with the mode, so these stops follow one another
     "trainopening-act_training", "trainmenu-go_keep-wait_6000", "trainlevels-go_keep-go_levels-wait_300",
     // with a set that knows the openings: the list of families, then the variations of the family with the longest name
@@ -146,7 +146,7 @@ impl RsApp {
             "diagram" => self.open_diagram_menu(at),
             "engoff" => { self.toggle_engine(&ctx, Some(false)); }
             // the demo game with a training question
-            "quiz" => if let Ok(g) = pgn::parse_game(&DEMO.replace("16. Qb8+", "{[%quiz 3 60 Find the mate in two]} 16. Qb8+")) { self.game = g; self.last_sound_node = None; self.changed(true); },
+            "quiz" => if let Ok(g) = pgn::parse_game(&DEMO.replace("16. Qb8+", "{[%quiz 3 60 Find the mate in two] [%hint The black knight has to take something] [%answer Rxd7 0 It wins a piece, but there is more]} 16. Qb8+")) { self.game = g; self.last_sound_node = None; self.changed(true); },
             "critical" => { let ml = self.game.mainline(); for (kind, at) in [(1, 7), (2, 20), (3, 30)] { if let Some(&n) = ml.get(at) { self.set_critical(n, kind); } } }
             "levels" => self.md.open_sel = Some(("ps-level", Rect::from_min_size(at, Vec2::new(160.0, 30.0)))),
             "openings" => self.md.open_sel = Some(("ps-opening", Rect::from_min_size(at, Vec2::new(160.0, 30.0)))),

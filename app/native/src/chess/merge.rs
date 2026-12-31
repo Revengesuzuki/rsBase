@@ -45,6 +45,7 @@ fn take_annotations(dst: &mut Node, src: &Node) {
 fn copy_node(tg: &mut Game, parent: NodeId, src: &Node) -> NodeId {
     let mut n = src.clone();
     n.parent = Some(parent);
+    n.depth = tg.node(parent).depth + 1;
     n.children.clear();
     if let Some(m) = src.mv { n.san = tg.node(parent).pos.to_san(&m); }
     let id = tg.nodes.len();
@@ -161,6 +162,7 @@ mod tests {
         assert_eq!(st.transpositions, 1);
         // Nf3 Nc6 e4 e5 are copied (4), and Bc4 after the transposition (1)
         assert_eq!(st.added, 5);
+        for id in 0..a.nodes.len() { assert_eq!(a.ply(id), std::iter::successors(a.node(id).parent, |&p| a.node(p).parent).count()); }
         let txt = pgn::write_pgn(&a, true, true);
         assert!(txt.contains("Anand – Kramnik, 2008"), "{txt}");
         assert!(txt.contains("Bc4 {new}"), "{txt}");

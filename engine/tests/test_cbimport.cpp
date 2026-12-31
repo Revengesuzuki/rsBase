@@ -174,7 +174,7 @@ static fs::path write_classic(const fs::path& dir) {
         {4, 0x22, {0, 0, 0, 0x40}},             // the tactics medal
     });
     cba.insert(cba.end(), rec.begin(), rec.end());
-    header(0x01, m1, a1, 2, 0x02);              // "decided the tournament", which rsBase has no medal for
+    header(0x01, m1, a1, 2, 0x02);              // "decided the tournament"
 
     // King and pawn against king, White to move: 1. e4 Kd7. The board is a bit stream over a1, a2, ... h8.
     Bytes setup = {1, 0, 0, 1};
@@ -254,7 +254,13 @@ static fs::path write_v2(const fs::path& dir) {
     le(notes, 0, 4); le(notes, 2, 4);
     le(notes, 0x03, 2); notes.insert(notes.end(), {1, 0, 0});
     le(notes, 0x02, 2); le(notes, 0, 2); le(notes, 0, 2); str(notes, "Queen's pawn");
-    le(notes, 1, 4); le(notes, 2, 4);
+    le(notes, 1, 4); le(notes, 3, 4);
+    le(notes, 0x09, 2); notes.insert(notes.end(), {0, 0, 1, 0, 0, 0}); le(notes, 45, 4); le(notes, 4, 2);   // a question
+    for (const char* s : {"How does Black answer?", "Take the centre", "", ""}) {
+        le(notes, *s ? 1 : 0, 2);
+        if (*s) { le(notes, 0, 2); str(notes, s); }
+    }
+    notes.push_back(1); le(notes, 0, 4); le(notes, 1, 2); le(notes, 0, 2); str(notes, "Well done");
     le(notes, 0x1c, 2); notes.push_back(1); str(notes, "https://example.org"); str(notes, "");
     le(notes, 0x13, 2);                                    // a quoted game with two moves
     notes.push_back(1); le(notes, 2, 2); le(notes, 0, 2); le(notes, 1, 4); notes.push_back(0);
@@ -398,8 +404,7 @@ int main(int argc, char** argv) {
     CHECK(has(pgn, "[Event \"Test Match\"]") && has(pgn, "[Site \"Ankara\"]") && has(pgn, "[Date \"2026.12.16\"]") && has(pgn, "[Round \"3\"]"), "classic: event, site, date, round");
     CHECK(has(pgn, "[Result \"1-0\"]") && has(pgn, "[ECO \"C20\"]") && has(pgn, "[WhiteElo \"2500\"]") && has(pgn, "[BlackElo \"2400\"]"), "classic: result, ECO, ratings");
     CHECK(has(pgn, "[Annotator \"Suzuki\"]") && has(pgn, "[EventType \"match\"]") && has(pgn, "[EventRounds \"12\"]") && has(pgn, "[EventDate \"2026.12.01\"]"), "classic: annotator and tournament details");
-    CHECK(has(pgn, "[Medals \"tactics\"]"), "classic: the medal set on a move becomes a medal of the game");
-    CHECK(rep.lost["medals rsBase has no counterpart for"] == 1, "classic: the medal without a counterpart is reported");
+    CHECK(has(pgn, "[Medals \"tournament tactics\"]") && rep.medals == 1, "classic: the medal of the game and the one set on a move");
     CHECK(has(one_line(pgn), "{A model game} 1. e4 $1 {[%csl Re4][%cal Ge2e4][%eval 0.35] EN: Best by test} {DE: Bester Zug}"), "classic: game text, symbol, shapes, evaluation, comments in two languages");
     CHECK(has(one_line(pgn), "1... e5 {[%emt 0:01:30]} ( {Sicilian, with Nf6 next} 1... c5 2. Nf3 ) 2. Nf3 {[%crit middlegame]} Nc6 {https://example.org} 1-0"), "classic: time spent, variation with a comment before its move, web link");
     CHECK(rep.critical == 1 && rep.lost["critical position marks"] == 1, "classic: a critical position comes across, an unknown kind of it is reported");
@@ -657,9 +662,10 @@ int main(int argc, char** argv) {
     CHECK(has(pgn, "[White \"\xc3\x87" "elik, Ay\xc5\x9f" "e\"]") && has(pgn, "[Black \"Ivanov\"]"), "2CBH: player names");
     CHECK(has(pgn, "[Event \"Open\"]") && has(pgn, "[Site \"Istanbul\"]") && has(pgn, "[EventType \"swiss\"]") && has(pgn, "[EventRounds \"9\"]"), "2CBH: the place is stored before the title");
     CHECK(has(pgn, "[ECO \"D06\"]") && has(pgn, "[WhiteElo \"2700\"]") && has(pgn, "[Round \"2\"]") && has(pgn, "[Result \"*\"]") && has(pgn, "[SourceTitle \"My games\"]"), "2CBH: header fields");
-    CHECK(has(one_line(pgn), "1. d4 $1 {Queen's pawn} 1... d5 {https://example.org} {Fischer, Robert - Spassky, Boris, World Championship 1972} 2. c4 c6 {After the quoted game} *"),
-          "2CBH: symbol, comment, web link, quoted game, and the comment after it");
+    CHECK(has(one_line(pgn), "1. d4 $1 {[%quiz 4 45 How does Black answer?] Queen's pawn} 1... d5 {https://example.org} {Fischer, Robert - Spassky, Boris, World Championship 1972} 2. c4 c6 {After the quoted game} *"),
+          "2CBH: symbol, comment, training question, web link, quoted game, and the comment after it");
     CHECK(rep.lost["moves of games quoted inside a comment"] == 1, "2CBH: the moves of the quoted game are reported");
+    CHECK(rep.training == 1 && rep.lost["help texts and feedback of training questions"] == 1, "2CBH: a question's other texts are reported once");
 
     // ----- archives ----------------------------------------------------------------------------------------------
     {

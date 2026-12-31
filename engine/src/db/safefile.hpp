@@ -56,13 +56,20 @@ std::vector<BackupInfo> list_backups(const std::filesystem::path& database);
 int prune_backups(const std::filesystem::path& database, int keep);
 
 // ---- appends ----
+//
+// To add games to a file: append_recover(file), write them to append_text(file), then append_join and append_end.
 
-// Call before the first byte is appended and after the last one was flushed. append_begin first undoes an earlier
-// append that did not finish.
-bool append_begin(const std::filesystem::path& file);
+// Where the text to add is written first
+std::filesystem::path append_text(const std::filesystem::path& file);
+
+// Adds the text to the end of the file, behind one empty line. When it fails the file is as long as before and nothing
+// is left beside it. If the program dies on the way, the next append_recover takes the part that was written out again.
+// It does so with a finished append only if cut_whole is set, for a caller with more to write before append_end.
+bool append_join(const std::filesystem::path& file, bool cut_whole);
 void append_end(const std::filesystem::path& file);
 
-// Cuts off what an unfinished append left behind. True when the file was cut.
+// Cuts off what an unfinished append left behind, and nothing else: bytes that are not from append_text stay. True when
+// the file was cut.
 bool append_recover(const std::filesystem::path& file);
 
 } // namespace rs::db

@@ -13,7 +13,8 @@ struct MoveList {
     int  count = 0;
 
     MoveList() {}
-    void push(Move m) { moves[count++] = m; }
+    // No position of a game has more than 218 moves, but a FEN can hold 60 queens. Moves that do not fit are left out.
+    void push(Move m) { if (count < MAX_MOVES) moves[count++] = m; }
     int  size() const { return count; }
     bool empty() const { return count == 0; }
     Move operator[](int i) const { return moves[i]; }

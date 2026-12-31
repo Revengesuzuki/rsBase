@@ -4,8 +4,8 @@
 //! Reads and writes PGN. Broken input never causes a crash; a game that cannot be read is skipped and the reason
 //! reported.
 
-use super::game::{Eval, Game, Node, NodeId, Quiz, Shape, ShapeColor, CRITICAL};
-use super::position::START_FEN;
+use super::game::{Answer, Eval, Game, Node, NodeId, Quiz, Shape, ShapeColor, CRITICAL};
+use super::position::{Position, START_FEN};
 
 const MAX_GAME_CHARS: usize = 2_000_000;
 
@@ -283,13 +283,19 @@ pub fn clock_text(c: &str) -> String {
     if hh > 0 { format!("{hh}:{mm:02}:{ss}") } else { format!("{mm}:{ss}") }
 }
 
+/// the longest question, hint or feedback
+pub const QUIZ_TEXT_MAX: usize = 500;
 pub fn clean_quiz_text(t: &str) -> String {
     let s: String = t.chars().map(|c| if "[]{}".contains(c) || (c as u32) < 0x20 || c as u32 == 0x7f { ' ' } else { c }).collect();
-    collapse_ws(&s).chars().take(200).collect()
+    collapse_ws(&s).chars().take(QUIZ_TEXT_MAX).collect::<String>().trim_end().to_string()
 }
+/// `[%quiz points seconds text]`, then `[%hint text]` for each hint and `[%answer move points text]` for each answer
+/// that has points or a text of its own. Versions before 2.15 keep the last two in the file without using them.
 pub fn quiz_token(q: &Quiz) -> String {
-    let t = clean_quiz_text(&q.text);
-    if t.is_empty() { format!("[%quiz {} {}]", q.points, q.seconds) } else { format!("[%quiz {} {} {}]", q.points, q.seconds, t) }
+    let mut out = format!("[%quiz {} {} {}]", q.points, q.seconds, clean_quiz_text(&q.text)).replace(" ]", "]");
+    for h in q.hints.iter().map(|h| clean_quiz_text(h)).filter(|h| !h.is_empty()) { out.push_str(&format!(" [%hint {h}]")); }
+    for a in &q.answers { out.push_str(&format!(" [%answer {} {} {}]", a.san, a.points, clean_quiz_text(&a.text)).replace(" ]", "]")); }
+    out
 }
 
 fn critical_token(n: &Node) -> String { (n.critical as usize).checked_sub(1).and_then(|i| CRITICAL.get(i)).map_or(String::new(), |c| format!("[%crit {}]", c.0)) }
@@ -329,9 +335,9 @@ struct GameWide {
     medals: u32,
 }
 
-/// ChessBase's sixteen medals by bit, under rsBase's names. Three have no counterpart (the same table as
-/// MEDAL_OF_BIT in the engine's cbimport.cpp).
-const CB_MEDALS: [&str; 16] = ["best", "", "opening", "novelty", "strategy", "strategy", "tactics", "attack", "defence", "sacrifice", "", "", "endgame", "blunder", "blunder", "user"];
+/// ChessBase's sixteen medals by bit, under rsBase's names (the same table as MEDAL_OF_BIT in the engine's
+/// cbimport.cpp)
+const CB_MEDALS: [&str; 16] = ["best", "tournament", "opening", "novelty", "strategy", "strategy", "tactics", "attack", "defence", "sacrifice", "material", "pieceplay", "endgame", "blunder", "blunder", "user"];
 
 fn parse_evp(args: &str) -> Option<(usize, Vec<i32>)> {
     let nums: Vec<i32> = args.split(',').map(|x| x.trim().parse::<i32>()).collect::<Result<_, _>>().ok()?;
@@ -369,10 +375,12 @@ fn tqu_fields(args: &str) -> Vec<String> {
 
 /// A ChessBase training question: `"question","help","help",move,"feedback",points` and then move, feedback and
 /// points again for every further answer. ChessBase does not publish the layout; this is the one its own articles
-/// carry in their games. rsBase keeps the question and the points of the first answer. Returns None for anything
-/// that does not fit, so that the command is kept as it is.
-fn parse_tqu(args: &str) -> Option<Quiz> {
-    let f = tqu_fields(args);
+/// carry in their games. A language code such as "En" may stand in front of it. The question takes the points of the
+/// first answer. An answer that cannot be played in `pos` is left out. Returns None for anything that does not fit,
+/// so that the command is kept as it is.
+fn parse_tqu(args: &str, pos: &Position) -> Option<Quiz> {
+    let mut f = tqu_fields(args);
+    if f.len() >= 7 && f.len() % 3 == 1 && (2..=3).contains(&f[0].len()) && f[0].chars().all(|c| c.is_ascii_alphabetic()) { f.remove(0); }
     if f.is_empty() || (f.len() > 1 && f.len() < 6) || (f.len() >= 6 && (f.len() - 3) % 3 != 0) { return None; }
     let mut points = 1;
     if f.len() >= 6 {
@@ -383,7 +391,18 @@ fn parse_tqu(args: &str) -> Option<Quiz> {
     }
     let text = clean_quiz_text(&f[0]);
     if text.is_empty() && f.len() < 6 { return None; }
-    Some(Quiz { points, seconds: 0, text })
+    let hints = f.iter().skip(1).take(2).map(|h| clean_quiz_text(h)).filter(|h| !h.is_empty()).collect();
+    let mut answers: Vec<Answer> = vec![];
+    for a in f.get(3..).unwrap_or_default().chunks_exact(3) {
+        if let Some(x) = answer(pos, &a[0], a[2].trim().parse().unwrap_or(0), &a[1]) { if !answers.iter().any(|o| o.uci == x.uci) { answers.push(x); } }
+    }
+    Some(Quiz { points, seconds: 0, text, hints, answers })
+}
+
+/// An answer to a training question, given as "Nf3" or "g1f3"
+fn answer(pos: &Position, mv: &str, points: i64, text: &str) -> Option<Answer> {
+    let m = pos.move_from_san(mv).or_else(|| pos.move_from_uci(mv))?;
+    Some(Answer { san: pos.to_san(&m), uci: pos.to_uci(&m), points: points.clamp(0, 10) as u32, text: clean_quiz_text(text) })
 }
 
 /// Removes commands such as [%eval ...] and [%clk ...] from a comment and stores them on the node.
@@ -398,7 +417,7 @@ fn extract_commands(game: &mut Game, id: NodeId, text: &str, wide: &mut GameWide
         match name.as_str() {
             "evp" => match parse_evp(&args) { Some(v) if wide.evp.is_none() => wide.evp = Some(v), Some(_) => {}, None => keep(game) },
             "mdl" => match args.parse::<u32>() { Ok(v) if v < 65536 => wide.medals |= v, _ => keep(game) },
-            "tqu" => match parse_tqu(&args) { Some(q) => { if game.node(id).quiz.is_none() { game.node_mut(id).quiz = Some(q); } }, None => keep(game) },
+            "tqu" => match parse_tqu(&args, &game.node(id).pos) { Some(q) => { if game.node(id).quiz.is_none() { game.node_mut(id).quiz = Some(q); } }, None => keep(game) },
             "eval" => {
                 // "0.30", "#-3", and with the depth after a comma as python-chess writes it: "0.30,20"
                 let v = args.split_whitespace().next().unwrap_or("");
@@ -417,9 +436,20 @@ fn extract_commands(game: &mut Game, id: NodeId, text: &str, wide: &mut GameWide
                 let s = it.next().and_then(|x| if x.len() <= 5 { x.parse::<f64>().ok() } else { None });
                 if let (Some(p), Some(s)) = (p, s) {
                     if game.node(id).quiz.is_none() {
-                        game.node_mut(id).quiz = Some(Quiz { points: (p.round() as i64).clamp(1, 10) as u32, seconds: (s.round() as i64).clamp(0, 3600) as u32, text: clean_quiz_text(it.next().unwrap_or("")) });
+                        game.node_mut(id).quiz = Some(Quiz { points: (p.round() as i64).clamp(1, 10) as u32, seconds: (s.round() as i64).clamp(0, 3600) as u32, text: clean_quiz_text(it.next().unwrap_or("")), hints: vec![], answers: vec![] });
                     }
                 }
+            }
+            // these two belong to the question in front of them
+            "hint" => {
+                let h = clean_quiz_text(&args);
+                match &mut game.node_mut(id).quiz { Some(q) if !h.is_empty() && q.hints.len() < 2 => q.hints.push(h), _ => keep(game) }
+            }
+            "answer" => {
+                let mut it = args.splitn(3, char::is_whitespace);
+                let (mv, pts) = (it.next().unwrap_or(""), it.next().and_then(|x| x.parse().ok()));
+                let a = pts.and_then(|p| answer(&game.node(id).pos, mv, p, it.next().unwrap_or("")));
+                match (&mut game.node_mut(id).quiz, a) { (Some(q), Some(a)) if !q.answers.iter().any(|o| o.uci == a.uci) => q.answers.push(a), _ => keep(game) }
             }
             "cal" | "csl" => {
                 for it in args.split(',') {
@@ -537,7 +567,7 @@ fn read_game(tokens: Vec<Tok>) -> Result<Game, String> {
     // Medals become the [Medals] tag rsBase keeps them in. A game that already has the tag is left as it is.
     if wide.medals != 0 && game.header("Medals").is_none() {
         let mut names: Vec<&str> = vec![];
-        for (bit, name) in CB_MEDALS.iter().enumerate() { if wide.medals & (1 << bit) != 0 && !name.is_empty() && !names.contains(name) { names.push(name); } }
+        for (bit, name) in CB_MEDALS.iter().enumerate() { if wide.medals & (1 << bit) != 0 && !names.contains(name) { names.push(name); } }
         if !names.is_empty() { game.set_header("Medals", &names.join(" ")); }
     }
     game.current = game.root;
@@ -838,7 +868,7 @@ mod tests {
                 d.comment = format!("After {n}: one line,\nanother\n\nand (a third) with 1. e4; [brackets] $5 % x");
                 d.eval = Some((if n % 3 == 0 { Eval::Mate(-(n as i32) - 1) } else { Eval::Cp(n as i32 * 7 - 40) }, 0));
                 d.shapes = vec![Shape { color: ShapeColor::from_letter('R').unwrap(), from: q("d4"), to: q("d4") }, Shape { color: ShapeColor::from_letter('G').unwrap(), from: q("a1"), to: q("h8") }];
-                d.quiz = Some(Quiz { points: 3, seconds: 60, text: "What now?".into() });
+                d.quiz = Some(Quiz { points: 3, seconds: 60, text: "What now?".into(), hints: vec!["Look at f7".into(), "A check".into()], answers: vec![] });
                 d.other = vec!["[%emt 0:00:12]".into(), "[%xyz]".into()];
                 if d.parent.is_none() { continue; }
                 d.pre_comment = format!("Before {n}:\n\nlook");
@@ -871,7 +901,7 @@ mod tests {
                 if r(2) == 0 { let t = text(&mut r); g.node_mut(n).comment = t; }
                 if r(4) == 0 { g.node_mut(n).eval = Some((Eval::Cp(r(900) as i32 - 450), 0)); }
                 if r(6) == 0 { g.node_mut(n).critical = 1 + r(3) as u8; }
-                if r(6) == 0 { g.node_mut(n).quiz = Some(Quiz { points: 1 + r(10) as u32, seconds: r(100) as u32, text: "Why?".into() }); }
+                if r(6) == 0 { g.node_mut(n).quiz = Some(Quiz { points: 1 + r(10) as u32, seconds: r(100) as u32, text: "Why?".into(), hints: vec!["Because".into(); r(3) as usize], answers: vec![] }); }
                 if r(6) == 0 { g.node_mut(n).other.push("[%emt 0:01:00]".into()); }
                 if r(3) == 0 { let mut s: Vec<Shape> = vec![]; for _ in 0..r(4) { let x = Shape { color: ShapeColor::from_letter(['R', 'G', 'B', 'Y'][r(4)]).unwrap(), from: r(64) as u8, to: r(64) as u8 }; if !s.iter().any(|y| (y.from, y.to) == (x.from, x.to)) { s.push(x); } } g.node_mut(n).shapes = s; }
                 if g.node(n).parent.is_none() { continue; }
@@ -937,6 +967,7 @@ mod tests {
 
     #[test]
     fn chessbase_dialect() {
+        let ans = |san: &str, uci: &str, points, text: &str| Answer { san: san.into(), uci: uci.into(), points, text: text.into() };
         let src = "\u{feff}[Event \"Test\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n{[%evp 0,4,19,31,-25,40,32766]} 1. e4 {[%emt 0:00:12]} e5 {[%eval 0.50]} \
             2. Nf3 {[%mdl 64] sharp [%tqu \"What now, and why?\",\"look at e5\",\"\",Nc6,\"Right, it defends, e5\",7,d6,\"solid\",3]} Nc6 {[%mdl 32768][%xyz 1 2]} 1-0\n";
         assert_eq!(index_pgn(src).len(), 1);
@@ -956,24 +987,26 @@ mod tests {
         assert_eq!(g.node(m[3]).eval, None);
         assert_eq!(g.header("Medals"), Some("tactics user"));
         // the question stands after 2. Nf3, where its answer 2... Nc6 is the next move
-        assert_eq!(g.node(m[2]).quiz, Some(Quiz { points: 7, seconds: 0, text: "What now, and why?".into() }));
+        assert_eq!(g.node(m[2]).quiz, Some(Quiz { points: 7, seconds: 0, text: "What now, and why?".into(), hints: vec!["look at e5".into()],
+            answers: vec![ans("Nc6", "b8c6", 7, "Right, it defends, e5"), ans("d6", "d7d6", 3, "solid")] }));
         assert_eq!(g.node(m[2]).comment, "sharp");
         assert_eq!(g.node(m[0]).other, vec!["[%emt 0:00:12]".to_string()]);
         assert_eq!(g.node(m[3]).other, vec!["[%xyz 1 2]".to_string()]);
         let out = write_pgn(g, true, true);
-        assert!(out.contains("[Medals \"tactics user\"]") && out.contains("[%emt 0:00:12]") && out.contains("[%xyz 1 2]") && out.contains("[%quiz 7 0 What now, and why?]"));
+        assert!(out.contains("[Medals \"tactics user\"]") && out.contains("[%emt 0:00:12]") && out.contains("[%xyz 1 2]") && out.contains("[%quiz 7 0 What now, and why?]"), "{out}");
+        assert_eq!(parse_game(&out).unwrap().node(m[2]).quiz, g.node(m[2]).quiz);
         assert!(!out.contains("%evp") && !out.contains("%mdl") && !out.contains("%tqu"));
         let (g2, _) = parse_pgn(&out);
         assert_eq!(write_pgn(&g2[0], true, true), out);
 
         // a question with nothing but its text, a tag that wins over [%mdl], and commands that do not fit
-        let (g, _) = parse_pgn("[Event \"T\"]\n[Medals \"best\"]\n\n{[%tqu \"Wie gewinnt Wei\u{df}?\"]} 1. e4 {[%mdl 64] [%mdl many] [%tqu \"En\",\"Q\",\"\",\"\",\"e7e5\",\"\",10] [%evp 3,1,5]} *\n");
+        let (g, _) = parse_pgn("[Event \"T\"]\n[Medals \"best\"]\n\n{[%tqu \"Wie gewinnt Wei\u{df}?\"]} 1. e4 {[%mdl 64] [%mdl many] [%tqu \"En\",\"Q\",\"\",\"\",\"e7e5\",\"\",10] [%tqu \"Q\",\"\",\"\",\"e5\"] [%evp 3,1,5]} *\n");
         let g = &g[0];
-        assert_eq!(g.node(g.root).quiz, Some(Quiz { points: 1, seconds: 0, text: "Wie gewinnt Wei\u{df}?".into() }));
+        assert_eq!(g.node(g.root).quiz, Some(Quiz { points: 1, seconds: 0, text: "Wie gewinnt Wei\u{df}?".into(), hints: vec![], answers: vec![] }));
         assert_eq!(g.header("Medals"), Some("best"));
         let n = g.node(g.mainline()[0]);
-        assert_eq!(n.quiz, None);
-        assert_eq!(n.other, vec!["[%mdl many]".to_string(), "[%tqu \"En\",\"Q\",\"\",\"\",\"e7e5\",\"\",10]".to_string(), "[%evp 3,1,5]".to_string()]);
+        assert_eq!(n.quiz, Some(Quiz { points: 10, seconds: 0, text: "Q".into(), hints: vec![], answers: vec![ans("e5", "e7e5", 10, "")] }));
+        assert_eq!(n.other, vec!["[%mdl many]".to_string(), "[%tqu \"Q\",\"\",\"\",\"e5\"]".to_string(), "[%evp 3,1,5]".to_string()]);
     }
 
     #[test]

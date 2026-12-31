@@ -112,12 +112,12 @@ fn new_target(dir: &std::path::Path, src: &str) -> Option<String> {
 fn lost_text(key: &str) -> String {
     match key {
         "critical position marks" => t("Critical position marks"),
-        "medals rsBase has no counterpart for" => t("Medals rsBase has no counterpart for"),
         "moves of games quoted inside a comment" => t("Moves of games quoted inside a comment"),
         "pawn structure and piece path marks" => t("Pawn structure and piece path marks"),
         "sound, pictures and video" => t("Sound, pictures and video"),
         "variation colours" => t("Variation colours"),
         "text of training questions (classic format)" => t("Text of training questions (older format)"),
+        "help texts and feedback of training questions" => t("Help texts and feedback of training questions"),
         "notes on moves that could not be read" => t("Notes on moves that could not be read"),
         "correspondence move data" => t("Correspondence move data"),
         "annotations of an unknown kind" => t("Annotations of an unknown kind"),
@@ -238,7 +238,7 @@ impl RsApp {
         let mut st = CbState { name: "Meine Partien 2012-2026.cbh".into(), done: true, ..Default::default() };
         for (k, v) in [("games", 12840u64), ("variations", 31255), ("comments", 9412), ("symbols", 22310), ("shapes", 1764), ("medals", 318), ("evals", 5120), ("times", 20411),
                        ("training", 96), ("critical", 1420), ("setups", 212), ("chess960", 14), ("deleted", 37), ("texts", 9), ("damaged", 2), ("unreadable", 1)] { st.count.insert(k.into(), v); }
-        for k in ["medals rsBase has no counterpart for", "moves of games quoted inside a comment", "pawn structure and piece path marks", "sound, pictures and video",
+        for k in ["help texts and feedback of training questions", "moves of games quoted inside a comment", "pawn structure and piece path marks", "sound, pictures and video",
                   "variation colours", "text of training questions (classic format)", "games whose notes stop at one this reader cannot measure (video and newer kinds)",
                   "training questions on the first move of a variation"] { st.lost.push((k.into(), 128)); }
         (st.update, st.known, st.report) = (true, 1_204_318, "Meine Partien 2012-2026.import.txt".into());

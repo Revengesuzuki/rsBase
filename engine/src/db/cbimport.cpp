@@ -182,10 +182,10 @@ const char* result_text(unsigned r) {
     }
 }
 
-// ChessBase has sixteen medals and rsBase eleven. Three have no counterpart; the two kinds of blunder share one.
+// ChessBase has sixteen medals and rsBase fourteen: the two kinds of strategy share one, and so do those of blunder.
 const char* const MEDAL_OF_BIT[16] = {
-    "best", nullptr /* decided the tournament */, "opening" /* model game */, "novelty", "strategy" /* pawn structure */,
-    "strategy", "tactics", "attack", "defence", "sacrifice", nullptr /* material */, nullptr /* piece play */,
+    "best", "tournament" /* decided the tournament */, "opening" /* model game */, "novelty", "strategy" /* pawn structure */,
+    "strategy", "tactics", "attack", "defence", "sacrifice", "material", "pieceplay",
     "endgame", "blunder", "blunder", "user"};
 
 std::string event_type(unsigned b) {
@@ -286,7 +286,6 @@ public:
         for (int b = 0; b < 16; ++b) {
             if (!(g.cb_medals & (1u << b))) continue;
             const char* m = MEDAL_OF_BIT[b];
-            if (!m) { ++rep_->lost["medals rsBase has no counterpart for"]; continue; }
             if ((" " + medals + " ").find(std::string(" ") + m + " ") == std::string::npos) medals += (medals.empty() ? "" : " ") + std::string(m);
         }
         if (!medals.empty()) ++rep_->medals;
@@ -1546,8 +1545,9 @@ struct Bytes {
     int32_t i32() { const uint8_t* r = take(4); return r ? le32s(r) : 0; }
 };
 
-// A list inside a training question: texts, arrows and coloured squares. Returns the first text.
-bool training_list(Bytes& b, Cp cp, std::string* text) {
+// A list inside a training question: texts, arrows and coloured squares. Gives the first text, or sets `more` when
+// the list has a text and nobody asked for it.
+bool training_list(Bytes& b, Cp cp, std::string* text, bool* more = nullptr) {
     const int count = b.i16();
     if (b.bad || count < 0 || count > 64) return false;
     for (int k = 0; k < count; ++k) {
@@ -1556,7 +1556,10 @@ bool training_list(Bytes& b, Cp cp, std::string* text) {
         if (b.bad || len < 0) return false;
         const uint8_t* d = b.take(size_t(len));
         if (!d) return false;
-        if (kind == 0 && text && text->empty()) *text = comment_utf8(d, size_t(len), cp);
+        if (kind != 0) continue;
+        const std::string s = comment_utf8(d, size_t(len), cp);
+        if (text && text->empty()) *text = s;
+        else if (more && !s.empty()) *more = true;
     }
     return true;
 }
@@ -1620,11 +1623,14 @@ void annotations_v2(const uint8_t* c, size_t n, Game& g, Cp cp, CbReport& rep) {
                     const int32_t seconds = b.i32();
                     const int points = b.i16();
                     std::string question;
+                    // Which of the lists after the question are its help texts is not known, so none is shown.
+                    bool more = false;
                     bool ok = training_list(b, cp, &question);
-                    for (int j = 0; j < 3 && ok; ++j) ok = training_list(b, cp, nullptr);
+                    for (int j = 0; j < 3 && ok; ++j) ok = training_list(b, cp, nullptr, &more);
                     const int solutions = ok ? b.u8() : 0;
-                    for (int j = 0; j < solutions && ok; ++j) { b.take(4); ok = training_list(b, cp, nullptr); }
+                    for (int j = 0; j < solutions && ok; ++j) { b.take(4); ok = training_list(b, cp, nullptr, &more); }
                     if (!ok || b.bad) { cut = true; break; }
+                    if (more) ++rep.lost["help texts and feedback of training questions"];
                     if (node > 0) place_quiz(g, node, seconds, points, question, rep);
                     break;
                 }
@@ -2218,8 +2224,9 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
 
     // An update adds to the PGN of an earlier import. It needs the list of what that import wrote.
     std::error_code ec;
-    const fs::path sync = upath(dst + ".cbsync"), sync_part = upath(dst + ".cbsync.part"), adding = upath(dst + ".adding");
+    const fs::path sync = upath(dst + ".cbsync"), sync_part = upath(dst + ".cbsync.part");
     const bool update = opt.update && fs::exists(target, ec);
+    const fs::path adding = update ? append_text(target) : upath(dst + ".adding");
     // an earlier update that died while it added its games: take them out again, the list does not know them
     if (update) append_recover(target);
     Known known;
@@ -2287,33 +2294,9 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
     if (zipped) rep.format = "ZIP " + rep.format;
 
     if (ok && update && rep.games > 0) {
-        // Join the new games to the PGN. If that fails half way, the PGN is cut back to its old length.
-        // The note written here (safefile.hpp) stays until the list of imported games is in place as well. A crash
-        // before that makes the next open cut the PGN back, so the PGN and the list always describe the same games.
-        const uint64_t before = fs::file_size(target, ec);
-        bool joined = false;
-        if (!ec && append_begin(target)) {
-            std::ifstream in(adding, std::ios::binary);
-            std::fstream pgn(target, std::ios::binary | std::ios::in | std::ios::out);
-            if (in && pgn && !ec) {
-                // games are separated by an empty line, whatever the file ended with
-                char end[4] = {0, 0, 0, 0};
-                const uint64_t tail = std::min<uint64_t>(before, 4);
-                pgn.seekg(std::streamoff(before - tail));
-                pgn.read(end, std::streamsize(tail));
-                int line_ends = 0;
-                for (uint64_t i = tail; i > 0 && (end[i - 1] == '\n' || end[i - 1] == '\r'); --i) line_ends += end[i - 1] == '\n';
-                pgn.clear();
-                pgn.seekp(0, std::ios::end);
-                if (before > 0 && line_ends < 2) pgn << (line_ends == 1 ? "\n" : "\n\n");
-                pgn << in.rdbuf();
-                pgn.flush();
-                joined = bool(pgn);
-            }
-        }
-        if (!joined) {
-            append_recover(target);
-            fs::resize_file(target, before, ec);
+        // Join the new games to the PGN. The note this leaves (safefile.hpp) stays until the list of imported games is in
+        // place as well. A crash before that makes the next open cut the PGN back, so both always describe the same games.
+        if (!append_join(target, true)) {
             ok = false;
             err = "Adding the new games to the PGN file failed (is the disk full?).";
         }

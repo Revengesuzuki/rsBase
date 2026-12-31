@@ -721,7 +721,8 @@ Value evaluate_impl(const Position& pos, EvalTrace* trace) {
             Square sq = Bitboards::pop_lsb(bb);
             phase += PHASE_WEIGHT[QUEEN];
             Square rsq = relative_square(us, sq);
-            sc_mat_pst += sign * (MATERIAL[QUEEN] + S(MG_PST[QUEEN][rsq], EG_PST[QUEEN][rsq]));
+            // unsigned, because a board from a FEN can hold so many queens that the sum leaves the range of an int
+            sc_mat_pst = int(unsigned(sc_mat_pst) + unsigned(sign * (MATERIAL[QUEEN] + S(MG_PST[QUEEN][rsq], EG_PST[QUEEN][rsq]))));
 
             Bitboard att = Bitboards::queen_attacks_bb(sq, occ);
             record_attack(us, QUEEN, att);

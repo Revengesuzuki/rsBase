@@ -336,9 +336,9 @@ bool install(const fs::path& work, const fs::path& root, const std::string& last
     for (const Entry& e : list) text += std::string(e.had ? "1" : "0") + '\t' + encode(e.path) + '\n';
     if (!write_journal(work, text + "go\n", std::ios::trunc)) { err = "The disk is full"; return false; }
     db::sync_dir(work);
-    auto taken_back = [&] {
+    auto taken_back = [&](bool finished = false) {
         std::string why;
-        if (!undo(work, root, why)) err += "; " + why;
+        if (!undo(work, root, why, finished)) err += "; " + why;
         return false;
     };
     for (const Entry& e : list) {
@@ -360,7 +360,7 @@ bool install(const fs::path& work, const fs::path& root, const std::string& last
     db::sync_dir(root);
     if (write_journal(work, "done\n", std::ios::app)) return true;
     err = "The disk is full";
-    return taken_back();
+    return taken_back(true);   // the line may stand in the journal although it did not reach the disk
 }
 
 // ------------------------------------------------------------------ waiting for the next start

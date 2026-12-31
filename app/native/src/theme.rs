@@ -116,6 +116,8 @@ pub fn board_colors(name: &str) -> (Color32, Color32) {
 }
 pub fn sq_last() -> Color32 { rgba(92, 132, 190, 0.40) }
 pub fn sq_sel() -> Color32 { rgba(92, 132, 190, 0.60) }
+/// a move entered in advance
+pub fn sq_premove() -> Color32 { rgba(150, 82, 176, 0.55) }
 pub fn sq_target() -> Color32 { rgba(20, 30, 38, 0.28) }
 
 /// Mix of two colours, where t is the share of b

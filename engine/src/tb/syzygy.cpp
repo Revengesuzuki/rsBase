@@ -319,7 +319,7 @@ bool load_file(TBTableBase& e, TBType type) {
     if (!f) return false;
     std::streamoff size = f.tellg();
     if (size < 16 || size % 64 != 16) {
-        std::cout << "info string Syzygy: corrupt file " << p.string() << std::endl;
+        rs::out() << "info string Syzygy: corrupt file " << p.string() << std::endl;
         return false;
     }
     e.raw.reset(new uint8_t[size_t(size) + 64]);
@@ -330,7 +330,7 @@ bool load_file(TBTableBase& e, TBType type) {
     static const uint8_t Magics[2][4] = { { 0xD7, 0x66, 0x0C, 0xA5 },    // DTZ
                                           { 0x71, 0xE8, 0x23, 0x5D } };  // WDL
     if (std::memcmp(e.fileData, Magics[type == WDL], 4) != 0) {
-        std::cout << "info string Syzygy: bad magic in " << p.string() << std::endl;
+        rs::out() << "info string Syzygy: bad magic in " << p.string() << std::endl;
         return false;
     }
     return true;
@@ -737,7 +737,7 @@ int Tablebase::init(const std::string& paths) {
         std::error_code ec;
         const std::filesystem::path folder = path_arg(dir);
         if (!std::filesystem::is_directory(folder, ec)) {
-            std::cout << "info string Syzygy: not a directory: " << dir << std::endl;
+            rs::out() << "info string Syzygy: not a directory: " << dir << std::endl;
             continue;
         }
         for (const auto& de : std::filesystem::directory_iterator(folder, ec)) {
