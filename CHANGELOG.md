@@ -25,6 +25,8 @@
   - An update that reports an error in its last step is really taken back.
 - A position with more than 256 legal moves, which only a made-up FEN can have, ended the engine. A PGN file with such a
   position could do the same. A game with tens of thousands of moves no longer freezes the notation.
+- An answer of the database could get lost when a missing folder of endgame tables was reported at the same moment, and
+  rsBase then waited for it without end.
 
 ## 2.14.0
 

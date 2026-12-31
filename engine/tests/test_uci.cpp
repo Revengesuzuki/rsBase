@@ -12,9 +12,11 @@
 #include "../src/core/io.hpp"
 #include "../src/core/thread.hpp"
 #include "../src/core/zobrist.hpp"
+#include "../src/db/rsdb.hpp"
 #include "../src/eval/eval.hpp"
 #include "../src/eval/nnue.hpp"
 #include "../src/search/strength.hpp"
+#include "../src/tb/syzygy.hpp"
 #include "../src/uci/uci.hpp"
 
 #include <chrono>
@@ -127,6 +129,24 @@ int main() {
             MoveList list;
             MoveGen::generate_legal(crowded, list);
             check(list.size() == MAX_MOVES, "a full move list ends at its last place");
+        }
+
+        // Every line waits for the one lock of the output. The line about a missing tables folder and the answers of
+        // the database core did not, so an answer from another thread could be lost, and rsBase waited for it.
+        {
+            std::istringstream core("1 ping\nquit\n");
+            std::thread tables, database;
+            {
+                std::lock_guard<std::recursive_mutex> lock(io_mutex());
+                g_log.str("");
+                tables = std::thread([] { Syzygy::global_tb().init("/no such folder"); });
+                database = std::thread([&] { db::run(core, std::cout); });
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                check(g_log.str().empty(), "output without the lock");
+            }
+            tables.join();
+            database.join();
+            check(has(printed(), "not a directory") && has(printed(), "1\tend\tok"), "both lines come after it");
         }
 
         // an empty BookFile takes the book away again

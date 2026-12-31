@@ -215,6 +215,7 @@
 #include "book/ctg.hpp"
 #include "data/book_builder.hpp"
 
+#include "core/io.hpp"
 #include "core/movegen.hpp"
 #include "core/movetext.hpp"
 #include "core/pgn.hpp"
@@ -1347,13 +1348,12 @@ public:
 private:
     // output
     std::ostream& out_;
-    std::mutex out_mx_;
     // Set while the change journal is replayed: those commands answer nobody. Only for the thread of the commands, so that
     // the news of the tree thread still arrives.
     static inline thread_local bool mute_ = false;
     void emit(const std::string& s) {
         if (mute_) return;
-        std::lock_guard<std::mutex> lk(out_mx_);
+        std::lock_guard<std::recursive_mutex> lk(rs::io_mutex());
         out_ << s << '\n';
         out_.flush();
     }
@@ -6365,7 +6365,7 @@ void Database::run(std::istream& in) {
 
 void run(std::istream& in, std::ostream& out) {
     Database db(out);
-    out << "rsdb ready 1" << std::endl;
+    { std::lock_guard<std::recursive_mutex> lk(rs::io_mutex()); out << "rsdb ready 1" << std::endl; }
     db.run(in);
 }
 
