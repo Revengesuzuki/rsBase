@@ -105,6 +105,16 @@
 //                              shares of the opponent's moves on the way: the user's own moves are taken as played
 //                              (several prepared ones equally often), so a rare line of the user still counts in full.
 //                              kind 3, only with a goal: the line ends here, and the opponent goes on with <move>.
+//   repbuild <w|b> <goal> <moves> <played|score|short> <nodes> <positions> [uci...]
+//                              builds a repertoire from the opening tree, which must be ready (repbuild.hpp). It begins after
+//                              the given moves from the start position and ends at move number <moves>. The repertoire that
+//                              is there already was sent with putchunk as for repscan (it may be missing); its answers stay.
+//                              progress\tbuild\t<positions done>\t<positions known so far>
+//                              rb\t<FEN>\t<line uci...>\t<move uci>\t<games|engine|kept>\t<games>\t<score2>\t<known>
+//                              \t<score>\t<best move uci>\t<its score>\t<share>
+//                                                          one per answer, scores in centipawns for the user's side,
+//                                                          share in millionths, see repscan
+//                              end ok <positions> <positions with an answer before> <1: <positions> was reached>
 //   prep <w|b> <player> [years]
 //                              preparation for one opponent. <w|b> is the user's colour, whose repertoire was sent with
 //                              putchunk as for repscan (it may be missing). Read are the games of the whole database in
@@ -209,6 +219,7 @@
 #include "db/timecontrol.hpp"
 #include "db/puzzles.hpp"
 #include "db/pzmine.hpp"
+#include "db/repbuild.hpp"
 #include "db/glicko2.hpp"
 #include "tb/syzygy.hpp"
 #include "book/polyglot.hpp"
@@ -1357,6 +1368,8 @@ private:
         std::lock_guard<std::recursive_mutex> lk(rs::io_mutex());
         out_ << s << '\n';
         out_.flush();
+        // Nobody reads the answers any more. Where that does not end the program (Windows), the work stops as by "cancel".
+        if (!out_ && can_stop_) stop_ = true;
     }
     void reply(long id, const std::string& type, std::initializer_list<std::string> fields) {
         std::string s = std::to_string(id) + '\t' + type;
@@ -1412,7 +1425,8 @@ private:
     size_t queue_bytes_ = 0;
     std::unordered_set<long> dropped_;         // cancelled before their turn came
     long current_ = 0;
-    bool input_ended_ = false, can_stop_ = false;
+    bool input_ended_ = false;
+    std::atomic<bool> can_stop_{false};        // the current request may be cut short
     std::atomic<bool> stop_{false};            // the current request was cancelled
     void read_input(std::istream& in);
     void watch(std::vector<std::thread>& th, const std::atomic<uint32_t>& done, uint32_t n, const char* what);
@@ -1478,6 +1492,7 @@ private:
     void set_tag(Game& g, const char* key, const std::string& value, std::ifstream* f = nullptr);
     void rename_groups(long id, const std::vector<NameGroup>& groups, const std::string& op);
     void cmd_repscan(long id, const std::vector<std::string>& a);
+    void cmd_repbuild(long id, const std::vector<std::string>& a);
     void cmd_prep(long id, const std::vector<std::string>& a);
     bool is_open_file(const std::string& p) const;   // also through a link
     void cmd_save(long id, const std::vector<std::string>& a, bool view_only);
@@ -4457,6 +4472,67 @@ void Database::cmd_repscan(long id, const std::vector<std::string>& a) {
                std::to_string(all.hole_games) + '\t' + std::to_string(all.line_ends) + '\t' + std::to_string(all.own));
 }
 
+// Builds a repertoire from the opening tree (see the protocol at the top)
+void Database::cmd_repbuild(long id, const std::vector<std::string>& a) {
+    std::string text;
+    text.swap(chunk_);
+    if (a.size() < 6 || (a[0] != "w" && a[0] != "b") || (a[3] != "played" && a[3] != "score" && a[3] != "short")) { end_err(id, "usage: repbuild <w|b> <goal> <moves> <played|score|short> <nodes> <positions> [uci...]"); return; }
+    if (!tree_ready_) { end_err(id, "notready"); return; }
+    std::shared_ptr<Tree> tree;
+    { std::lock_guard<std::mutex> lk(tree_mx_); tree = tree_; }
+    if (!tree) { end_err(id, "notready"); return; }
+    BuildOptions opt;
+    opt.side = a[0] == "w" ? WHITE : BLACK;
+    opt.goal = std::clamp(to_int(a[1], 100), 1, 10000);
+    opt.own_moves = std::clamp(to_int(a[2], 10), 1, 20);
+    opt.style = a[3] == "score" ? BuildStyle::Score : a[3] == "short" ? BuildStyle::Short : BuildStyle::Played;
+    opt.nodes = uint64_t(std::clamp(to_int(a[4], 150000), 1000, 20000000));
+    opt.max_positions = std::clamp(to_int(a[5], 1000), 1, 20000);
+    opt.threads = worker_count();
+    opt.stop = &stop_;
+    Position start;
+    start.set_fen(Position::START_FEN);
+    std::string first;
+    for (size_t i = 6; i < a.size(); ++i) {
+        const Move m = start.parse_uci_move(a[i]);
+        if (m == MOVE_NONE) { end_err(id, "illegal move " + clean_field(a[i])); return; }
+        if (start.side_to_move() == opt.side) --opt.own_moves;
+        first += (first.empty() ? "" : " ") + start.uci_of(m);
+        start.do_move_internal(m);
+    }
+    if (tree->find(start.key()).first == tree->find(start.key()).second) { end_err(id, "No game of this database has this position"); return; }
+    if (opt.own_moves < 1) { end_err(id, "The line is already as long as the repertoire should be"); return; }
+    for (const auto& [key, node] : read_repertoire(text)) {
+        Position p;
+        if (!set_normalized(p, node.fen) || p.side_to_move() != opt.side) continue;
+        MoveList legal;
+        MoveGen::generate_legal(p, legal);
+        for (Move m : legal) if (named(node.moves, p, m)) opt.prepared[key].push_back(m.raw());
+    }
+    const auto played = [&](Key key) {
+        std::vector<PlayedMove> v;
+        const auto [lo, hi] = tree->find(key);
+        for (const TreeMove* x = lo; x != hi; ++x) v.push_back({x->move, x->n, x->w, x->d, x->b});
+        return v;
+    };
+    BuildStats st;
+    auto last = Clock::now() - std::chrono::seconds(1);
+    const bool all = build_repertoire(start, opt, played, [&](const BuiltMove& b) {
+        Position p = start;
+        std::string line = first;
+        for (uint16_t m : b.line) { line += (line.empty() ? "" : " ") + p.uci_of(Move(m)); p.do_move_internal(Move(m)); }
+        reply(id, "rb", {b.fen, line, p.uci_of(Move(b.move)), b.source == BuiltMove::Games ? "games" : b.source == BuiltMove::Kept ? "kept" : "engine",
+            std::to_string(b.n), std::to_string(b.score2), std::to_string(b.known), std::to_string(b.cp), p.uci_of(Move(b.best)), std::to_string(b.best_cp),
+            std::to_string(std::llround(b.reach * 1e6))});
+    }, [&](uint32_t done, uint32_t known) {
+        if (Clock::now() - last < std::chrono::milliseconds(250)) return;
+        last = Clock::now();
+        emit("0\tprogress\tbuild\t" + std::to_string(done) + '\t' + std::to_string(known));
+    }, st);
+    if (!all) throw Cancelled{};
+    end_ok(id, std::to_string(st.positions) + '\t' + std::to_string(st.kept) + '\t' + (st.cut ? "1" : "0"));
+}
+
 // True when index_stream, reading this text between two empty lines, would find exactly one game that starts at its
 // first byte and has tags and moves. Only then does the text leave the games around it alone.
 bool is_one_game(std::string_view text) {
@@ -6246,7 +6322,7 @@ void Database::handle(const std::string& raw) {
     {
         std::lock_guard<std::mutex> lk(queue_mx_);
         static const std::unordered_set<std::string> reading{"open", "filter", "sort", "rows", "players", "events", "openings", "endings", "event", "dups", "names", "report",
-            "openrep", "similar", "style", "mkbook", "repscan", "prep", "theory", "waittree", "cbimport"};
+            "openrep", "similar", "style", "mkbook", "repscan", "repbuild", "prep", "theory", "waittree", "cbimport"};
         // what changes the games is not cut short: the change journal must get the whole change
         can_stop_ = reading.count(cmd) && !(cmd == "dups" && line.find(" remove") != std::string::npos);
         if (id != current_) stop_ = false;
@@ -6260,7 +6336,7 @@ void Database::handle(const std::string& raw) {
         // Both are wrong once another program has written to the file.
         static const std::unordered_set<std::string> of_file{"filter", "sort", "rows", "game", "tree", "theory", "players", "report", "openrep",
             "similar", "style", "mkbook", "events", "openings", "endings", "event", "dups", "putend", "delete", "undelete", "append", "medals", "names", "rename", "renameall", "ecofill", "settag",
-            "repscan", "prep", "dump", "save", "export", "recover"};
+            "repscan", "repbuild", "prep", "dump", "save", "export", "recover"};
         static const std::unordered_set<std::string> by_number{"game", "putend", "delete", "undelete", "medals", "dups", "rename", "renameall", "ecofill", "settag"};
         if (by_number.count(cmd) && from_old_list(args)) { chunk_.clear(); end_err(id, OTHER_LIST); return; }
         if (of_file.count(cmd) && changed_outside()) { chunk_.clear(); end_err(id, CHANGED_OUTSIDE); return; }
@@ -6294,6 +6370,7 @@ void Database::handle(const std::string& raw) {
         else if (cmd == "ecofill") cmd_ecofill(id);
         else if (cmd == "settag") cmd_settag(id, args);
         else if (cmd == "repscan") cmd_repscan(id, args);
+        else if (cmd == "repbuild") cmd_repbuild(id, args);
         else if (cmd == "prep") cmd_prep(id, args);
         else if (cmd == "opentext") cmd_opentext(id);
         else if (cmd == "dump") cmd_dump(id);
@@ -6334,7 +6411,7 @@ void Database::handle(const std::string& raw) {
         end_err(id, std::string("internal error: ") + e.what());
     }
     // a command that was cancelled before it took its text leaves none for the next one
-    static const std::unordered_set<std::string> with_text{"putend", "opentext", "renameall", "ecofill", "repscan", "prep"};
+    static const std::unordered_set<std::string> with_text{"putend", "opentext", "renameall", "ecofill", "repscan", "repbuild", "prep"};
     if (with_text.count(cmd)) chunk_.clear();
 }
 
@@ -6348,7 +6425,7 @@ void Database::read_input(std::istream& in) {
         std::unique_lock<std::mutex> lk(queue_mx_);
         long target = 0;
         if (cmd == "cancel" && ss >> target) {
-            if (target == current_) stop_ = can_stop_;
+            if (target == current_) stop_ = can_stop_.load();
             else if (std::any_of(queue_.begin(), queue_.end(), [&](const auto& q) { return q.first == target; })) dropped_.insert(target);
         }
         queue_cv_.wait(lk, [&] { return queue_bytes_ < (size_t(16) << 20); });

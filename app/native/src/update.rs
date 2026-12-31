@@ -94,7 +94,8 @@ fn get(url: &str, out: &Path) -> Result<(), String> {
 /// What curl's message means here
 fn why(err: &str) -> String {
     if crate::online::answered(err, 404) { return format!("Download failed: {}", err.trim()); }
-    if err.contains("curl: (18)") || err.contains("curl: (56)") { return STOPPED.into(); }
+    let said_no = err.contains("returned error:") || crate::online::refused(err);
+    if !said_no && (err.contains("curl: (18)") || err.contains("curl: (56)")) { return STOPPED.into(); }
     crate::online::curl_error(err)
 }
 
@@ -523,6 +524,14 @@ fn engine_somewhere(place: &Place, work: &Path) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Some versions of curl give a refusal over HTTP/2 the number of a broken connection, and so does a proxy that says no.
+    #[test]
+    fn a_refusal_is_not_a_broken_download() {
+        for e in ["curl: (56) The requested URL returned error: 403", "curl: (56) CONNECT tunnel failed, response 403"] { assert_eq!(why(e), crate::online::REFUSED); }
+        assert_eq!(why("curl: (56) The requested URL returned error: 502"), crate::online::curl_error("returned error: 502"));
+        for e in ["curl: (18) transfer closed with 403 bytes remaining to read", "curl: (56) Recv failure: Connection reset by peer"] { assert_eq!(why(e), STOPPED); }
+    }
 
     #[test]
     fn the_answer_of_the_engine() {

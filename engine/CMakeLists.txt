@@ -76,6 +76,7 @@ set(RS_LIB_SOURCES
     src/db/titled.cpp
     src/db/puzzles.cpp
     src/db/pzmine.cpp
+    src/db/repbuild.cpp
     src/db/glicko2.cpp
     src/db/names.cpp
     src/db/timecontrol.cpp

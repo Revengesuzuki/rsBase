@@ -37,7 +37,7 @@ const STOPS: &[&str] = &[
     "cbreportdlg-database-dbhome-cbreport-wait_200", "rowmenu-database-rowmenu-wait_200", "medalsdlg-database-rowmedals-wait_200", "toolsmenu-database-tools-wait_200", "duplicates-database-dups-wait_4000", "nameslist-database-names-wait_3000",
     "copydlg-database-copyto-wait_300", "dossierdlg-database-dosask-wait_200", "dossier-database-dossier-wait_3000", "prepdlg-database-prepask-wait_200", "prep-database-prep-wait_2500", "similardlg-database-simask-wait_200", "similarlist-database-ply_20-similar-wait_5000",
     "openreport-database-ply_8-openrep-wait_5000", "printdbdlg-database-printdb-wait_1500", "batchdlg-database-batchask-wait_200", "confdlg-database-confask-wait_200", "onlinedlg-database-online-wait_200",
-    "mistakesdlg-database-mistakesask", "reportdlg-database-errask", "minedlg-database-go_mine", "crosstable-database-xt-wait_2500", "speedmenu-database-dbspeed-wait_800", "repscan-repertoire-repscan-wait_6000",
+    "mistakesdlg-database-mistakesask", "reportdlg-database-errask", "minedlg-database-go_mine", "crosstable-database-xt-wait_2500", "speedmenu-database-dbspeed-wait_800", "repscan-repertoire-repscan-wait_6000", "repbuild-repertoire-repbuild-wait_300", "repbuilt-repertoire-repbuildrun-wait_6000",
     "set0-settings-setsec0", "set1-settings-setsec1", "set2-settings-setsec2", "set3-settings-setsec3", "set4-settings-setsec4", "set5-settings-setsec5", "set6-settings-setsec6", "set7-settings-setsec7", "set8-settings-setsec8", "set9-settings-setsec9",
     "setlang-settings-go_drop", "shortcutsdlg-f1", "errorlog-settings-errlog", "recording-settings-setsec7-recording",
     "analyzed-analyze-wait_500", "gamereport-go_keep-report-wait_800",
@@ -104,6 +104,7 @@ impl RsApp {
         self.db.shot_close_menus();
         let d = &mut self.db;
         (d.form, d.medals, d.confirm, d.copy_to, d.names, d.repscan) = (None, None, None, None, None, None);
+        (d.build_ask, d.built) = (None, None);
         (d.prep_ask, d.prep, d.all) = (None, None, None);
         (d.dossier_ask, d.dossier, d.similar_ask, d.similar, d.openrep, d.index) = (None, None, None, None, None, None);
         (self.jobs.online, self.jobs.batch_ask, self.jobs.conf_ask, self.jobs.conf_report) = (None, None, None, None);

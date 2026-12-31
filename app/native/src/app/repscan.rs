@@ -138,7 +138,7 @@ impl RepScan {
 }
 
 /// "once in 37 games"
-fn how_often(reach: u64) -> String {
+pub(super) fn how_often(reach: u64) -> String {
     let n = (1_000_000 + reach / 2) / reach.max(1);
     if n < 2 { t("in almost every game") } else { tn("once in {n} game", "once in {n} games", n as i64, &[]) }
 }

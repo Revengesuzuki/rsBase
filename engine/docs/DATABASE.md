@@ -32,6 +32,7 @@ rsdb
 | `similar` | For every game, the main-line position closest to a pawn structure, best first |
 | `names`, `rename`, `renameall` | Groups of names that are one player written in different ways, and the correction. `src/db/names.cpp`, `tests/test_names.cpp` |
 | `repscan` | Follows every game through a repertoire and lists the moves it has no answer to, most games first, or with a goal those met at least once in N games |
+| `repbuild` | Makes a repertoire from the opening tree: one move for every position that comes up at least once in N games, chosen by how often it was played, its score or how little there is to learn after it, and checked by the engine. `src/db/repbuild.cpp`, `tests/test_repbuild.cpp` |
 | `prep` | Preparation for one opponent: the lines to expect against a colour, where the repertoire has no answer, and the positions where the player scores badly or well. Each number is the count of games that reach a position |
 | `medals` | The game's classification, kept as a `[Medals "tactics endgame"]` tag |
 | `delete`, `undelete`, `save`, `backups`, `restore`, `recover` | Changes and how they reach the file, see [Saving](#saving) |

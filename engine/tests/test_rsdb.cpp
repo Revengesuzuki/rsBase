@@ -1056,6 +1056,10 @@ int main() {
         in << "6 putchunk " << enc(black_rep) << "\n7 repscan b\n8 repscan x\n9 repscan w\n";
         in << "10 filter q=nobody\n11 putchunk " << enc(white_rep) << "\n12 repscan w\n";
         in << "13 filter\n14 putchunk " << enc(white_rep) << "\n15 repscan w 50 1000\n16 putchunk " << enc(white_rep) << "\n17 repscan w 50 5\n";
+        // a repertoire from these games: with nothing prepared, on top of white_rep, for Black after 1.e4, and wrong requests
+        in << "30 repbuild w 20 3 played 2000 50\n31 putchunk " << enc(white_rep) << "\n32 repbuild w 20 3 played 2000 50\n";
+        in << "33 repbuild b 20 2 played 2000 50 e2e4\n34 repbuild x 20 3 played 2000 50\n35 repbuild w 20 3 best 2000 50\n36 repbuild w 20 3 played 2000 50 e2e5\n";
+        in << "37 repbuild w 20 3 played 2000 50 a2a3\n38 repbuild w 20 1 played 2000 50 e2e4 e7e5\n39 repbuild w 20 3 played 2000 1\n40 repbuild w 20\n41 repbuild w 0 -5 played 0 999999999\n";
         in << "18 putchunk " << enc(white_rep) << "\n19 prep w B\n20 prep w nobody\n21 prep x B\n22 prep w B\n23 filter black=B exact=1 any=0 pos=" << enc("rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2") << "\nquit\n";
         rs::db::run(in, out);
         const std::string ot = out.str();
@@ -1091,6 +1095,36 @@ int main() {
         CHECK(seen.find("3:d7d6:125000 ") != std::string::npos && seen.find("3:a7a6:125000 ") != std::string::npos && seen.find("1:d7d5:125000 ") != std::string::npos, "repscan with a goal: the ends of lines [" + seen + "]");
         CHECK(info(r15) == info(r5), "repscan with a goal: the same summary [" + info(r15) + "]");
         CHECK(reply_of(ot, 17).rows.size() == 2, "repscan: only the gaps met once in 5 games");
+        // rb rows: FEN, line, move, how it was found, games, points*2, known, cp, best, best cp, how often
+        auto built = [&](int id) { std::string x; for (const auto& r : reply_of(ot, id).rows) if (r.size() >= 13 && r[1] == "rb") x += (r[3].empty() ? "-" : r[3]) + ">" + r[4] + ":" + r[5] + " "; return x; };
+        // the engine's own moves are not named here: another network may choose others
+        const std::string b30 = built(30), b32 = built(32);
+        CHECK(info(reply_of(ot, 30)) == "9 0 0" && b30.rfind("->e2e4:games e2e4 e7e5>g1f3:games e2e4 e7e6>d2d4:games e2e4 c7c5>g1f3:games ", 0) == 0, "repbuild: from the games [" + b30 + "]");
+        CHECK(info(reply_of(ot, 32)) == "9 4 0" && b32.rfind("->e2e4:kept e2e4 e7e5>g1f3:kept e2e4 e7e6>d2d4:games e2e4 c7c5>g1f3:kept ", 0) == 0 && b32.find("b8c6>f1b5:kept") != std::string::npos, "repbuild: prepared moves stay [" + b32 + "]");
+        CHECK(built(33) == "e2e4>e7e5:games e2e4 e7e5 g1f3>g8f6:games ", "repbuild: for Black after 1.e4 [" + built(33) + "]");
+        CHECK(built(39) == "->e2e4:games " && info(reply_of(ot, 39)) == "1 0 1", "repbuild: the limit of positions is reported");
+        CHECK(info(reply_of(ot, 41)) == "1 0 0", "repbuild: numbers out of range are brought into it");
+        auto refused = [&](int id, const char* why) { const auto r = reply_of(ot, id); return r.rows.empty() && r.end.size() > 3 && r.end[2] == "err" && r.end[3].rfind(why, 0) == 0; };
+        CHECK(refused(34, "usage") && refused(35, "usage") && refused(40, "usage"), "repbuild: wrong requests");
+        CHECK(refused(36, "illegal move e2e5") && refused(37, "No game of this") && refused(38, "The line is already"), "repbuild: first moves that cannot be built on");
+        // Nobody reads the answers any more (the app was ended): the work stops like after a "cancel" and does not go on
+        // for minutes. The same request is timed with a reader and with one that leaves when the building starts.
+        struct Reader : std::stringbuf {
+            bool leaves = false;
+            int sync() override { return leaves && str().find("2\tend") != std::string::npos ? -1 : 0; }
+        };
+        auto seconds = [&](bool leaves) {
+            Reader buf;
+            buf.leaves = leaves;
+            std::ostream to(&buf);
+            std::stringstream ask;
+            ask << "1 open " << te << "\n2 waittree 5000\n3 repbuild w 20 3 played 1000000 50\nquit\n";
+            const auto t0 = std::chrono::steady_clock::now();
+            rs::db::run(ask, to);
+            return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        };
+        const double read = seconds(false), left = seconds(true);
+        CHECK(left < read / 2, "repbuild: without a reader it stops [" + std::to_string(left) + " s, with one " + std::to_string(read) + " s]");
         // preparation: all ten games are against B, who has Black. The game from a set-up position counts too.
         auto r19 = reply_of(ot, 19);
         std::string g19;
