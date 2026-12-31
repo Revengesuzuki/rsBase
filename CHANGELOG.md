@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 2.15.0
 
 - Pre-move: in a game against an engine you can enter your next move while the engine is thinking, by dragging or by
   clicking. It is shown in violet and played as soon as the engine has moved, without using your time. If it is not legal
