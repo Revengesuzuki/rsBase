@@ -2,9 +2,32 @@
 
 # Changelog
 
+## 3.1.0
+
+- **Build a repertoire** (Repertoire → Build…). rsBase makes a repertoire for White or Black from the titled players'
+  games, the amateur games you downloaded or the open database, from the first move or from the line on the board:
+  - Every reply of the opponent that comes up often enough for your goal gets one answer. The answer is the move played
+    most, the one that scores best or the one that leaves the least to learn.
+  - rsengine checks each move. A move that gives too much away is not taken, and where the games have nothing sound the
+    engine's own move is used.
+  - You see the list with games, score and evaluation before anything is added. Moves you have prepared stay as they
+    are, so it also fills the gaps of an existing repertoire. Ctrl+Z takes it back.
+- The database core has the command `repbuild` for it, see [DATABASE.md](engine/docs/DATABASE.md).
+
 ## 3.0.1
 
-Fixes from a last test of the released 3.0.0. Updating is recommended. The release page lists them.
+A last test of whether rsBase can harm a computer or somebody's files found these faults. Updating is recommended.
+
+- A damaged endgame table (`.rtbw`, `.rtbz`) could crash the engine and the database part of the app. Every number in a
+  table is now checked before it is used, and a damaged table counts as missing. The answers from whole tables are the
+  same as before.
+- rsengine, started in a terminal, could load a zstd library that lay in the current folder. It now looks only in its
+  own folder and in those of the system. On Windows the app and the engine also leave out the folder of the opened file
+  for all other libraries and programs.
+- Saving an opening book, an annotated game or a repertoire over the open database is refused, as exporting to it
+  already was. It would have replaced the games.
+- [SECURITY.md](SECURITY.md) now says where rsBase writes, which programs it starts and how to remove it.
+- `SHA256SUMS-contents.txt` on the release page lists the hash of every file inside the packages.
 
 ## 3.0.0
 

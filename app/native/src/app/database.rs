@@ -235,6 +235,13 @@ pub struct DbState {
     pub names: Option<super::names::NamesDlg>,
     pub shot_names_apply: bool,
     pub shot_repscan: bool,
+    /// 1: the question, 2: the result
+    pub shot_build: u8,
+    /// Repertoire → Build…: the question with the last choice, the work, and what came out
+    pub build_ask: Option<super::repbuild::Ask>,
+    pub build_last: super::repbuild::Ask,
+    pub build_job: Option<super::repbuild::Job>,
+    pub built: Option<super::repbuild::Built>,
     /// Repertoire → Scan a database: the scan that is running outside the open database, and the result
     pub rs_job: Option<super::repscan::RepScanJob>,
     pub repscan: Option<super::repscan::RepScan>,
@@ -716,12 +723,13 @@ impl RsApp {
 
     /// The report that the box "Reading the games…" waits for: whether there is one, and giving it up
     pub(super) fn db_report_waits(&self) -> bool {
-        matches!(self.db.or_job, Some(super::openrep::OrJob::Wait(..) | super::openrep::OrJob::Report(..)))
+        self.db.build_job.is_some() || matches!(self.db.or_job, Some(super::openrep::OrJob::Wait(..) | super::openrep::OrJob::Report(..)))
             || matches!(self.db.rs_job, Some(super::repscan::RepScanJob::Wait(..) | super::repscan::RepScanJob::Sent(..))) || self.db.reqs.values().any(is_report)
     }
     pub(super) fn db_report_cancel(&mut self) {
         if let Some(super::openrep::OrJob::Report(src, id, _)) = self.db.or_job.take() { self.or_core(src).cancel(id); }
         self.repscan_cancel();
+        self.build_cancel();
         self.db_cancel(is_report);
         self.db.wait = None;
     }
@@ -1032,6 +1040,7 @@ impl RsApp {
         for ev in std::mem::take(&mut self.db.be.events) {
             match ev {
                 DbEvent::Progress(what, done, total) if what == "cbimport" || what == "cbunpack" => self.cb_progress(what == "cbunpack", done, total),
+                DbEvent::Progress(what, done, known) if what == "build" => self.build_progress(done, known),
                 DbEvent::Progress(what, done, total) => {
                     let w = match what.as_str() { "index" => t("Indexing"), "tree" => t("Building the opening tree"), "save" => t("Saving the changes…").trim_end_matches('…').to_string(), "export" => t("Export PGN"), "mkbook" => t("Opening book"), "ecofill" => t("Add missing ECO codes"), _ => t("Searching") };
                     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).round() as i64 } else { 0 };
@@ -1263,6 +1272,7 @@ impl RsApp {
         self.am_pump(ctx);
         self.openrep_pump(ctx);
         self.repscan_pump(ctx);
+        self.build_pump(ctx);
         if self.db.rs_job.is_some() { ctx.request_repaint_after(std::time::Duration::from_millis(60)); }
         if self.db.or_job.is_some() { ctx.request_repaint_after(std::time::Duration::from_millis(60)); }
     }
@@ -2143,7 +2153,7 @@ impl RsApp {
     fn gm_pump(&mut self, ctx: &egui::Context) {
         self.tree.gm.poll();
         for ev in std::mem::take(&mut self.tree.gm.events) {
-            match ev { DbEvent::TreeReady(..) => { self.tree.gm_ready = true; self.tree.cache.retain(|k, _| k.0 != Src::Gm); } DbEvent::Exit => { self.tree.gm_ready = false; self.tree.gm_open = false; } _ => {} }
+            match ev { DbEvent::Progress(what, done, known) if what == "build" => self.build_progress(done, known), DbEvent::TreeReady(..) => { self.tree.gm_ready = true; self.tree.cache.retain(|k, _| k.0 != Src::Gm); } DbEvent::Exit => { self.tree.gm_ready = false; self.tree.gm_open = false; } _ => {} }
         }
         if self.tree.gm.state == State::Failed { self.tree.gm_failed = true; }
         if self.tree.gm.ready() && !self.tree.gm_open && self.tree.gm_req.is_none() {

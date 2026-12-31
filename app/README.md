@@ -375,6 +375,15 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   practice, or the play button in the row of a line) starts a game against the engine from there.
   **Notes**: “Add a note” below the board writes a note on the position shown; a dot marks moves that have one. The
   commentary box and the line practice show it, and PGN files carry it as a comment.
+  **Build a repertoire** (Build… on the Repertoire screen) puts a repertoire together for you: from the titled players'
+  games, the amateur games you downloaded or the open database, for White or Black, from the first move or from the
+  line on the board. You choose the goal (ready for every move that comes up once in 25 to 1,000 games), how many moves
+  it goes, and which move it prefers: the one played most, the one that scores best or the one that leaves the least to
+  learn. rsengine checks every move, and one that costs more than about 5 points in 100 of the winning chance against
+  its own best move is left out; where the games have nothing sound, the engine's move is taken. The check is short, a
+  fraction of a second for each position, so look at sharp lines again with the analysis board. The result is a list with games, score and
+  evaluation for every move, and nothing is added before you press the button. Moves you have prepared already stay, so
+  the same dialog fills the gaps of a repertoire you have. Ctrl+Z takes an added repertoire back.
   **Scan a database** (Repertoire screen) follows every game of the open database (its filtered list), of
   the titled players or of the amateur games you downloaded (the dialog switches between them) through your repertoire and lists where opponents leave it: a move you have not prepared for, or a
   prepared move with no answer after it, with games and your score. Choose a **goal**, such as being ready for every move

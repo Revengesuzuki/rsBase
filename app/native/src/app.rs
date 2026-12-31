@@ -24,6 +24,7 @@ mod rowmenu;
 mod tools;
 mod names;
 mod repmine;
+mod repbuild;
 mod repscan;
 mod dossier;
 mod backmerge;
@@ -905,6 +906,7 @@ impl eframe::App for RsApp {
             self.backups_modal(ui, full);
             self.names_modal(ui, full);
             self.repscan_modal(ui, full);
+            self.build_modals(ui, full);
             self.dossier_ask_modal(ui, full);
             self.dossier_modal(ui, full);
             self.prep_ask_modal(ui, full);
@@ -1017,6 +1019,7 @@ impl RsApp {
         for k in ["menu", "medals", "del", "undel"] { if name.contains(&format!("-row{k}.")) || name.contains(&format!("-row{k}-")) { self.db.shot_row = Some(k); } }
         for k in ["tools", "dups", "backups", "unsaved", "savehere", "names", "copyto", "dossier", "dosask", "prep", "prepask", "clip", "merge", "simask", "similar", "openrep", "printdb", "batchask", "batchrun", "confask", "confrun", "mistakesrun", "online"] { if name.contains(&format!("-{k}.")) || name.contains(&format!("-{k}-")) { self.db.shot_tool = Some(k); } }
         if name.contains("-xt") { self.db.shot_index = Some("events"); self.db.shot_xt = true; }
+        if name.contains("-repbuild") { self.db.shot_build = if name.contains("-repbuildrun") { 2 } else { 1 }; }
         if name.contains("-repscan") { self.db.shot_repscan = true; }
         if name.contains("-namesapply") { self.db.shot_names_apply = true; }
         if name.contains("-maskapply") { self.db.shot_mask_apply = true; }

@@ -119,8 +119,9 @@ impl RsApp {
         let am = &mut self.tree.am;
         am.be.poll();
         let mut fresh = false;
+        let mut built = None;
         for ev in std::mem::take(&mut am.be.events) {
-            match ev { DbEvent::TreeReady(..) => { am.ready = true; fresh = true; } DbEvent::Exit => { am.open = false; am.ready = false; } _ => {} }
+            match ev { DbEvent::Progress(what, done, known) if what == "build" => built = Some((done, known)), DbEvent::TreeReady(..) => { am.ready = true; fresh = true; } DbEvent::Exit => { am.open = false; am.ready = false; } _ => {} }
         }
         if am.be.state == State::Failed { am.error = t("The database core closed"); }
         if am.be.ready() && !am.open && am.req.is_none() { if let Some(p) = path { am.req = am.be.request("open", &[&p, "tree"]); } }
@@ -129,6 +130,7 @@ impl RsApp {
             match r { Ok(_) => am.open = true, Err(e) => { am.error = tv("Could not open: {message}", &[("message", &e)]); am.be.stop(); } }
         }
         if am.be.state == State::Starting || (am.open && !am.ready) { ctx.request_repaint_after(std::time::Duration::from_millis(60)); }
+        if let Some((done, known)) = built { self.build_progress(done, known); }
         if fresh { self.tree.forget(Src::Am); }
     }
 

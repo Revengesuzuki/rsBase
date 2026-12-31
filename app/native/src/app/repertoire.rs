@@ -256,6 +256,8 @@ impl RsApp {
         self.md.rep.data.as_mut().unwrap()
     }
     pub(super) fn rep_save(&mut self) { let k = data_key(self.rep_list().active); let j = self.rep().to_json(); self.store.set(&k, &j); self.md.rep.undo = None; self.md.rep.changed(); }
+    /// The same, and Ctrl+Z on the Repertoire screen brings back what was there before
+    pub(super) fn rep_save_undo(&mut self, before: (u32, Repertoire)) { self.rep_save(); self.md.rep.undo = Some(before); }
     /// The same after a change of one side, so that the other one is not built again
     fn rep_save_side(&mut self, c: Side) {
         let i = (c == Side::W) as usize;
@@ -464,6 +466,7 @@ impl RsApp {
         let mut list_at = None;
         let mut review_at = None;
         if std::mem::take(&mut self.db.shot_repscan) && positions > 0 { act = Some("scan"); }
+        match std::mem::take(&mut self.db.shot_build) { 0 => {} 1 => self.open_build(color), _ => self.shot_built(&ctx, color) }
         {
             let mut kit = Kit { ui, pal: &pal, svg: &mut svg };
             gfx::text_in_line(&p, page.left(), page.top(), head_h, &t("Repertoire"), gfx::font(20.0, 700), pal.text);
@@ -494,7 +497,7 @@ impl RsApp {
             }
             x = tr.right();
             // small buttons at the right
-            let acts: [(&str, String, &str, bool); 7] = [("add", t("Add a line"), "plus", true), ("scan", t("Scan a database"), "search", positions > 0), ("drill", t("Review"), "target", drill > 0), ("import", t("Import PGN"), "open", true), ("export", t("Export PGN"), "save", !lines.is_empty()), ("print", t("Print"), "print", !lines.is_empty()), ("clear", t("Clear"), "trash", !lines.is_empty())];
+            let acts: [(&str, String, &str, bool); 8] = [("build", t("Build…"), "book", true), ("add", t("Add a line"), "plus", true), ("scan", t("Scan a database"), "search", positions > 0), ("drill", t("Review"), "target", drill > 0), ("import", t("Import PGN"), "open", true), ("export", t("Export PGN"), "save", !lines.is_empty()), ("print", t("Print"), "print", !lines.is_empty()), ("clear", t("Clear"), "trash", !lines.is_empty())];
             // with long labels the gaps become smaller first, then the icons are left out
             let mut avail = page.right() - x - 16.0 - 12.0;
             let sum = |icons: bool| acts.iter().map(|a| form::btn_width(&p, &a.1, BtnKind::Ghost, icons.then_some(a.2)) - 4.0).sum::<f32>();
@@ -643,11 +646,13 @@ impl RsApp {
             // every language
             gfx::text_in_line(&p, list.left() + 22.0, yy, 21.7, &t(if color == Side::W { "No lines for White yet." } else { "No lines for Black yet." }), gfx::font(14.0, 400), pal.text);
             yy += 21.7 + 10.0;
-            let g = gfx::galley_lines(&p, &t("“Add a line” opens the board: play the moves and add them. Or import a PGN file: every variation in it becomes a line."), gfx::font(14.0, 400), pal.muted, (list.width() - 44.0).min(520.0), 21.7);
+            let g = gfx::galley_lines(&p, &t("“Build…” makes a repertoire for you from games and checks it with the engine. “Add a line” opens the board: play the moves and add them. Or import a PGN file: every variation in it becomes a line."), gfx::font(14.0, 400), pal.muted, (list.width() - 44.0).min(520.0), 21.7);
             let gh = g.rows.len() as f32 * 21.7;
             gfx::paint_lines(&p, list.left() + 22.0, yy, 21.7, 14.0, g, pal.muted);
             yy += gh + 10.0;
-            let (ar, arect) = form::btn(&mut kit, &p, Pos2::new(list.left() + 22.0, yy), 28.0, "rep-empty-add", &t("Add a line"), BtnKind::Normal, true, Some("plus"));
+            let (br, brect) = form::btn(&mut kit, &p, Pos2::new(list.left() + 22.0, yy), 28.0, "rep-empty-build", &t("Build…"), BtnKind::Primary, true, Some("book"));
+            if br.clicked() { act = Some("build"); }
+            let (ar, arect) = form::btn(&mut kit, &p, Pos2::new(brect.right() + 8.0, yy), 28.0, "rep-empty-add", &t("Add a line"), BtnKind::Normal, true, Some("plus"));
             if ar.clicked() { act = Some("add"); }
             if form::btn(&mut kit, &p, Pos2::new(arect.right() + 8.0, yy), 28.0, "rep-empty-import", &t("Import PGN"), BtnKind::Normal, true, Some("open")).0.clicked() { act = Some("import"); }
         } else {
@@ -737,6 +742,7 @@ impl RsApp {
                 }
                 None => self.start_repscan(&ctx, color),
             },
+            Some("build") => self.open_build(color),
             Some("import") => self.rep_import(&ctx, color),
             Some("add") => {
                 // from the selected position, or else from the start
