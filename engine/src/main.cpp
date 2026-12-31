@@ -115,6 +115,12 @@ const char* missing_cpu_feature() {
 } // namespace
 
 int main(int argc, char* argv[]) {
+#if defined(_WIN32)
+    // Windows would also look for libraries and programs in the folder it was started in, which may be one full of
+    // files from elsewhere. Not from here on, neither for this program nor for what it starts through cmd.
+    SetDllDirectoryW(L"");
+    SetEnvironmentVariableW(L"NoDefaultCurrentDirectoryInExePath", L"1");
+#endif
     if (const char* f = missing_cpu_feature()) {
         std::cout << "info string ERROR: this CPU has no " << f << ". rsengine needs a 64-bit CPU with AVX2"
                      " (Intel 2013+ / AMD Ryzen 2017+) or a 64-bit ARM CPU (Apple Silicon)." << std::endl;

@@ -732,6 +732,7 @@ impl RsApp {
         let base = if who.is_empty() { "game".to_string() } else { who.join(" - ") };
         let name: String = format!("{base} (annotated).pgn").chars().map(|c| if c.is_alphanumeric() || " .-_,()".contains(c) { c } else { '_' }).collect();
         if let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(&name).save_file() {
+            if self.over_open_db(&p) { return; }
             match crate::settings::write_atomic(&p, crate::chess::pgn::write_pgn(&self.game, true, true)) {
                 Ok(_) => self.show_toast(&tv("Saved with {count}", &[("count", &tn("{n} comment", "{n} comments", added as i64, &[]))]), false),
                 Err(e) => self.show_toast(&tv("Could not save: {message}", &[("message", &crate::i18n::io_err(&e))]), true),

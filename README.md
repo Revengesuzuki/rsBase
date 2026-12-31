@@ -112,7 +112,8 @@ on the Mac when you start it from the disk image or from the Downloads folder in
 2.9.0 have to be replaced by hand once.
 
 The builds are not signed ([code signing policy](CODE_SIGNING_POLICY.md)), so Windows and macOS may ask again for every
-version you download with the browser. `SHA256SUMS-app.txt` on the release page lists the hash of every file.
+version you download with the browser. `SHA256SUMS-app.txt` on the release page lists the hash of every package, `SHA256SUMS-contents.txt` that of every
+file in them.
 
 **Windows.** Your browser may hold back the download; in Edge choose *Keep*, then *Show more* and *Keep anyway*. Unpack
 the whole folder before you start `rsbase.exe`. Smart App Control in Windows 11 blocks unknown programs without a *Run

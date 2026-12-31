@@ -78,15 +78,18 @@ impl PzFetch {
 
 fn set(st: &Arc<Mutex<Stage>>, s: Stage) { if let Ok(mut x) = st.lock() { *x = s; } }
 
+/// A program of Windows itself, by its full path
+#[cfg(windows)]
+pub(crate) fn windows_file(name: &str) -> Option<PathBuf> {
+    std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join(name)).filter(|p| p.is_file())
+}
+
 #[allow(unused_mut)]
 pub(crate) fn curl_cmd() -> Command {
     // Windows looks for a bare "curl" in the app's own folder before System32. With the full path of the system's
     // copy, a curl.exe that somebody put next to rsbase.exe is never run.
     #[cfg(windows)]
-    let mut cmd = {
-        let sys = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("curl.exe"));
-        Command::new(sys.filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("curl")))
-    };
+    let mut cmd = Command::new(windows_file("System32\\curl.exe").unwrap_or_else(|| "curl".into()));
     #[cfg(not(windows))]
     let mut cmd = Command::new("curl");
     #[cfg(windows)]

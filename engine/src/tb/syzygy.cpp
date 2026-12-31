@@ -81,6 +81,12 @@ static_assert(sizeof(LR) == 3, "LR must be 3 bytes");
 struct SparseEntry { char block[4]; char offset[2]; };
 static_assert(sizeof(SparseEntry) == 6, "SparseEntry must be 6 bytes");
 
+// A table can be damaged or made to do harm, so every number in it is checked before it is used. Reading the header of
+// such a file throws this, and a position whose value would lie outside the file counts as not in the tables.
+struct Damaged {};
+inline void check(bool ok) { if (!ok) throw Damaged(); }
+constexpr int NO_VALUE = -1;
+
 struct PairsData {
     uint8_t  flags = 0;
     uint8_t  maxSymLen = 0;
@@ -95,6 +101,7 @@ struct PairsData {
     const SparseEntry* sparseIndex = nullptr;
     size_t   sparseIndexSize = 0;
     const uint8_t* data = nullptr;
+    const uint8_t* end = nullptr;         // end of the file in memory
     std::vector<uint64_t> base64;
     std::vector<uint8_t>  symlen;
     int      pieces[TBPIECES] = {};
@@ -129,6 +136,9 @@ struct TBTableBase {
     std::atomic<bool> ready{false};
     std::unique_ptr<uint8_t[]> raw;  // owns the bytes of the file, with some slack for the alignment
     uint8_t* fileData = nullptr;     // start of the file data, aligned to 64 bytes
+    const uint8_t* end = nullptr;    // its end
+    uint8_t  material[16] = {};      // how many of each piece code the name has
+    void need(const uint8_t* p, uint64_t n) const { check(p <= end && n <= uint64_t(end - p)); }
     bool     loaded = false;
     MatKey   key = 0, key2 = 0;
     int      pieceCount = 0;
@@ -182,17 +192,26 @@ void set_groups(TBTable<Type>& e, PairsData* d, const int order[], int f) {
     d->groupIdx[n] = idx;
 }
 
-uint8_t set_symlen(PairsData* d, Sym s, std::vector<bool>& visited) {
-    visited[s] = true;
-    Sym sr = d->btree[s].right();
-    if (sr == 0xFFF) return 0;
-    Sym sl = d->btree[s].left();
-    if (!visited[sl]) d->symlen[sl] = set_symlen(d, sl, visited);
-    if (!visited[sr]) d->symlen[sr] = set_symlen(d, sr, visited);
-    return uint8_t(d->symlen[sl] + d->symlen[sr] + 1);
+// visited: 0 = not yet, 1 = its parts are being measured, 2 = done. A symbol that contains itself would never end.
+void set_symlen(PairsData* d, Sym s, std::vector<uint8_t>& visited) {
+    if (visited[s] == 2) return;
+    check(visited[s] == 0);
+    visited[s] = 1;
+    const Sym sr = d->btree[s].right(), sl = d->btree[s].left();
+    if (sr != 0xFFF) {
+        check(sl < visited.size() && sr < visited.size());
+        set_symlen(d, sl, visited);
+        set_symlen(d, sr, visited);
+        const int len = d->symlen[sl] + d->symlen[sr] + 1;
+        check(len <= 255);
+        d->symlen[s] = uint8_t(len);
+    }
+    visited[s] = 2;
 }
 
-const uint8_t* set_sizes(PairsData* d, const uint8_t* data) {
+const uint8_t* set_sizes(const TBTableBase& e, PairsData* d, const uint8_t* data) {
+    e.need(data, 2);
+    d->end = e.end;
     d->flags = *data++;
     if (d->flags & SingleValue) {
         d->numBlocks = 0; d->span = 0; d->blockLengthSize = 0; d->sparseIndexSize = 0;
@@ -202,18 +221,21 @@ const uint8_t* set_sizes(PairsData* d, const uint8_t* data) {
     int nGroups = int(std::find(d->groupLen, d->groupLen + 7, 0) - d->groupLen);
     uint64_t tbSize = d->groupIdx[nGroups];
 
+    e.need(data, 9);
+    check(data[0] < 32 && data[1] < 32);
     d->sizeofBlock = size_t(1) << *data++;
     d->span = size_t(1) << *data++;
     d->sparseIndexSize = size_t((tbSize + d->span - 1) / d->span);
     uint8_t padding = *data++;
     d->numBlocks = read_le<uint32_t>(data); data += 4;
+    check(d->numBlocks <= 0xFFFFFFFFu - padding);
     d->blockLengthSize = d->numBlocks + padding;
     d->maxSymLen = *data++;
     d->minSymLen = *data++;
     d->lowestSym = data;
-    // In a damaged file maxSymLen < minSymLen would wrap around to a huge size_t and cause an enormous allocation.
-    if (d->maxSymLen < d->minSymLen) d->maxSymLen = d->minSymLen;
+    check(d->minSymLen >= 1 && d->maxSymLen >= d->minSymLen && d->maxSymLen <= 32);
     d->base64.assign(size_t(int(d->maxSymLen) - int(d->minSymLen) + 1), 0);
+    e.need(data, d->base64.size() * sizeof(Sym) + 2);
 
     for (int i = int(d->base64.size()) - 2; i >= 0; --i)
         d->base64[i] = (d->base64[i + 1] + d->lowest(i) - d->lowest(i + 1)) / 2;
@@ -224,9 +246,10 @@ const uint8_t* set_sizes(PairsData* d, const uint8_t* data) {
     d->symlen.assign(read_le<uint16_t>(data), 0); data += 2;
     d->btree = reinterpret_cast<const LR*>(data);
 
-    std::vector<bool> visited(d->symlen.size());
-    for (size_t sym = 0; sym < d->symlen.size(); ++sym)
-        if (!visited[sym]) d->symlen[sym] = set_symlen(d, Sym(sym), visited);
+    check(d->symlen.size() <= 0xFFF);
+    e.need(data, d->symlen.size() * sizeof(LR) + (d->symlen.size() & 1));
+    std::vector<uint8_t> visited(d->symlen.size());
+    for (size_t sym = 0; sym < d->symlen.size(); ++sym) set_symlen(d, Sym(sym), visited);
 
     return data + d->symlen.size() * sizeof(LR) + (d->symlen.size() & 1);
 }
@@ -241,11 +264,13 @@ const uint8_t* set_dtz_map(TBTable<DTZ>& e, const uint8_t* data, int maxFile) {
             if (flags & Wide) {
                 data += uintptr_t(data) & 1;   // align to 2 bytes
                 for (int i = 0; i < 4; ++i) {
+                    e.need(data, 2);
                     e.get(0, f)->map_idx[i] = uint16_t((data - e.map) / 2 + 1);
                     data += 2 * size_t(read_le<uint16_t>(data)) + 2;
                 }
             } else {
                 for (int i = 0; i < 4; ++i) {
+                    e.need(data, 1);
                     e.get(0, f)->map_idx[i] = uint16_t(data - e.map + 1);
                     data += *data + 1;
                 }
@@ -253,6 +278,17 @@ const uint8_t* set_dtz_map(TBTable<DTZ>& e, const uint8_t* data, int maxFile) {
         }
     }
     return data + (uintptr_t(data) & 1);
+}
+
+// The pieces in the header must be those of the name, and with pawns the leading ones come first.
+void check_pieces(const TBTableBase& e, const PairsData& d) {
+    uint8_t count[16] = {};
+    for (int k = 0; k < e.pieceCount; ++k) ++count[d.pieces[k]];
+    check(std::equal(count, count + 16, e.material));
+    if (!e.hasPawns) return;
+    const int lead = d.pieces[0];
+    check((lead & 7) == PAWN && e.material[lead] == e.pawnCount[0]);
+    for (int k = 0; k < e.pawnCount[0] + e.pawnCount[1]; ++k) check(d.pieces[k] == (k < e.pawnCount[0] ? lead : lead ^ 8));
 }
 
 template<TBType Type>
@@ -264,32 +300,38 @@ void set(TBTable<Type>& e, const uint8_t* data) {
 
     for (int f = 0; f <= maxFile; ++f) {
         for (int i = 0; i < sides; ++i) *e.get(i, f) = PairsData();
+        e.need(data, 2 + uint64_t(e.pieceCount));
         int order[2][2] = { { *data & 0xF, pp ? *(data + 1) & 0xF : 0xF },
                             { *data >> 4,  pp ? *(data + 1) >> 4  : 0xF } };
         data += 1 + pp;
         for (int k = 0; k < e.pieceCount; ++k, ++data)
             for (int i = 0; i < sides; ++i)
                 e.get(i, f)->pieces[k] = i ? (*data >> 4) : (*data & 0xF);
-        for (int i = 0; i < sides; ++i)
+        for (int i = 0; i < sides; ++i) {
+            check_pieces(e, *e.get(i, f));
             set_groups(e, e.get(i, f), order[i], f);
+        }
     }
     data += uintptr_t(data) & 1;
 
     for (int f = 0; f <= maxFile; ++f)
         for (int i = 0; i < sides; ++i)
-            data = set_sizes(e.get(i, f), data);
+            data = set_sizes(e, e.get(i, f), data);
 
     data = set_dtz_map(e, data, maxFile);
 
     for (int f = 0; f <= maxFile; ++f)
         for (int i = 0; i < sides; ++i) {
             PairsData* d = e.get(i, f);
+            check(d->sparseIndexSize <= size_t(e.end - e.fileData));
+            e.need(data, d->sparseIndexSize * sizeof(SparseEntry));
             d->sparseIndex = reinterpret_cast<const SparseEntry*>(data);
             data += d->sparseIndexSize * sizeof(SparseEntry);
         }
     for (int f = 0; f <= maxFile; ++f)
         for (int i = 0; i < sides; ++i) {
             PairsData* d = e.get(i, f);
+            e.need(data, uint64_t(d->blockLengthSize) * 2);
             d->blockLength = data;
             data += size_t(d->blockLengthSize) * 2;
         }
@@ -297,6 +339,7 @@ void set(TBTable<Type>& e, const uint8_t* data) {
         for (int i = 0; i < sides; ++i) {
             data = reinterpret_cast<const uint8_t*>((uintptr_t(data) + 0x3F) & ~uintptr_t(0x3F));
             PairsData* d = e.get(i, f);
+            if (d->numBlocks) e.need(data, uint64_t(d->numBlocks) * d->sizeofBlock);
             d->data = data;
             data += size_t(d->numBlocks) * d->sizeofBlock;
         }
@@ -327,6 +370,7 @@ bool load_file(TBTableBase& e, TBType type) {
     f.seekg(0);
     f.read(reinterpret_cast<char*>(e.fileData), size);
     if (!f) return false;
+    e.end = e.fileData + size;
     static const uint8_t Magics[2][4] = { { 0xD7, 0x66, 0x0C, 0xA5 },    // DTZ
                                           { 0x71, 0xE8, 0x23, 0x5D } };  // WDL
     if (std::memcmp(e.fileData, Magics[type == WDL], 4) != 0) {
@@ -345,28 +389,44 @@ bool mapped(TBTable<Type>& e) {
         // the has-pawns flag in the header must match the material
         uint8_t flags = e.fileData[4];
         if (bool(flags & 2) == e.hasPawns) {
-            set(e, e.fileData + 4);
-            e.loaded = true;
+            try {
+                set(e, e.fileData + 4);
+                e.loaded = true;
+            } catch (const Damaged&) {
+                rs::out() << "info string Syzygy: corrupt file " << e.name << (Type == WDL ? ".rtbw" : ".rtbz") << std::endl;
+            }
         }
     }
+    if (!e.loaded) e.raw.reset();
     e.ready.store(true, std::memory_order_release);
     return e.loaded;
 }
 
 // ---------------------------------------------------------------- decompression
+// NO_VALUE if the way to the value leaves the file
 int decompress_pairs(PairsData* d, uint64_t idx) {
     if (d->flags & SingleValue) return d->minSymLen;
 
-    uint32_t k = uint32_t(idx / d->span);
+    const uint64_t k = idx / d->span;
+    if (k >= d->sparseIndexSize) return NO_VALUE;
     uint32_t block = read_le<uint32_t>(&d->sparseIndex[k].block);
     int offset     = read_le<uint16_t>(&d->sparseIndex[k].offset);
     int diff = int(idx % d->span) - int(d->span / 2);
     offset += diff;
 
-    while (offset < 0) offset += d->block_len(--block) + 1;
-    while (offset > d->block_len(block)) offset -= d->block_len(block++) + 1;
+    if (block >= d->blockLengthSize) return NO_VALUE;
+    while (offset < 0) {
+        if (block == 0) return NO_VALUE;
+        offset += d->block_len(--block) + 1;
+    }
+    while (offset > d->block_len(block)) {
+        offset -= d->block_len(block++) + 1;
+        if (block >= d->blockLengthSize) return NO_VALUE;
+    }
 
+    if (block >= d->numBlocks) return NO_VALUE;
     const uint8_t* ptr = d->data + uint64_t(block) * d->sizeofBlock;
+    if (d->end - ptr < 8) return NO_VALUE;
     uint64_t buf64 = read_be<uint64_t>(ptr); ptr += 8;
     int buf64Size = 64;
     Sym sym;
@@ -376,12 +436,14 @@ int decompress_pairs(PairsData* d, uint64_t idx) {
         while (buf64 < d->base64[len]) ++len;
         sym = Sym((buf64 - d->base64[len]) >> (64 - len - d->minSymLen));
         sym = Sym(sym + d->lowest(len));
+        if (sym >= d->symlen.size()) return NO_VALUE;
         if (offset < d->symlen[sym] + 1) break;
         offset -= d->symlen[sym] + 1;
         len += d->minSymLen;
         buf64 <<= len;
         buf64Size -= len;
         if (buf64Size <= 32) {
+            if (d->end - ptr < 4) return NO_VALUE;
             buf64Size += 32;
             buf64 |= uint64_t(read_be<uint32_t>(ptr)) << (64 - buf64Size);
             ptr += 4;
@@ -406,17 +468,20 @@ bool check_dtz_stm(TBTable<DTZ>* e, int stm, int f) {
     return (flags & STM) == stm || (e->key == e->key2 && !e->hasPawns);
 }
 
-WDLScore map_score(TBTable<WDL>*, int, int value, WDLScore) { return WDLScore(value - 2); }
-int map_score(TBTable<DTZ>* e, int f, int value, WDLScore wdl) {
+WDLScore map_score(TBTable<WDL>*, int, int value, WDLScore, ProbeState* result) {
+    if (value < 0 || value > 4) { *result = FAIL; return WDLDraw; }
+    return WDLScore(value - 2);
+}
+int map_score(TBTable<DTZ>* e, int f, int value, WDLScore wdl, ProbeState* result) {
+    if (value < 0) { *result = FAIL; return 0; }
     constexpr int WDLMap[] = { 1, 3, 0, 2, 0 };
     uint8_t flags = e->get(0, f)->flags;
     const uint8_t* map = e->map;
     uint16_t* idx = e->get(0, f)->map_idx;
     if (flags & Mapped) {
-        if (flags & Wide)
-            value = read_le<uint16_t>(map + 2 * (size_t(idx[WDLMap[wdl + 2]]) + value));
-        else
-            value = map[idx[WDLMap[wdl + 2]] + value];
+        const size_t at = size_t(idx[WDLMap[wdl + 2]]) + size_t(value), size = flags & Wide ? 2 : 1;
+        if (size_t(e->end - map) < (at + 1) * size) { *result = FAIL; return 0; }
+        value = flags & Wide ? read_le<uint16_t>(map + 2 * at) : map[at];
     }
     if ((wdl == WDLWin && !(flags & WinPlies)) || (wdl == WDLLoss && !(flags & LossPlies))
         || wdl == WDLCursedWin || wdl == WDLBlessedLoss)
@@ -532,14 +597,16 @@ auto do_probe_table(const Position& pos, TBTable<Type>* entry, WDLScore wdl, Pro
         uint64_t n = 0;
         for (int i = 0; i < d->groupLen[next]; ++i) {
             int adjust = int(std::count_if(squares, groupSq, [&](int s) { return groupSq[i] > s; }));
-            n += Binomial[i + 1][groupSq[i] - adjust - 8 * remainingPawns];
+            const int free = groupSq[i] - adjust - 8 * remainingPawns;
+            if (free < 0) { *result = FAIL; return Ret(); }   // only when the groups of a damaged file fit nothing
+            n += Binomial[i + 1][free];
         }
         remainingPawns = false;
         idx += n * d->groupIdx[next];
         groupSq += d->groupLen[next];
     }
 
-    return map_score(entry, tbFile, decompress_pairs(d, idx), wdl);
+    return map_score(entry, tbFile, decompress_pairs(d, idx), wdl, result);
 }
 
 template<TBType Type>
@@ -758,7 +825,7 @@ int Tablebase::init(const std::string& paths) {
                 e->key = material_key(cnt);
                 e->key2 = material_key(swapped);
                 e->pieceCount = 0;
-                for (int c = 0; c < 2; ++c) for (int pt = 1; pt <= 6; ++pt) e->pieceCount += cnt[c][pt];
+                for (int c = 0; c < 2; ++c) for (int pt = 1; pt <= 6; ++pt) { e->pieceCount += cnt[c][pt]; e->material[c * 8 + pt] = uint8_t(cnt[c][pt]); }
                 e->hasPawns = (cnt[0][PAWN] + cnt[1][PAWN]) > 0;
                 e->hasUniquePieces = false;
                 for (int c = 0; c < 2; ++c) for (int pt = PAWN; pt < KING; ++pt) if (cnt[c][pt] == 1) e->hasUniquePieces = true;

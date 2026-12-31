@@ -265,7 +265,10 @@ bool mine_puzzles(const std::string& pgn, const MineOptions& opt, const std::fun
 }
 
 bool mine_puzzles(const std::string& pgn, const std::string& csv, uint64_t nodes, std::ostream& log, MineStats& st, std::string& err) {
-    std::ofstream out(std::filesystem::path(std::u8string(csv.begin(), csv.end())), std::ios::binary | std::ios::trunc);
+    const std::filesystem::path to(std::u8string(csv.begin(), csv.end()));
+    std::error_code ec;
+    if (std::filesystem::equivalent(std::filesystem::path(std::u8string(pgn.begin(), pgn.end())), to, ec)) { err = "The puzzles need a file of their own"; return false; }
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
     if (!out) { err = "Could not write " + csv; return false; }
     out << "PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags\n";
     MineOptions opt;

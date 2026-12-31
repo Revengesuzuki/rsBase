@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms: see NOTICE
 // Fuzz test for the files that come from outside: the NNUE net, the puzzle set (.rspz), the Polyglot opening book,
-// and the CSV of the puzzle import. test_fuzz_parsers.cpp does the same for text (FEN, PGN, rsdb).
+// the CSV of the puzzle import and the Syzygy tables. test_fuzz_parsers.cpp does the same for text (FEN, PGN, rsdb).
 //
 // A valid file is damaged with a seeded generator (bytes flipped, end cut off, numbers in the header replaced by
 // extreme ones, chunks repeated) and loaded. If the loader accepts it, the content is used: an evaluation, a pick,
@@ -20,11 +20,13 @@
 #include "../src/db/puzzles.hpp"
 #include "../src/eval/eval.hpp"
 #include "../src/eval/nnue.hpp"
+#include "../src/tb/syzygy.hpp"
 
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <random>
 #include <string>
@@ -105,6 +107,53 @@ static int fuzz_csv(const std::string& seed, std::mt19937& rng) {
     return db::PuzzleSet::import(p.string(), (g_dir / "out.rspz").string(), 1000, st, err) ? 1 : 0;
 }
 
+// The two tables of tests/tables.txt
+static std::map<std::string, std::string> read_tables() {
+    std::map<std::string, std::string> out;
+    std::ifstream f("tests/tables.txt");
+    const std::string digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (std::string line; std::getline(f, line);) {
+        const size_t gap = line.find(' ');
+        if (line.empty() || line[0] == '#' || gap == std::string::npos) continue;
+        std::string& bytes = out[line.substr(0, gap)];
+        uint32_t bits = 0;
+        int n = 0;
+        for (char c : line.substr(gap + 1)) {
+            const size_t v = digits.find(c);
+            if (v == std::string::npos) continue;   // = and the end of the line
+            bits = bits << 6 | uint32_t(v);
+            if ((n += 6) >= 8) bytes += char(bits >> (n -= 8));
+        }
+    }
+    return out;
+}
+
+// One table is damaged (none without rng), the others are whole. Returns how many of the positions get a value.
+static int fuzz_table(const std::map<std::string, std::string>& tables, std::mt19937* rng) {
+    static const char* const positions[] = {"8/8/8/3k4/8/8/1Q6/K7 w - - 0 1", "8/8/3k4/8/8/5K2/7Q/8 b - - 0 1", "k7/8/8/8/3q4/8/8/7K b - - 0 1",
+                                            "8/8/4k3/8/8/2K5/8/7R w - - 0 1", "8/2r5/8/3k4/8/8/8/K7 w - - 0 1"};
+    const size_t which = rng ? (*rng)() % tables.size() : tables.size();
+    size_t i = 0;
+    fs::create_directories(g_dir / "tables");
+    for (const auto& [name, bytes] : tables) {
+        std::string s = bytes;
+        if (i++ == which) {
+            s = mutate(s, *rng, 100);
+            if ((*rng)() % 4) s.resize(std::max<size_t>(s.size(), 80) / 64 * 64 + 16);   // the size that the loader expects
+        }
+        write_file(("tables/" + name).c_str(), s);
+    }
+    Syzygy::global_tb().init((g_dir / "tables").string());
+    int known = 0;
+    for (const char* fen : positions) {
+        Position pos;
+        pos.set_fen(fen);
+        known += Syzygy::global_tb().probe_wdl(pos) != Syzygy::TB_FAILED;
+    }
+    Syzygy::global_tb().init("");
+    return known;
+}
+
 int main(int argc, char** argv) {
     const int rounds = argc > 1 ? std::atoi(argv[1]) : 2000;
     std::mt19937 rng(argc > 2 ? unsigned(std::atoi(argv[2])) : 1);
@@ -146,6 +195,15 @@ int main(int argc, char** argv) {
         ++n[k];
         ok[k] += k == 0 ? fuzz_net(net, rng) : k == 1 ? fuzz_rspz(rspz, rng) : k == 2 ? fuzz_book(book, rng) : fuzz_csv(csv, rng);
     }
+    const auto tables = read_tables();
+    if (tables.size() != 2) { std::cerr << "tests/tables.txt is missing\n"; return 1; }
+    const int whole = fuzz_table(tables, nullptr);
+    if (whole != 5) { std::cerr << "tables: " << whole << " values from the whole ones, not 5\n"; return 1; }
+    int fewer = 0;
+    std::cout.setstate(std::ios::failbit);   // the loader names every damaged file
+    for (int i = 0; i < rounds; ++i) fewer += fuzz_table(tables, &rng) < whole;
+    std::cout.clear();
+    std::cout << "tables: " << rounds << " damaged, " << fewer << " of them gave no value for some position\n";
     const char* name[] = {"net", "puzzle set", "opening book", "puzzle CSV"};
     for (int k = 0; k < 4; ++k) std::cout << name[k] << ": " << n[k] << " files, " << ok[k] << " accepted\n";
     std::error_code ec;

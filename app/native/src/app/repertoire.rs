@@ -872,6 +872,7 @@ impl RsApp {
         let side = if color == Side::W { t("White") } else { t("Black") };
         let name = match several { Some(n) => format!("{} {side}", file_part(&n)), None => side };
         let Some(path) = rfd::FileDialog::new().add_filter("PGN", &["pgn"]).set_file_name(tv("Repertoire {name}.pgn", &[("name", &name)])).save_file() else { return };
+        if self.over_open_db(&path) { return; }
         let text = games.iter().map(|g| pgn::write_pgn(g, true, true)).collect::<Vec<_>>().join("\n");
         match crate::settings::write_atomic(&path, text) {
             Ok(()) => self.show_toast(&tv("Saved: {path}", &[("path", &path.to_string_lossy())]), false),

@@ -137,6 +137,13 @@ impl RsApp {
 
     // ------------------------------------------------------------------ save filtered
 
+    /// One game or a repertoire in the place of the open database would delete its games. Says so.
+    pub(super) fn over_open_db(&mut self, p: &std::path::Path) -> bool {
+        let same = same_file(p, std::path::Path::new(&self.db_path()));
+        if same { self.show_toast(&t("Cannot export over the open database; choose another file"), true); }
+        same
+    }
+
     fn save_filtered(&mut self) {
         let base = self.db.title_text().trim_end_matches(".pgn").trim_end_matches(".PGN").to_string();
         let base = if base.is_empty() { t("Database") } else { base };

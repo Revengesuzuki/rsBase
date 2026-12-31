@@ -62,6 +62,16 @@ jobs:
             tail -1 "$t.log"
           done
           exit $fail
+      - name: Libraries in the current folder are left alone
+        run: |
+          mkdir -p "their games" && cd "their games"
+          printf '#include <stdio.h>\n__attribute__((constructor)) static void f(void) { FILE* o = fopen("loaded.txt", "a"); if (o) { fputs("loaded\\n", o); fclose(o); } }\n' > lib.c
+          gcc -shared -fPIC -o lib.bin lib.c
+          for n in libzstd.dll zstd.dll libzstd.so.1 libzstd.so libzstd.1.dylib libzstd.dylib; do cp lib.bin $n; done
+          printf 'x' > x.pgn.zst
+          exe=$(ls ../rsengine*${{ matrix.arch }}* | head -1)
+          printf 'ingest file x.pgn.zst max_games 1\nquit\n' | "$exe" | tail -1
+          [ ! -e loaded.txt ] || { echo "::error::rsengine loaded a library from the current folder"; exit 1; }
       - name: ChessBase import, there and back
         # bench_cbimport writes a small ChessBase database in both formats, imports it, compares every move with what
         # it wrote, and imports it once more: the second run must add nothing.
