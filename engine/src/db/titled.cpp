@@ -438,6 +438,8 @@ bool titled_update(const fs::path& database, const std::vector<TitledSource>& so
     TitledState st;
     if (!titled_state(database, st)) { err = "This database cannot be updated"; return false; }
     std::error_code ec;
+    const WriteLock lock(database, WRITE_WAIT_MS);
+    if (!lock.held()) { err = "Could not write the file"; return false; }
     append_recover(database);
     const uint64_t db_size = fs::exists(database, ec) ? uint64_t(fs::file_size(database, ec)) : 0;
     uint64_t total = db_size;

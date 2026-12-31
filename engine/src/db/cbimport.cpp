@@ -2228,6 +2228,8 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
     const bool update = opt.update && fs::exists(target, ec);
     const fs::path adding = update ? append_text(target) : upath(dst + ".adding");
     // an earlier update that died while it added its games: take them out again, the list does not know them
+    const WriteLock lock(target, WRITE_WAIT_MS);
+    if (!lock.held()) { err = "The PGN file could not be created."; return false; }
     if (update) append_recover(target);
     Known known;
     std::string source;
@@ -2303,8 +2305,9 @@ bool cb_import(const std::string& src, const std::string& dst, const CbOptions& 
     }
     if (ok && !update) {
         sync_file(adding);
-        fs::rename(adding, target, ec);
-        if (ec) { ok = false; err = "The PGN file could not be created."; }
+        const bool taken = fs::exists(target, ec);   // somebody else has made a file of this name since
+        if (!taken) fs::rename(adding, target, ec);
+        if (taken || ec) { ok = false; err = "The PGN file could not be created."; }
     }
 
     // The list of what was written is only replaced once the PGN is complete.

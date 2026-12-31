@@ -280,7 +280,29 @@ impl Settings {
 
 /// Writes a file through a temporary one that is on the disk before it takes the place of the old file. The new file
 /// has the access rights of the old one. A link stays a link, and a read-only file is not replaced.
-pub fn write_atomic(p: &std::path::Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
+pub fn write_atomic(p: &std::path::Path, text: impl AsRef<[u8]>) -> std::io::Result<()> { write_if(p, text, || true).map(|_| ()) }
+
+/// Changes a file of games: `edit` gets its bytes (None: there is no file) and returns the new text, None for no change,
+/// or an empty text to delete the file. If somebody else writes to it meanwhile (the database core, another program), it
+/// starts again from the new state, so that their games are not lost.
+pub fn rewrite<T>(p: &std::path::Path, mut edit: impl FnMut(Option<Vec<u8>>) -> (Option<String>, T)) -> std::io::Result<T> {
+    let stamp = || std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
+    // the note of an append of the core (safefile.hpp)
+    let note = PathBuf::from(format!("{}.rsdb-append", p.display()));
+    for _ in 0..200 {
+        let before = stamp();
+        let old = match std::fs::read(p) { Ok(b) => Some(b), Err(e) if e.kind() == std::io::ErrorKind::NotFound => None, Err(e) => return Err(e) };
+        let (text, out) = edit(old);
+        let Some(text) = text else { return Ok(out) };
+        let free = || stamp() == before && !note.exists();
+        if text.is_empty() { if free() { return std::fs::remove_file(p).map(|_| out); } } else if write_if(p, text, free)? { return Ok(out); }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Err(std::io::ErrorKind::ResourceBusy.into())
+}
+
+/// False when `ready` says no at the last moment; the file is then as it was.
+fn write_if(p: &std::path::Path, text: impl AsRef<[u8]>, ready: impl Fn() -> bool) -> std::io::Result<bool> {
     use std::io::Write;
     let real = if p.is_symlink() { p.canonicalize()? } else { p.to_path_buf() };
     let p = real.as_path();
@@ -289,8 +311,8 @@ pub fn write_atomic(p: &std::path::Path, text: impl AsRef<[u8]>) -> std::io::Res
     let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
     let done = std::fs::File::create(&tmp).and_then(|mut f| { f.write_all(text.as_ref())?; f.sync_all() })
         .and_then(|_| rights.map_or(Ok(()), |r| std::fs::set_permissions(&tmp, r)))
-        .and_then(|_| std::fs::rename(&tmp, p));
-    if done.is_err() { let _ = std::fs::remove_file(&tmp); }
+        .and_then(|_| if ready() { std::fs::rename(&tmp, p).map(|_| true) } else { Ok(false) });
+    if !matches!(done, Ok(true)) { let _ = std::fs::remove_file(&tmp); }
     done
 }
 
@@ -649,6 +671,28 @@ mod path_tests {
         let f = dir.join("settings.json");
         std::os::unix::fs::symlink(&f, &f).unwrap();
         assert!(read_own(&f).is_err() && read_own(&dir.join("none.json")).unwrap().is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn games_added_during_a_change_are_kept() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("rsbase-rewrite-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("games.pgn");
+        std::fs::write(&p, "old").unwrap();
+        let add = |x: &str| std::fs::OpenOptions::new().append(true).open(&p).unwrap().write_all(x.as_bytes()).unwrap();
+        let mut n = 0;
+        rewrite(&p, |b| {
+            n += 1;
+            if n < 4 { add(&format!("<{n}>")); }
+            (Some(format!("{}[new]", String::from_utf8(b.unwrap()).unwrap())), ())
+        }).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "old<1><2><3>[new]");
+        // no change, a new file, and a file without games
+        assert_eq!(rewrite(&p, |_| (None, 5)).unwrap(), 5);
+        rewrite(&p, |_| (Some(String::new()), ())).unwrap();
+        assert!(!p.exists() && rewrite(&p, |b| (Some("new".into()), b.is_none())).unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -9,6 +9,7 @@ use super::RsApp;
 use crate::chess::pgn;
 use crate::i18n::{t, tv};
 use crate::online::split_games;
+use crate::settings::rewrite;
 
 pub const MY_GAMES_FILE: &str = "My analysed games.pgn";
 pub const PLAYED_FILE: &str = "Games against the engine.pgn";
@@ -54,27 +55,19 @@ fn save(path: &std::path::Path, pgn_text: &str, id: &str) -> Result<(), String> 
     if pgn_text.len() > MAX_GAME || !pgn_text.contains("[Event ") { return Err("Not a single game".into()); }
     if !valid_game_id(id) { return Err("Invalid game id".into()); }
     if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > MAX_MY_GAMES { return Err("The file is full (512 MB)".into()); }
-    // only a missing file counts as empty; after any other error the rewrite would leave this one game alone in it
-    let existing = match std::fs::read(path) {
-        Ok(b) => decode(b),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("Could not save: {e}")),
-    };
-    write(path, &replace_game(&existing, pgn_text, id))
+    rewrite(path, |b| (Some(replace_game(&b.map(decode).unwrap_or_default(), pgn_text, id)), ())).map_err(could_not)
 }
 
-fn write(path: &std::path::Path, text: &str) -> Result<(), String> {
-    crate::settings::write_atomic(path, text).map_err(|e| format!("Could not save: {e}"))
-}
+fn could_not(e: std::io::Error) -> String { format!("Could not save: {e}") }
 
 /// Takes a game out of the file. True when it was there. A file without games is deleted.
 fn take_out(path: &std::path::Path, id: &str) -> Result<bool, String> {
-    let Ok(b) = std::fs::read(path) else { return Ok(false) };
-    let text = decode(b);
-    let left = others(&text, id);
-    if left.len() == split_games(&text).len() { return Ok(false); }
-    if left.is_empty() { std::fs::remove_file(path).map_err(|e| format!("Could not save: {e}"))?; } else { write(path, &(left.join("\n\n") + "\n"))?; }
-    Ok(true)
+    rewrite(path, |b| {
+        let text = b.map(decode).unwrap_or_default();
+        let left = others(&text, id);
+        if left.len() == split_games(&text).len() { return (None, false); }
+        (Some(if left.is_empty() { String::new() } else { left.join("\n\n") + "\n" }), true)
+    }).map_err(could_not)
 }
 
 impl RsApp {

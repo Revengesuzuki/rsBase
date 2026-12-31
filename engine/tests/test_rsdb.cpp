@@ -1418,6 +1418,71 @@ int main() {
         o = session("1 open " + dbe + "\n2 append " + pe(ap.string()) + " 0,1\n");
         CHECK(info(o, 2) == "2" && games_in(ap) == "6" && !fs::exists(fs::path(ap.string() + ".rsdb-append")), "append: 2 games added, no note left");
 
+        // Several programs write to one file at the same time. A game that was reported as added must be there.
+        {
+            const auto events = [](const fs::path& p) {
+                std::set<std::string> out;
+                std::ifstream in(p, std::ios::binary);
+                for (std::string line; std::getline(in, line);) if (line.rfind("[Event \"", 0) == 0) out.insert(line.substr(8, line.size() - 10));
+                return out;
+            };
+            const auto game = [](const std::string& event, size_t text) { return "[Event \"" + event + "\"]\n\n1. e4 {" + std::string(text, 'x') + "} *\n\n"; };
+            const auto lost = [&](const fs::path& p, const std::vector<std::string>& said) {
+                const auto there = events(p);
+                return std::count_if(said.begin(), said.end(), [&](const std::string& e) { return !there.count(e); });
+            };
+            const fs::path shared = sdir / "shared.pgn";
+            { std::ofstream f(shared, std::ios::binary); f << game("base", 5); }
+            std::vector<std::string> said[3];
+            std::vector<std::thread> windows;
+            std::atomic<int> refused{0};
+            for (int w = 0; w < 3; ++w) windows.emplace_back([&, w] {
+                const fs::path own = sdir / ("window" + std::to_string(w) + ".pgn");
+                std::string commands = "1 open " + pe(own.string()) + "\n";
+                { std::ofstream f(own, std::ios::binary); for (int i = 0; i < 40; ++i) f << game(std::to_string(w) + "-" + std::to_string(i), 300); }
+                for (int i = 0; i < 40; ++i) commands += std::to_string(i + 2) + " append " + pe(shared.string()) + " " + std::to_string(i) + "\n";
+                std::stringstream in(commands + "quit\n"), out;
+                rs::db::run(in, out);
+                for (int i = 0; i < 40; ++i) {
+                    if (reply_of(out.str(), i + 2).end.size() > 2 && reply_of(out.str(), i + 2).end[2] == "ok") said[w].push_back(std::to_string(w) + "-" + std::to_string(i));
+                    else ++refused;
+                }
+            });
+            for (auto& t : windows) t.join();
+            said[0].insert(said[0].end(), said[1].begin(), said[1].end());
+            said[0].insert(said[0].end(), said[2].begin(), said[2].end());
+            CHECK(lost(shared, said[0]) == 0, "three windows add games: " + std::to_string(lost(shared, said[0])) + " of " + std::to_string(said[0].size()) + " are lost");
+            CHECK(refused == 0 && events(shared).count("base"), "and none is refused [" + std::to_string(refused) + "]");
+
+            // another program, which knows nothing of rsBase, adds games while rsBase adds a large one or saves
+            for (const std::string what : {"append", "save"}) {
+                const fs::path target = sdir / ("busy " + what + ".pgn"), source = sdir / "large.pgn";
+                { std::ofstream f(target, std::ios::binary); for (int i = 0; i < 40; ++i) f << game("base" + std::to_string(i), 1000000); }
+                { std::ofstream f(source, std::ios::binary); f << game("large", 60000000); }
+                std::atomic<bool> stop{false};
+                std::vector<std::string> theirs;
+                std::thread other([&] {
+                    const fs::path begun = target.string() + (what == "save" ? ".rsdb-tmp" : ".rsdb-append");
+                    while (!stop && !fs::exists(begun)) std::this_thread::yield();
+                    for (int i = 0; i < 5 && !stop; ++i) {
+                        std::ofstream f(target, std::ios::binary | std::ios::app);
+                        f << game("theirs" + std::to_string(i), 10);
+                        f.flush();
+                        if (f) theirs.push_back("theirs" + std::to_string(i));
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    }
+                });
+                const std::string r = what == "save" ? session("1 open " + pe(target.string()) + "\n2 delete 0\n3 save " + pe(target.string()) + "\n")
+                                                     : session("1 open " + pe(source.string()) + "\n3 append " + pe(target.string()) + " 0\n");
+                stop = true;
+                other.join();
+                CHECK(!theirs.empty() && lost(target, theirs) == 0, what + " while another program writes: " + std::to_string(lost(target, theirs)) + " of " + std::to_string(theirs.size()) + " of its games are lost [" + info(r, 3, 2) + "]");
+                CHECK(!list_dir_empty(sdir, "busy") && !fs::exists(target.string() + ".rsdb-append") && !fs::exists(target.string() + ".rsdb-tmp"), what + ": nothing is left beside the file");
+                fs::remove(target);
+                fs::remove(source);
+            }
+        }
+
         // An append that stopped, and then somebody else wrote to the file: nothing of theirs may be cut off.
         {
             auto text_of = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };
@@ -1446,6 +1511,17 @@ int main() {
             put(note, "rsbase-append 12");
             session("1 open " + pe(ap.string()) + "\n");
             CHECK(text_of(ap) == base, "a note that was cut short does not cut the file");
+#ifndef _WIN32
+            // opened through a link, a half append is found all the same
+            const fs::path link = sdir / "link.pgn";
+            fs::create_symlink(ap, link);
+            put(ap, base + mine.substr(0, 9));
+            put(added, mine);
+            put(note, "rsbase-append " + std::to_string(base.size()) + " 0 " + std::to_string(mine.size()) + " keep\n");
+            session("1 open " + pe(link.string()) + "\n");
+            CHECK(text_of(ap) == base, "a half append is cut off when the file is opened through a link");
+            fs::remove(link);
+#endif
             // the note of version 2.14.0 and earlier holds only the length: the file is cut, but kept as a backup
             fs::remove_all(bdir);
             CHECK(after(base + theirs, "", "") == base, "an old note cuts the file");
