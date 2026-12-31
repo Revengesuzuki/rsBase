@@ -6,6 +6,10 @@
 //! analysis engine keeps its settings. In the opening it can answer as the players of a database did: each move comes
 //! as often as in their games, until few games are left. The running game is stored after each move, so that it can be
 //! continued when rsBase was closed or crashed.
+//!
+//! While the opponent thinks, the user can enter the next move (pre-move). It is played at once when the opponent's
+//! move allows it, and dropped otherwise. Only one is kept: a second one would need a board with a position that the
+//! game does not have, and the opponent's answer decides what the first one was worth.
 
 use std::time::Instant;
 
@@ -16,7 +20,7 @@ use super::form::{self, BtnKind};
 use super::modes::{pbtn, Eng, EngOut, Mode, Msg, PItem, Tone};
 use super::{RsApp, View};
 use crate::chess::game::{Game, NodeId};
-use crate::chess::position::{type_of, Color as Side, Position, START_FEN};
+use crate::chess::position::{sq_name, type_of, Move, Color as Side, Position, START_FEN};
 use crate::commentary::{self as cmt, Ev};
 use crate::engine::{self, Go, Info};
 use crate::engines as el;
@@ -152,6 +156,8 @@ pub struct PlayState {
     declined: Option<NodeId>,
     /// it answered with an illegal move or none, and was asked again
     retried: bool,
+    /// the user's next move, entered while the opponent is thinking
+    premove: Option<Move>,
 }
 
 /// Has the side nothing but its king? Then it cannot win on time.
@@ -356,7 +362,7 @@ impl RsApp {
         g.set_header("TimeControl", &tc_tag(base_ms, inc_ms));
         self.set_mode_game(g);
         self.game.go_to(at);
-        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, engine_id: entry.id.clone(), human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new(), score: None, declined: None, retried: false }));
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name, engine_id: entry.id.clone(), human, inc: inc_ms, depth, elo, clock: [base_ms, base_ms], over: false, last: Instant::now(), thinking: 0, coach, check: None, asking: None, takebacks: 0, start: at, message: String::new(), opening, asked: None, opening_note: String::new(), score: None, declined: None, retried: false, premove: None }));
         self.flipped = human == Side::B;
         self.view = View::Analysis;
         self.tab = super::SideTab::Notation;
@@ -418,7 +424,7 @@ impl RsApp {
         let start = if s.start == 0 { g.root } else { g.mainline()[s.start - 1] };
         self.set_mode_game(g);
         self.game.go_to(last);
-        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name: s.eng_name, engine_id: s.engine, human, inc: s.inc, depth: s.depth, elo: s.elo, clock: s.clock, over: false, last: Instant::now(), thinking: 0, coach: s.coach, check: None, asking: None, takebacks: s.takebacks, start, message: String::new(), opening: src_of(&s.opening), asked: None, opening_note: String::new(), score: s.score, declined: s.declined.then_some(last), retried: false }));
+        self.md.mode = Mode::Play(Box::new(PlayState { eng, eng_name: s.eng_name, engine_id: s.engine, human, inc: s.inc, depth: s.depth, elo: s.elo, clock: s.clock, over: false, last: Instant::now(), thinking: 0, coach: s.coach, check: None, asking: None, takebacks: s.takebacks, start, message: String::new(), opening: src_of(&s.opening), asked: None, opening_note: String::new(), score: s.score, declined: s.declined.then_some(last), retried: false, premove: None }));
         self.changed(true);
         self.flipped = human == Side::B;
         self.view = View::Analysis;
@@ -467,10 +473,46 @@ impl RsApp {
         let before = self.game.node(last).pos;
         let Some(n) = self.game.play_uci(uci, last) else { return false };
         if let Some(m) = self.game.node(n).mv { if self.s.animate { self.board.animate(&before, &m, false, 160.0); } }
+        let held = self.board.held();
+        if let Mode::Play(p) = &mut self.md.mode { p.thinking = 0; }
         self.game.go_to(n);
         self.changed(true);
         self.after_play_move(ctx);
+        // a piece the user is just moving stays in the hand
+        let pos = *self.game.pos();
+        self.board.hold(held, &pos);
+        self.play_premove(ctx);
         true
+    }
+
+    // ------------------------------------------------------------------ the move entered in advance
+
+    /// Can the user enter the next move now? Only at the end of the game, while the opponent is to move.
+    pub(super) fn can_premove(&self) -> bool {
+        let Mode::Play(p) = &self.md.mode else { return false };
+        self.s.premove && !p.over && p.asking.is_none() && self.game.pos().turn != p.human && self.game.current == self.last_mainline()
+    }
+    pub(super) fn premove_squares(&self) -> Option<(u8, u8)> { if let Mode::Play(p) = &self.md.mode { p.premove.map(|m| (m.from, m.to)) } else { None } }
+    pub(super) fn set_premove(&mut self, m: Move) {
+        if !self.can_premove() { return; }
+        if let Mode::Play(p) = &mut self.md.mode { p.premove = Some(m); }
+    }
+    /// Esc or the right button: takes back the move entered in advance, or lets go of the piece
+    pub(super) fn cancel_premove(&mut self) {
+        let Mode::Play(p) = &mut self.md.mode else { return };
+        p.premove = None;
+        self.board.clear_selection();
+    }
+    /// After the opponent's move: plays the move entered in advance if it is legal now, and forgets it in any case.
+    fn play_premove(&mut self, ctx: &Context) {
+        let on = self.s.premove;
+        let Mode::Play(p) = &mut self.md.mode else { return };
+        let Some(m) = p.premove.take() else { return };
+        if !on || p.over { return; }
+        let Some(m) = self.game.pos().legal_moves().into_iter().find(|x| (x.from, x.to, x.promotion) == (m.from, m.to, m.promotion)) else { return };
+        let old = self.board.take_anim();
+        self.mode_user_move(ctx, m, false);
+        self.board.animate_after(old);
     }
 
     fn engine_search(&mut self) {
@@ -595,7 +637,7 @@ impl RsApp {
                 EngOut::Dead(m) => {
                     let name = if let Mode::Play(p) = &self.md.mode { p.eng_name.clone() } else { String::new() };
                     self.show_toast(&m.text(&name), true);
-                    if let Mode::Play(p) = &mut self.md.mode { if !p.over { p.over = true; p.message = crate::i18n::t_err(&m.why); } }
+                    if let Mode::Play(p) = &mut self.md.mode { if !p.over { p.over = true; p.premove = None; p.message = crate::i18n::t_err(&m.why); } }
                 }
             }
         }
@@ -616,6 +658,7 @@ impl RsApp {
         let Mode::Play(p) = &mut self.md.mode else { return };
         if p.over { return; }
         p.over = true;
+        p.premove = None;
         let start = p.start;
         p.eng.stop();
         p.check = None;
@@ -690,7 +733,7 @@ impl RsApp {
         self.game.go_to(n);
         self.changed(true);
         // the score belongs to a move that is gone
-        if let Mode::Play(p) = &mut self.md.mode { p.score = None; p.declined = None; }
+        if let Mode::Play(p) = &mut self.md.mode { p.score = None; p.declined = None; p.premove = None; }
         self.save_play();
         // when the engine's first move from the start position is taken back, the engine has to move again
         if self.game.node(n).pos.turn != human { self.engine_turn(); }
@@ -718,6 +761,7 @@ impl RsApp {
                 let Mode::Play(p) = &mut self.md.mode else { return };
                 let Some(node) = p.asking.take() else { return };
                 p.check = None;
+                p.premove = None;
                 p.last = Instant::now();
                 p.takebacks += 1;
                 // the move is not made, so its increment goes too
@@ -749,6 +793,11 @@ impl RsApp {
         let mut v = vec![PItem::Status(status, Tone::Normal)];
         if !p.over && !p.opening_note.is_empty() { v.push(PItem::Para(p.opening_note.clone(), false)); }
         v.push(PItem::Buttons(b));
+        // below the buttons, so that they stay where they are
+        if let (Some(m), true) = (&p.premove, self.s.premove) {
+            let mv = format!("{}–{}{}", sq_name(m.from), sq_name(m.to), if m.promotion != 0 { format!("={}", local_san(&(m.promotion.to_ascii_uppercase() as char).to_string())) } else { String::new() });
+            v.push(PItem::Para(tv("Pre-move: {move}. Right-click or Esc takes it back.", &[("move", &mv)]), true));
+        }
         v
     }
 }
@@ -833,6 +882,140 @@ mod tests {
             a.play_tick(&ctx);
             assert_eq!(a.game.header("Result"), Some(result));
         }
+        a.quit_mode_engines();
+    }
+
+    /// What becomes of a move entered in advance, for every rule that can allow or forbid it.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_in_advance_is_played_when_the_answer_allows_it() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        a.s.engine_path = "/bin/cat".into();
+        let ctx = Context::default();
+        a.ctx = Some(ctx.clone());
+        for (what, fen, mine, theirs, played) in [
+            ("a plain move", START_FEN, "e7e5", "e2e4", true),
+            ("the way is blocked", "4k3/4p3/8/8/8/5N2/8/4K3 w - - 0 1", "e7e5", "f3e5", false),
+            ("a capture that is there now", START_FEN, "d8d5", "e2e4", false),
+            ("out of a check by the bishop", "4k3/8/2n5/1B2p3/8/8/8/4K3 w - - 0 1", "e8d8", "b5c6", true),
+            ("the piece is gone", "4k3/8/2n5/1B2p3/8/8/8/4K3 w - - 0 1", "c6d4", "b5c6", false),
+            ("a recapture", "4k3/1p6/2n5/1B6/8/8/8/4K3 w - - 0 1", "b7c6", "b5c6", true),
+            ("castling", "4k2r/8/8/8/8/8/P7/4K3 w k - 0 1", "e8g8", "a2a3", true),
+            ("castling through an attacked square", "4k2r/8/8/8/8/8/R7/4K3 w k - 0 1", "e8g8", "a2f2", false),
+            ("castling long", "r3k3/8/8/8/8/8/P7/4K3 w q - 0 1", "e8c8", "a2a3", true),
+            ("en passant", "4k3/8/8/8/3p4/8/4P3/4K3 w - - 0 1", "d4e3", "e2e4", true),
+            ("en passant after one step", "4k3/8/8/8/3p4/8/4P2P/4K3 w - - 0 1", "d4e3", "h2h3", false),
+            ("a promotion", "4k3/8/8/8/8/8/p6P/4K3 w - - 0 1", "a2a1n", "h2h3", true),
+            ("a promotion that is blocked", "4k3/8/8/8/8/8/p7/3RK3 w - - 0 1", "a2a1q", "d1a1", false),
+            ("a promotion with a capture", "4k3/8/8/8/8/8/p7/3RK3 w - - 0 1", "a2b1q", "d1b1", true),
+            ("in check: does not answer it", "4k3/8/8/8/8/p7/8/3RK3 w - - 0 1", "a3a2", "d1d8", false),
+            ("in check: steps out", "4k3/8/8/8/8/8/8/R3K3 w - - 0 1", "e8e7", "a1a8", true),
+            ("a knight that is not pinned", "4k3/4n3/8/8/8/8/8/R3K3 w - - 0 1", "e7c6", "e1d1", true),
+            ("pinned now, by a rook", "4k3/4n3/8/8/8/8/R7/3K4 w - - 0 1", "e7c6", "a2e2", false),
+        ] {
+            a.leave_modes();
+            a.reset_board();
+            a.start_play(&ctx, Side::B, 60000.0, 2000.0, 0, 0, (fen.into(), vec![]), false, el::BUILTIN, None);
+            let at = a.last_mainline();
+            let pos = *a.game.pos();
+            let m = pos.premoves().into_iter().find(|m| pos.to_uci(m) == mine);
+            // a move that no answer allows is not even offered; the first capture is one of these
+            let Some(m) = m else { assert!(!played && what.contains("there now"), "{what}"); continue };
+            assert!(a.can_premove(), "{what}");
+            a.set_premove(m);
+            assert_eq!(a.premove_squares(), Some((m.from, m.to)));
+            assert!(a.opponent_moves(&ctx, theirs), "{what}");
+            let line: Vec<String> = a.game.mainline().iter().map(|&n| a.game.node(n).uci.clone()).collect();
+            assert_eq!(line, if played { vec![theirs, mine] } else { vec![theirs] }, "{what}");
+            assert_eq!(a.premove_squares(), None, "{what}: used up or dropped");
+            let Mode::Play(p) = &a.md.mode else { panic!() };
+            assert_eq!(p.thinking != 0, played, "{what}: whose turn it is");
+            assert_eq!(p.clock, [62000.0, if played { 62000.0 } else { 60000.0 }], "{what}: it takes no time and brings the increment");
+            assert!(at != a.last_mainline());
+        }
+        a.quit_mode_engines();
+    }
+
+    /// The rest of the game around it: replacing, taking back, the coach, the end, the switch, a restart.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_in_advance_does_not_outlive_its_moment() {
+        let (mut a, _dir) = crate::app::tabs::tests::app();
+        a.s.engine_path = "/bin/cat".into();
+        let ctx = Context::default();
+        a.ctx = Some(ctx.clone());
+        let begin = |a: &mut RsApp, fen: &str, coach: bool| { a.leave_modes(); a.reset_board(); a.start_play(&ctx, Side::B, 60000.0, 0.0, 0, 0, (fen.into(), vec![]), coach, el::BUILTIN, None); };
+        let enter = |a: &mut RsApp, u: &str| { let pos = *a.game.pos(); let m = pos.premoves().into_iter().find(|m| pos.to_uci(m) == u).unwrap(); a.set_premove(m); };
+        let count = |a: &RsApp| a.game.mainline().len();
+        // the second one takes the place of the first; Esc and the right button both come here
+        begin(&mut a, START_FEN, false);
+        enter(&mut a, "e7e5"); enter(&mut a, "c7c5");
+        assert!(a.play_items().iter().any(|i| matches!(i, PItem::Para(x, _) if x.contains("c7–c5"))));
+        a.cancel_premove();
+        assert!(a.premove_squares().is_none() && a.opponent_moves(&ctx, "e2e4") && count(&a) == 1);
+        // it is the user's turn: moves are made, not entered in advance
+        assert!(!a.can_premove() && a.board_can_move());
+        // on the user's own move there is nothing left of it after a take back either
+        let m = a.game.pos().legal_moves()[0];
+        a.mode_user_move(&ctx, m, false);
+        enter(&mut a, "b8c6");
+        if let Mode::Play(p) = &mut a.md.mode { p.thinking = 0; }
+        a.play_act(&ctx, "takeback");
+        assert!(a.premove_squares().is_none() && count(&a) == 1);
+        // the board shows an earlier position: no entering there, but the one that is set is played
+        let m = a.game.pos().legal_moves()[0];
+        a.mode_user_move(&ctx, m, false);
+        enter(&mut a, "b8c6");
+        a.game.go_to(a.game.root);
+        assert!(!a.can_premove() && a.opponent_moves(&ctx, "h2h3"));
+        assert_eq!((count(&a), a.game.current == a.last_mainline()), (4, true));
+        // turned off
+        begin(&mut a, START_FEN, false);
+        enter(&mut a, "e7e5");
+        a.s.premove = false;
+        assert!(!a.can_premove() && a.opponent_moves(&ctx, "e2e4") && count(&a) == 1 && a.premove_squares().is_none());
+        a.s.premove = true;
+        // the opponent mates, the user resigns, the time runs out
+        begin(&mut a, "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1", false);
+        enter(&mut a, "h7h6");
+        assert!(a.opponent_moves(&ctx, "a1a8") && count(&a) == 1 && a.game.header("Result") == Some("1-0") && a.premove_squares().is_none() && !a.can_premove());
+        begin(&mut a, START_FEN, false);
+        enter(&mut a, "e7e5");
+        a.play_act(&ctx, "resign");
+        assert!(a.premove_squares().is_none() && !a.can_premove());
+        begin(&mut a, START_FEN, false);
+        enter(&mut a, "e7e5");
+        if let Mode::Play(p) = &mut a.md.mode { p.clock[0] = 0.0; }
+        a.play_tick(&ctx);
+        assert!(a.game.header("Result") == Some("0-1") && count(&a) == 0 && a.premove_squares().is_none());
+        // a move in advance can end the game
+        begin(&mut a, "4r1k1/8/8/8/8/8/P4PPP/6K1 w - - 0 1", false);
+        enter(&mut a, "e8e1");
+        assert!(a.opponent_moves(&ctx, "a2a3") && a.game.header("Termination") == Some("checkmate") && a.game.header("Result") == Some("0-1"));
+        // the coach looks at it like at any other move, and what was entered meanwhile goes when the move is taken back
+        begin(&mut a, START_FEN, true);
+        enter(&mut a, "g7g5");
+        assert!(a.opponent_moves(&ctx, "e2e4"));
+        assert!(matches!(&a.md.mode, Mode::Play(p) if p.check.is_some() && p.thinking == 0));
+        enter(&mut a, "b8c6");
+        let n = a.last_mainline();
+        if let Mode::Play(p) = &mut a.md.mode { p.check = None; p.asking = Some(n); }
+        assert!(!a.can_premove());
+        a.play_act(&ctx, "coach-back");
+        assert!(a.premove_squares().is_none() && count(&a) == 1);
+        // "Play on" keeps it
+        let m = a.game.pos().legal_moves()[0];
+        a.mode_user_move(&ctx, m, false);
+        enter(&mut a, "b8c6");
+        let n = a.last_mainline();
+        if let Mode::Play(p) = &mut a.md.mode { p.check = None; p.asking = Some(n); }
+        a.play_act(&ctx, "coach-on");
+        assert!(a.premove_squares().is_some());
+        // a stored game goes on without it
+        a.save_play();
+        a.leave_modes();
+        a.continue_play(&ctx);
+        assert!(matches!(&a.md.mode, Mode::Play(p) if !p.over) && a.premove_squares().is_none() && a.can_premove());
         a.quit_mode_engines();
     }
 

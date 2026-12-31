@@ -2928,5 +2928,7 @@
  "Second hint (optional)": "Segunda dica (opcional)",
  "Hint: {text}": "Dica: {text}",
  "A right answer now gives half the points.": "Uma resposta certa agora vale metade dos pontos.",
- "Moves with their own points and text: {list}.": "Lances com pontos e texto próprios: {list}."
+ "Moves with their own points and text: {list}.": "Lances com pontos e texto próprios: {list}.",
+ "Pre-move: enter your next move while the engine is thinking": "Lance antecipado: faça seu próximo lance enquanto o motor pensa",
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Lance antecipado: {move}. Clique direito ou Esc o cancela."
 }

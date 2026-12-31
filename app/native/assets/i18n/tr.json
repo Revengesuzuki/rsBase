@@ -2864,5 +2864,7 @@
  "Second hint (optional)": "İkinci ipucu (isteğe bağlı)",
  "Hint: {text}": "İpucu: {text}",
  "A right answer now gives half the points.": "Şimdi doğru cevap puanın yarısını getirir.",
- "Moves with their own points and text: {list}.": "Kendi puanı ve metni olan hamleler: {list}."
+ "Moves with their own points and text: {list}.": "Kendi puanı ve metni olan hamleler: {list}.",
+ "Pre-move: enter your next move while the engine is thinking": "Ön hamle (pre-move): motor düşünürken sıradaki hamlenizi girin",
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Ön hamle: {move}. Sağ tık ya da Esc geri alır."
 }

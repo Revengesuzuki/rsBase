@@ -2721,5 +2721,7 @@
  "Second hint (optional)": "Petunjuk kedua (opsional)",
  "Hint: {text}": "Petunjuk: {text}",
  "A right answer now gives half the points.": "Jawaban benar sekarang bernilai separuh.",
- "Moves with their own points and text: {list}.": "Langkah dengan poin dan teks sendiri: {list}."
+ "Moves with their own points and text: {list}.": "Langkah dengan poin dan teks sendiri: {list}.",
+ "Pre-move: enter your next move while the engine is thinking": "Pra-langkah: masukkan langkah berikutnya saat mesin berpikir",
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Pra-langkah: {move}. Klik kanan atau Esc membatalkannya."
 }

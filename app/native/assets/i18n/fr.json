@@ -2928,5 +2928,7 @@
  "Second hint (optional)": "Deuxième indice (facultatif)",
  "Hint: {text}": "Indice : {text}",
  "A right answer now gives half the points.": "Une bonne réponse donne maintenant la moitié des points.",
- "Moves with their own points and text: {list}.": "Coups avec leurs propres points et texte : {list}."
+ "Moves with their own points and text: {list}.": "Coups avec leurs propres points et texte : {list}.",
+ "Pre-move: enter your next move while the engine is thinking": "Coup anticipé : jouez votre prochain coup pendant que le moteur réfléchit",
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Coup anticipé : {move}. Un clic droit ou Échap l’annule."
 }

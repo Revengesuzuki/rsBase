@@ -2992,5 +2992,7 @@
  "Second hint (optional)": "Вторая подсказка (необязательно)",
  "Hint: {text}": "Подсказка: {text}",
  "A right answer now gives half the points.": "Верный ответ теперь даст половину очков.",
- "Moves with their own points and text: {list}.": "Ходы со своими очками и текстом: {list}."
+ "Moves with their own points and text: {list}.": "Ходы со своими очками и текстом: {list}.",
+ "Pre-move: enter your next move while the engine is thinking": "Предварительный ход: вводите следующий ход, пока движок думает",
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Предварительный ход: {move}. Правая кнопка мыши или Esc отменяет его."
 }

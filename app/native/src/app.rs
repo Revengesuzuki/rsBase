@@ -658,6 +658,7 @@ impl RsApp {
                 // a move can be typed during a game and in training too
                 if (k == Key::K && (m.ctrl || m.command)) || (k == Key::Slash && !m.ctrl && !m.alt) { self.open_typed_move(); }
                 if k == Key::F && !m.any() && self.sight_on() { self.flip(); }
+                if k == Key::Escape { self.cancel_premove(); }
                 continue;
             }
             if k == Key::Escape && self.why_cancel() { continue; }
@@ -1196,7 +1197,8 @@ impl RsApp {
             if n != self.game.current { self.board.cancel_anim(); }
         }
         let can_move = can_move && !self.sight_on();
-        let v = BoardView { pos: &pos, flipped: self.flipped, last_move: last, can_move, coords: self.s.coords && !self.sight_on(), marks: self.s.marks(), board_theme: &self.s.board_theme.clone(), piece_style: &self.s.piece_style.clone(), user_shapes: &shapes, auto_shapes: &auto, hints: &hints, hint_shapes: self.s.hint_colors == "colorblind" };
+        let ahead = preview.is_none() && !self.sight_on() && self.can_premove();
+        let v = BoardView { pos: &pos, flipped: self.flipped, last_move: last, can_move, can_premove: ahead, premove: if ahead { self.premove_squares() } else { None }, coords: self.s.coords && !self.sight_on(), marks: self.s.marks(), board_theme: &self.s.board_theme.clone(), piece_style: &self.s.piece_style.clone(), user_shapes: &shapes, auto_shapes: &auto, hints: &hints, hint_shapes: self.s.hint_colors == "colorblind" };
         let evs = self.board.show(ui, board_rect, &v, &mut self.svg, self.pal.panel, self.pal.panel2, self.pal.line);
         self.board_drawn = self.frame;
         for e in evs {
@@ -1208,6 +1210,8 @@ impl RsApp {
                     else if self.play_move(m, dragged) { self.blunder_check(&c); }
                 }
                 BoardEvent::Shapes(sh) => { let c = self.game.current; if self.in_analysis() { self.snapshot(); } self.game.node_mut(c).shapes = sh; self.changed(true); }
+                BoardEvent::Premove(m) => self.set_premove(m),
+                BoardEvent::CancelPremove => self.cancel_premove(),
                 BoardEvent::Select(s) => self.assisted_hints(s),
                 BoardEvent::Square(s) => self.sight_click(s),
             }

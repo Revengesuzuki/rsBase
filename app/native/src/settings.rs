@@ -62,6 +62,8 @@ pub struct Settings {
     pub book_file: String,
     pub own_book: bool,
     pub play_book: bool,
+    /// a move can be entered while the opponent is thinking
+    pub premove: bool,
     pub search_mode: String,
     /// saved as "evaluation": the old name held "Hybrid", the default until 2.12, for everyone who never chose
     #[serde(rename = "evaluation")]
@@ -139,6 +141,7 @@ impl Default for Settings {
             book_file: String::new(),
             own_book: false,
             play_book: true,
+            premove: true,
             search_mode: "AlphaBeta".into(),
             eval_mode: "NNUE".into(),
             old_eval_mode: String::new(),

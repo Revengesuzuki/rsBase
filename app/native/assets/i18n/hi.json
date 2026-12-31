@@ -2784,5 +2784,7 @@
  "Second hint (optional)": "दूसरा संकेत (वैकल्पिक)",
  "Hint: {text}": "संकेत: {text}",
  "A right answer now gives half the points.": "अब सही उत्तर पर आधे अंक मिलेंगे।",
- "Moves with their own points and text: {list}.": "अपने अंक और पाठ वाली चालें: {list}।"
+ "Moves with their own points and text: {list}.": "अपने अंक और पाठ वाली चालें: {list}।",
+ "Pre-move: enter your next move while the engine is thinking": "प्री-मूव: इंजन के सोचते समय अपनी अगली चाल दर्ज करें",
+ "Pre-move: {move}. Right-click or Esc takes it back.": "प्री-मूव: {move}। राइट-क्लिक या Esc से वापस लें।"
 }

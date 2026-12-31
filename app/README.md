@@ -461,6 +461,13 @@ Open a row for the details. The same list with moving pictures is on [rsbase.stu
   move gives away 20% of the winning chance or more you may take it back. The game's Annotator tag records how many moves
   were taken back. The running game is stored after each move: when rsBase was closed or crashed, "Continue the last
   game" in the play dialog goes on with it, with the clocks of the last move.
+- **Pre-move:** while the opponent is thinking, drag or click your next move. Both squares turn violet and the panel names
+  the move. When the opponent has moved, it is played at once if it is legal and dropped if not; it takes no time from
+  your clock, and the coach checks it like any other move. The board offers every move that some answer of the opponent
+  would allow: castling, en passant, a promotion (you pick the piece at once), a recapture on a square where your own
+  piece still stands. A new pre-move replaces the old one; a right click or Esc takes it back. There is only one at a
+  time: a second would have to be entered on a position the game does not have yet. Taking back a move, resigning or the
+  end of the game clears it, and it is not stored with the game. Settings → Engine turns it off.
 - **Engine match:** two engines play a series of games (time control, number of games, random ECO openings, colors alternate),
   with a live score table and Elo difference.
 - **Engine tournament** (Engine match dialog → Tournament…, with 3 or more engines in the list): a round robin, every

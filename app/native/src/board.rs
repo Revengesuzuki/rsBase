@@ -27,10 +27,12 @@ impl ArrowColor {
 pub struct AutoShape { pub from: u8, pub to: u8, pub color: ArrowColor, pub width: f32, pub opacity: f32 }
 
 /// Square: the left button was pressed on any square. Only the "Board sight" training uses it.
-pub enum BoardEvent { Move(Move), Shapes(Vec<Shape>), Select(u8), Square(u8) }
+/// Premove: a move for the side that is waiting; CancelPremove: the right button while one is set or being entered.
+pub enum BoardEvent { Move(Move), Premove(Move), CancelPremove, Shapes(Vec<Shape>), Select(u8), Square(u8) }
 
-struct Drag { from: u8, start: Pos2, moved: bool, was_selected: bool }
-struct Anim { moves: Vec<(u8, u8, u8)>, start: Instant, ms: f32 } // (piece, from, to)
+pub struct Held { selected: Option<u8>, drag: Option<Drag>, promo: Option<(u8, Vec<Move>)> }
+pub struct Drag { from: u8, start: Pos2, moved: bool, was_selected: bool }
+pub struct Anim { moves: Vec<(u8, u8, u8)>, start: Instant, ms: f32 } // (piece, from, to)
 
 #[derive(Default)]
 pub struct Board {
@@ -38,6 +40,8 @@ pub struct Board {
     drag: Option<Drag>,
     right_from: Option<(u8, ShapeColor)>,
     promo: Option<(u8, Vec<Move>)>,
+    /// the moves that can be entered in advance in this position
+    pre: Option<(Position, Vec<Move>)>,
     anim: Option<Anim>,
     pub hover_sq: Option<u8>,
 }
@@ -51,6 +55,8 @@ pub struct BoardView<'a> {
     pub flipped: bool,
     pub last_move: Option<(u8, u8)>,
     pub can_move: bool,
+    pub can_premove: bool, // the side that is waiting can enter its next move
+    pub premove: Option<(u8, u8)>,
     pub coords: bool,
     pub marks: Marks,
     pub board_theme: &'a str,
@@ -91,6 +97,23 @@ impl Board {
         if back { for x in &mut moves { std::mem::swap(&mut x.1, &mut x.2); } }
         self.anim = Some(Anim { moves, start: Instant::now(), ms });
     }
+    /// Two moves at once: the opponent's, which was sliding, and the one that followed it without a pause
+    pub fn animate_after(&mut self, old: Option<Anim>) {
+        if let (Some(a), Some(o)) = (&mut self.anim, old) { let from = a.moves[0].1; a.moves.extend(o.moves.into_iter().filter(|x| x.2 != from)); }
+    }
+    pub fn take_anim(&mut self) -> Option<Anim> { self.anim.take() }
+    /// Takes the picked-up piece away while the position changes; `hold` gives it back, if it can still move.
+    pub fn held(&mut self) -> Held { Held { selected: self.selected.take(), drag: self.drag.take(), promo: self.promo.take() } }
+    pub fn hold(&mut self, h: Held, pos: &Position) {
+        let own = |s: u8| pos.board[s as usize] != 0 && Side::of(pos.board[s as usize]) == pos.turn;
+        self.selected = h.selected.filter(|&s| own(s));
+        self.drag = h.drag.filter(|d| own(d.from));
+        self.promo = h.promo.and_then(|(to, old)| {
+            let c: Vec<Move> = pos.moves_from(old[0].from).into_iter().filter(|m| m.to == to && m.promotion != 0).collect();
+            (!c.is_empty()).then_some((to, c))
+        });
+    }
+    pub fn picking(&self) -> bool { self.selected.is_some() || self.drag.is_some() || self.promo.is_some() }
     pub fn cancel_anim(&mut self) { self.anim = None; }
     pub fn animating(&self) -> bool { self.anim.as_ref().is_some_and(|a| a.start.elapsed().as_secs_f32() * 1000.0 < a.ms) }
     pub fn clear_selection(&mut self) { self.selected = None; self.promo = None; self.drag = None; }
@@ -121,13 +144,24 @@ impl Board {
         let (light, dark) = theme::board_colors(v.board_theme);
         let pointer = ctx.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
 
+        // the side whose pieces can be picked up: the one to move, or the other one for a move in advance
+        let side = if v.can_move { Some(v.pos.turn) } else if v.can_premove { Some(v.pos.turn.other()) } else { None };
+        if v.can_premove && !v.can_move && self.pre.as_ref().is_none_or(|p| p.0 != *v.pos) { self.pre = Some((*v.pos, v.pos.premoves())); }
+        let ahead = v.can_premove && !v.can_move;
+        let pre = if ahead { self.pre.as_ref().map(|p| p.1.clone()).unwrap_or_default() } else { vec![] };
+        let moves_of = |s: u8| -> Vec<Move> { if ahead { pre.iter().filter(|m| m.from == s).copied().collect() } else { v.pos.moves_from(s) } };
+
         // ---- input
+        if ahead && resp.hovered() && ctx.input(|i| i.pointer.button_pressed(PointerButton::Secondary)) && (v.premove.is_some() || self.picking()) {
+            self.clear_selection();
+            events.push(BoardEvent::CancelPremove);
+        }
         if self.promo.is_none() {
             let (pressed_l, pressed_r, released_l, released_r, mods) = ctx.input(|i| (
                 i.pointer.button_pressed(PointerButton::Primary), i.pointer.button_pressed(PointerButton::Secondary),
                 i.pointer.button_released(PointerButton::Primary), i.pointer.button_released(PointerButton::Secondary), i.modifiers));
             if let Some(p) = pointer {
-                if resp.hovered() && pressed_r {
+                if resp.hovered() && pressed_r && !matches!(events.last(), Some(BoardEvent::CancelPremove)) {
                     if let Some(s) = Self::sq_at(rect, p, v.flipped) {
                         let c = if mods.shift { ShapeColor::Red } else if mods.alt { ShapeColor::Blue } else if mods.ctrl || mods.command { ShapeColor::Yellow } else { ShapeColor::Green };
                         self.right_from = Some((s, c));
@@ -145,17 +179,17 @@ impl Board {
                 if resp.hovered() && pressed_l {
                     if let Some(s) = Self::sq_at(rect, p, v.flipped) {
                         events.push(BoardEvent::Square(s));
-                        let own = v.pos.board[s as usize] != 0 && Side::of(v.pos.board[s as usize]) == v.pos.turn && v.can_move;
-                        let target_of_sel = self.selected.map(|sel| sel != s && (!own || v.pos.moves_from(sel).iter().any(|m| m.to == s))).unwrap_or(false);
+                        let own = v.pos.board[s as usize] != 0 && Some(Side::of(v.pos.board[s as usize])) == side;
+                        let target_of_sel = self.selected.map(|sel| sel != s && (!own || moves_of(sel).iter().any(|m| m.to == s))).unwrap_or(false);
                         if target_of_sel {
                             let from = self.selected.unwrap();
-                            self.try_move(v.pos, from, s, &mut events);
+                            self.try_move(v.pos, from, s, ahead, &moves_of(from), &mut events);
                         } else if !own {
                             self.selected = None;
                         } else {
                             let was = self.selected == Some(s);
                             self.selected = Some(s);
-                            if !was { events.push(BoardEvent::Select(s)); }
+                            if !was && !ahead { events.push(BoardEvent::Select(s)); }
                             self.drag = Some(Drag { from: s, start: p, moved: false, was_selected: was });
                         }
                     }
@@ -170,7 +204,7 @@ impl Board {
                         if !d.moved { if d.was_selected { self.selected = None; } }
                         else {
                             match Self::sq_at(rect, p, v.flipped) {
-                                Some(t) if t != d.from => self.try_move(v.pos, d.from, t, &mut events),
+                                Some(t) if t != d.from => self.try_move(v.pos, d.from, t, ahead, &moves_of(d.from), &mut events),
                                 _ => self.selected = None,
                             }
                         }
@@ -180,7 +214,7 @@ impl Board {
             if resp.hovered() {
                 if let Some(p) = pointer { if let Some(s) = Self::sq_at(rect, p, v.flipped) {
                     let pc = v.pos.board[s as usize];
-                    if (pc != 0 && Side::of(pc) == v.pos.turn && v.can_move) || self.selected.is_some() { ctx.set_cursor_icon(if self.drag.as_ref().map(|d| d.moved).unwrap_or(false) { CursorIcon::Grabbing } else { CursorIcon::PointingHand }); }
+                    if (pc != 0 && Some(Side::of(pc)) == side) || self.selected.is_some() { ctx.set_cursor_icon(if self.drag.as_ref().map(|d| d.moved).unwrap_or(false) { CursorIcon::Grabbing } else { CursorIcon::PointingHand }); }
                 } }
             }
         }
@@ -191,7 +225,12 @@ impl Board {
             let is_light = ((s >> 3) + (s & 7)) % 2 == 1;
             painter.rect_filled(r, 0.0, if is_light { light } else { dark });
             if let Some((a, b)) = v.last_move.filter(|_| v.marks.last_move) { if s == a || s == b { painter.rect_filled(r, 0.0, theme::sq_last()); } }
-            if self.selected == Some(s) { painter.rect_filled(r, 0.0, theme::sq_sel()); }
+            if self.selected == Some(s) { painter.rect_filled(r, 0.0, if ahead { theme::sq_premove() } else { theme::sq_sel() }); }
+            // the frame tells a move entered in advance from the last move without the colour too
+            if v.premove.is_some_and(|(a, b)| s == a || s == b) {
+                painter.rect_filled(r, 0.0, theme::sq_premove());
+                painter.rect_stroke(r.shrink(2.0), 0.0, egui::Stroke::new(3.0, theme::with_alpha(theme::sq_premove(), 0.9)), egui::StrokeKind::Middle);
+            }
         }
         // a soft red glow under a king in check
         if v.marks.check && v.pos.in_check(v.pos.turn) {
@@ -212,11 +251,11 @@ impl Board {
         // targets of the selected piece
         if let Some(sel) = self.selected {
             // the colours of the assisted analysis have their own switch, so they are drawn without the other targets too
-            for m in if v.marks.legal_moves || !v.hints.is_empty() { v.pos.moves_from(sel) } else { vec![] } {
+            for m in if v.marks.legal_moves || !v.hints.is_empty() { moves_of(sel) } else { vec![] } {
                 let r = Self::sq_rect(rect, m.to, v.flipped);
                 let hint = v.hints.iter().find(|h| h.0 == m.to).map(|h| h.1);
                 if hint.is_none() && !v.marks.legal_moves { continue; }
-                let col = match hint { Some(0) => rgba(86, 178, 92, 0.9), Some(1) => rgba(222, 178, 52, 0.9), Some(2) => rgba(214, 78, 66, 0.9), _ => theme::sq_target() };
+                let col = match hint { Some(0) => rgba(86, 178, 92, 0.9), Some(1) => rgba(222, 178, 52, 0.9), Some(2) => rgba(214, 78, 66, 0.9), _ if ahead => theme::sq_premove(), _ => theme::sq_target() };
                 let capture = v.pos.board[m.to as usize] != 0 && m.flag != Flag::CastleK && m.flag != Flag::CastleQ || m.flag == Flag::EnPassant;
                 // on a piece that can be captured the shape goes into the corner, because the piece would cover it
                 if let (true, Some(h)) = (v.hint_shapes, hint) {
@@ -315,7 +354,7 @@ impl Board {
         }
 
         // ---- promotion picker. A game that ends on time meanwhile takes it away.
-        if !v.can_move { self.promo = None; }
+        if side.is_none() { self.promo = None; }
         if let Some((to, cands)) = self.promo.clone() {
             painter.rect_filled(rect, 0.0, rgba(12, 16, 20, 0.48));
             let r = Self::sq_rect(rect, to, v.flipped);
@@ -324,7 +363,7 @@ impl Board {
             gfx::shadow(&painter, bx, 4.0, 0.3);
             gfx::box_rect(&painter, bx, 4.0, pal_panel, pal_line);
             let order: [u8; 4] = if top { *b"qnrb" } else { *b"brnq" };
-            let white = v.pos.turn == Side::W;
+            let white = side == Some(Side::W);
             let mut chosen: Option<Option<u8>> = None;
             for (i, t) in order.iter().enumerate() {
                 let cell = Rect::from_min_size(Pos2::new(bx.left(), bx.top() + i as f32 * bx.height() / 4.0), Vec2::new(size, bx.height() / 4.0));
@@ -340,14 +379,13 @@ impl Board {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { chosen = Some(None); }
             if let Some(c) = chosen {
                 self.promo = None;
-                if let Some(t) = c { if let Some(m) = cands.iter().find(|m| m.promotion.to_ascii_lowercase() == t) { events.push(BoardEvent::Move(*m)); } }
+                if let Some(t) = c { if let Some(m) = cands.iter().find(|m| m.promotion.to_ascii_lowercase() == t) { events.push(if ahead { BoardEvent::Premove(*m) } else { BoardEvent::Move(*m) }); } }
             }
         }
         events
     }
 
-    fn try_move(&mut self, pos: &Position, from: u8, to: u8, events: &mut Vec<BoardEvent>) {
-        let legal = pos.legal_moves();
+    fn try_move(&mut self, pos: &Position, from: u8, to: u8, ahead: bool, legal: &[Move], events: &mut Vec<BoardEvent>) {
         let mut cands: Vec<Move> = legal.iter().filter(|m| m.from == from && m.to == to).copied().collect();
         if cands.is_empty() && pos.chess960 {
             let rank = if pos.turn == Side::W { 0 } else { 56 };
@@ -356,7 +394,7 @@ impl Board {
         self.selected = None;
         if cands.is_empty() { return; }
         if cands.len() > 1 { self.promo = Some((to, cands)); return; }
-        events.push(BoardEvent::Move(cands[0]));
+        events.push(if ahead { BoardEvent::Premove(cands[0]) } else { BoardEvent::Move(cands[0]) });
     }
 }
 
@@ -432,7 +470,7 @@ mod tests {
         for events in frames {
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0))), events, ..Default::default() };
             let mut out = ctx.run_ui(input, |ui| {
-                let v = BoardView { pos: &pos, flipped: false, last_move: Some((59, 31)), can_move: true, coords: true, marks, board_theme: "stone", piece_style: "classic", user_shapes: &[], auto_shapes: &[], hints: &[], hint_shapes: false };
+                let v = BoardView { pos: &pos, flipped: false, last_move: Some((59, 31)), can_move: true, can_premove: false, premove: None, coords: true, marks, board_theme: "stone", piece_style: "classic", user_shapes: &[], auto_shapes: &[], hints: &[], hint_shapes: false };
                 let rect = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
                 for e in b.show(ui, rect, &v, &mut svg, Color32::WHITE, Color32::WHITE, Color32::WHITE) { if let BoardEvent::Move(m) = e { moves.push(pos.to_uci(&m)); } }
             });
@@ -452,6 +490,65 @@ mod tests {
         assert_eq!(all - count(Marks { check: false, ..ALL }, king), 1, "the red glow");
         assert_eq!(all - count(OFF, king), 7);
         assert_eq!(count(ALL, Some(7)) - count(Marks { legal_moves: false, ..ALL }, Some(7)), 1, "the ring around the bishop");
+    }
+
+    /// White is to move; Black enters the answer. Returns what the board reported.
+    fn ahead(fen: &str, premove: Option<(u8, u8)>, allowed: bool, frames: Vec<Vec<Event>>) -> Vec<String> {
+        let pos = Position::from_fen(fen, false).unwrap();
+        let ctx = egui::Context::default();
+        gfx::install_fonts(&ctx);
+        let (mut svg, mut b, mut said) = (SvgCache::default(), Board::default(), vec![]);
+        for events in frames {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let v = BoardView { pos: &pos, flipped: false, last_move: None, can_move: false, can_premove: allowed, premove, coords: false, marks: ALL, board_theme: "stone", piece_style: "classic", user_shapes: &[], auto_shapes: &[], hints: &[], hint_shapes: false };
+                for e in b.show(ui, Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0)), &v, &mut svg, Color32::WHITE, Color32::WHITE, Color32::WHITE) {
+                    match e { BoardEvent::Premove(m) => said.push(pos.to_uci(&m)), BoardEvent::Move(_) => said.push("move".into()), BoardEvent::CancelPremove => said.push("cancel".into()), BoardEvent::Shapes(_) => said.push("shape".into()), _ => {} }
+                }
+            });
+            out.textures_delta.clear();
+        }
+        said
+    }
+
+    #[test]
+    fn a_move_can_be_entered_in_advance() {
+        let at = |s: &str| { let q = crate::chess::position::sq_from_name(s).unwrap(); pos2((q & 7) as f32 * 50.0 + 25.0, (7 - (q >> 3)) as f32 * 50.0 + 25.0) };
+        let press = |p: Pos2, button, pressed| Event::PointerButton { pos: p, button, pressed, modifiers: Modifiers::NONE };
+        let (l, r) = (PointerButton::Primary, PointerButton::Secondary);
+        let click = |s: &str, b| vec![vec![Event::PointerMoved(at(s))], vec![press(at(s), b, true)], vec![press(at(s), b, false)]];
+        let drag = |a: &str, b: &str| vec![vec![Event::PointerMoved(at(a))], vec![press(at(a), l, true)], vec![Event::PointerMoved(at(b))], vec![press(at(b), l, false)]];
+        let start = crate::chess::position::START_FEN;
+        assert_eq!(ahead(start, None, true, drag("e7", "e5")), ["e7e5"]);
+        assert_eq!(ahead(start, None, true, [click("g8", l), click("f6", l)].concat()), ["g8f6"]);
+        assert!(ahead(start, None, true, drag("e7", "e4")).is_empty(), "no answer allows it");
+        assert!(ahead(start, None, true, drag("e2", "e4")).is_empty(), "the opponent's piece");
+        assert!(ahead(start, None, false, drag("e7", "e5")).is_empty(), "turned off");
+        // the right button takes the move or the picked-up piece back; without either it draws as always
+        assert_eq!(ahead(start, Some((52, 36)), true, click("a4", r)), ["cancel"]);
+        assert_eq!(ahead(start, None, true, [click("g8", l), click("a4", r), click("f6", l)].concat()), ["cancel"]);
+        assert_eq!(ahead(start, None, true, click("a4", r)), ["shape"]);
+        // the piece for a promotion is chosen at once: a black pawn on the lower edge, the queen lowest
+        let promo = "4k3/8/8/8/8/8/p6P/4K3 w - - 0 1";
+        assert_eq!(ahead(promo, None, true, [drag("a2", "a1"), click("a1", l)].concat()), ["a2a1q"]);
+        assert_eq!(ahead(promo, None, true, [drag("a2", "a1"), click("a2", l)].concat()), ["a2a1n"]);
+        assert!(ahead(promo, None, true, [drag("a2", "a1"), click("h8", l)].concat()).is_empty());
+    }
+
+    /// The opponent's move comes while a piece is in the hand.
+    #[test]
+    fn a_picked_up_piece_stays_in_the_hand() {
+        let pos = |f: &str| Position::from_fen(f, false).unwrap();
+        let before = pos("4k3/8/8/8/8/8/p6P/1N2K3 w - - 0 1");
+        let to = |m: &Move| m.from == 8 && m.to == 0;
+        let mut b = Board { selected: Some(8), promo: Some((0, before.premoves().into_iter().filter(to).collect())), ..Default::default() };
+        let h = b.held();
+        assert!(!b.picking());
+        b.hold(h, &pos("4k3/8/8/8/7P/8/p7/1N2K3 b - - 0 1"));
+        assert!(b.selected == Some(8) && b.promo.as_ref().is_some_and(|p| p.1.len() == 4));
+        let h = b.held();
+        b.hold(h, &pos("4k3/8/8/8/8/8/N6P/4K3 b - - 0 1"));
+        assert!(!b.picking(), "it was captured");
     }
 
     #[test]

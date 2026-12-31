@@ -2928,5 +2928,7 @@
  "Second hint (optional)": "Segunda pista (opcional)",
  "Hint: {text}": "Pista: {text}",
  "A right answer now gives half the points.": "Una respuesta correcta ahora da la mitad de los puntos.",
- "Moves with their own points and text: {list}.": "Jugadas con puntos y texto propios: {list}."
+ "Moves with their own points and text: {list}.": "Jugadas con puntos y texto propios: {list}.",
+ "Pre-move: enter your next move while the engine is thinking": "Jugada anticipada: introduzca su próxima jugada mientras el motor piensa",
+ "Pre-move: {move}. Right-click or Esc takes it back.": "Jugada anticipada: {move}. Clic derecho o Esc la anula."
 }

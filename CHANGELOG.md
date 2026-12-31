@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Pre-move: in a game against an engine you can enter your next move while the engine is thinking, by dragging or by
+  clicking. It is shown in violet and played as soon as the engine has moved, without using your time. If it is not legal
+  then, it is dropped. A right click or Esc takes it back. It can be turned off in Settings.
 - Training questions can have hints: write one or two, and whoever solves the question can ask for them. After a hint a
   right answer gives half the points.
 - Training questions in PGN files from ChessBase bring their help texts as hints, and the points and the feedback of
