@@ -159,6 +159,9 @@ What rsBase cannot do, and what has not been tried:
   them makes in the instant in which rsBase puts a saved file in place can be lost.
 - A full disk, a read-only disk and a program that ends in the middle of a save were tried at every step, but only on
   Linux. A real power cut was not tried.
+- The commands on these pages run on fresh machines ([`readme.yml`](.github/workflows/readme.yml)). Two were left out,
+  because the machines have the tools and no mouse: `xcode-select --install`, and the double-click on `app\build.bat`,
+  which was started from a command line.
 - The commentary puts into words what the engine finds in a short search. In quiet positions it can miss the point. The
   search for a piece's way to a better square leaves out castling.
 - The rating of rsengine comes from this project's own matches against engines with a known rating. No rating list has

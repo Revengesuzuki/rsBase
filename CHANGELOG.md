@@ -16,6 +16,7 @@ went into checking.
   - The same held for "My analysed games" and the downloaded games of an account: a deletion or an update there now
     starts again when the file has grown in between.
 - A PGN file reached through a link has its safety copy and its notes next to the real file.
+- rsengine can be built with Visual Studio again. Two places compiled only with GCC and Clang.
 - The README has a list of [known limits](README.md#known-limits), and a new workflow runs the commands of the README
   files on Windows, macOS and Linux.
 
