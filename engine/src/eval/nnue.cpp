@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <bit>
 
 namespace rs::NNUE {
 
@@ -573,7 +574,7 @@ static inline bool l1_sparse_sums(const uint8_t* in, int groups, const int8_t (*
             const unsigned m = unsigned(~_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(v, zero)))) & 0xFFu;
             const __m128i ix = _mm_load_si128(reinterpret_cast<const __m128i*>(kNnz.idx[m]));
             _mm_storeu_si128(reinterpret_cast<__m128i*>(nnz + count), _mm_add_epi16(base, ix));
-            count += __builtin_popcount(m);
+            count += std::popcount(m);
             base = _mm_add_epi16(base, step);
         }
     }

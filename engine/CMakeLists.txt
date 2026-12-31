@@ -90,7 +90,9 @@ add_executable(datagen tools/datagen.cpp)   # generates training data for the NN
 
 
 if(MSVC)
-    target_compile_options(rscore PUBLIC /O2 /W3 /permissive- /EHsc /Zc:__cplusplus)
+    # the sources are UTF-8; without /utf-8 the letters in them are read with the code page of the computer
+    target_compile_options(rscore PUBLIC /utf-8 /O2 /W3 /permissive- /EHsc /Zc:__cplusplus)
+    target_link_options(rscore PUBLIC /STACK:8388608)   # 1 MB is the default
     target_compile_definitions(rscore PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
     # MSVC has no "native" option. AVX2 is also the minimum supported x86 CPU.
     if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$")

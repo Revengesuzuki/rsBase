@@ -2,6 +2,24 @@
 
 # Changelog
 
+## 3.0.0
+
+The number was chosen to bring this and the author's other projects, twenty in all, to the same version. It does not
+stand for a break: files, settings and the engine protocol are those of 2.15.0, and there are no new features. The work
+went into checking.
+
+- Two windows, or rsBase and another program, can write to the same PGN file at the same moment without losing games:
+  - When several rsBase windows added games to one file at once, some of the games they reported as added were missing
+    afterwards. They now wait for each other.
+  - An append that failed half way, or a save, could drop the games that another program had added in the meantime. A
+    save now notices this and stops, and a failed append takes back only its own games.
+  - The same held for "My analysed games" and the downloaded games of an account: a deletion or an update there now
+    starts again when the file has grown in between.
+- A PGN file reached through a link has its safety copy and its notes next to the real file.
+- rsengine can be built with Visual Studio again. Two places compiled only with GCC and Clang.
+- The README has a list of [known limits](README.md#known-limits), and a new workflow runs the commands of the README
+  files on Windows, macOS and Linux.
+
 ## 2.15.0
 
 - Pre-move: in a game against an engine you can enter your next move while the engine is thinking, by dragging or by

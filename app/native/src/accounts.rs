@@ -86,15 +86,13 @@ fn merge(old: &str, fresh: &str, known: &mut HashSet<String>) -> (String, usize)
 pub fn store(a: &mut Account, fresh: &str, now: i64) -> Result<usize, String> {
     let p = std::path::Path::new(&a.path);
     if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
-    let old = match std::fs::read(p) {
-        Ok(b) => crate::app::mygames::decode(b),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e.to_string()),
-    };
-    let mut known: HashSet<String> = std::fs::read_to_string(known_path(&a.path)).unwrap_or_default().lines().map(str::to_string).collect();
-    let (text, n) = merge(&old, fresh, &mut known);
+    let deleted: HashSet<String> = std::fs::read_to_string(known_path(&a.path)).unwrap_or_default().lines().map(str::to_string).collect();
+    let (known, n) = crate::settings::rewrite(p, |b| {
+        let mut known = deleted.clone();
+        let (text, n) = merge(&b.map(crate::app::mygames::decode).unwrap_or_default(), fresh, &mut known);
+        ((n > 0).then_some(text), (known, n))
+    }).map_err(|e| e.to_string())?;
     if n > 0 {
-        crate::settings::write_atomic(p, &text).map_err(|e| e.to_string())?;
         let mut ids: Vec<String> = known.into_iter().collect();
         ids.sort();
         // without this list only deleted games would come back, so an error here is not worth a message

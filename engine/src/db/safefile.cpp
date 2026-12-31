@@ -4,6 +4,7 @@
 #include "db/safefile.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -19,6 +20,8 @@
 #  include <windows.h>
 #else
 #  include <fcntl.h>
+#  include <sys/file.h>
+#  include <sys/stat.h>
 #  include <unistd.h>
 #endif
 
@@ -120,6 +123,59 @@ bool replace_file(const fs::path& from, const fs::path& to, std::string& err) {
     if (ec) { err = ec.message(); return false; }
     sync_dir(to.parent_path());
     return true;
+#endif
+}
+
+// The name comes from the real path, so that a link and its file have the same lock.
+WriteLock::WriteLock(const fs::path& database, int wait_ms) {
+    std::error_code ec;
+    fs::path real = fs::weakly_canonical(fs::absolute(database, ec), ec);
+    if (ec) real = database;
+    uint64_t hash = 1469598103934665603ull;
+    for (char c : u8(real)) hash = (hash ^ uint8_t(c)) * 1099511628211ull;
+    char name[48];
+    std::snprintf(name, sizeof name, "rsBase-%016llx.lock", static_cast<unsigned long long>(hash));
+    file_ = fs::temp_directory_path(ec) / name;
+    if (ec) { held_ = true; return; }
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+    while (true) {
+#ifdef _WIN32
+        // Nobody else can open the file while it is open here, and it goes away with the last handle.
+        HANDLE h = CreateFileW(file_.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (h != INVALID_HANDLE_VALUE) { handle_ = reinterpret_cast<intptr_t>(h); held_ = true; return; }
+        // access denied: the file of the last holder is just being deleted
+        const DWORD code = GetLastError();
+        if (code != ERROR_SHARING_VIOLATION && code != ERROR_ACCESS_DENIED) { held_ = true; return; }
+#else
+        const int fd = ::open(file_.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd < 0) { held_ = true; return; }
+        if (::flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            // The last holder deletes the file. A lock on a deleted file is worth nothing, so try again then.
+            struct stat mine{}, there{};
+            if (::fstat(fd, &mine) == 0 && ::stat(file_.c_str(), &there) == 0 && mine.st_ino == there.st_ino && mine.st_dev == there.st_dev) {
+                handle_ = fd;
+                held_ = true;
+                return;
+            }
+            ::close(fd);
+            continue;
+        }
+        const bool taken = errno == EWOULDBLOCK || errno == EINTR;
+        ::close(fd);
+        if (!taken) { held_ = true; return; }
+#endif
+        if (std::chrono::steady_clock::now() >= until) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+WriteLock::~WriteLock() {
+    if (handle_ == -1) return;
+#ifdef _WIN32
+    CloseHandle(reinterpret_cast<HANDLE>(handle_));
+#else
+    ::unlink(file_.c_str());
+    ::close(int(handle_));
 #endif
 }
 
@@ -272,12 +328,48 @@ uint64_t missing_line_ends(const fs::path& file, uint64_t size) {
     return have < 2 ? 2 - have : 0;
 }
 
+// Writes `size` bytes behind whatever the file ends with at that moment. A block goes out in one call, so that a
+// program that writes at the same time ends up before or behind it, not inside.
+bool write_at_end(const fs::path& file, const char* data, size_t size) {
+#ifdef _WIN32
+    HANDLE h = CreateFileW(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool ok = true;
+    while (ok && size) {
+        DWORD done = 0;
+        ok = WriteFile(h, data, DWORD(std::min<size_t>(size, size_t(1) << 30)), &done, nullptr) && done;
+        data += done;
+        size -= done;
+    }
+    return CloseHandle(h) && ok;
+#else
+    const int fd = ::open(file.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
+    if (fd < 0) return false;
+    bool ok = true;
+    while (ok && size) {
+        const ssize_t done = ::write(fd, data, size);
+        if (done < 0 && errno == EINTR) continue;
+        ok = done > 0;
+        if (ok) { data += done; size -= size_t(done); }
+    }
+    return ::close(fd) == 0 && ok;
+#endif
+}
+
+// Beside the file itself, also when it is reached through a link
+fs::path beside(const fs::path& file, const char* suffix) {
+    std::error_code ec;
+    const fs::path real = fs::is_symlink(file, ec) ? fs::canonical(file, ec) : file;
+    return with_suffix(ec ? file : real, suffix);
+}
+
 }  // namespace
 
-fs::path append_text(const fs::path& file) { return with_suffix(file, ".rsdb-added"); }
+fs::path append_text(const fs::path& file) { return beside(file, ".rsdb-added"); }
 
 bool append_recover(const fs::path& file) {
-    const fs::path note = with_suffix(file, ".rsdb-append"), added = append_text(file);
+    const fs::path note = beside(file, ".rsdb-append"), added = append_text(file);
     std::error_code ec;
     if (!fs::exists(note, ec)) { fs::remove(added, ec); return false; }   // the text of an append that never began
     const Note n = read_note(note);
@@ -305,7 +397,7 @@ bool append_recover(const fs::path& file) {
 }
 
 bool append_join(const fs::path& file, bool cut_whole) {
-    const fs::path note = with_suffix(file, ".rsdb-append"), added = append_text(file);
+    const fs::path note = beside(file, ".rsdb-append"), added = append_text(file);
     std::error_code ec;
     const bool there = fs::exists(file, ec);
     const uint64_t before = there ? uint64_t(fs::file_size(file, ec)) : 0;
@@ -323,20 +415,27 @@ bool append_join(const fs::path& file, bool cut_whole) {
     sync_dir(file.parent_path());
     {
         std::ifstream in(added, std::ios::binary);
-        std::ofstream out(file, std::ios::binary | std::ios::app);
-        ok = in && out;
-        if (ok) {
-            for (uint64_t i = 0; i < gap; ++i) out << '\n';
-            if (text) out << in.rdbuf();
-            out.flush();
-            ok = bool(out);
-        }
+        std::string block(size_t(gap), '\n');
+        uint64_t left = text;
+        do {
+            const size_t head = block.size(), n = size_t(std::min<uint64_t>(left, uint64_t(64) << 20));
+            block.resize(head + n);
+            ok = n == 0 || bool(in.read(block.data() + head, std::streamsize(n)));
+            ok = ok && write_at_end(file, block.data(), block.size());
+            block.clear();
+            left -= n;
+        } while (ok && left);
     }
-    ok = ok && fs::file_size(file, ec) == before + gap + text && !ec && sync_file(file);
+    ok = ok && fs::file_size(file, ec) >= before + gap + text && !ec && sync_file(file);
     if (ok) return true;
-    // a write that failed half way (a full disk) is taken out again, like one cut short by a crash
-    if (!there) fs::remove(file, ec);
-    else if (fs::file_size(file, ec) > before && !ec) { fs::resize_file(file, before, ec); sync_file(file); }
+    // A write that failed half way (a full disk) is taken out again, like one cut short by a crash. If another program
+    // has written behind it, its games are worth more than a clean end.
+    Note n;
+    n.before = before;
+    n.gap = gap;
+    n.text = text;
+    if (compare_tail(file, added, n) != Tail::Other) { fs::resize_file(file, before, ec); sync_file(file); }
+    if (!there && fs::exists(file, ec) && fs::file_size(file, ec) == 0) fs::remove(file, ec);
     append_end(file);
     return false;
 }
@@ -344,7 +443,7 @@ bool append_join(const fs::path& file, bool cut_whole) {
 void append_end(const fs::path& file) {
     // One of the two is enough to end the append: a note without the text, or the text without a note, does nothing.
     std::error_code ec;
-    fs::remove(with_suffix(file, ".rsdb-append"), ec);
+    fs::remove(beside(file, ".rsdb-append"), ec);
     fs::remove(append_text(file), ec);
 }
 

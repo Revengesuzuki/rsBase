@@ -55,15 +55,38 @@ std::vector<BackupInfo> list_backups(const std::filesystem::path& database);
 // Deletes all but the newest `keep` backups of one database; returns how many were deleted
 int prune_backups(const std::filesystem::path& database, int keep);
 
+// ---- one writer at a time ----
+
+// Held while a database file is written. Several cores can be at work on one file: an import runs in its own process,
+// and so does an update of the titled players' games. The lock is an empty file in the system's temporary folder, and
+// the system lets go of it when the program ends, also after a crash. It keeps out rsBase only; other programs do not
+// know it. Where no lock can be made, held() is true and everything works as it would without one.
+class WriteLock {
+public:
+    WriteLock(const std::filesystem::path& database, int wait_ms);
+    ~WriteLock();
+    WriteLock(const WriteLock&) = delete;
+    WriteLock& operator=(const WriteLock&) = delete;
+    bool held() const { return held_; }
+
+private:
+    std::filesystem::path file_;
+    intptr_t handle_ = -1;
+    bool held_ = false;
+};
+
+constexpr int WRITE_WAIT_MS = 10000;
+
 // ---- appends ----
 //
-// To add games to a file: append_recover(file), write them to append_text(file), then append_join and append_end.
+// To add games to a file: take the WriteLock, append_recover(file), write them to append_text(file), then append_join
+// and append_end.
 
 // Where the text to add is written first
 std::filesystem::path append_text(const std::filesystem::path& file);
 
-// Adds the text to the end of the file, behind one empty line. When it fails the file is as long as before and nothing
-// is left beside it. If the program dies on the way, the next append_recover takes the part that was written out again.
+// Adds the text to the end of the file, behind one empty line. When it fails, the part that was written is taken out
+// again, unless another program has written behind it, and nothing is left beside the file. If the program dies on the way, the next append_recover takes the part that was written out again.
 // It does so with a finished append only if cut_whole is set, for a caller with more to write before append_end.
 bool append_join(const std::filesystem::path& file, bool cut_whole);
 void append_end(const std::filesystem::path& file);

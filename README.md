@@ -140,6 +140,33 @@ sudo apt install libasound2t64 libegl1 libgl1 libxkbcommon-x11-0 libxi6 libxcurs
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
+## Known limits
+
+What rsBase cannot do, and what has not been tried:
+
+- After every release a script opens the packages on Windows, macOS (Apple Silicon and Intel) and Linux and goes through
+  all screens. There was no systematic test by hand on Windows or macOS. How the two systems warn about a downloaded file
+  is written here after their documentation.
+- The builds are not signed, so Windows and macOS warn, and Smart App Control blocks rsBase ([Install](#install)).
+- DGT boards, printers, e-book readers, screen readers and the systems' open and save dialogs were not tried with
+  rsBase. Only the code up to that point has tests.
+- rsengine needs a processor with AVX2, or a 64-bit ARM processor.
+- ChessBase and Scid files are only read. The games go into a PGN file, and the import report says what was left out.
+  Training questions were checked only with files made for the purpose.
+- A PGN file that is neither UTF-8 nor UTF-16 is read with the code page that fits its text best, or as Western European
+  if none stands out, so Turkish or Cyrillic names in an old file can come out with wrong letters.
+- rsBase windows wait for each other when they write to one file. Other programs cannot know that: a change that one of
+  them makes in the instant in which rsBase puts a saved file in place can be lost.
+- A full disk, a read-only disk and a program that ends in the middle of a save were tried at every step, but only on
+  Linux. A real power cut was not tried.
+- The commands on these pages run on fresh machines ([`readme.yml`](.github/workflows/readme.yml)). Two were left out,
+  because the machines have the tools and no mouse: `xcode-select --install`, and the double-click on `app\build.bat`,
+  which was started from a command line.
+- The commentary puts into words what the engine finds in a short search. In quiet positions it can miss the point. The
+  search for a piece's way to a better square leaves out castling.
+- The rating of rsengine comes from this project's own matches against engines with a known rating. No rating list has
+  tested it.
+
 ## Build it yourself
 
 You need a C++20 compiler, `make` and Rust 1.95 or newer, and `curl` and `zstd` for the data script. On Linux install

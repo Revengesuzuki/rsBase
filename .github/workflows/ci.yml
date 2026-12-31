@@ -81,6 +81,27 @@ jobs:
             grep " 0 games, .* 500 already imported" update.log
           done
 
+  engine-visual-studio:
+    name: engine with Visual Studio
+    if: ${{ !github.event.created }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+      - name: Build as engine/README.md says
+        shell: cmd
+        run: |
+          cmake -B build
+          if errorlevel 1 exit /b 1
+          cmake --build build --config Release
+      - name: Perft and a search
+        shell: bash
+        run: |
+          printf 'position startpos\nperft 4\nquit\n' | build/Release/rsengine.exe | grep "Total: 197281"
+          printf 'bench\nquit\n' | build/Release/rsengine.exe | grep "Nodes searched"
+
   engine-sanitizers:
     name: fuzz the text and file readers under ASan + UBSan (Linux)
     if: ${{ !github.event.created }}

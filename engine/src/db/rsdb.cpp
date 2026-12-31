@@ -240,6 +240,7 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <optional>
 #include <ostream>
 #include <sstream>
 #include <string>
@@ -2759,11 +2760,15 @@ void Database::cmd_open(long id, const std::vector<std::string>& a) {
     // interrupted save or append left beside the file is cleared before the file is read.
     journal_drop();
     if (how != "look") {
-        std::error_code ec;
-        fs::path tmp = upath(a[0]);
-        tmp += ".rsdb-tmp";
-        fs::remove(tmp, ec);
-        append_recover(upath(a[0]));
+        // what stands there while another core writes is not a leftover
+        const WriteLock lock(real_file(a[0]), 0);
+        if (lock.held()) {
+            std::error_code ec;
+            fs::path tmp = real_file(a[0]);
+            tmp += ".rsdb-tmp";
+            fs::remove(tmp, ec);
+            append_recover(upath(a[0]));
+        }
     }
     // Taken before the file is read: a program that writes to it meanwhile is noticed by the next command.
     FileStamp before;
@@ -3625,6 +3630,8 @@ void Database::cmd_append(long id, const std::vector<std::string>& a) {
     }
     if (pick.empty()) { end_ok(id, "0"); return; }
     if (std::ifstream in(tp, std::ios::binary); in && starts_as_utf16(in)) { end_err(id, UTF16_FILE); return; }
+    const WriteLock lock(tp, WRITE_WAIT_MS);
+    if (!lock.held()) { end_err(id, "Could not write the file"); return; }
     append_recover(tp);
     std::ofstream o(append_text(tp), std::ios::binary | std::ios::trunc);
     if (!o) { end_err(id, "Could not write the file"); return; }
@@ -4619,6 +4626,9 @@ void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_on
     // save <path> backup <n>
     const int keep = !view_only && a.size() > 2 && a[1] == "backup" ? std::clamp(to_int(a[2], 0), 0, 99) : 0;
     fs::path tp = real_file(target);
+    std::optional<WriteLock> lock(std::in_place, tp, WRITE_WAIT_MS);
+    if (!lock->held()) { end_err(id, "Could not write the file"); return; }
+    if (changed_outside()) { end_err(id, CHANGED_OUTSIDE); return; }   // by the one that had the lock
     fs::path tmp = tp;
     tmp += ".rsdb-tmp";
     size_t written = 0;
@@ -4658,6 +4668,8 @@ void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_on
         return;
     }
     const bool fits = !view_only && list_fits_save();
+    // Writing a large file takes a while. Games that another program has added meanwhile are not in the new one.
+    if (!view_only && changed_outside()) { fs::remove(tmp, ec); end_err(id, CHANGED_OUTSIDE); return; }
     std::string why;
     fs::path backup;
     if (keep > 0 && fs::is_regular_file(tp, ec) && !make_backup(tp, backup_stamp(std::time(nullptr)), false, backup, why)) {
@@ -4680,7 +4692,10 @@ void Database::cmd_save(long id, const std::vector<std::string>& a, bool view_on
     if (!view_only) {
         std::string err;
         if (fits) index_after_save(starts, bytes);
-        if (!reopen_after_write(target, err, fits)) { end_err(id, err); return; }
+        lock.reset();
+        // already written to again? Then the file is read, or the next save would leave those games out
+        FileStamp now;
+        if (!reopen_after_write(target, err, fits && stamp_of(target, now) && now.size == bytes)) { end_err(id, err); return; }
         if (!same_numbers) new_list();
     } else if (!tree_ready_) start_tree();
     const auto name = backup.filename().u8string();
@@ -4752,6 +4767,8 @@ void Database::cmd_restore(long id, const std::vector<std::string>& a) {
     if (a.empty()) { end_err(id, "usage: restore <stamp>"); return; }
     if (path_.empty()) { end_err(id, "No database file is open"); return; }
     const fs::path tp = real_file(path_);
+    const WriteLock lock(tp, WRITE_WAIT_MS);
+    if (!lock.held()) { end_err(id, "Could not write the file"); return; }
     fs::path from;
     for (const auto& b : list_backups(tp)) if (b.stamp == a[0]) from = b.file;
     if (from.empty()) { end_err(id, "This backup is no longer there"); return; }
