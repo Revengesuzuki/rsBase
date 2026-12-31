@@ -15,6 +15,8 @@
 - The database core has the command `repbuild` for it, see [DATABASE.md](engine/docs/DATABASE.md).
 - A long job of the database core now ends when the app that asked for it is gone. On Windows it could go on in the
   background until it was finished.
+- When GitHub refuses the question about a new version, rsBase says so. On a Mac it could say that the download had
+  stopped.
 
 ## 3.0.1
 
