@@ -301,10 +301,26 @@ int main(int argc, char** argv) {
         o = session("1 tdupdate " + pe(db.string()) + " " + pe((dir / "list.txt").string()) + " 2027-03-03\n2 tdstate " + pe(db.string()) + "\n");
         CHECK(field(o, 1, "end", "", 2) == "err" && read(db) == kept && field(o, 2, "td", "month", 3) == "2027-01", "a missing file: error, database and state unchanged");
 
+        // the games are in but the state cannot be written: the update has worked, and the next one finds its games there
+        {
+            const fs::path blocked = dir / (db.filename().string() + ".rsupdate-new");
+            fs::create_directories(blocked / "x");
+            G mar; mar.white = "Erigaisi Arjun"; mar.moves = MOVES_B; mar.date = "2027.02.11";
+            write(dir / "mar.pgn", pgn(mar));
+            write(dir / "list.txt", "tour\tYyYy1111\t2027-02-11\t" + (dir / "mar.pgn").string() + "\n");
+            const std::string run = "1 tdupdate " + pe(db.string()) + " " + pe((dir / "list.txt").string()) + " 2027-03-03\n2 tdstate " + pe(db.string()) + "\n";
+            o = session(run);
+            CHECK(field(o, 1, "end", "", 2) == "ok" && field(o, 1, "end", "", 3) == "1" && read(db).compare(0, kept.size(), kept) == 0 && read(db).size() > kept.size(), "the state cannot be written: the games are added and the update says so");
+            fs::remove_all(blocked, ec);
+            o = session(run);
+            CHECK(field(o, 1, "end", "", 3) == "0" && field(o, 1, "td", "known", 3) == "1" && field(o, 2, "tour", "YyYy1111", 3) == "2027-02-11", "the next update finds the game and writes the state");
+        }
+        const std::string with_mar = read(db);
+
         // the database is open with unsaved changes: the update waits for the save
         write(dir / "list.txt", "tour\tQqQq0000\t2027-02-02\t" + (dir / "feb.pgn").string() + "\n");
         o = session("1 open " + pe(db.string()) + "\n2 delete 0\n3 tdupdate " + pe(db.string()) + " " + pe((dir / "list.txt").string()) + " 2027-02-03\n");
-        CHECK(field(o, 3, "end", "", 2) == "err" && read(db) == kept, "unsaved changes in the open database: refused");
+        CHECK(field(o, 3, "end", "", 2) == "err" && read(db) == with_mar, "unsaved changes in the open database: refused");
         fs::remove_all(dir, ec);
     }
 

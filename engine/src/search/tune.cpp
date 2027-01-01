@@ -74,6 +74,7 @@ int OppWorse = 0, IirTt = 0, KillClear = 0;       // not clear in 12000 games ea
                                                   // PvHist, OppWorse and KillClear together: -4.0 +/- 3.2 in 19200 games
 int HistAge = 100, TtAge = 0;                     // 75 lost 5.7 Elo; TtAge gained nothing (+0.8)
 int HistMax = 16384, HistMalus = 100, Optimism = 0, SingPv = 0, SingTtPv = 0;   // no gain
+int RazorMax = 1500;  // finds mates that were missed, see tools/sprt_results.md
 int NmpStatic = 60;                               // see PriorBonus
 
 Margins margins(bool independent) {
@@ -147,7 +148,7 @@ const std::vector<Param>& params() {
         {"TtAge", &TtAge, 0, 1},                            {"HistMax", &HistMax, 500, 16384},
         {"HistMalus", &HistMalus, 0, 300},                  {"Optimism", &Optimism, 0, 100},
         {"NmpStatic", &NmpStatic, 0, 500},                  {"SingPv", &SingPv, 0, 500},
-        {"SingTtPv", &SingTtPv, 0, 1},
+        {"SingTtPv", &SingTtPv, 0, 1},                      {"RazorMax", &RazorMax, 0, 32000},
     };
     return list;
 }

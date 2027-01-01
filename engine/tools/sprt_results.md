@@ -300,3 +300,24 @@ it is.
 | 1655 | 600 | +16 +/- 27 |
 | 2150 | 600 | 0 +/- 26 |
 | 2560 | 600 | +23 +/- 26 |
+
+## 1 January 2027: short mates that were missed (one machine, 4 cores)
+Razoring sent a node in the last three plies straight to the quiescence search, which sees no quiet moves. A side that
+was far ahead has a high alpha there, so its quiet mating moves were never tried. `RazorMax` turns razoring off where
+alpha is further than that from 0. Mates found: 1,200 random mates in 2 or 3 at 100,000 nodes, 172 mates in 2 to 6 from
+real games at 300,000 nodes, 324 hard ones at 50,000 nodes.
+| RazorMax | random | real games | hard |
+|---|---|---|---|
+| 32000 (off, as before) | 1190 | 159 | 272 |
+| 2500 | 1194 | 161 | |
+| **1500** | 1198 | 165 | 290 |
+| 1000 | 1197 | 164 | |
+| 700 | 1199 | 168 | 292 |
+
+| candidate | vs | test | result |
+|---|---|---|---|
+| 700 | 32000 | 0.5+0.005, 282 games | -13.6 +- 29.6, stopped for the narrower limit |
+| 1500 | 32000 | 0.5+0.005, 939 games | -8.9 +- 16.4, stopped for the test below |
+| 1500 | 32000 | 6,000 nodes a move, 1,559 openings with both colours | +0.7 +- 1.9; 419 pairs had the same moves, 54 another result (30 better, 24 worse) |
+
+At a fixed number of nodes both settings play the same moves until the limit matters, so the error is much smaller.

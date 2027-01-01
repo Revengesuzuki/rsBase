@@ -492,7 +492,10 @@ bool titled_update(const fs::path& database, const std::vector<TitledSource>& so
     std::erase_if(st.tours, [&](const auto& t) { return t.second.substr(0, 7) <= st.month; });
     st.updated = today;
     st.games = result.total;
-    return write_state(database, st, err);
+    // The games are in, so this is no failed update. Without the new state the next one reads the same sources again.
+    std::string ignored;
+    write_state(database, st, ignored);
+    return true;
 }
 
 } // namespace rs::db

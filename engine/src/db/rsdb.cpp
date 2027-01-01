@@ -2127,7 +2127,6 @@ void Database::find_pattern_cached(const Pattern& pat, const MoveCache& cache) {
     auto work = [&](unsigned t) {
         Position pos;
         std::vector<StateInfo> states;
-        std::string start;
         while (true) {
             uint32_t gi = next.fetch_add(256);
             if (gi >= N || stop_) break;
