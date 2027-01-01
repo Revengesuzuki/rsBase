@@ -163,6 +163,8 @@ What rsBase cannot do, and what has not been tried:
 - The commands on these pages run on fresh machines ([`readme.yml`](.github/workflows/readme.yml)). Two were left out,
   because the machines have the tools and no mouse: `xcode-select --install`, and the double-click on `app\build.bat`,
   which was started from a command line.
+- rsengine can still miss a short mate in a short search: 2 of 1,200 random mates in two or three within 100,000 nodes,
+  and 7 of 172 mates in up to six moves from real games within 300,000. More time or `go mate N` finds more of them.
 - The commentary puts into words what the engine finds in a short search. In quiet positions it can miss the point. The
   search for a piece's way to a better square leaves out castling.
 - The rating of rsengine comes from this project's own matches against engines with a known rating. No rating list has

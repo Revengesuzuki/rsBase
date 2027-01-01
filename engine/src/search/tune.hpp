@@ -208,6 +208,8 @@ extern int NmpStatic;                       // above 0: a null move also needs a
                                             // NmpStatic - 10 * depth (as in Stockfish)
 extern int SingPv;                          // above 0: PV nodes may extend a singular move twice too, when it beats the
                                             // alternatives by this many cp more
+extern int RazorMax;                        // no razoring where alpha is this far from 0: the quiescence search does not see
+                                            // quiet moves, so a winning side never found its mates there
 extern int SingTtPv;                        // 1: the singular margin is twice as large where the position was on a PV
                                             // before, but is not now (as in Stockfish)
 

@@ -405,6 +405,49 @@ static void extend_kbnk_pv(Position& pos, PVLine& line) {
     while (n > 0) pos.undo_move(line.moves[--n]);
 }
 
+// A forced mate in at most `left` half-moves (up to 3), for the side to move (`wins`) or against it: its length and
+// its moves, 0 if there is none
+static int forced_mate(Position& pos, int left, bool wins, Move* line) {
+    MoveList ml;
+    MoveGen::generate_legal(pos, ml);
+    if (ml.size() == 0) return 0;
+    int length = 0;
+    for (Move m : ml) {
+        StateInfo st;
+        Move rest[3];
+        pos.do_move(m, st);
+        MoveList replies;
+        if (wins && pos.in_check()) MoveGen::generate_legal(pos, replies);
+        int n = wins && pos.in_check() && replies.size() == 0 ? 1 : 0;
+        if (!n && left > 1) {
+            n = forced_mate(pos, left - 1, !wins, rest);
+            if (n) ++n;
+        }
+        pos.undo_move(m);
+        if (!n && !wins) return 0;   // a way out
+        if (!n || (length && (wins ? n >= length : n <= length))) continue;
+        length = n;
+        line[0] = m;
+        std::copy(rest, rest + n - 1, line + 1);
+    }
+    return length;
+}
+
+// A line that the search took from its table can end a few moves before the mate it announces. The last moves are
+// looked up, so that the line shows the mate.
+static void complete_mate(Position& pos, PVLine& line, Value sc) {
+    const int plies = VALUE_MATE - std::abs(sc), missing = plies - line.length;
+    if (plies >= MAX_PLY - 1 || line.length == 0 || missing < 1 || missing > 3) return;
+    StateInfo st[MAX_PLY];
+    for (int i = 0; i < line.length; ++i) pos.do_move(line.moves[i], st[i]);
+    Move rest[3];
+    const bool found = forced_mate(pos, missing, missing % 2 == 1, rest) == missing;
+    for (int i = line.length; i-- > 0; ) pos.undo_move(line.moves[i]);
+    if (!found) return;
+    std::copy(rest, rest + missing, line.moves + line.length);
+    line.length = plies;
+}
+
 Value Engine::Worker::evaluate() {
     const Key k = Eval::EvalCache::key_of(pos);
     Value v;
@@ -716,7 +759,7 @@ Value Engine::Worker::alphabeta(Depth depth, Value alpha, Value beta, int ply, b
     // 5. Razoring
     const bool razor_skip = Tune::RazorTtQuiet && !independent && tt_move.is_ok() && !pos.is_capture_or_promo(tt_move);
     if (!razor_skip && !pv_node && !in_chk && !excluded.is_ok() && depth <= Tune::RazorDepth
-        && eval + mg.RazorBase + mg.RazorMult * depth < alpha) {
+        && (independent || std::abs(alpha) < Tune::RazorMax) && eval + mg.RazorBase + mg.RazorMult * depth < alpha) {
         Value qval = qsearch(alpha, beta, ply);
         if (qval <= alpha) return qval;
     }
@@ -1245,6 +1288,7 @@ void Engine::Worker::print_line(int multipv_idx, Value sc, const PVLine& line, D
               << " time " << elapsed << " pv";
     PVLine shown = line;
     extend_kbnk_pv(pos, shown);
+    complete_mate(pos, shown, sc);
     for (int i = 0; i < shown.length; ++i)
         rs::out() << " " << move_to_uci(shown.moves[i]);
     rs::out() << std::endl;

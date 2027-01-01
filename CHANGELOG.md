@@ -2,6 +2,21 @@
 
 # Changelog
 
+## 3.2.0
+
+Only fixes, no new features. Updating is recommended. This is the last planned version of rsBase.
+
+- rsengine missed some short mates, or found them late. Where one side was far ahead, it left out quiet moves in the
+  last three plies, and with them the mates that need a quiet move. It now searches them from 15 pawns on. Of 1,200
+  random positions with a mate in two or three it solves 1,198 within 100,000 nodes, before it was 1,190. Of 172 mates
+  from real games it solves 165 within 300,000 nodes, before it was 159. The strength stays the same: 1,559 openings
+  played with both colours gave +0.7 +/- 1.9 Elo.
+- A line that announces a mate now goes on to the mate. Some lines during the search ended up to three moves short.
+- An update of the titled players' games that could not write its own note at the end, for example on a full disk, said
+  that it had failed although the games were in the database. It now says what it added.
+- The D-Bus library that the Linux app uses for screen readers is updated (zbus 5.19.3, zvariant 5.15.3), which
+  fixes four reported weaknesses.
+
 ## 3.1.0
 
 - **Build a repertoire** (Repertoire → Build…). rsBase makes a repertoire for White or Black from the titled players'

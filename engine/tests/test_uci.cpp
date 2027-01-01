@@ -203,6 +203,35 @@ int main() {
         send(uci, {mate1, "go mate 1"});
         check(wait_for("bestmove a1a8", 10000) && has(printed(), "score mate 1"), "go mate 1 ends with the mate");
 
+        // short mates whose first or last move is quiet, while the side is far ahead: versions up to 3.1.0 needed many times the nodes
+        struct { const char* fen; int moves; } quiet[] = {
+            {"K7/7n/8/4N3/8/6R1/1P6/7k w - - 0 1", 2},
+            {"5k2/8/5PK1/Pp6/6p1/2B1B3/1Q5b/7q w - - 0 1", 3},
+            {"4r1k1/1p3ppp/pB6/P2P1q2/5n2/8/5PPP/1N1Q2K1 b - - 0 35", 4}};
+        for (const auto& q : quiet) {
+            send(uci, {"ucinewgame", std::string("position fen ") + q.fen, "go nodes 130000"});
+            check(wait_for("bestmove", 60000) && has(printed(), "score mate " + std::to_string(q.moves) + " "), std::string("the mate is found: ") + q.fen);
+        }
+
+        // a line with a mate goes on to the mate
+        for (const char* fen : {"k7/5RQQ/4P3/6R1/Kn5B/3r3b/1R3r2/8 w - - 0 1", "b7/2R1R3/8/4K1R1/8/5q1k/2B5/8 w - - 0 1", "Q3r3/1K1Q4/3P3k/7N/8/4nR2/r3b1N1/6b1 w - - 0 1"}) {
+            send(uci, {"ucinewgame", std::string("position fen ") + fen, "go nodes 30000"});
+            check(wait_for("bestmove", 60000), "a move for a mate");
+            std::istringstream lines(printed());
+            int mates = 0, cut = 0;
+            for (std::string line; std::getline(lines, line); ) {
+                const size_t at = line.find("score mate "), pv = line.find(" pv ");
+                if (at == std::string::npos || pv == std::string::npos) continue;
+                const int n = std::atoi(line.c_str() + at + 11);
+                std::istringstream words(line.substr(pv + 4));
+                int moves = 0;
+                for (std::string w; words >> w; ) ++moves;
+                ++mates;
+                cut += moves != (n > 0 ? 2 * n - 1 : -2 * n);
+            }
+            check(mates > 0 && cut == 0, std::string("every line with a mate shows all its moves: ") + fen);
+        }
+
         // king, bishop and knight against king: the table must not be built on the engine's own clock
         {
             const auto t0 = std::chrono::steady_clock::now();
